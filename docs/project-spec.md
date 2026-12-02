@@ -1,0 +1,282 @@
+# Project Specification — Rune (Personal AI Agent)
+
+> Status: **Draft v2 / belum di-scaffold.** Dokumen ini adalah cetak biru (blueprint) project sebelum kode dibuat.
+
+## 0. Naming
+
+- **Nama tool:** **Rune**
+  - *Filosofi:* code is modern magic — setiap baris kode adalah sebuah "rune" yang, bila disusun benar, menciptakan sesuatu yang ajaib (berfungsi).
+- **Repository (GitHub):** `rune-agent`
+
+## 1. Overview
+
+Sebuah **AI agent pribadi** yang diakses lewat **Web UI chat bergaya DeepSeek** di browser.
+Pengguna mengetik pesan → agent memanggil LLM (lewat **OpenRouter**, bisa pilih model) →
+kalau perlu, agent **menjalankan tool** (shell, baca file, cari file, web fetch, **browser desktop**) →
+jawaban **streaming** token-by-token.
+
+**Bukan** product multi-user / production — murni untuk pemakaian sendiri, sehingga dibuat simpel & lokal.
+
+### Goals ✅
+- Chat streaming real-time (token-by-token)
+- Pemilihan model LLM (OpenRouter)
+- Tool-use: shell, read_file, search_files, web_fetch, **browser (CDP ke Chrome/Edge desktop)**
+- Sidebar multi-chat + penyimpanan (SQLite)
+- UI rapi ala DeepSeek, responsif (enak di desktop & HP)
+- Satu bahasa (TypeScript) → gampang dirawat
+
+### Non-goals ❌
+- Multi-user / autentikasi login
+- Deployment publik / scaling
+- Export chat (di-skip)
+- Voice input/output (di-skip)
+- Native mobile app (Phase 2, opsional)
+
+## 2. Tech Stack
+
+Satu bahasa (TypeScript) di backend & frontend — sama seperti Claude CLI & Gemini CLI.
+
+| Lapisan | Pilihan |
+|---|---|
+| Backend | Node.js + **TypeScript** (Express/Fastify) |
+| LLM | **OpenRouter** (OpenAI-compatible SDK, `baseURL` → `https://openrouter.ai/api/v1`) |
+| Browser tool | **Playwright `connectOverCDP`** → Chrome/Edge desktop (tanpa download Chromium) |
+| DB | **SQLite** (`better-sqlite3`) untuk penyimpanan chat |
+| Frontend | React + **TypeScript** + Vite |
+| Shared | package `shared` (tipe bersama) |
+| Streaming | **SSE** (`text/event-stream`) |
+| Monorepo | npm workspaces |
+| Dev | `npm run dev` menjalankan backend + frontend sekaligus |
+
+## 3. Architecture & Data Flow
+
+```
+Browser (React)
+   │  ketik pesan (atau pilih chat di sidebar)
+   │  POST /api/chat  ───────────────┐
+   ▼                                  │
+packages/web  ── SSE stream ──►  render token bertahap
+   ▲                                  │
+   │                                  ▼
+packages/agent (Node/TS)
+   │  1. terima pesan + riwayat (dari SQLite)
+   │  2. panggil OpenRouter (stream, + tools)
+   │  3. dapat token → kirim ke client (event "token")
+   │  4. kalau model minta tool → jalankan → kirim event "tool_call"/"tool_result"
+   │     (browser: aksi berisiko butuh konfirmasi)
+   │  5. ulang sampai model selesai (tidak ada tool call lagi)
+   │  6. simpan pesan ke SQLite
+   ▼
+OpenRouter API (model pilihan)
+```
+
+### SSE Event Format
+
+```
+event: message_start
+event: token          data: {"text": "Halo"}
+event: tool_call      data: {"name": "browser", "args": {"action": "open_url", "url": "..."}}
+event: tool_result    data: {"output": "..."}
+event: token          data: {"text": " ..."}
+event: message_end
+event: error          data: {"message": "..."}
+```
+
+## 4. Backend — `packages/agent/src`
+
+| File | Tugas |
+|---|---|
+| `index.ts` | entry point, menjalankan server |
+| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `GET/POST/DELETE /api/conversations`, CORS, proxy |
+| `agent.ts` | **loop agent**: prompt → LLM → tool → ulang |
+| `llm.ts` | client OpenRouter + streaming |
+| `tools.ts` | registry tool + dispatch |
+| `shell.ts` | tool: jalankan perintah |
+| `fs_tools.ts` | tool: read_file, search_files |
+| `web_fetch.ts` | tool: ambil isi URL |
+| `browser.ts` | tool: kendalikan Chrome/Edge desktop via CDP |
+| `db.ts` | SQLite: tabel conversations + messages, CRUD |
+| `config.ts` | baca `.env` (API key, LLM_MODEL wajib, port, CDP port) |
+| `types.ts` | tipe (atau import dari `shared`) |
+
+## 5. Frontend — `packages/web/src`
+
+| File | Tugas |
+|---|---|
+| `main.tsx` | mount React |
+| `App.tsx` | state chat + sidebar, layout responsif |
+| `api.ts` | `fetch` POST + baca SSE (`ReadableStream`) |
+| `components/Sidebar.tsx` | sidebar bisa dibuka/tutup (toggle), folder berisi sesi chat, ikon pengaturan di bawah (berisi pemilih aksen) |
+| `components/ModelSelector.tsx` | pilih model OpenRouter |
+| `components/Chat.tsx` | daftar pesan |
+| `components/Message.tsx` | bubble (user/assistant), render markdown + code |
+| `components/Composer.tsx` | input + ikon upload file, toggle trust workspace, pemilih model, tombol send |
+| `styles.css` | tema dark ala DeepSeek + responsif |
+
+### Tampilan ala DeepSeek
+- Kolom chat di tengah, lebar maksimal (~720px), **sidebar** di kiri (daftar chat)
+- Bubble user (kanan) & assistant (kiri), **markdown** + **code block** (copy button, syntax highlight)
+- **Streaming cursor** saat token masuk
+- **Panel aktivitas tool** (collapsible) saat agent jalanin shell/file/browser
+- **Dark theme** default, responsif (enak di HP)
+- **Palet aksen (3 tema, bisa dipilih lewat picker):** Abyssal (merah `#D63638`/`#E03A3E`, gelap `#5C1113`), Primal (magenta `#F06292`/`#FF69B4`, gelap `#7A1C4B`), Chaos (cyan-indigo `#38BDF8`/`#4F86F7`, default). Aksen dipakai untuk tombol send, highlight folder aktif, link, & aksen code block.
+
+## 6. Tools (Phase 1)
+
+| Tool | Fungsi | Catatan keamanan |
+|---|---|---|
+| `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + scope ke direktori kerja |
+| `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
+| `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
+| `web_fetch` | ambil isi URL jadi teks (markdown/plain) | batasi ukuran, strip HTML berlebih |
+| `browser` | kendalikan Chrome/Edge desktop via CDP | lihat §6b |
+
+### 6b. Browser tool (CDP ke browser desktop)
+
+- **Target:** browser **berbasis Chromium** (Chrome, Edge, Brave, Chromium). Firefox/Gecko di luar scope Phase 1.
+- **Koneksi:** Playwright `chromium.connectOverCDP('http://127.0.0.1:9222')` → menyambung ke
+  Chrome/Edge **yang sudah jalan** (tidak download Chromium).
+- **Setup satu kali:** jalankan browser dengan flag remote-debugging:
+  `chrome --remote-debugging-port=9222` (disediakan `scripts/launch-chrome.sh` / `.ps1`).
+- **Aksi:** `open_url`, `list_tabs`, `navigate`, `click`, `type`, `get_text`, `screenshot`.
+- **Keamanan (penting):** karena ini browser asli dengan sesi login Anda, agent bisa melakukan
+  apa pun yang Anda bisa. Maka:
+  - Aksi berisiko (`open_url` ke URL baru, `click`, `type`/`submit`) **wajib konfirmasi** dulu.
+  - Mode **read-only** (`list_tabs`, `get_text`, `screenshot`) diizinkan tanpa konfirmasi.
+  - Bila browser tidak terhubung → tool mengembalikan pesan bantuan (bukan crash).
+
+## 7. Shared Types — `packages/shared/src`
+
+```ts
+export interface ChatMessage {
+  role: "user" | "assistant" | "tool";
+  content: string;
+  toolCall?: { name: string; args: unknown };
+}
+
+export interface ToolResult { output: string; }
+
+export interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+```
+
+## 8. Configuration — `.env.example`
+
+```
+# Provider (custom / OpenAI-compatible) — TIDAK ada default model
+LLM_API_KEY=sk-or-...
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=                 # wajib diisi: mis. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, dst
+CDP_TARGET=http://127.0.0.1:9222
+PORT=3000
+WEB_PORT=5173
+```
+
+> **Tidak ada default model.** `LLM_MODEL` wajib diisi — bisa model OpenRouter mana pun,
+> atau endpoint OpenAI-compatible lain dengan `LLM_BASE_URL` custom. Bila `LLM_MODEL` kosong,
+> UI menampilkan prompt konfigurasi.
+
+## 9. How to Run (dev)
+
+```bash
+# satu kali: jalankan Chrome dengan remote debugging
+./scripts/launch-chrome.sh
+
+# terminal lain: jalankan app
+npm install
+npm run dev          # backend (:3000) + frontend (:5173)
+# buka http://localhost:5173
+```
+
+## 10. Testing
+
+- `packages/agent/tests/`: unit test tool (`shell`, `fs_tools`, `web_fetch`, `browser` mock CDP),
+  test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory).
+- Pakai **vitest** / `node:test`.
+
+## 11. Phase 1 vs Phase 2
+
+**Phase 1 (di-scaffold pertama):**
+- Streaming chat + selector model
+- 5 tools: `shell`, `read_file`, `search_files`, `web_fetch`, `browser` (CDP)
+- Sidebar multi-chat + penyimpanan SQLite
+- UI responsif ala DeepSeek
+- Tests dasar
+
+**Phase 2 (opsional, nyusul):**
+- Native mobile app (APK/iOS)
+
+**Di-skip:** export chat, voice.
+
+## 12. Repository Structure
+
+```
+rune-agent/
+├── package.json              # root: npm workspaces + script menjalankan keduanya
+├── pnpm-workspace.yaml       # daftar packages (bila pakai pnpm)
+├── tsconfig.base.json        # config TS bersama
+├── .gitignore                # abaikan node_modules, dist, .env
+├── .env.example              # OPENROUTER_API_KEY=, DEFAULT_MODEL=, CDP_TARGET=
+├── README.md                 # cara jalanin & struktur
+├── scripts/
+│   ├── launch-chrome.sh      # jalankan Chrome dgn --remote-debugging-port=9222
+│   └── launch-chrome.ps1
+│
+├── docs/
+│   └── project-spec.md       # dokumen ini
+│
+├── packages/
+│   ├── shared/               # TIPE bersama (frontend & backend)
+│   │   └── src/index.ts
+│   │
+│   ├── agent/                # BACKEND (Node + TypeScript)
+│   │   └── src/
+│   │       ├── index.ts
+│   │       ├── server.ts     # HTTP + SSE + conversations API
+│   │       ├── agent.ts      # loop agent
+│   │       ├── llm.ts        # OpenRouter client + streaming
+│   │       ├── tools.ts      # registry/dispatch
+│   │       ├── shell.ts
+│   │       ├── fs_tools.ts
+│   │       ├── web_fetch.ts
+│   │       ├── browser.ts    # CDP ke Chrome/Edge desktop
+│   │       ├── db.ts         # SQLite (better-sqlite3)
+│   │       └── config.ts
+│   │
+│   └── web/                  # FRONTEND (React + TypeScript + Vite)
+│       ├── vite.config.ts    # proxy /api → backend
+│       ├── index.html
+│       └── src/
+│           ├── main.tsx
+│           ├── App.tsx
+│           ├── api.ts
+│           ├── styles.css
+│           └── components/
+│               ├── Sidebar.tsx
+│               ├── ModelSelector.tsx
+│               ├── Chat.tsx
+│               ├── Message.tsx
+│               └── Composer.tsx
+│
+└── tests/                    # test backend (vitest/node:test)
+```
+
+## 13. File yang akan dibuat saat scaffolding
+
+```
+package.json, pnpm-workspace.yaml, tsconfig.base.json, .gitignore,
+.env.example, README.md
+scripts/launch-chrome.sh, scripts/launch-chrome.ps1
+docs/project-spec.md
+packages/shared/src/index.ts
+packages/agent/{package.json, tsconfig.json,
+                src/{index,server,agent,llm,tools,shell,fs_tools,web_fetch,browser,db,config}.ts,
+                tests/}
+packages/web/{package.json, tsconfig.json, vite.config.ts, index.html,
+              src/{main.tsx, App.tsx, api.ts, styles.css},
+              src/components/{Sidebar,ModelSelector,Chat,Message,Composer}.tsx}
+```
