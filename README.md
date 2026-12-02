@@ -1,4 +1,4 @@
-# Rune
+# <img src="packages/web/public/assets/logo_rune_favicon_traced.svg" width="36" align="top" alt="Rune" /> Rune
 
 Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK) bergaya DeepSeek, ditenagai oleh **custom provider** LLM kamu (OpenAI-compatible, tanpa default model) dan tool-use (shell, baca file, cari file, web fetch, browser desktop).
 

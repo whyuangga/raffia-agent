@@ -100,7 +100,14 @@ export default function Sidebar(props: Props) {
         {open && (
           <div className="sidebar-panel">
             <div className="sidebar-header">
-              <span className="brand-logo">Rune</span>
+              <div className="brand-lockup">
+                <img
+                  src="/assets/logo_rune_favicon_traced.svg"
+                  alt="Rune"
+                  className="brand-mark"
+                />
+                <span className="brand-logo">Rune</span>
+              </div>
             </div>
 
             <button className="new-chat-btn" onClick={() => props.onNewChat(null)}>

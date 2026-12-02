@@ -28,7 +28,9 @@ export default function Message({ message, streaming, liveActivities }: Props) {
   return (
     <div className="msg-row assistant">
       <div className="assistant-avatar-col">
-        <div className="assistant-avatar">R</div>
+        <div className="assistant-avatar">
+          <img src="/assets/logo_rune_favicon_traced.svg" alt="Rune" className="assistant-logo" />
+        </div>
         <span className="assistant-label">Rune</span>
       </div>
 

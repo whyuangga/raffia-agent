@@ -74,7 +74,11 @@ export default function Chat({
       <div className="chat-column">
         {messages.length === 0 && (
           <div className="hero-empty">
-            <div className="hero-badge">R</div>
+            <img
+              src="/assets/logo_rune_favicon_traced.svg"
+              alt="Rune logo"
+              className="hero-logo"
+            />
             <h1 className="hero-title">Rune</h1>
             <p className="hero-sub">
               Code is modern magic — personal AI agent dengan akses shell, file, web, &amp; browser.

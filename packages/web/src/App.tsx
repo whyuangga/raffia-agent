@@ -89,6 +89,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("rune.theme", theme);
+    const fav = document.getElementById("dynamic-favicon") as HTMLLinkElement | null;
+    if (fav) {
+      fav.href = theme === "light" ? "/assets/favicon_krem-32.png" : "/assets/favicon-32.png";
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -424,6 +428,11 @@ export default function App() {
                 <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
             </button>
+            <img
+              src="/assets/logo_rune_favicon_traced.svg"
+              alt=""
+              className="topbar-logo"
+            />
             <span className="topbar-title">
               {activeConversation ? activeConversation.title : "Rune"}
             </span>
