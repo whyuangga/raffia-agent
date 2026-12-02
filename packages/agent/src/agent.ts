@@ -4,6 +4,7 @@ import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } fro
 import { getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSettings, modelSupportsVision } from "./settings.js";
 import { contextMode, modePrompt } from "./access.js";
+import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
 
 export interface StepRecord {
@@ -76,7 +77,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   const vision = modelSupportsVision(model, s);
   const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
   const mode = contextMode(opts);
-  const systemExtra = modePrompt(mode, workspaceDir ?? config.workspaceDir);
+  const systemExtra = `${modePrompt(mode, workspaceDir ?? config.workspaceDir)}\n${shellPrompt(resolveShell(getSettings().shell))}`;
   const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });

@@ -134,6 +134,11 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
   | **Full access** (`danger-full-access`) | ✅ di dalam workspace | tanpa batas folder |
 
   Perintah di luar mode **tidak langsung ditolak**: Rune menampilkan kartu "Butuh izin" untuk **izin sekali pakai** (seperti eskalasi sandbox DSH). Pola destruktif (`rm -rf /`, `mkfs`, `curl … | sh`, …), pola blokir tambahan, `confirmEach`, dan timeout di Settings → Shell tetap berlaku di semua mode.
+- **Pilihan shell** (Settings → Plugins → Shell), tanpa mengetik path: **Auto** (default), PowerShell 7 (`pwsh`), Windows PowerShell, Command Prompt, Git Bash, Bash, Zsh, sh, Bawaan sistem, atau Custom. Daftarnya dideteksi di mesin server Rune, dan ada tombol **Tes shell**.
+  - Urutan **Auto**: di Windows `pwsh` → `powershell.exe` → `cmd.exe`; di macOS/Linux `$SHELL` (bash/zsh/sh) → bash → sh.
+  - PowerShell dijalankan dengan `-NoProfile -NonInteractive -EncodedCommand`, jadi tidak ada masalah tanda kutip. Model diberi tahu shell aktif supaya menulis sintaks yang benar.
+  - Mode akses memahami sintaks **bash, PowerShell, dan cmd**: cmdlet dan alias (`gci`, `Remove-Item`, `Out-File`, …), path Windows (`C:\…`, `$env:USERPROFILE`, `%TEMP%`), dan registry (`HKCU:\`).
+  - Guard bawaan juga memblokir `Format-Volume`, `iwr … | iex`, `Remove-Item -Recurse C:\`, `diskpart`, `bcdedit`, `reg delete HKLM`, dan sejenisnya.
 - ⚠️ Mode akses adalah **aturan Rune** yang membaca teks perintah (`packages/agent/src/access.ts`), **bukan sandbox OS**. Script yang dijalankan (`python x.py`, `npm run …`) tetap bisa melakukan apa pun yang bisa dilakukan user-mu. Untuk isolasi sungguhan jalankan Rune di VM/container.
 - Tool `browser` (plugin bawaan): aksi read-only (`status`, `list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`launch`, `open_url`, `navigate`, `click`, `type`, `press`, `close_tab`) wajib konfirmasi pengguna di UI (tanpa kanal UI, hanya jalan di mode Workspace/Full access). Mode `readOnly` mematikan aksi berisiko sepenuhnya; `allowHosts` membatasi domain.
 - Saat diakses lewat jaringan Wi-Fi bersama, set `RUNE_AUTH_TOKEN` di `.env` agar semua endpoint `/api/*` terlindungi Bearer token.

@@ -95,6 +95,7 @@ event: error          data: {"message": "..."}
 | `llm.ts` | client OpenRouter + streaming |
 | `tools.ts` | registry tool + dispatch |
 | `shell.ts` | tool: jalankan perintah (shell milik pengguna) |
+| `shells.ts` | template shell (Auto / pwsh / PowerShell / cmd / Git Bash / bash / zsh / sh / custom): deteksi, resolusi Auto, cara spawn, tes |
 | `access.ts` | mode akses `read-only` / `workspace-write` / `danger-full-access`: parser perintah + kebijakan (izin sekali pakai di luar mode) |
 | `fs_tools.ts` | tool: read_file, search_files |
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) |

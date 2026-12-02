@@ -349,10 +349,61 @@ export interface ShellSettings {
   maxOutputChars: number;
   /** Extra blocked patterns (regex, or plain text when not a valid regex) on top of the built-in list */
   blockedPatterns: string[];
-  /** Ask for approval before every command, even in a trusted workspace */
+  /** Ask for approval before every command, whatever the access mode */
   confirmEach: boolean;
-  /** Shell executable; empty = system default (/bin/sh, cmd.exe) */
+  /** Which shell runs commands; "auto" picks the best one found on the server machine */
+  shell: ShellChoice;
+  /** Executable for shell = "custom" */
   shellPath: string;
+}
+
+/**
+ * Shell templates for Settings → Shell.
+ * auto: Windows → PowerShell 7 (pwsh) → Windows PowerShell → cmd; macOS/Linux → $SHELL (bash/zsh) → bash → sh.
+ * system: Node's default (cmd.exe on Windows, /bin/sh elsewhere).
+ */
+export type ShellChoice =
+  | "auto"
+  | "system"
+  | "pwsh"
+  | "powershell"
+  | "cmd"
+  | "git-bash"
+  | "bash"
+  | "zsh"
+  | "sh"
+  | "custom";
+
+export const SHELL_CHOICES: ShellChoice[] = ["auto", "system", "pwsh", "powershell", "cmd", "git-bash", "bash", "zsh", "sh", "custom"];
+
+/** Syntax family of a shell — used by the access-mode policy and the system prompt */
+export type ShellDialect = "posix" | "powershell" | "cmd";
+
+export interface ShellOptionInfo {
+  id: ShellChoice;
+  label: string;
+  hint: string;
+  dialect: ShellDialect | null;
+  /** Resolved executable on the server machine (null = not found / not applicable) */
+  path: string | null;
+  available: boolean;
+}
+
+export interface ShellsInfo {
+  platform: string;
+  options: ShellOptionInfo[];
+  /** What "auto" currently resolves to */
+  auto: { id: ShellChoice; label: string; path: string; dialect: ShellDialect };
+  /** What the saved setting resolves to right now */
+  active: { id: ShellChoice; label: string; path: string; dialect: ShellDialect; fallback?: string };
+}
+
+export interface ShellTestResult {
+  ok: boolean;
+  label: string;
+  path: string;
+  output: string;
+  ms: number;
 }
 
 export type VisionMode = "auto" | "always" | "never";

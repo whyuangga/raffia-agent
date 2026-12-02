@@ -18,6 +18,7 @@ import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
 import { normalizeAccessMode } from "./access.js";
+import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 import {
@@ -32,7 +33,7 @@ import {
   ENV_PROVIDER_ID,
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
-import { loadSettings, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 import { webSearch } from "./web_search.js";
 
 export interface ServerDeps {
@@ -207,6 +208,17 @@ export function createServer(deps: ServerDeps = {}) {
       return;
     }
     res.json(updateSettings(store, body));
+  });
+
+  // Shell templates detected on this machine (+ what "auto" resolves to)
+  app.get("/api/settings/shells", (req: Request, res: Response) => {
+    if (req.query.rescan) clearShellCache();
+    res.json(shellsInfo(getSettings().shell));
+  });
+
+  app.post("/api/settings/shells/test", async (req: Request, res: Response) => {
+    const s = normalizeShell({ ...getSettings().shell, ...(req.body ?? {}) }, getSettings().shell);
+    res.json(await testShell(s, config.workspaceDir));
   });
 
   app.post("/api/settings/web-search/test", async (req: Request, res: Response) => {
