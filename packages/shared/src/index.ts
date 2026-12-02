@@ -1,4 +1,4 @@
-// Shared types between the Rune backend (agent) and frontend (web).
+// Shared types between the Rune backend (agent) and frontend (web / mobile).
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -70,6 +70,12 @@ export type ChatEvent =
 // Accent theme identifiers (Abyssal red, Primal magenta, Chaos cyan-indigo default)
 export type AccentTheme = "abyssal" | "primal" | "chaos";
 
+export interface HealthStatus {
+  ok: boolean;
+  authRequired: boolean;
+  version: string;
+}
+
 // Safe runtime configuration exposed by GET /api/config (never contains secrets)
 export interface PublicConfig {
   hasApiKey: boolean;
@@ -77,6 +83,7 @@ export interface PublicConfig {
   model: string;
   cdpTarget: string;
   workspaceName: string;
+  authRequired: boolean;
 }
 
 // Request body for POST /api/chat

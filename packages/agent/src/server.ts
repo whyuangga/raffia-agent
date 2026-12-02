@@ -1,8 +1,9 @@
-import express, { type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import type { ChatEvent, ChatRequest, PublicConfig } from "@rune/shared";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import type { ChatEvent, ChatRequest, HealthStatus, PublicConfig } from "@rune/shared";
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
@@ -13,14 +14,54 @@ export interface ServerDeps {
   streamFn?: StreamChatFn;
 }
 
+function tokenMatches(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export function createServer(deps: ServerDeps = {}) {
   const store = deps.store ?? getStore();
   const app = express();
-  app.use(cors());
+  app.use(
+    cors({
+      origin: true,
+      allowedHeaders: ["Content-Type", "Authorization"],
+    })
+  );
   app.use(express.json({ limit: "2mb" }));
 
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
+
+  // ---------- Health Check (always public for mobile/PWA reachability check) ----------
+  app.get("/api/health", (_req: Request, res: Response) => {
+    const status: HealthStatus = {
+      ok: true,
+      authRequired: Boolean(config.authToken),
+      version: "0.1.0",
+    };
+    res.json(status);
+  });
+
+  // ---------- Optional Bearer Token Guard for LAN / Mobile ----------
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    const required = config.authToken;
+    if (!required) {
+      next();
+      return;
+    }
+    const header = req.headers.authorization ?? "";
+    const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!provided || !tokenMatches(provided, required)) {
+      res.status(401).json({
+        error: "Token akses tidak valid atau kosong. Isi Access Token (RUNE_AUTH_TOKEN) di Settings.",
+      });
+      return;
+    }
+    next();
+  });
 
   // ---------- Runtime Config (safe, no secrets) ----------
   app.get("/api/config", (_req: Request, res: Response) => {
@@ -30,6 +71,7 @@ export function createServer(deps: ServerDeps = {}) {
       model: config.llmModel,
       cdpTarget: config.cdpTarget,
       workspaceName: path.basename(config.workspaceDir) || "workspace",
+      authRequired: Boolean(config.authToken),
     };
     res.json(pub);
   });
@@ -142,7 +184,8 @@ export function createServer(deps: ServerDeps = {}) {
             .map((a) => `--- File: ${a.name} ---\n${String(a.content ?? "").slice(0, 12_000)}`)
             .join("\n\n")
         : "";
-      const composedUserMessage = (rawMessage || `Lampiran: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
+      const composedUserMessage =
+        (rawMessage || `Lampiran: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
       const titleSeed = (rawMessage || attachments[0]?.name || "Percakapan baru").slice(0, 48);
 
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
@@ -233,6 +276,19 @@ export function createServer(deps: ServerDeps = {}) {
       }
     }
   });
+
+  // ---------- Built Web / PWA Static Hosting (for single-port LAN / Tailscale mode) ----------
+  const indexHtml = path.join(config.webDistDir, "index.html");
+  if (existsSync(indexHtml)) {
+    app.use(express.static(config.webDistDir));
+    app.get("*", (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith("/api")) {
+        next();
+        return;
+      }
+      res.sendFile(indexHtml);
+    });
+  }
 
   return app;
 }

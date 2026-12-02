@@ -21,6 +21,11 @@ interface Props {
   accent: AccentTheme;
   setAccent: (a: AccentTheme) => void;
   serverConfig: PublicConfig | null;
+  serverUrl: string;
+  authToken: string;
+  onSaveConnection: (serverUrl: string, authToken: string) => void;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
 }
 
 export default function Sidebar(props: Props) {
@@ -248,6 +253,11 @@ export default function Sidebar(props: Props) {
             accent={props.accent}
             setAccent={props.setAccent}
             serverConfig={props.serverConfig}
+            serverUrl={props.serverUrl}
+            authToken={props.authToken}
+            onSaveConnection={props.onSaveConnection}
+            canInstallPwa={props.canInstallPwa}
+            onInstallPwa={props.onInstallPwa}
             onClose={() => props.setSettingsOpen(false)}
           />
         )}

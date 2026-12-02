@@ -90,4 +90,42 @@ describe("agent loop & HTTP+SSE server", () => {
       if (prevModel !== undefined) process.env.LLM_MODEL = prevModel;
     }
   });
+
+  it("exposes /api/health publicly and enforces RUNE_AUTH_TOKEN when configured", async () => {
+    const prevToken = process.env.RUNE_AUTH_TOKEN;
+    process.env.RUNE_AUTH_TOKEN = "secret-lan-token";
+
+    const app = createServer({ store });
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // /api/health stays reachable so mobile app can probe authRequired
+      const healthRes = await fetch(`${base}/api/health`);
+      expect(healthRes.status).toBe(200);
+      const health = await healthRes.json();
+      expect(health).toEqual({ ok: true, authRequired: true, version: "0.1.0" });
+
+      // /api/config without token -> 401
+      const unauthRes = await fetch(`${base}/api/config`);
+      expect(unauthRes.status).toBe(401);
+
+      // /api/config with valid Bearer token -> 200
+      const authRes = await fetch(`${base}/api/config`, {
+        headers: { Authorization: "Bearer secret-lan-token" },
+      });
+      expect(authRes.status).toBe(200);
+      const cfg = await authRes.json();
+      expect(cfg.authRequired).toBe(true);
+    } finally {
+      server.close();
+      if (prevToken === undefined) {
+        delete process.env.RUNE_AUTH_TOKEN;
+      } else {
+        process.env.RUNE_AUTH_TOKEN = prevToken;
+      }
+    }
+  });
 });

@@ -92,6 +92,7 @@ textarea {
 .app-shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   width: 100%;
   overflow: hidden;
 }
@@ -396,9 +397,9 @@ textarea {
 /* ---------- Settings Popover (Bottom of Sidebar) ---------- */
 .settings-popover {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 58px;
-  width: 224px;
+  width: 248px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -488,6 +489,81 @@ textarea {
   gap: 4px;
   font-size: 11px;
 }
+
+.settings-conn {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-subhead {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.settings-input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 12px;
+  outline: none;
+}
+.settings-input:focus {
+  border-color: var(--accent);
+}
+
+.settings-save-btn,
+.pwa-install-btn {
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-save-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.settings-save-btn:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.pwa-install-btn {
+  margin-top: 8px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.conn-status {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.conn-status.ok {
+  color: #34d399;
+}
+.conn-status.err {
+  color: #f87171;
+}
+
+.mobile-conn-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.config-model-btn.full {
+  height: 36px;
+  width: 100%;
+}
 .meta-row {
   display: flex;
   justify-content: space-between;
@@ -518,8 +594,8 @@ textarea {
 }
 
 .topbar {
-  height: 52px;
-  padding: 0 18px;
+  min-height: 52px;
+  padding: env(safe-area-inset-top, 0px) 18px 0;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -997,7 +1073,7 @@ textarea {
   max-width: 760px;
   width: 100%;
   margin: 0 auto;
-  padding: 6px 18px 16px;
+  padding: 6px 18px calc(14px + env(safe-area-inset-bottom, 0px));
 }
 
 .attachment-strip {
@@ -1246,6 +1322,8 @@ textarea {
     top: 0;
     bottom: 0;
     left: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .sidebar.collapsed {
     transform: translateX(-100%);
@@ -1256,6 +1334,16 @@ textarea {
     inset: 0;
     background: rgba(0, 0, 0, 0.48);
     z-index: 20;
+  }
+  .settings-popover {
+    left: 10px;
+    width: calc(100vw - 24px);
+    max-width: 270px;
+  }
+  .composer-textarea,
+  .config-model-input,
+  .settings-input {
+    font-size: 16px;
   }
   .trust-label,
   .send-label {

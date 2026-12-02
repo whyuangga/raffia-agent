@@ -29,10 +29,16 @@ export const config = {
   get webPort(): number {
     return Number(process.env.WEB_PORT || 5173);
   },
+  get authToken(): string {
+    return (process.env.RUNE_AUTH_TOKEN ?? "").trim();
+  },
   get workspaceDir(): string {
     return process.env.RUNE_WORKSPACE ? path.resolve(process.env.RUNE_WORKSPACE) : repoRoot;
   },
   get dbPath(): string {
     return process.env.RUNE_DB_PATH || path.join(repoRoot, "rune.db");
+  },
+  get webDistDir(): string {
+    return path.join(repoRoot, "packages/web/dist");
   },
 };

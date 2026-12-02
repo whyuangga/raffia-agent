@@ -13,11 +13,15 @@ import {
   createFolder,
   deleteConversation,
   deleteFolder,
+  getAuthToken,
   getConversationMessages,
   getPublicConfig,
+  getServerUrl,
+  isNativeApp,
   listConversations,
   listFolders,
   respondConfirmation,
+  saveConnectionSettings,
   streamChat,
   updateConversation,
 } from "./api";
@@ -32,6 +36,11 @@ export interface ConfirmPrompt {
   args: Record<string, unknown>;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 export default function App() {
   // Default theme: dark. Default accent: chaos (#38BDF8 / #4F86F7).
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -44,6 +53,11 @@ export default function App() {
   });
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => window.innerWidth > 860);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
+  const [authToken, setAuthToken] = useState<string>(() => getAuthToken());
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [serverConfig, setServerConfig] = useState<PublicConfig | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -86,6 +100,23 @@ export default function App() {
     localStorage.setItem("rune.trusted", String(trusted));
   }, [trusted]);
 
+  // Capture browser PWA install prompt when available
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const triggerPwaInstall = useCallback(async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    setInstallPrompt(null);
+  }, [installPrompt]);
+
   const applyModel = useCallback((nextModel: string) => {
     const trimmed = nextModel.trim();
     setModel(trimmed);
@@ -100,28 +131,49 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async () => {
+    if (isNativeApp() && !getServerUrl()) {
+      return;
+    }
     try {
       const [f, c] = await Promise.all([listFolders(), listConversations(null)]);
       setFolders(f);
       setConversations(c);
-    } catch {
-      // backend may still be starting
+      setServerError(null);
+    } catch (e: unknown) {
+      setServerError((e as Error)?.message ?? "Tidak dapat terhubung ke server");
     }
   }, []);
 
+  const loadRuntimeConfig = useCallback(async () => {
+    if (isNativeApp() && !getServerUrl()) {
+      setServerConfig(null);
+      return;
+    }
+    try {
+      const cfg = await getPublicConfig();
+      setServerConfig(cfg);
+      setServerError(null);
+      if (cfg.model && !localStorage.getItem("rune.model")) {
+        applyModel(cfg.model);
+      }
+    } catch (e: unknown) {
+      setServerConfig(null);
+      setServerError((e as Error)?.message ?? "Gagal memuat konfigurasi server");
+    }
+  }, [applyModel]);
+
   useEffect(() => {
     refresh();
-    getPublicConfig()
-      .then((cfg) => {
-        setServerConfig(cfg);
-        if (cfg.model && !localStorage.getItem("rune.model")) {
-          applyModel(cfg.model);
-        }
-      })
-      .catch(() => {
-        // ignore startup race
-      });
-  }, [refresh, applyModel]);
+    loadRuntimeConfig();
+  }, [refresh, loadRuntimeConfig, serverUrl, authToken]);
+
+  const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
+    saveConnectionSettings(nextUrl, nextToken);
+    setServerUrl(getServerUrl());
+    setAuthToken(getAuthToken());
+    setActiveId(null);
+    setMessages([]);
+  }, []);
 
   const selectConversation = useCallback(async (id: string) => {
     setActiveId(id);
@@ -350,6 +402,11 @@ export default function App() {
         accent={accent}
         setAccent={setAccent}
         serverConfig={serverConfig}
+        serverUrl={serverUrl}
+        authToken={authToken}
+        onSaveConnection={handleSaveConnection}
+        canInstallPwa={Boolean(installPrompt)}
+        onInstallPwa={triggerPwaInstall}
       />
 
       <main className="main-area">
@@ -406,6 +463,10 @@ export default function App() {
           model={model}
           onSetModel={applyModel}
           serverConfig={serverConfig}
+          serverUrl={serverUrl}
+          authToken={authToken}
+          serverError={serverError}
+          onSaveConnection={handleSaveConnection}
           confirmPrompt={confirmPrompt}
           onConfirm={handleConfirm}
         />

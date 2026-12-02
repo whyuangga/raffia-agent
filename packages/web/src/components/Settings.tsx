@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { AccentTheme, PublicConfig } from "@rune/shared";
+import { testServerConnection } from "../api";
 
 const ACCENTS: {
   id: AccentTheme;
@@ -30,10 +32,50 @@ interface Props {
   accent: AccentTheme;
   setAccent: (a: AccentTheme) => void;
   serverConfig: PublicConfig | null;
+  serverUrl: string;
+  authToken: string;
+  onSaveConnection: (serverUrl: string, authToken: string) => void;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
   onClose: () => void;
 }
 
-export default function Settings({ accent, setAccent, serverConfig, onClose }: Props) {
+export default function Settings({
+  accent,
+  setAccent,
+  serverConfig,
+  serverUrl,
+  authToken,
+  onSaveConnection,
+  canInstallPwa,
+  onInstallPwa,
+  onClose,
+}: Props) {
+  const [urlDraft, setUrlDraft] = useState(serverUrl);
+  const [tokenDraft, setTokenDraft] = useState(authToken);
+  const [testing, setTesting] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleTestAndSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTesting(true);
+    setStatusMsg(null);
+    const res = await testServerConnection(urlDraft, tokenDraft);
+    setTesting(false);
+    if (res.ok) {
+      onSaveConnection(urlDraft, tokenDraft);
+      setStatusMsg({
+        ok: true,
+        text: `Terhubung (${res.latencyMs ?? 0}ms)`,
+      });
+    } else {
+      setStatusMsg({
+        ok: false,
+        text: res.error ?? "Gagal terhubung",
+      });
+    }
+  };
+
   return (
     <div className="settings-popover" role="dialog" aria-label="Settings">
       <div className="settings-head">
@@ -68,6 +110,38 @@ export default function Settings({ accent, setAccent, serverConfig, onClose }: P
           );
         })}
       </div>
+
+      <form className="settings-conn" onSubmit={handleTestAndSave}>
+        <div className="settings-subhead">Server Agent (LAN / Tailscale)</div>
+        <input
+          type="url"
+          className="settings-input"
+          value={urlDraft}
+          placeholder="Sama dgn origin (atau http://192.168.x.x:3000)"
+          onChange={(e) => setUrlDraft(e.target.value)}
+        />
+        <input
+          type="password"
+          className="settings-input"
+          value={tokenDraft}
+          placeholder="Access Token opsional (RUNE_AUTH_TOKEN)"
+          onChange={(e) => setTokenDraft(e.target.value)}
+        />
+        <button type="submit" className="settings-save-btn" disabled={testing}>
+          {testing ? "Mengecek..." : "Simpan & Tes Koneksi"}
+        </button>
+        {statusMsg && (
+          <div className={`conn-status ${statusMsg.ok ? "ok" : "err"}`}>
+            {statusMsg.text}
+          </div>
+        )}
+      </form>
+
+      {canInstallPwa && (
+        <button type="button" className="pwa-install-btn" onClick={onInstallPwa}>
+          📲 Install Aplikasi Rune (PWA)
+        </button>
+      )}
 
       {serverConfig && (
         <div className="settings-meta">

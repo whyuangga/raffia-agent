@@ -1,11 +1,60 @@
+import { Capacitor } from "@capacitor/core";
 import type {
   Attachment,
   ChatEvent,
   ChatMessage,
   Conversation,
   Folder,
+  HealthStatus,
   PublicConfig,
 } from "@rune/shared";
+
+const SERVER_URL_KEY = "rune.serverUrl";
+const AUTH_TOKEN_KEY = "rune.authToken";
+
+export function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export function normalizeServerUrl(raw: string): string {
+  let trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed.endsWith("/api")) {
+    trimmed = trimmed.slice(0, -4);
+  }
+  return trimmed;
+}
+
+export function getServerUrl(): string {
+  return normalizeServerUrl(localStorage.getItem(SERVER_URL_KEY) ?? "");
+}
+
+export function getAuthToken(): string {
+  return (localStorage.getItem(AUTH_TOKEN_KEY) ?? "").trim();
+}
+
+export function saveConnectionSettings(serverUrl: string, authToken: string): void {
+  localStorage.setItem(SERVER_URL_KEY, normalizeServerUrl(serverUrl));
+  localStorage.setItem(AUTH_TOKEN_KEY, authToken.trim());
+}
+
+function buildUrl(apiPath: string, overrideBase?: string): string {
+  const base = overrideBase !== undefined ? normalizeServerUrl(overrideBase) : getServerUrl();
+  return base ? `${base}${apiPath}` : apiPath;
+}
+
+function buildHeaders(extra?: Record<string, string>, overrideToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token = overrideToken !== undefined ? overrideToken.trim() : getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function apiFetch(apiPath: string, init: RequestInit = {}): Promise<Response> {
+  const headers = buildHeaders(init.headers as Record<string, string> | undefined);
+  return fetch(buildUrl(apiPath), { ...init, headers });
+}
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -15,24 +64,82 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const getPublicConfig = () => fetch("/api/config").then(json<PublicConfig>);
+export interface ConnectionTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  authRequired?: boolean;
+  config?: PublicConfig;
+  error?: string;
+}
 
-export const listFolders = () => fetch("/api/folders").then(json<Folder[]>);
+export async function testServerConnection(
+  candidateUrl: string,
+  candidateToken: string
+): Promise<ConnectionTestResult> {
+  const norm = normalizeServerUrl(candidateUrl);
+  if (isNativeApp() && !norm) {
+    return {
+      ok: false,
+      error: "Masukkan URL server PC (cth: http://192.168.1.10:3000).",
+    };
+  }
+
+  const start = performance.now();
+  const timeout = AbortSignal.timeout(6000);
+  try {
+    const healthRes = await fetch(buildUrl("/api/health", norm), { signal: timeout });
+    if (!healthRes.ok) {
+      return { ok: false, error: `HTTP ${healthRes.status} dari server` };
+    }
+    const health = (await healthRes.json()) as HealthStatus;
+
+    const cfgRes = await fetch(buildUrl("/api/config", norm), {
+      headers: buildHeaders(undefined, candidateToken),
+      signal: timeout,
+    });
+    if (cfgRes.status === 401) {
+      return {
+        ok: false,
+        authRequired: true,
+        error: "Server membutuhkan Access Token (RUNE_AUTH_TOKEN).",
+      };
+    }
+    if (!cfgRes.ok) {
+      return { ok: false, error: `Gagal memuat config (${cfgRes.status})` };
+    }
+    const cfg = (await cfgRes.json()) as PublicConfig;
+    return {
+      ok: true,
+      latencyMs: Math.round(performance.now() - start),
+      authRequired: health.authRequired,
+      config: cfg,
+    };
+  } catch (e: unknown) {
+    return {
+      ok: false,
+      error: `Tidak terjangkau: ${(e as Error)?.message ?? String(e)}`,
+    };
+  }
+}
+
+export const getPublicConfig = () => apiFetch("/api/config").then(json<PublicConfig>);
+
+export const listFolders = () => apiFetch("/api/folders").then(json<Folder[]>);
 export const createFolder = (name: string) =>
-  fetch("/api/folders", {
+  apiFetch("/api/folders", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   }).then(json<Folder>);
 export const deleteFolder = (id: string) =>
-  fetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+  apiFetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 export const listConversations = (folderId: string | null = null) =>
-  fetch(`/api/conversations${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(
+  apiFetch(`/api/conversations${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(
     json<Conversation[]>
   );
 export const createConversation = (folderId: string | null, title?: string) =>
-  fetch("/api/conversations", {
+  apiFetch("/api/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ folderId, title }),
@@ -41,18 +148,18 @@ export const updateConversation = (
   id: string,
   patch: { title?: string; folderId?: string | null }
 ) =>
-  fetch(`/api/conversations/${id}`, {
+  apiFetch(`/api/conversations/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   }).then(json<Conversation>);
 export const deleteConversation = (id: string) =>
-  fetch(`/api/conversations/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+  apiFetch(`/api/conversations/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 export const getConversationMessages = (id: string) =>
-  fetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
+  apiFetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
 
 export const respondConfirmation = (id: string, approved: boolean) =>
-  fetch(`/api/confirm/${id}`, {
+  apiFetch(`/api/confirm/${id}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ approved }),
@@ -70,7 +177,7 @@ export interface ChatOptions {
 
 export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> {
   const { signal, ...payload } = opts;
-  const res = await fetch("/api/chat", {
+  const res = await apiFetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

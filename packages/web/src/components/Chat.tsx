@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, PublicConfig, ToolActivity } from "@rune/shared";
+import { isNativeApp, testServerConnection } from "../api";
 import type { ConfirmPrompt } from "../App";
 import Message, { ActivityLine } from "./Message";
 
@@ -10,6 +11,10 @@ interface Props {
   model: string;
   onSetModel: (m: string) => void;
   serverConfig: PublicConfig | null;
+  serverUrl: string;
+  authToken: string;
+  serverError: string | null;
+  onSaveConnection: (serverUrl: string, authToken: string) => void;
   confirmPrompt: ConfirmPrompt | null;
   onConfirm: (id: string, approved: boolean) => void;
 }
@@ -21,18 +26,48 @@ export default function Chat({
   model,
   onSetModel,
   serverConfig,
+  serverUrl,
+  authToken,
+  serverError,
+  onSaveConnection,
   confirmPrompt,
   onConfirm,
 }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   const [draftModel, setDraftModel] = useState("");
+  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [tokenInput, setTokenInput] = useState(authToken);
+  const [connStatus, setConnStatus] = useState<string | null>(null);
+  const [checkingConn, setCheckingConn] = useState(false);
+
+  useEffect(() => {
+    setUrlInput(serverUrl);
+    setTokenInput(authToken);
+  }, [serverUrl, authToken]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, liveActivities, streaming, confirmPrompt]);
 
-  const needsModel = !model.trim();
-  const missingApiKey = serverConfig !== null && !serverConfig.hasApiKey;
+  const needsServerOnApk = (isNativeApp() && !serverUrl) || Boolean(serverError);
+  const needsModel = !needsServerOnApk && !model.trim();
+  const missingApiKey = !needsServerOnApk && serverConfig !== null && !serverConfig.hasApiKey;
+
+  const submitServerSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCheckingConn(true);
+    setConnStatus(null);
+    const res = await testServerConnection(urlInput, tokenInput);
+    setCheckingConn(false);
+    if (res.ok) {
+      onSaveConnection(urlInput, tokenInput);
+      if (res.config?.model && !model) {
+        onSetModel(res.config.model);
+      }
+    } else {
+      setConnStatus(res.error ?? "Server tidak dapat dijangkau");
+    }
+  };
 
   return (
     <div className="chat-scroll">
@@ -44,6 +79,38 @@ export default function Chat({
             <p className="hero-sub">
               Code is modern magic — personal AI agent dengan akses shell, file, web, &amp; browser.
             </p>
+
+            {needsServerOnApk && (
+              <div className="config-prompt-card">
+                <div className="config-prompt-title">Hubungkan ke Server Rune (PC)</div>
+                <p className="config-prompt-desc">
+                  Pastikan <code>npm start</code> atau <code>npm run dev</code> berjalan di PC kamu
+                  dalam jaringan Wi-Fi / Tailscale yang sama, lalu masukkan alamatnya:
+                </p>
+                {(connStatus || serverError) && (
+                  <div className="config-env-hint">{connStatus ?? serverError}</div>
+                )}
+                <form className="mobile-conn-form" onSubmit={submitServerSetup}>
+                  <input
+                    type="url"
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    placeholder="http://192.168.1.10:3000"
+                    className="config-model-input"
+                  />
+                  <input
+                    type="password"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    placeholder="Access Token opsional (RUNE_AUTH_TOKEN)"
+                    className="config-model-input"
+                  />
+                  <button type="submit" className="config-model-btn full" disabled={checkingConn}>
+                    {checkingConn ? "Menghubungkan..." : "Hubungkan"}
+                  </button>
+                </form>
+              </div>
+            )}
 
             {(needsModel || missingApiKey) && (
               <div className="config-prompt-card">
