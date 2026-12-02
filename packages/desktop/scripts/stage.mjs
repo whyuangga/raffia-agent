@@ -27,6 +27,14 @@ const vendor = path.join(out, "vendor");
 // better-sqlite3 version used inside the desktop app (must support the bundled Electron).
 const BETTER_SQLITE3 = "^13.2.0";
 
+// RUNE_APP_VERSION (set by CI: <major>.<minor>.<run number>) overrides the repo version.
+const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const appVersion = (process.env.RUNE_APP_VERSION || rootPkg.version).trim().replace(/^v/, "");
+if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(appVersion)) {
+  console.error(`✗ versi aplikasi tidak valid: "${appVersion}" (contoh: 0.1.7)`);
+  process.exit(1);
+}
+
 const need = [
   ["packages/shared/dist/index.js", "@rune/shared"],
   ["packages/plugin-browser/lib/index.js", "@rune/dsh-browser"],
@@ -55,11 +63,10 @@ for (const dir of ["packages/shared", "packages/plugin-browser", "packages/agent
 }
 
 // 2) App manifest.
-const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const appPkg = {
   name: "rune-desktop",
   productName: "Rune",
-  version: rootPkg.version,
+  version: appVersion,
   description: "Rune — personal AI agent",
   author: { name: "whyuangga" },
   homepage: "https://github.com/whyuangga/rune-agent",
@@ -92,4 +99,4 @@ for (const f of [agent, builtin]) {
     process.exit(1);
   }
 }
-console.log(`✓ staged → ${path.relative(root, out)}`);
+console.log(`✓ staged Rune ${appVersion} → ${path.relative(root, out)}`);

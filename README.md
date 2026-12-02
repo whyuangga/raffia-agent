@@ -55,7 +55,9 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Update | belum otomatis: download installer versi baru lalu pasang di atasnya — data tetap aman |
 
 **Membuat installer sendiri**
-- Lewat GitHub: tab **Actions → Desktop (Windows) → Run workflow** → installer terbit di Releases sebagai `v<versi package.json>`. PR yang menyentuh `packages/**` juga membangun installer sebagai artifact (untuk dicek, tanpa rilis).
+- **Otomatis:** setiap merge/push ke `main` yang mengubah `packages/**`, `package.json`, atau `package-lock.json` membangun installer dan menerbitkan **Release baru** (ditandai *Latest*). Versinya `<major>.<minor>` dari `package.json` + nomor run workflow, mis. `0.1.12` → `Rune-Setup-0.1.12.exe`. Naikkan `version` di `package.json` (mis. `0.2.0`) untuk lompat ke seri berikutnya.
+- PR yang menyentuh file tersebut membangun installer sebagai **artifact** saja (untuk dicek, tanpa rilis).
+- Manual: tab **Actions → Desktop (Windows) → Run workflow**. Atau push tag `v1.2.3` untuk versi persis.
 - Di PC Windows: `npm install` lalu `npm run desktop:dist` → `packages/desktop/release/Rune-Setup-<versi>.exe`.
 - Coba versi dev tanpa installer: `npm run desktop` (server dijalankan dengan Node sistem; data di `%APPDATA%\Rune-dev`).
 
