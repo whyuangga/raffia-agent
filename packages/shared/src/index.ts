@@ -65,6 +65,8 @@ export type ChatEvent =
       tool: string;
       action: string;
       args: Record<string, unknown>;
+      /** Human-readable approval prompt (e.g. from a DSH plugin's `ask` decision) */
+      reason?: string;
     }
   | { type: "message_end" }
   | { type: "error"; message: string };
@@ -194,7 +196,8 @@ export interface PluginToolInfo {
 }
 
 /** Where a plugin was installed from. */
-export type PluginSource = "npm" | "github" | "local";
+/** "builtin" = pre-built plugin shipped with Rune (cannot be uninstalled). */
+export type PluginSource = "npm" | "github" | "local" | "builtin";
 
 export interface InstalledPlugin {
   name: string;
@@ -217,7 +220,7 @@ export interface InstalledPlugin {
 }
 
 export interface PluginSearchItem {
-  source: Exclude<PluginSource, "local">;
+  source: Exclude<PluginSource, "local" | "builtin">;
   /** What to POST to /api/plugins to install this item */
   installSpec: string;
   name: string;

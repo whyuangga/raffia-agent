@@ -1,0 +1,113 @@
+/**
+ * @rune/dsh-browser — Rune's browser tool as a DeepSeek Harness (Cordis) plugin.
+ *
+ * Lets the agent drive *your* desktop Chrome / Edge / Brave over CDP. Because that
+ * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
+ * click, type, press, close_tab) are gated through the standard DSH
+ * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Rune
+ * shows its "Butuh izin" card. Read-only actions (status, list_tabs, get_text,
+ * screenshot) run without asking.
+ *
+ * The tool definition is the plain object `defineTool()` produces (JSON Schema
+ * parameters + output.render + execute), so no dsh-tools runtime import is needed.
+ */
+import { ACTIONS, BrowserController, isRiskyAction, normalizeConfig, } from "./controller.js";
+export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
+export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
+export const name = "rune-browser";
+export const inject = ["tools"];
+/** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */
+export const Config = {
+    "~standard": {
+        version: 1,
+        vendor: "rune",
+        validate: (input) => ({ value: normalizeConfig(input) }),
+    },
+};
+export const TOOL_NAME = "browser";
+export const DESCRIPTION = "Kendalikan browser desktop milik pengguna (Chrome/Edge/Brave) via CDP — sesi login pengguna ikut terpakai. " +
+    "Read-only tanpa izin: status, list_tabs, get_text (opsi selector, include_links), screenshot (opsi full_page). " +
+    "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (tab baru), navigate, click, type (opsi submit=Enter), press (tombol keyboard), close_tab. " +
+    "Parameter tab = indeks dari list_tabs; tanpa tab dipakai tab terakhir yang kamu pakai/yang sedang tampil. " +
+    'Selector boleh CSS, text=Masuk, atau role=button[name="Kirim"]. Mulai dengan list_tabs atau get_text sebelum klik.';
+export const PARAMETERS = {
+    type: "object",
+    properties: {
+        action: { type: "string", enum: [...ACTIONS], description: "Aksi browser" },
+        url: { type: "string", description: "URL untuk open_url / navigate / launch (domain saja boleh)" },
+        tab: { type: "integer", minimum: 0, description: "Indeks tab dari list_tabs" },
+        selector: {
+            type: "string",
+            description: 'Elemen untuk click / type / press / get_text: CSS, text=…, atau role=button[name="…"]',
+        },
+        text: { type: "string", description: "Teks untuk aksi type" },
+        submit: { type: "boolean", description: "type: tekan Enter setelah mengetik" },
+        key: { type: "string", description: 'press: mis. "Enter", "Escape", "PageDown", "Control+L"' },
+        full_page: { type: "boolean", description: "screenshot: seluruh halaman, bukan hanya layar" },
+        include_links: { type: "boolean", description: "get_text: sertakan daftar link (teks → URL)" },
+    },
+    required: ["action"],
+};
+const RISK_TEXT = {
+    launch: { id: "membuka browser di komputer kamu", en: "open a browser window on your computer" },
+    open_url: { id: "membuka tab baru", en: "open a new tab" },
+    navigate: { id: "berpindah halaman", en: "navigate the tab" },
+    click: { id: "mengklik elemen", en: "click an element" },
+    type: { id: "mengetik ke halaman", en: "type into the page" },
+    press: { id: "menekan tombol keyboard", en: "press a key" },
+    close_tab: { id: "menutup tab", en: "close a tab" },
+};
+function summarize(args) {
+    const bits = [args.url, args.selector && `"${args.selector}"`, args.key, args.tab !== undefined && `tab ${args.tab}`];
+    return bits.filter(Boolean).join(" · ");
+}
+/** The ToolDefinition object, as `defineTool()` would build it. */
+export function createBrowserTool(controller) {
+    return {
+        name: TOOL_NAME,
+        description: DESCRIPTION,
+        parameters: PARAMETERS,
+        timeoutMs: 120_000,
+        output: {
+            schema: { type: "object" },
+            render(_args, value) {
+                const v = value;
+                return [{ type: "text", text: v?.text ?? JSON.stringify(value) }];
+            },
+        },
+        async execute(args, exec) {
+            return controller.run((args ?? {}), exec?.signal);
+        },
+        isConcurrencySafe: () => false,
+    };
+}
+/** Approval gate: ask for risky actions, deny them in read-only mode, allow the rest. */
+export function preExecuteGate(config) {
+    return async (exec, next) => {
+        if (exec?.name !== TOOL_NAME)
+            return next();
+        const args = (exec.arguments ?? {});
+        const action = String(args.action ?? "");
+        if (!isRiskyAction(action))
+            return next();
+        if (config.readOnly)
+            return { kind: "deny", reason: `Plugin browser dalam mode read-only; aksi "${action}" dimatikan.` };
+        const t = RISK_TEXT[action] ?? { id: action, en: action };
+        const detail = summarize(args);
+        return {
+            kind: "ask",
+            reason: `browser ${action}${detail ? `: ${detail}` : ""}`,
+            displayReason: {
+                en: `Allow the agent to ${t.en} in your browser${detail ? ` (${detail})` : ""}?`,
+                id: `Izinkan agent ${t.id} di browser kamu${detail ? ` (${detail})` : ""}?`,
+            },
+        };
+    };
+}
+export function apply(ctx, rawConfig, connectFn) {
+    const config = normalizeConfig(rawConfig);
+    const controller = new BrowserController(config, connectFn);
+    ctx.effect?.(() => () => controller.dispose());
+    ctx.on?.("tools/pre-execute", preExecuteGate(config));
+    ctx.tools.register(createBrowserTool(controller));
+}

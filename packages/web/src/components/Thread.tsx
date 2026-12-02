@@ -102,10 +102,14 @@ export default function Thread({
             <div className="confirm-card">
               <div className="confirm-text">
                 <span className="confirm-badge">Butuh izin</span>
-                <span>
-                  Izinkan <strong>{confirmPrompt.tool}</strong> menjalankan{" "}
-                  <strong>{confirmPrompt.action}</strong>?
-                </span>
+                {confirmPrompt.reason ? (
+                  <span>{confirmPrompt.reason}</span>
+                ) : (
+                  <span>
+                    Izinkan <strong>{confirmPrompt.tool}</strong> menjalankan{" "}
+                    <strong>{confirmPrompt.action}</strong>?
+                  </span>
+                )}
                 <code>{JSON.stringify(confirmPrompt.args)}</code>
               </div>
               <div className="confirm-actions">

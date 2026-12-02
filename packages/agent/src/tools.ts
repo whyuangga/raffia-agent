@@ -3,14 +3,14 @@ import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
-import { browserTool } from "./browser.js";
 import { externalTools } from "./external_tools.js";
 
 export interface ToolContext {
   trusted: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
-  confirm?: (tool: string, action: string, args: Record<string, unknown>) => Promise<boolean>;
+  /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt. */
+  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -74,35 +74,6 @@ export const toolSchemas: ToolSchema[] = [
       },
     },
   },
-  {
-    type: "function",
-    function: {
-      name: "browser",
-      description:
-        "Kendalikan browser desktop berbasis Chromium (Chrome/Edge/Brave) via CDP. Aksi read-only (list_tabs, get_text, screenshot) langsung jalan; aksi berisiko (open_url, navigate, click, type) meminta konfirmasi pengguna.",
-      parameters: {
-        type: "object",
-        properties: {
-          action: {
-            type: "string",
-            enum: [
-              "list_tabs",
-              "open_url",
-              "navigate",
-              "click",
-              "type",
-              "get_text",
-              "screenshot",
-            ],
-          },
-          url: { type: "string", description: "URL tujuan untuk open_url / navigate" },
-          selector: { type: "string", description: "CSS selector elemen untuk click / type" },
-          text: { type: "string", description: "Teks yang diketik untuk aksi type" },
-        },
-        required: ["action"],
-      },
-    },
-  },
 ];
 
 export const BUILTIN_TOOL_NAMES = toolSchemas.map((t) => t.function.name);
@@ -126,13 +97,11 @@ export async function runTool(
       return searchFilesTool(String(args.pattern ?? ""), String(args.path ?? ""), ctx);
     case "web_fetch":
       return webFetchTool(String(args.url ?? ""), ctx);
-    case "browser":
-      return browserTool(args, ctx);
     default: {
       const ext = externalTools.get(name);
       if (ext) {
         try {
-          return await ext.run(args, ctx.signal);
+          return await ext.run(args, { signal: ctx.signal, trusted: ctx.trusted, confirm: ctx.confirm });
         } catch (e) {
           return { output: `Plugin tool "${name}" (${ext.owner}) gagal: ${(e as Error)?.message ?? String(e)}` };
         }

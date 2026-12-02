@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { Context, Service } from "@deepseek-ai/cordis";
 import YAML from "yaml";
@@ -27,7 +28,7 @@ import type {
 } from "@rune/shared";
 import type { PluginRow, RuneStore } from "./db.js";
 import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
-import { externalTools } from "./external_tools.js";
+import { externalTools, type ExternalToolContext } from "./external_tools.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
 
 /** Services Rune offers to DSH plugins (Cordis itself provides the rest of this list). */
@@ -222,11 +223,34 @@ function sanitizeConfig(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 }
 
+/** A plugin that ships with Rune (pre-built, cannot be uninstalled, enabled by default). */
+export interface BuiltinPlugin {
+  name: string;
+  /** Package directory containing package.json + cordis.patch.yml + lib/ */
+  dir: string;
+}
+
+/** Plugins bundled in this repo as workspace packages. */
+export function defaultBuiltins(): BuiltinPlugin[] {
+  const req = createRequire(import.meta.url);
+  const out: BuiltinPlugin[] = [];
+  for (const name of ["@rune/dsh-browser"]) {
+    try {
+      out.push({ name, dir: path.dirname(req.resolve(`${name}/package.json`)) });
+    } catch {
+      /* not installed (e.g. stripped deployment) */
+    }
+  }
+  return out;
+}
+
 export interface PluginManagerOptions {
   store: RuneStore;
   dir: string;
   npmCommand?: string;
   gitCommand?: string;
+  /** Pre-built plugins shipped with Rune (defaults to defaultBuiltins()) */
+  builtins?: BuiltinPlugin[];
   /** Override for tests (defaults to global fetch) */
   fetchImpl?: typeof fetch;
 }
@@ -239,6 +263,7 @@ export class PluginManager {
   private readonly npm: string;
   private readonly git: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly builtins: BuiltinPlugin[];
 
   constructor(opts: PluginManagerOptions) {
     this.store = opts.store;
@@ -246,6 +271,7 @@ export class PluginManager {
     this.npm = opts.npmCommand || (process.platform === "win32" ? "npm.cmd" : "npm");
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.git = opts.gitCommand || "git";
+    this.builtins = opts.builtins ?? defaultBuiltins();
     // GitHub checkouts and local folders resolve missing peers from the plugin runtime here.
     addModuleFallback(this.dir);
   }
@@ -314,8 +340,17 @@ export class PluginManager {
     await this.npmInstall(RUNTIME_PACKAGES);
   }
 
+  /** Where a package lives: the bundled directory for built-ins, else <dir>/node_modules/<name>. */
+  private pkgDir(name: string): string {
+    return this.builtins.find((b) => b.name === name)?.dir ?? path.join(this.dir, "node_modules", ...name.split("/"));
+  }
+
+  isBuiltin(name: string): boolean {
+    return this.builtins.some((b) => b.name === name);
+  }
+
   private async readMeta(name: string): Promise<PackageMeta> {
-    const pkgDir = path.join(this.dir, "node_modules", ...name.split("/"));
+    const pkgDir = this.pkgDir(name);
     const raw = JSON.parse(await readFile(path.join(pkgDir, "package.json"), "utf8"));
     const patch = raw?.dsh?.bundle?.patch;
     const patchFile = Array.isArray(patch) ? patch.find((p: unknown) => typeof p === "string") : patch;
@@ -351,7 +386,7 @@ export class PluginManager {
     const parts = spec.startsWith("@") ? spec.split("/") : [spec.split("/")[0]];
     const pkgName = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
     const subpath = spec.slice(pkgName.length); // "" or "/x"
-    return resolvePackageEntry(path.join(this.dir, "node_modules", ...pkgName.split("/")), subpath);
+    return resolvePackageEntry(this.pkgDir(pkgName), subpath);
   }
 
   // ---------- loading ----------
@@ -379,7 +414,8 @@ export class PluginManager {
               ? def.parameters
               : { type: "object", properties: {} },
           owner,
-          run: async (args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> => {
+          run: async (args: Record<string, unknown>, rctx: ExternalToolContext): Promise<ToolResult> => {
+            const signal = rctx.signal;
             const ac = new AbortController();
             signal?.addEventListener("abort", () => ac.abort(signal.reason), { once: true });
             const exec = {
@@ -393,6 +429,8 @@ export class PluginManager {
                 inject: () => undefined,
               },
             };
+            const gate = await this.preExecute(exec, name, args, rctx);
+            if (gate) return { output: gate };
             const value = await def.execute(args, exec);
             return { output: renderToolContent(def, args, value) };
           },
@@ -413,6 +451,43 @@ export class PluginManager {
       }
       list(): string[] {
         return externalTools.list().map((t) => t.name);
+      }
+
+      /**
+       * DSH approval contract: run the `tools/pre-execute` waterfall (plugins return allow, deny,
+       * cancel or ask). `ask` becomes Rune's "Butuh izin" card. Returns a refusal text, or null to run.
+       */
+      async preExecute(
+        exec: Record<string, unknown>,
+        toolName: string,
+        args: Record<string, unknown>,
+        rctx: ExternalToolContext
+      ): Promise<string | null> {
+        type Decision = { kind?: string; reason?: string; displayReason?: Record<string, string> };
+        let gate: Decision = { kind: "allow" };
+        try {
+          const waterfall = (this.ctx as unknown as { waterfall?: (...a: unknown[]) => Promise<Decision> }).waterfall;
+          if (typeof waterfall === "function") {
+            gate =
+              (await waterfall.call(this.ctx, "tools/pre-execute", exec, () => Promise.resolve({ kind: "allow" }))) ??
+              { kind: "allow" };
+          }
+        } catch (e) {
+          return `Error: pemeriksaan izin tool gagal: ${(e as Error)?.message ?? String(e)}`;
+        }
+        if (gate.kind === "deny") return `Error: ${gate.reason ?? "ditolak oleh kebijakan plugin"}`;
+        if (gate.kind === "cancel") return "Dibatalkan.";
+        if (gate.kind === "ask") {
+          const action = typeof args.action === "string" ? args.action : toolName;
+          const prompt = gate.displayReason?.id ?? gate.displayReason?.en ?? gate.reason;
+          if (rctx.confirm) {
+            const ok = await rctx.confirm(toolName, action, args, prompt);
+            if (!ok) return `Aksi ${toolName} "${action}" ditolak oleh pengguna.`;
+          } else if (!rctx.trusted) {
+            return `Aksi ${toolName} "${action}" butuh persetujuan pengguna (atau Workspace terpercaya).`;
+          }
+        }
+        return null;
       }
     };
   }
@@ -532,7 +607,37 @@ export class PluginManager {
     }
   }
 
+  /** Make sure every bundled plugin has a row (enabled by default, config seeded from its patch). */
+  private async ensureBuiltinRows(): Promise<void> {
+    for (const b of this.builtins) {
+      const existing = this.store.getPluginRow(b.name);
+      if (existing && existing.source === "builtin") continue;
+      if (existing) continue; // the user installed a package with the same name from elsewhere
+      let version = "0.0.0";
+      let config = "{}";
+      try {
+        const meta = await this.readMeta(b.name);
+        version = meta.version;
+        const row = (await this.readPatchRows(meta)).find((r) => r.name === b.name);
+        if (row?.config) config = JSON.stringify(stripExprs(row.config));
+      } catch {
+        /* keep defaults */
+      }
+      this.store.upsertPluginRow({
+        name: b.name,
+        version,
+        enabled: 1,
+        config,
+        installed_at: Date.now(),
+        source: "builtin",
+        spec: b.name,
+        ref: null,
+      });
+    }
+  }
+
   async loadAll(): Promise<void> {
+    await this.ensureBuiltinRows();
     for (const row of this.store.listPluginRows()) {
       try {
         await this.load(row.name);
@@ -546,7 +651,10 @@ export class PluginManager {
 
   async list(): Promise<InstalledPlugin[]> {
     const out: InstalledPlugin[] = [];
-    for (const row of this.store.listPluginRows()) {
+    const rows = this.store.listPluginRows();
+    // Bundled plugins first, then in install order.
+    rows.sort((a, b) => Number(b.source === "builtin") - Number(a.source === "builtin"));
+    for (const row of rows) {
       let meta: Partial<PackageMeta> = {};
       try {
         meta = await this.readMeta(row.name);
@@ -556,7 +664,7 @@ export class PluginManager {
       const rec = this.loaded.get(row.name);
       out.push({
         name: row.name,
-        source: (["npm", "github", "local"].includes(row.source) ? row.source : "npm") as PluginSource,
+        source: (["npm", "github", "local", "builtin"].includes(row.source) ? row.source : "npm") as PluginSource,
         sourceSpec: row.spec || row.name,
         sourceRef: row.ref ?? undefined,
         version: meta.version ?? row.version,
@@ -798,6 +906,10 @@ export class PluginManager {
     const row = this.store.getPluginRow(name);
     if (!row) return undefined;
     return this.withLock(name, async () => {
+      if (row.source === "builtin") {
+        await this.load(name);
+        return this.get(name);
+      }
       if (row.source === "local") {
         const raw = readPackageJson(row.spec ?? "");
         if (raw?.version && raw.version !== row.version) this.store.upsertPluginRow({ ...row, version: raw.version });
@@ -847,6 +959,9 @@ export class PluginManager {
   async uninstall(name: string): Promise<boolean> {
     const row = this.store.getPluginRow(name);
     if (!row) return false;
+    if (row.source === "builtin") {
+      throw new PluginError("Plugin bawaan Rune tidak bisa dicopot. Matikan saja lewat toggle.", 400);
+    }
     return this.withLock(name, async () => {
       await this.unload(name);
       this.store.deletePluginRow(name);

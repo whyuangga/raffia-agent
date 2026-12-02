@@ -9,6 +9,7 @@ import {
   IconPackage,
   IconRefresh,
   IconSearch,
+  IconShieldCheck,
   IconStar,
   IconWrench,
 } from "../icons";
@@ -26,7 +27,7 @@ const STATE_LABEL: Record<PluginState, string> = {
   invalid: "Bukan plugin DSH",
 };
 
-const SOURCE_LABEL: Record<PluginSource, string> = { npm: "npm", github: "GitHub", local: "Lokal" };
+const SOURCE_LABEL: Record<PluginSource, string> = { npm: "npm", github: "GitHub", local: "Lokal", builtin: "Bawaan Rune" };
 
 type Tab = "installed" | "browse" | "custom";
 type BrowseSource = "npm" | "github";
@@ -148,13 +149,16 @@ export default function PluginsPane({ enabled }: Props) {
             await reload();
           }}
           onRefresh={async (p) => {
-            setBusyFor(p.name, p.source === "local" ? "Memuat ulang…" : "Memperbarui…");
+            const reloadOnly = p.source === "local" || p.source === "builtin";
+            setBusyFor(p.name, reloadOnly ? "Memuat ulang…" : "Memperbarui…");
             try {
               const r = await refreshPlugin(p.name);
               setNotice({
                 ok: r.state !== "failed",
                 text:
-                  p.source === "local"
+                  p.source === "builtin"
+                    ? `${p.name} dimuat ulang.`
+                    : p.source === "local"
                     ? `${p.name} dimuat ulang dari ${p.sourceSpec}.`
                     : `${p.name} diperbarui ke v${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}.`,
               });
@@ -233,7 +237,8 @@ interface InstalledProps {
 }
 
 function SourceLine({ p }: { p: InstalledPlugin }) {
-  const Icon = p.source === "github" ? IconGithub : p.source === "local" ? IconFolder : IconPackage;
+  const Icon =
+    p.source === "github" ? IconGithub : p.source === "local" ? IconFolder : p.source === "builtin" ? IconShieldCheck : IconPackage;
   const repoPath = p.sourceSpec.split("#")[0].split("/");
   const ghUrl =
     p.source === "github"
@@ -416,6 +421,9 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                     className="pill-btn"
                     onClick={() => onRefresh(p)}
                     title={
+                      p.source === "builtin"
+                        ? "Muat ulang plugin (terapkan konfigurasi / sambung ulang)"
+                        : 
                       p.source === "local"
                         ? "Impor ulang kode dari folder (setelah kamu edit/build)"
                         : p.source === "github"
@@ -423,16 +431,18 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                           : "Pasang versi terbaru dari npm"
                     }
                   >
-                    <IconRefresh size={12} /> {p.source === "local" ? "Muat ulang" : "Perbarui"}
+                    <IconRefresh size={12} /> {p.source === "local" || p.source === "builtin" ? "Muat ulang" : "Perbarui"}
                   </button>
                   {p.homepage && p.source !== "github" && (
                     <a className="pill-btn" href={p.homepage} target="_blank" rel="noreferrer">
                       Repo <IconExternal size={11} />
                     </a>
                   )}
-                  <button type="button" className="text-btn danger" onClick={() => setConfirmRemove(p.name)}>
-                    Copot
-                  </button>
+                  {p.source !== "builtin" && (
+                    <button type="button" className="text-btn danger" onClick={() => setConfirmRemove(p.name)}>
+                      Copot
+                    </button>
+                  )}
                 </>
               )}
             </div>

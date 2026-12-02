@@ -1,6 +1,14 @@
 import type { ToolResult } from "@rune/shared";
 import type { ToolSchema } from "./llm.js";
 
+export interface ExternalToolContext {
+  signal?: AbortSignal;
+  /** Workspace trust toggle of the current chat */
+  trusted: boolean;
+  /** Ask the user to approve a step (Rune's "Butuh izin" card) */
+  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
+}
+
 /** A model-facing tool contributed at runtime (e.g. by a DSH plugin). */
 export interface ExternalTool {
   name: string;
@@ -8,7 +16,7 @@ export interface ExternalTool {
   parameters: Record<string, unknown>;
   /** Owner label, e.g. the plugin package name */
   owner: string;
-  run(args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult>;
+  run(args: Record<string, unknown>, ctx: ExternalToolContext): Promise<ToolResult>;
 }
 
 const tools = new Map<string, ExternalTool>();

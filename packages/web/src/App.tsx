@@ -52,6 +52,7 @@ export interface ConfirmPrompt {
   tool: string;
   action: string;
   args: Record<string, unknown>;
+  reason?: string;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -436,7 +437,7 @@ export default function App() {
           }
           setLiveActivities([...turnActivities]);
         } else if (ev.type === "confirm_request") {
-          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args });
+          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason });
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }

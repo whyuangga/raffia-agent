@@ -144,6 +144,10 @@ event: error          data: {"message": "..."}
   - Aksi berisiko (`open_url` ke URL baru, `click`, `type`/`submit`) **wajib konfirmasi** dulu.
   - Mode **read-only** (`list_tabs`, `get_text`, `screenshot`) diizinkan tanpa konfirmasi.
   - Bila browser tidak terhubung → tool mengembalikan pesan bantuan (bukan crash).
+- **Implementasi:** plugin DSH bawaan `packages/plugin-browser` (`@rune/dsh-browser`), sudah di-build dan
+  dimuat otomatis oleh host plugin Rune. Tambahan aksi: `status`, `launch` (buka browser dengan profil
+  `~/.rune-chrome-profile`), `press`, `close_tab`. Konfirmasi lewat hook DSH `tools/pre-execute` → `{ kind: 'ask' }`
+  yang dipetakan Rune ke kartu **Butuh izin**.
 
 ## 7. Shared Types — `packages/shared/src`
 

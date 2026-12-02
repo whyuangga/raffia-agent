@@ -1,0 +1,15 @@
+# Bundle patch layer (DeepSeek Harness). Rune ships this plugin pre-built and
+# mounts the same row; in DSH: `dsh plugin --profile web add @rune/dsh-browser`.
+#
+# The row `name` MUST equal package.json "name" so Node can resolve it.
+- insert:
+    - id: rune-browser
+      name: '@rune/dsh-browser'
+      config:
+        # CDP endpoint of a Chromium browser started with --remote-debugging-port.
+        # Empty = CDP_TARGET env or http://127.0.0.1:9222
+        cdpUrl: ''
+        # Start the browser (dedicated profile) when nothing listens on cdpUrl.
+        autoLaunch: false
+        # Only list_tabs / get_text / screenshot / status.
+        readOnly: false

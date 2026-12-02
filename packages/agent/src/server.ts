@@ -458,10 +458,11 @@ export function createServer(deps: ServerDeps = {}) {
       const confirm = (
         tool: string,
         action: string,
-        args: Record<string, unknown>
+        args: Record<string, unknown>,
+        reason?: string
       ): Promise<boolean> => {
         const id = randomUUID();
-        send({ type: "confirm_request", id, tool, action, args });
+        send({ type: "confirm_request", id, tool, action, args, ...(reason ? { reason } : {}) });
         return new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => {
             pendingConfirms.delete(id);
