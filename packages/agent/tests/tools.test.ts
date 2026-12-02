@@ -95,7 +95,7 @@ describe("web_fetch tool", () => {
       );
     const r = await webFetchTool("https://example.com", { trusted: false }, fakeFetch);
     expect(r.output).toContain("Status 200");
-    expect(r.output).toContain("Rune Modern magic");
+    expect(r.output).toContain("Rune\nModern magic");
     expect(r.output).not.toContain("alert(1)");
   });
 });

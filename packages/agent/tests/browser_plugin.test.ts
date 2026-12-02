@@ -238,3 +238,69 @@ describe("@rune/dsh-browser as a pre-built Rune plugin", () => {
     expect((await pm.get("@rune/dsh-browser"))?.enabled).toBe(false);
   });
 });
+
+describe("@rune/dsh-browser render + concurrency", () => {
+  it("returns an image block for screenshots and marks only pure reads as concurrency-safe", () => {
+    const c = new BrowserController(normalizeConfig({}), async () => {
+      throw new Error("not used");
+    });
+    const tool = createBrowserTool(c) as unknown as {
+      output: { render: (a: unknown, v: unknown) => { type: string; data?: string; mimeType?: string }[] };
+      isConcurrencySafe: (a: unknown) => boolean;
+    };
+    const blocks = tool.output.render({}, { action: "screenshot", ok: true, text: "saved", image: "AAAA", imageMime: "image/jpeg" });
+    expect(blocks).toEqual([
+      { type: "text", text: "saved" },
+      { type: "image", data: "AAAA", mimeType: "image/jpeg" },
+    ]);
+    expect(tool.isConcurrencySafe({ action: "get_text" })).toBe(true);
+    expect(tool.isConcurrencySafe({ action: "list_tabs" })).toBe(true);
+    for (const a of ["snapshot", "scroll", "screenshot", "click", "type"]) expect(tool.isConcurrencySafe({ action: a })).toBe(false);
+  });
+});
+
+// Real-browser check of snapshot refs. Needs a Chromium with --remote-debugging-port, e.g.
+//   RUNE_TEST_CDP=http://127.0.0.1:9222 npx vitest run tests/browser_plugin.test.ts
+describe.skipIf(!process.env.RUNE_TEST_CDP)("@rune/dsh-browser snapshot refs (real Chromium)", () => {
+  it("numbers interactive elements and acts on them by ref", async () => {
+    const { createServer } = await import("node:http");
+    const html = `<!doctype html><title>Form</title><h1>Daftar</h1>
+      <form onsubmit="event.preventDefault();out.textContent=nama.value+'/'+kota.value+'/'+setuju.checked">
+      <label for="nama">Nama</label><input id="nama">
+      <select id="kota"><option>Jakarta</option><option>Bandung</option></select>
+      <label><input type="checkbox" id="setuju"> Setuju</label>
+      <button aria-label="Kirim">➤</button></form><div id="out"></div>
+      <a href="#" style="display:none">tersembunyi</a>`;
+    const srv = createServer((_q, r) => r.end(html));
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const port = (srv.address() as { port: number }).port;
+    const c = new BrowserController(normalizeConfig({ cdpUrl: process.env.RUNE_TEST_CDP, screenshotDir: os.tmpdir() }));
+    try {
+      await c.run({ action: "open_url", url: `http://127.0.0.1:${port}/` });
+      const snap = await c.run({ action: "snapshot" });
+      expect(snap.ok).toBe(true);
+      expect(snap.text).toContain('[1] textbox "Nama"');
+      expect(snap.text).toMatch(/\[2\] combobox dipilih="Jakarta"/);
+      expect(snap.text).toContain('[3] checkbox "Setuju"');
+      expect(snap.text).toContain('[4] button "Kirim"');
+      expect(snap.text).not.toContain("tersembunyi");
+      expect(c.describeRef(4)).toBe('button "Kirim"');
+
+      await c.run({ action: "type", ref: 1, text: "Wahyu" });
+      await c.run({ action: "type", ref: 2, text: "Bandung" });
+      await c.run({ action: "click", ref: 3 });
+      await c.run({ action: "click", ref: 4 });
+      expect((await c.run({ action: "get_text", selector: "#out" })).text).toContain("Wahyu/Bandung/true");
+      expect((await c.run({ action: "click", ref: 99 })).ok).toBe(false);
+
+      const shot = await c.run({ action: "screenshot" }, { withImage: true });
+      expect(shot.imageMime).toBe("image/jpeg");
+      expect(shot.image!.length).toBeGreaterThan(100);
+      expect((await c.run({ action: "screenshot" })).image).toBeUndefined();
+      await c.run({ action: "close_tab" });
+    } finally {
+      await c.dispose();
+      srv.close();
+    }
+  }, 30_000);
+});

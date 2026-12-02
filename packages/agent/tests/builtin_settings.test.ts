@@ -1,0 +1,432 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AgentLoopSettings, ChatEvent, ChatMessage, WebSettings } from "@rune/shared";
+import { LIMIT_PROMPT, runAgent } from "../src/agent.js";
+import { createRuneDb, type RuneStore } from "../src/db.js";
+import { externalTools } from "../src/external_tools.js";
+import { toOpenAIMessages, type StreamChatFn } from "../src/llm.js";
+import { renderToolResult } from "../src/plugins.js";
+import {
+  DEFAULT_SETTINGS,
+  getSettings,
+  loadSettings,
+  modelSupportsVision,
+  normalizeAgent,
+  normalizeWeb,
+  publicSettings,
+  resetSettings,
+  updateSettings,
+} from "../src/settings.js";
+import { headTail, matchesExtraBlock } from "../src/shell.js";
+import { runTool } from "../src/tools.js";
+import {
+  clearSearchCache,
+  formatSearch,
+  hostBlocked,
+  parseDdgHtml,
+  parseDdgLite,
+  providerOrder,
+  unwrapDdgHref,
+  webSearch,
+} from "../src/web_search.js";
+
+const agentSettings = (p: Partial<AgentLoopSettings> = {}): AgentLoopSettings => ({ ...DEFAULT_SETTINGS.agent, ...p });
+const web = (p: Partial<WebSettings> = {}): WebSettings => ({ ...DEFAULT_SETTINGS.web, ...p });
+
+afterEach(() => {
+  resetSettings();
+  clearSearchCache();
+});
+
+describe("settings", () => {
+  it("normalizes and clamps untrusted input", () => {
+    const w = normalizeWeb({
+      searchProvider: "bing" as never,
+      maxResults: 999,
+      region: "ID-ID",
+      blockedDomains: ["https://www.Pinterest.com/x", "  ", "spam.net"] as never,
+      searxngUrl: "javascript:alert(1)",
+      fetchTimeoutMs: 1,
+    });
+    expect(w.searchProvider).toBe("duckduckgo");
+    expect(w.maxResults).toBe(20);
+    expect(w.region).toBe("id-id");
+    expect(w.blockedDomains).toEqual(["pinterest.com", "spam.net"]);
+    expect(w.searxngUrl).toBe("");
+    expect(w.fetchTimeoutMs).toBe(2000);
+
+    const a = normalizeAgent({ maxSteps: 0, temperature: 9, maxTokens: null, toolTimeoutMs: 0, vision: "maybe" as never });
+    expect(a.maxSteps).toBe(1);
+    expect(a.temperature).toBe(2);
+    expect(a.maxTokens).toBeNull();
+    expect(a.toolTimeoutMs).toBe(0);
+    expect(a.vision).toBe("auto");
+  });
+
+  it("persists to the store, masks API keys and clears them with null", () => {
+    const store: RuneStore = createRuneDb(":memory:");
+    try {
+      updateSettings(store, { web: { searchProvider: "brave", braveApiKey: "BSA-secret-123456" }, agent: { maxSteps: 7 } });
+      const pub = publicSettings();
+      expect(pub.web.hasBraveKey).toBe(true);
+      expect(JSON.stringify(pub)).not.toContain("secret-123456");
+      expect(pub.web.braveKeyHint).toMatch(/3456$/);
+      expect(pub.defaults.agent.maxSteps).toBe(20);
+
+      resetSettings();
+      expect(getSettings().agent.maxSteps).toBe(20);
+      loadSettings(store);
+      expect(getSettings().agent.maxSteps).toBe(7);
+      expect(getSettings().web.searchProvider).toBe("brave");
+      expect(publicSettings().web.hasBraveKey).toBe(true);
+
+      updateSettings(store, { web: { braveApiKey: null } });
+      expect(publicSettings().web.hasBraveKey).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("detects vision models (auto / custom patterns / never)", () => {
+    const s = agentSettings();
+    for (const m of ["gpt-4o-mini", "anthropic/claude-sonnet-4", "gemini-2.5-flash", "qwen2.5-vl-7b-instruct", "meta-llama/llama-4-scout"]) {
+      expect(modelSupportsVision(m, s), m).toBe(true);
+    }
+    for (const m of ["deepseek-chat", "gpt-3.5-turbo", "llama-3.1-8b-instruct", "qwen2.5-coder-32b"]) {
+      expect(modelSupportsVision(m, s), m).toBe(false);
+    }
+    expect(modelSupportsVision("my-vlm-large", agentSettings({ visionModels: ["my-vlm-*"] }))).toBe(true);
+    expect(modelSupportsVision("gpt-4o", agentSettings({ vision: "never" }))).toBe(false);
+    expect(modelSupportsVision("deepseek-chat", agentSettings({ vision: "always" }))).toBe(true);
+  });
+});
+
+describe("web_search", () => {
+  const DDG_HTML = `
+    <div class="result results_links results_links_deep web-result result--ad">
+      <a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad=1">Iklan</a></div>
+    <div class="result results_links results_links_deep web-result ">
+      <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%3Fx%3D1&amp;rut=abc">Example <b>A</b> &amp; co</a></h2>
+      <a class="result__snippet" href="#">Snippet <b>satu</b> &#x27;quoted&#x27;</a>
+    </div>
+    <div class="result results_links web-result ">
+      <a class="result__a" href="https://www.pinterest.com/pin/1">Pinterest</a>
+      <div class="result__snippet">spam</div>
+    </div>
+    <div class="result results_links web-result ">
+      <a class="result__a" href="https://example.com/a?x=1#frag">Duplikat</a>
+    </div>
+    <div class="result results_links web-result ">
+      <a class="result__a" href="https://rune.dev/docs">Rune docs</a>
+      <div class="result__snippet">Dokumentasi</div>
+    </div>`;
+
+  it("parses DuckDuckGo html + lite layouts", () => {
+    const r = parseDdgHtml(DDG_HTML);
+    expect(r[0]).toEqual({ title: "Example A & co", url: "https://example.com/a?x=1", snippet: "Snippet satu 'quoted'" });
+    expect(r.some((x) => x.title === "Iklan")).toBe(false);
+    expect(unwrapDdgHref("/l/?uddg=https%3A%2F%2Fa.b%2F")).toBe("https://a.b/");
+
+    const lite = parseDdgLite(`<table><tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fx.org%2F" class='result-link'>X Org</a></td></tr>
+      <tr><td class='result-snippet'>Situs <b>X</b></td></tr></table>`);
+    expect(lite).toEqual([{ title: "X Org", url: "https://x.org/", snippet: "Situs X" }]);
+  });
+
+  it("blocks domains incl. subdomains", () => {
+    expect(hostBlocked("https://www.pinterest.com/x", ["pinterest.com"])).toBe(true);
+    expect(hostBlocked("https://notpinterest.com/", ["pinterest.com"])).toBe(false);
+  });
+
+  it("filters blocked + duplicate results and respects maxResults", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string | URL) => {
+      calls.push(String(url));
+      return new Response(DDG_HTML, { headers: { "content-type": "text/html" } });
+    }) as typeof fetch;
+    const r = await webSearch("rune", { maxResults: 5 }, { fetchImpl, settings: web({ blockedDomains: ["pinterest.com"] }) });
+    expect(r.provider).toBe("duckduckgo");
+    expect(r.results.map((x) => x.url)).toEqual(["https://example.com/a?x=1", "https://rune.dev/docs"]);
+    expect(calls[0]).toContain("duckduckgo.com");
+    expect(formatSearch(r)).toContain("via DuckDuckGo");
+  });
+
+  it("falls back to the next configured provider and reports failures", async () => {
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("api.search.brave.com")) return new Response("{}", { status: 429 });
+      if (u.includes("duckduckgo.com")) return new Response(DDG_HTML, { headers: { "content-type": "text/html" } });
+      if (u.includes("api.tavily.com")) {
+        expect(JSON.parse(String(init?.body)).query).toBe("q");
+        return Response.json({ results: [] });
+      }
+      throw new Error("unexpected " + u);
+    }) as typeof fetch;
+    const r = await webSearch("q", {}, {
+      fetchImpl,
+      settings: web({ searchProvider: "brave" }),
+      secrets: { braveApiKey: "k", tavilyApiKey: "" },
+      searxngUrl: "",
+    });
+    expect(r.provider).toBe("duckduckgo");
+    expect(r.tried[0].provider).toBe("brave");
+    expect(r.tried[0].error).toMatch(/429|kuota|limit/i);
+    expect(formatSearch(r)).toContain("setelah Brave Search gagal");
+
+    expect(providerOrder(web({ searchProvider: "tavily", fallback: false }), { braveApiKey: "", tavilyApiKey: "t" }, "")).toEqual([
+      "tavily",
+    ]);
+    expect(providerOrder(web({ searchProvider: "searxng" }), { braveApiKey: "b", tavilyApiKey: "" }, "http://s")).toEqual([
+      "searxng",
+      "duckduckgo",
+      "brave",
+    ]);
+  });
+
+  it("parses SearXNG json", async () => {
+    const fetchImpl = (async (url: string | URL) => {
+      expect(String(url)).toMatch(/^http:\/\/searx\.lan\/search\?.*format=json/);
+      return Response.json({ results: [{ title: "Hasil", url: "https://hasil.id/", content: "isi <b>x</b>" }] });
+    }) as typeof fetch;
+    const r = await webSearch("x", { provider: "searxng" }, { fetchImpl, settings: web(), searxngUrl: "http://searx.lan" });
+    expect(r.results).toEqual([{ title: "Hasil", url: "https://hasil.id/", snippet: "isi x" }]);
+  });
+});
+
+describe("shell settings", () => {
+  it("keeps head + tail of long output and matches extra block patterns", () => {
+    const out = headTail("A".repeat(5000) + "ERROR at end", 1000);
+    expect(out.length).toBeLessThan(1200);
+    expect(out.startsWith("AAA")).toBe(true);
+    expect(out.endsWith("ERROR at end")).toBe(true);
+    expect(matchesExtraBlock("git push origin main", ["\\bgit\\s+push\\b"])).toBeTruthy();
+    expect(matchesExtraBlock("npm publish --tag x", ["npm publish"])).toBeTruthy();
+    expect(matchesExtraBlock("git status", ["\\bgit\\s+push\\b", "(unclosed"])).toBeNull();
+  });
+
+  it("applies timeout, extra blocks and confirmEach", async () => {
+    updateSettings(null, { shell: { timeoutMs: 5000, blockedPatterns: ["\\bgit\\s+push\\b"] } });
+    const blocked = await runTool("shell", { command: "git push origin main" }, { trusted: true });
+    expect(blocked.output).toMatch(/ditolak|terblokir/i);
+
+    const t0 = Date.now();
+    const slow = await runTool("shell", { command: "sleep 30" }, { trusted: true });
+    expect(Date.now() - t0).toBeLessThan(9000);
+    expect(slow.output).toMatch(/batas waktu|timeout/i);
+
+    updateSettings(null, { shell: { confirmEach: true } });
+    const asked: string[] = [];
+    const denied = await runTool(
+      "shell",
+      { command: "echo hi" },
+      {
+        trusted: true,
+        confirm: async (_t, _a, args) => {
+          asked.push(String(args.command));
+          return false;
+        },
+      }
+    );
+    expect(asked).toEqual(["echo hi"]);
+    expect(denied.output).toMatch(/tolak|batal/i);
+  }, 20_000);
+});
+
+describe("agent loop settings", () => {
+  let disposers: (() => void)[] = [];
+  beforeEach(() => {
+    disposers = [];
+  });
+  afterEach(() => disposers.forEach((d) => d()));
+
+  const slowTool = (name: string, safe: boolean, log: string[], ms = 150) =>
+    externalTools.register({
+      name,
+      description: name,
+      parameters: { type: "object", properties: {} },
+      owner: "test",
+      isConcurrencySafe: () => safe,
+      run: async (args) => {
+        log.push(`start ${name}${args.n ?? ""}`);
+        await new Promise((r) => setTimeout(r, ms));
+        log.push(`end ${name}${args.n ?? ""}`);
+        return { output: `${name}${args.n ?? ""} ok` };
+      },
+    });
+
+  it("runs concurrency-safe calls in parallel, keeps unsafe ones serial and matches results by callId", async () => {
+    const log: string[] = [];
+    disposers.push(slowTool("t_read", true, log), slowTool("t_write", false, log, 20));
+    let turn = 0;
+    let secondTurnMessages: unknown[] = [];
+    const stream: StreamChatFn = async function* (messages) {
+      turn++;
+      if (turn === 1) {
+        for (const n of [1, 2, 3]) yield { type: "tool_call", name: "t_read", args: { n } };
+        yield { type: "tool_call", name: "t_write", args: {} };
+        yield { type: "done", text: "" };
+      } else {
+        secondTurnMessages = messages;
+        yield { type: "text", text: "selesai" };
+        yield { type: "done", text: "selesai" };
+      }
+    };
+    const events: ChatEvent[] = [];
+    const t0 = Date.now();
+    const out = await runAgent({
+      messages: [{ role: "user", content: "go" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      settings: agentSettings({ maxParallel: 4 }),
+      onEvent: (e) => events.push(e),
+    });
+    expect(out).toBe("selesai");
+    expect(Date.now() - t0).toBeLessThan(400); // 3×150ms in parallel, not 450ms+
+    expect(log.slice(0, 3)).toEqual(["start t_read1", "start t_read2", "start t_read3"]);
+    expect(log.indexOf("start t_write")).toBeGreaterThan(log.indexOf("end t_read3"));
+
+    const calls = events.filter((e) => e.type === "tool_call") as Extract<ChatEvent, { type: "tool_call" }>[];
+    const results = events.filter((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>[];
+    expect(calls).toHaveLength(4);
+    for (const r of results) {
+      const c = calls.find((x) => x.callId === r.callId)!;
+      expect(r.output).toBe(`${c.name}${(c.args as { n?: number }).n ?? ""} ok`);
+    }
+    // History sent back to the model keeps the model's call order.
+    const toolMsgs = (secondTurnMessages as { role: string; content: string }[]).filter((m) => m.role === "tool");
+    expect(toolMsgs.map((m) => m.content)).toEqual(["t_read1 ok", "t_read2 ok", "t_read3 ok", "t_write ok"]);
+  });
+
+  it("runs everything serially when parallel tools are off", async () => {
+    const log: string[] = [];
+    disposers.push(slowTool("t_read", true, log, 30));
+    let turn = 0;
+    const stream: StreamChatFn = async function* () {
+      if (++turn === 1) {
+        yield { type: "tool_call", name: "t_read", args: { n: 1 } };
+        yield { type: "tool_call", name: "t_read", args: { n: 2 } };
+      } else yield { type: "text", text: "ok" };
+      yield { type: "done", text: "" };
+    };
+    await runAgent({
+      messages: [{ role: "user", content: "go" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      settings: agentSettings({ parallelTools: false }),
+      onEvent: () => undefined,
+    });
+    expect(log).toEqual(["start t_read1", "end t_read1", "start t_read2", "end t_read2"]);
+  });
+
+  it("summarizes without tools when the step limit is hit (or stops)", async () => {
+    disposers.push(slowTool("t_read", true, [], 1));
+    const seen: { tools: number; last: string }[] = [];
+    const stream: StreamChatFn = async function* (messages, tools) {
+      seen.push({ tools: tools.length, last: String((messages[messages.length - 1] as { content?: unknown }).content ?? "") });
+      if (tools.length) {
+        yield { type: "tool_call", name: "t_read", args: {} };
+        yield { type: "done", text: "" };
+      } else {
+        yield { type: "text", text: "Ringkasan akhir" };
+        yield { type: "done", text: "Ringkasan akhir" };
+      }
+    };
+    const out = await runAgent({
+      messages: [{ role: "user", content: "loop" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      settings: agentSettings({ maxSteps: 2, onLimit: "summarize" }),
+      onEvent: () => undefined,
+    });
+    expect(out).toBe("Ringkasan akhir");
+    expect(seen).toHaveLength(3);
+    expect(seen[2]).toEqual({ tools: 0, last: LIMIT_PROMPT(2) });
+
+    const stopped = await runAgent({
+      messages: [{ role: "user", content: "loop" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      settings: agentSettings({ maxSteps: 1, onLimit: "stop" }),
+      onEvent: () => undefined,
+    });
+    expect(stopped).toMatch(/batas 1 langkah/);
+  });
+
+  it("aborts a tool after the per-tool timeout and passes sampling options", async () => {
+    let aborted = false;
+    disposers.push(
+      externalTools.register({
+        name: "t_hang",
+        description: "",
+        parameters: { type: "object", properties: {} },
+        owner: "test",
+        run: (_a, ctx) =>
+          new Promise((resolve) => {
+            ctx.signal?.addEventListener("abort", () => {
+              aborted = true;
+              resolve({ output: "aborted" });
+            });
+          }),
+      })
+    );
+    let turn = 0;
+    const sampling: unknown[] = [];
+    const stream: StreamChatFn = async function* (_m, _t, _model, _s, _e, opts) {
+      sampling.push(opts);
+      if (++turn === 1) yield { type: "tool_call", name: "t_hang", args: {} };
+      else yield { type: "text", text: "ok" };
+      yield { type: "done", text: "" };
+    };
+    const events: ChatEvent[] = [];
+    // The setting clamps to ≥5s; bypass the normalizer to keep the test fast.
+    await runAgent({
+      messages: [{ role: "user", content: "x" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      settings: agentSettings({ toolTimeoutMs: 80, temperature: 0.3, maxTokens: 512 }),
+      onEvent: (e) => events.push(e),
+    });
+    const r = events.find((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
+    expect(r.output).toMatch(/batas waktu/);
+    expect(aborted).toBe(true);
+    expect(sampling[0]).toEqual({ temperature: 0.3, maxTokens: 512 });
+  });
+});
+
+describe("tool images → vision models", () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+  it("renderToolResult extracts image blocks from DSH content", () => {
+    const r = renderToolResult(
+      { name: "x", execute: () => null, output: { render: () => [{ type: "text", text: "lihat" }, { type: "image", data: PNG, mimeType: "image/png" }, { type: "image", data: "x", mimeType: "image/tiff" }] } },
+      {},
+      null
+    );
+    expect(r.output).toContain("lihat");
+    expect(r.images).toEqual([{ data: PNG, mimeType: "image/png" }]);
+  });
+
+  it("toOpenAIMessages attaches only the newest images, and none for text models", () => {
+    const img = { data: PNG, mimeType: "image/png" as const };
+    const msgs: ChatMessage[] = [
+      { role: "user", content: "foto" },
+      { role: "assistant", content: "", toolCall: { name: "browser", args: {} }, toolCallId: "a" },
+      { role: "tool", content: "", toolResult: "shot 1", toolCallId: "a", images: [img] },
+      { role: "assistant", content: "", toolCall: { name: "browser", args: {} }, toolCallId: "b" },
+      { role: "tool", content: "", toolResult: "shot 2", toolCallId: "b", images: [img] },
+    ];
+    const withVision = toOpenAIMessages(msgs, { vision: true, maxImages: 1 }) as { role: string; content: unknown }[];
+    const imageMsgs = withVision.filter((m) => Array.isArray(m.content));
+    expect(imageMsgs).toHaveLength(1);
+    const parts = imageMsgs[0].content as { type: string; image_url?: { url: string } }[];
+    expect(parts.some((p) => p.type === "image_url" && p.image_url!.url.startsWith("data:image/png;base64,"))).toBe(true);
+    // the image message follows the newest tool message
+    expect(withVision.indexOf(imageMsgs[0])).toBe(withVision.length - 1);
+
+    const textOnly = toOpenAIMessages(msgs, { vision: false }) as { content: unknown }[];
+    expect(textOnly.some((m) => Array.isArray(m.content))).toBe(false);
+  });
+});

@@ -9,8 +9,10 @@ import type {
   ChatRequest,
   HealthStatus,
   ProviderInput,
+  BuiltinSettingsPatch,
   ProviderTestRequest,
   PublicConfig,
+  WebSearchProvider,
 } from "@rune/shared";
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
@@ -29,6 +31,8 @@ import {
   ENV_PROVIDER_ID,
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
+import { loadSettings, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { webSearch } from "./web_search.js";
 
 export interface ServerDeps {
   store?: RuneStore;
@@ -53,6 +57,7 @@ export function createServer(deps: ServerDeps = {}) {
       : config.pluginsEnabled
         ? new PluginManager({ store, dir: config.pluginsDir })
         : null;
+  loadSettings(store);
   const app = express();
   app.use(
     cors({
@@ -188,6 +193,30 @@ export function createServer(deps: ServerDeps = {}) {
     const status = e instanceof PluginError ? e.status : 500;
     res.status(status).json({ error: (e as Error)?.message ?? String(e) });
   };
+
+  // ---------- Settings → Plugins → built-in plugin settings ----------
+  app.get("/api/settings/builtin", (_req: Request, res: Response) => {
+    res.json(publicSettings());
+  });
+
+  app.patch("/api/settings/builtin", (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as BuiltinSettingsPatch;
+    if (typeof body !== "object" || Array.isArray(body)) {
+      res.status(400).json({ error: "body harus objek { web?, shell?, agent? }" });
+      return;
+    }
+    res.json(updateSettings(store, body));
+  });
+
+  app.post("/api/settings/web-search/test", async (req: Request, res: Response) => {
+    const query = String(req.body?.query ?? "").trim() || "Rune AI agent";
+    const provider = WEB_SEARCH_PROVIDERS.includes(req.body?.provider) ? (req.body.provider as WebSearchProvider) : undefined;
+    try {
+      res.json(await webSearch(query, { provider }, deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}));
+    } catch (e) {
+      res.status(500).json({ error: (e as Error).message });
+    }
+  });
 
   app.get("/api/plugins", async (_req: Request, res: Response) => {
     const pm = pluginGuard(res);

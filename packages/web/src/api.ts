@@ -1,6 +1,8 @@
 import { Capacitor } from "@capacitor/core";
 import type {
   Attachment,
+  BuiltinSettingsPatch,
+  BuiltinSettingsPublic,
   ChangedFile,
   ChatEvent,
   ChatMessage,
@@ -14,6 +16,8 @@ import type {
   ProviderTestRequest,
   ProviderTestResult,
   PublicConfig,
+  WebSearchProvider,
+  WebSearchResponse,
   WorkspaceEntry,
   WorkspaceFileContent,
 } from "@rune/shared";
@@ -221,6 +225,13 @@ export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: 
   apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
 export const uninstallPlugin = (name: string) =>
   apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+// Settings → Plugins → built-in plugin settings
+export const getBuiltinSettings = () => apiFetch("/api/settings/builtin").then(json<BuiltinSettingsPublic>);
+export const updateBuiltinSettings = (patch: BuiltinSettingsPatch) =>
+  apiFetch("/api/settings/builtin", jsonBody("PATCH", patch)).then(json<BuiltinSettingsPublic>);
+export const testWebSearch = (query: string, provider?: WebSearchProvider) =>
+  apiFetch("/api/settings/web-search/test", jsonBody("POST", { query, provider })).then(json<WebSearchResponse>);
 
 export interface ChatOptions {
   message: string;

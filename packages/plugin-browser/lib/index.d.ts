@@ -34,7 +34,7 @@ export declare const PARAMETERS: {
     readonly properties: {
         readonly action: {
             readonly type: "string";
-            readonly enum: readonly ["status", "list_tabs", "get_text", "screenshot", "launch", "open_url", "navigate", "click", "type", "press", "close_tab"];
+            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "launch", "open_url", "navigate", "click", "type", "press", "close_tab"];
             readonly description: "Aksi browser";
         };
         readonly url: {
@@ -45,6 +45,11 @@ export declare const PARAMETERS: {
             readonly type: "integer";
             readonly minimum: 0;
             readonly description: "Indeks tab dari list_tabs";
+        };
+        readonly ref: {
+            readonly type: "integer";
+            readonly minimum: 1;
+            readonly description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text)";
         };
         readonly selector: {
             readonly type: "string";
@@ -66,6 +71,11 @@ export declare const PARAMETERS: {
             readonly type: "boolean";
             readonly description: "screenshot: seluruh halaman, bukan hanya layar";
         };
+        readonly direction: {
+            readonly type: "string";
+            readonly enum: readonly ["down", "up", "top", "bottom"];
+            readonly description: "scroll: arah (default down)";
+        };
         readonly include_links: {
             readonly type: "boolean";
             readonly description: "get_text: sertakan daftar link (teks → URL)";
@@ -83,15 +93,15 @@ export declare function createBrowserTool(controller: BrowserController): {
         schema: {
             type: string;
         };
-        render(_args: unknown, value: unknown): {
-            type: string;
-            text: string;
-        }[];
+        render(_args: unknown, value: unknown): Record<string, unknown>[];
     };
     execute(args: unknown, exec?: {
         signal?: AbortSignal;
+        agent?: {
+            id?: string;
+        };
     }): Promise<BrowserResult>;
-    isConcurrencySafe: () => boolean;
+    isConcurrencySafe: (args: unknown) => boolean;
 };
 /** Minimal slice of the Cordis context this plugin uses. */
 interface PluginContext {
@@ -119,5 +129,5 @@ type PreToolDecision = {
     };
 };
 /** Approval gate: ask for risky actions, deny them in read-only mode, allow the rest. */
-export declare function preExecuteGate(config: BrowserConfig): (exec: PreExecuteExec, next: () => Promise<PreToolDecision>) => Promise<PreToolDecision>;
+export declare function preExecuteGate(config: BrowserConfig, describeRef?: (ref: unknown) => string | undefined): (exec: PreExecuteExec, next: () => Promise<PreToolDecision>) => Promise<PreToolDecision>;
 export declare function apply(ctx: PluginContext, rawConfig: unknown, connectFn?: ConnectFn): void;

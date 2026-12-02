@@ -16,18 +16,52 @@ dsh plugin --profile web add @rune/dsh-browser
 |---|---|---|
 | `status` | — | |
 | `list_tabs` | — | |
-| `get_text` | — | `tab?`, `selector?`, `include_links?` |
-| `screenshot` | — | `tab?`, `full_page?` → PNG in `screenshotDir` |
+| `snapshot` | — | `tab?` → numbered list of visible interactive elements (see below) |
+| `get_text` | — | `tab?`, `selector?` / `ref?`, `include_links?` |
+| `screenshot` | — | `tab?`, `full_page?` → PNG in `screenshotDir` (+ inline JPEG for vision models in Rune) |
+| `scroll` | — | `direction?` (`down` / `up` / `top` / `bottom`) or `ref` |
 | `launch` | ask | `url?`: start the browser with a dedicated profile if CDP is not up |
 | `open_url` | ask | `url` (bare domains get `https://`) |
 | `navigate` | ask | `url`, `tab?` |
-| `click` | ask | `selector`, `tab?` |
-| `type` | ask | `selector`, `text`, `submit?`, `tab?` |
-| `press` | ask | `key`, `selector?`, `tab?` |
+| `click` | ask | `ref` or `selector`, `tab?` |
+| `type` | ask | `ref` or `selector`, `text`, `submit?`, `tab?` (on a `<select>` it picks the option by label/value) |
+| `press` | ask | `key`, `ref?` / `selector?`, `tab?` |
 | `close_tab` | ask | `tab?` |
 
 `tab` is the index from `list_tabs`. If you leave it out, the plugin uses the tab the agent touched last, or else the visible one.
 Selectors are Playwright selectors: CSS, `text=Sign in`, `role=button[name="Send"]`.
+
+### Snapshot & refs
+
+`snapshot` gives text-only models a way to "see" the page:
+
+```
+# Toko Rune
+http://127.0.0.1:3312/ · tab [1] · scroll 0/2599px
+Judul: h1 Checkout
+
+Elemen interaktif (9) — pakai ref=<nomor> untuk click / type / press:
+[3] button "Beli sekarang"
+[4] textbox "Nama lengkap"
+[6] combobox dipilih="Jakarta" opsi: Jakarta | Bandung | Surabaya
+[7] checkbox "Pakai kode promo"
+[9] link "Footer repo" → https://github.com/whyuangga/rune-agent (di luar layar)
+```
+
+Elements are tagged with `data-rune-ref="N"`, and their names come from aria-label, a `<label>`, placeholder, or text.
+Hidden elements and `aria-hidden` elements are skipped. A ref is valid until the next snapshot. If the page changed, the
+tool says so and asks for a new snapshot. The approval prompt names the element, e.g. *button "Beli sekarang" [ref 3]*.
+
+### Screenshots for vision models
+
+When the host passes `exec.agent.id === "rune"` and `screenshotToModel` is on, `screenshot` also returns a viewport JPEG.
+It comes back as a DSH content block `{ type: 'image', data, mimeType }`. Rune forwards it to vision-capable models only.
+Other hosts get the file path, as before.
+
+### Concurrency
+
+`isConcurrencySafe` is true for `status`, `list_tabs` and `get_text` without a ref. These can run in parallel with
+other read-only tools. Everything else runs serially.
 
 ## Approval
 
@@ -43,19 +77,23 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 |---|---|---|
 | `cdpUrl` | `CDP_TARGET` or `http://127.0.0.1:9222` | CDP endpoint |
 | `autoLaunch` | `false` | start the browser when nothing listens on `cdpUrl` |
-| `readOnly` | `false` | only status / list_tabs / get_text / screenshot |
+| `readOnly` | `false` | only status / list_tabs / snapshot / get_text / screenshot / scroll |
 | `browserPath` | auto-detect (`CHROME_BIN`, standard install paths) | |
 | `userDataDir` | `~/.rune-chrome-profile` | Chrome 136+ blocks remote debugging on the default profile |
 | `screenshotDir` | `~/.rune/screenshots` | |
 | `allowHosts` | `[]` (any) | restrict `open_url` / `navigate` to these hosts and their subdomains |
 | `maxTextChars` | `8000` | cap for `get_text` |
 | `timeoutMs` | `20000` | navigation / action timeout |
+| `maxSnapshotElements` | `150` | max numbered elements per `snapshot` (20–1000) |
+| `screenshotToModel` | `true` | attach screenshots for vision models (Rune) |
 
 ## Develop
 
 ```bash
 npm -w @rune/dsh-browser run build   # src/ → lib/
 npm -w @rune/agent run test          # tests/browser_plugin.test.ts
+# real-Chromium snapshot/ref test (start a browser with --remote-debugging-port=9222 first):
+RUNE_TEST_CDP=http://127.0.0.1:9222 npx -w @rune/agent vitest run tests/browser_plugin.test.ts
 ```
 
 After rebuilding, click **Muat ulang** in Settings → Plugins (or restart Rune).

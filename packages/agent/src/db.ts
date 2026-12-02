@@ -56,6 +56,10 @@ export interface RuneStore {
   upsertPluginRow(row: PluginRow): void;
   deletePluginRow(name: string): void;
 
+  // Settings → built-in tools (JSON values by key)
+  getSetting(key: string): string | undefined;
+  setSetting(key: string, value: string): void;
+
   close(): void;
 }
 
@@ -140,6 +144,11 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       enabled INTEGER NOT NULL DEFAULT 1,
       config TEXT NOT NULL DEFAULT '{}',
       installed_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
     );
   `);
 
@@ -374,6 +383,18 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
 
     deleteProviderRow(id: string): void {
       db.prepare("DELETE FROM providers WHERE id = ?").run(id);
+    },
+
+    getSetting(key: string): string | undefined {
+      const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+      return row?.value;
+    },
+
+    setSetting(key: string, value: string): void {
+      db.prepare(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`
+      ).run(key, value, Date.now());
     },
 
     listPluginRows(): PluginRow[] {

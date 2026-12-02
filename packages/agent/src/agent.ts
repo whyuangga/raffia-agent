@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { ChatEvent, ChatMessage } from "@rune/shared";
+import type { AgentLoopSettings, ChatEvent, ChatMessage, ToolResult } from "@rune/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
-import { getToolSchemas, runTool, type ToolContext } from "./tools.js";
+import { getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
+import { getSettings, modelSupportsVision } from "./settings.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -22,11 +23,37 @@ export interface RunOptions {
   signal?: AbortSignal;
   confirm?: ToolContext["confirm"];
   streamFn?: StreamChatFn;
+  /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
+  settings?: AgentLoopSettings;
   onEvent: (e: ChatEvent) => void;
   onStep?: (step: StepRecord) => void;
 }
 
-const MAX_TURNS = 10;
+interface PendingCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** Assistant text streamed before the tool calls (attached to the first call) */
+  text: string;
+  result?: ToolResult;
+}
+
+export const LIMIT_PROMPT = (n: number) =>
+  `[Rune] Batas ${n} langkah tool untuk jawaban ini sudah tercapai. Jangan memanggil tool lagi. ` +
+  "Tulis jawaban akhir sekarang berdasarkan hasil yang sudah ada, dan sebutkan singkat apa yang belum selesai " +
+  "(pengguna bisa meminta lanjut).";
+
+/** Run `fn` over items with at most `limit` in flight. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  });
+  await Promise.all(workers);
+}
 
 export async function runAgent(opts: RunOptions): Promise<string> {
   const {
@@ -41,17 +68,73 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     onEvent,
     onStep,
   } = opts;
+  const s = opts.settings ?? getSettings().agent;
+  const vision = modelSupportsVision(model, s);
+  const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
+  const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages });
 
   onEvent({ type: "message_start" });
 
   const history: ChatMessage[] = [...messages];
-  let finalText = "";
 
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
+  const execute = async (call: PendingCall): Promise<ToolResult> => {
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { trusted, workspaceDir, signal, confirm });
+    const ac = new AbortController();
+    const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fire: (r: ToolResult) => void = () => undefined;
+    const timeout = new Promise<ToolResult>((resolve) => (fire = resolve));
+    const arm = () => {
+      timer = setTimeout(() => {
+        ac.abort();
+        fire({ output: `Tool ${call.name} dihentikan: melewati batas waktu ${Math.round(s.toolTimeoutMs / 1000)} detik.` });
+      }, s.toolTimeoutMs);
+    };
+    const pausingConfirm: ToolContext["confirm"] = confirm
+      ? async (...a) => {
+          clearTimeout(timer);
+          try {
+            return await confirm(...a);
+          } finally {
+            arm();
+          }
+        }
+      : undefined;
+    arm();
+    try {
+      return await Promise.race([
+        runTool(call.name, call.args, { trusted, workspaceDir, signal: sig, confirm: pausingConfirm }),
+        timeout,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const run = async (call: PendingCall, announce = true) => {
+    if (announce) onEvent({ type: "tool_call", name: call.name, args: call.args, callId: call.id });
+    let result: ToolResult;
+    try {
+      result = await execute(call);
+    } catch (e) {
+      result = { output: `Tool ${call.name} gagal: ${(e as Error)?.message ?? String(e)}` };
+    }
+    call.result = result;
+    onEvent({
+      type: "tool_result",
+      name: call.name,
+      output: result.output,
+      callId: call.id,
+      ...(result.images?.length ? { images: result.images.length } : {}),
+    });
+  };
+
+  for (let turn = 0; turn < s.maxSteps; turn++) {
     let text = "";
     const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
 
-    const stream = streamFn(toOpenAIMessages(history), getToolSchemas(), model, signal, endpoint);
+    const stream = streamFn(toModel(history), getToolSchemas(), model, signal, endpoint, sampling);
     for await (const chunk of stream) {
       if (chunk.type === "text" && chunk.text) {
         text += chunk.text;
@@ -63,55 +146,76 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
     if (toolCalls.length === 0) {
       history.push({ role: "assistant", content: text });
-      finalText = text;
       onStep?.({ role: "assistant", content: text });
       onEvent({ type: "message_end" });
-      return finalText;
+      return text;
     }
 
-    for (let i = 0; i < toolCalls.length; i++) {
-      const tc = toolCalls[i];
-      const callId = randomUUID();
-      const partialText = i === 0 ? text : "";
+    const calls: PendingCall[] = toolCalls.map((tc, i) => ({
+      id: randomUUID(),
+      name: tc.name,
+      args: tc.args,
+      text: i === 0 ? text : "",
+    }));
 
-      onEvent({ type: "tool_call", name: tc.name, args: tc.args });
-      const result = await runTool(tc.name, tc.args, {
-        trusted,
-        workspaceDir,
-        signal,
-        confirm,
-      });
-      onEvent({ type: "tool_result", name: tc.name, output: result.output });
+    // Consecutive concurrency-safe calls run together; everything else keeps the model's order.
+    for (let i = 0; i < calls.length; ) {
+      if (signal?.aborted) break;
+      const safe = (c: PendingCall) => s.parallelTools && isConcurrencySafe(c.name, c.args);
+      if (safe(calls[i]) && s.maxParallel > 1) {
+        let j = i;
+        while (j < calls.length && safe(calls[j])) j++;
+        const batch = calls.slice(i, j);
+        for (const c of batch) onEvent({ type: "tool_call", name: c.name, args: c.args, callId: c.id });
+        await pool(batch, s.maxParallel, (c) => run(c, false));
+        i = j;
+      } else {
+        await run(calls[i]);
+        i++;
+      }
+    }
 
-      history.push({
-        role: "assistant",
-        content: partialText,
-        toolCall: { name: tc.name, args: tc.args },
-        toolCallId: callId,
-      });
+    for (const c of calls) {
+      const result = c.result ?? { output: "Dibatalkan." };
+      history.push({ role: "assistant", content: c.text, toolCall: { name: c.name, args: c.args }, toolCallId: c.id });
       history.push({
         role: "tool",
         content: "",
         toolResult: result.output,
-        toolCallId: callId,
+        toolCallId: c.id,
+        ...(vision && result.images?.length ? { images: result.images } : {}),
       });
-
-      onStep?.({
-        role: "assistant",
-        content: partialText,
-        toolName: tc.name,
-        toolArgs: tc.args,
-        toolCallId: callId,
-      });
-      onStep?.({
-        role: "tool",
-        content: "",
-        toolResult: result.output,
-        toolCallId: callId,
-      });
+      onStep?.({ role: "assistant", content: c.text, toolName: c.name, toolArgs: c.args, toolCallId: c.id });
+      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id });
     }
+    if (signal?.aborted) break;
   }
 
+  // Step limit reached (or aborted).
+  let finalText = "";
+  if (!signal?.aborted) {
+    if (s.onLimit === "summarize") {
+      const stream = streamFn(
+        toModel([...history, { role: "user", content: LIMIT_PROMPT(s.maxSteps) }]),
+        [],
+        model,
+        signal,
+        endpoint,
+        sampling
+      );
+      for await (const chunk of stream) {
+        if (chunk.type === "text" && chunk.text) {
+          finalText += chunk.text;
+          onEvent({ type: "token", text: chunk.text });
+        }
+      }
+    }
+    if (!finalText.trim()) {
+      finalText = `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Minta "lanjutkan" untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
+      onEvent({ type: "token", text: finalText });
+    }
+    onStep?.({ role: "assistant", content: finalText });
+  }
   onEvent({ type: "message_end" });
   return finalText;
 }

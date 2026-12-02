@@ -12,27 +12,57 @@ export interface StreamYield {
 }
 
 const SYSTEM_PROMPT = `You are Rune, a fast, minimal personal AI agent.
-Code is modern magic — be concise, accurate, and practical.
-You have 5 tools available when needed:
-- shell: run shell commands in the workspace (requires user's Workspace trust toggle)
-- read_file: read text files in the workspace (requires Workspace trust)
-- search_files: search file names and text patterns in the workspace (requires Workspace trust)
-- web_fetch: fetch plain text content from an HTTP/HTTPS URL
-- browser: inspect or control the user's Chromium desktop browser over CDP (risky actions ask confirmation)
-Additional tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
-Use tools only when helpful, and explain results clearly.`;
+Code is modern magic — be concise, accurate, and practical. Answer in the user's language.
+Built-in tools (use only when helpful):
+- web_search: search the web for current information; then read promising pages with web_fetch
+- web_fetch: fetch the readable text of an HTTP/HTTPS URL
+- shell / read_file / search_files: work in the workspace (need the user's Workspace trust toggle)
+- browser (built-in plugin): the user's own desktop Chrome/Edge/Brave over CDP. Start with action "snapshot" to get
+  numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
+More tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
+When you used web results, mention the source URLs. Explain results clearly.`;
 
 export type OpenAIMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
-export function toOpenAIMessages(messages: ChatMessage[]): OpenAIMessageParam[] {
+export interface ToOpenAIOptions {
+  /** Send tool images (browser screenshots) as image_url parts */
+  vision?: boolean;
+  /** Keep only the most recent N images; older ones become a text placeholder */
+  maxImages?: number;
+}
+
+export function toOpenAIMessages(messages: ChatMessage[], opts: ToOpenAIOptions = {}): OpenAIMessageParam[] {
   const out: OpenAIMessageParam[] = [{ role: "system", content: SYSTEM_PROMPT }];
-  for (const m of messages) {
+  // Index of the first message whose images are still sent (newest maxImages images win).
+  let budget = opts.vision ? Math.max(0, opts.maxImages ?? 2) : 0;
+  const keepImages = new Set<number>();
+  for (let i = messages.length - 1; i >= 0 && budget > 0; i--) {
+    const n = messages[i].images?.length ?? 0;
+    if (n > 0) {
+      keepImages.add(i);
+      budget -= n;
+    }
+  }
+  messages.forEach((m, i) => {
     if (m.role === "tool") {
       out.push({
         role: "tool",
         content: m.toolResult ?? "",
         tool_call_id: m.toolCallId ?? "call_0",
       });
+      if (m.images?.length && keepImages.has(i)) {
+        // Tool messages are text-only in the Chat Completions API: attach the image in a user turn.
+        out.push({
+          role: "user",
+          content: [
+            { type: "text", text: `[Gambar dari hasil tool di atas (${m.images.length}) — dilampirkan otomatis oleh Rune]` },
+            ...m.images.map((img) => ({
+              type: "image_url" as const,
+              image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+            })),
+          ],
+        });
+      }
     } else if (m.role === "assistant" && m.toolCall) {
       out.push({
         role: "assistant",
@@ -54,7 +84,7 @@ export function toOpenAIMessages(messages: ChatMessage[]): OpenAIMessageParam[] 
         content: m.content,
       });
     }
-  }
+  });
   return out;
 }
 
@@ -64,12 +94,19 @@ export interface LlmEndpoint {
   apiKey: string;
 }
 
+/** Per-request sampling options (Settings → Agent loop). */
+export interface StreamOptions {
+  temperature?: number | null;
+  maxTokens?: number | null;
+}
+
 export type StreamChatFn = (
   messages: OpenAIMessageParam[],
   tools: ToolSchema[],
   model: string,
   signal?: AbortSignal,
-  endpoint?: LlmEndpoint
+  endpoint?: LlmEndpoint,
+  options?: StreamOptions
 ) => AsyncGenerator<StreamYield>;
 
 export const streamChat: StreamChatFn = async function* (
@@ -77,7 +114,8 @@ export const streamChat: StreamChatFn = async function* (
   tools: ToolSchema[],
   model: string,
   signal?: AbortSignal,
-  endpoint?: LlmEndpoint
+  endpoint?: LlmEndpoint,
+  options: StreamOptions = {}
 ): AsyncGenerator<StreamYield> {
   const target = endpoint ?? { baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey };
   const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:|\/|$)/.test(target.baseUrl);
@@ -99,6 +137,8 @@ export const streamChat: StreamChatFn = async function* (
       messages,
       tools: tools.length ? tools : undefined,
       tool_choice: tools.length ? "auto" : undefined,
+      ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
+      ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
       stream: true,
     },
     { signal }

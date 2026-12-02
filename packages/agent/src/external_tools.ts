@@ -17,6 +17,8 @@ export interface ExternalTool {
   /** Owner label, e.g. the plugin package name */
   owner: string;
   run(args: Record<string, unknown>, ctx: ExternalToolContext): Promise<ToolResult>;
+  /** DSH `isConcurrencySafe(args)`: true when this call may run in parallel with others */
+  isConcurrencySafe?(args: Record<string, unknown>): boolean;
 }
 
 const tools = new Map<string, ExternalTool>();

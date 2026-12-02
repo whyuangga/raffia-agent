@@ -24,6 +24,7 @@ import type {
   PluginSearchResult,
   PluginState,
   PluginToolInfo,
+  ToolImage,
   ToolResult,
 } from "@rune/shared";
 import type { PluginRow, RuneStore } from "./db.js";
@@ -165,6 +166,17 @@ export function parsePatchRows(doc: unknown): PatchRow[] {
 
 /** Turn DSH tool output blocks into the plain text Rune feeds back to the model. */
 export function renderToolContent(def: DshToolDefinition, args: unknown, value: unknown): string {
+  return renderToolResult(def, args, value).output;
+}
+
+const MAX_IMAGE_BASE64 = 6_000_000; // ~4.5 MB of bytes
+
+/**
+ * Render a DSH tool value into model text plus inline images.
+ * Image blocks carrying base64 bytes (`{ type: 'image', data, mimeType }`, MCP-style) become
+ * ToolImage entries for vision models; attachment-only images stay as an "[image]" placeholder.
+ */
+export function renderToolResult(def: DshToolDefinition, args: unknown, value: unknown): ToolResult {
   let blocks: unknown;
   try {
     blocks = def.output?.render ? def.output.render(args, value) : undefined;
@@ -172,12 +184,20 @@ export function renderToolContent(def: DshToolDefinition, args: unknown, value: 
     blocks = undefined;
   }
   let text = "";
+  const images: ToolImage[] = [];
   if (Array.isArray(blocks)) {
     text = blocks
       .map((b) => {
-        const blk = b as { type?: string; text?: string };
+        const blk = b as { type?: string; text?: string; data?: unknown; mimeType?: unknown; mediaType?: unknown };
         if (blk?.type === "text" && typeof blk.text === "string") return blk.text;
-        if (blk?.type === "image") return "[image]";
+        if (blk?.type === "image") {
+          const mime = typeof blk.mimeType === "string" ? blk.mimeType : typeof blk.mediaType === "string" ? blk.mediaType : "";
+          if (typeof blk.data === "string" && /^image\/(png|jpe?g|webp|gif)$/.test(mime) && blk.data.length <= MAX_IMAGE_BASE64) {
+            images.push({ mimeType: mime, data: blk.data });
+            return "";
+          }
+          return "[image]";
+        }
         return blk ? JSON.stringify(blk) : "";
       })
       .filter(Boolean)
@@ -185,7 +205,8 @@ export function renderToolContent(def: DshToolDefinition, args: unknown, value: 
   } else {
     text = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
   }
-  return text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}\n…[dipotong]` : text;
+  const output = text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}\n…[dipotong]` : text;
+  return images.length ? { output, images } : { output };
 }
 
 export interface DshToolDefinition {
@@ -194,6 +215,7 @@ export interface DshToolDefinition {
   parameters?: Record<string, unknown>;
   output?: { render?: (args: unknown, value: unknown) => unknown };
   execute(args: unknown, exec: Record<string, unknown>): Promise<unknown> | unknown;
+  isConcurrencySafe?: (args: unknown) => boolean;
 }
 
 interface Disposable {
@@ -414,6 +436,9 @@ export class PluginManager {
               ? def.parameters
               : { type: "object", properties: {} },
           owner,
+          ...(typeof def.isConcurrencySafe === "function"
+            ? { isConcurrencySafe: (a: Record<string, unknown>) => Boolean(def.isConcurrencySafe?.(a)) }
+            : {}),
           run: async (args: Record<string, unknown>, rctx: ExternalToolContext): Promise<ToolResult> => {
             const signal = rctx.signal;
             const ac = new AbortController();
@@ -432,7 +457,7 @@ export class PluginManager {
             const gate = await this.preExecute(exec, name, args, rctx);
             if (gate) return { output: gate };
             const value = await def.execute(args, exec);
-            return { output: renderToolContent(def, args, value) };
+            return renderToolResult(def, args, value);
           },
         });
         const dispose = () => {

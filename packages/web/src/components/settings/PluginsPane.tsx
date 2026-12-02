@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { InstalledPlugin, PluginSearchItem, PluginSource, PluginState } from "@rune/shared";
-import { installPlugin, listPlugins, refreshPlugin, searchPlugins, uninstallPlugin, updatePlugin } from "../../api";
+import type { BuiltinSettingsPublic, InstalledPlugin, PluginSearchItem, PluginSource, PluginState } from "@rune/shared";
+import {
+  getBuiltinSettings,
+  installPlugin,
+  listPlugins,
+  refreshPlugin,
+  searchPlugins,
+  uninstallPlugin,
+  updateBuiltinSettings,
+  updatePlugin,
+} from "../../api";
+import { BROWSER_PLUGIN, BuiltinDetail, BuiltinList, type BuiltinId } from "./BuiltinSettings";
 import {
   IconDownload,
   IconExternal,
@@ -44,6 +54,8 @@ export default function PluginsPane({ enabled }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [builtin, setBuiltin] = useState<BuiltinSettingsPublic | null>(null);
+  const [detail, setDetail] = useState<BuiltinId | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -57,11 +69,17 @@ export default function PluginsPane({ enabled }: Props) {
 
   useEffect(() => {
     if (enabled) reload();
+    getBuiltinSettings()
+      .then(setBuiltin)
+      .catch(() => setBuiltin(null));
   }, [enabled, reload]);
+
+  const browserPlugin = installed?.find((p) => p.name === BROWSER_PLUGIN && p.source === "builtin");
+  const userPlugins = installed?.filter((p) => p.source !== "builtin") ?? null;
 
   useEffect(() => {
     if (!enabled) return;
-    if (installed && installed.length === 0) setTab("browse");
+    if (userPlugins && userPlugins.length === 0) setTab("browse");
     // only on first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [installed === null]);
@@ -98,10 +116,83 @@ export default function PluginsPane({ enabled }: Props) {
     }
   };
 
+  const togglePlugin = async (p: InstalledPlugin) => {
+    setBusyFor(p.name, p.enabled ? "Menonaktifkan…" : "Mengaktifkan…");
+    await updatePlugin(p.name, { enabled: !p.enabled }).catch((e) => setNotice({ ok: false, text: e.message }));
+    setBusyFor(p.name, null);
+    await reload();
+  };
+
+  const savePluginConfig = async (p: InstalledPlugin, config: Record<string, unknown>) => {
+    setBusyFor(p.name, "Menyimpan…");
+    try {
+      await updatePlugin(p.name, { config });
+      setNotice({ ok: true, text: `Konfigurasi ${p.name} disimpan dan plugin dimuat ulang.` });
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+    setBusyFor(p.name, null);
+    await reload();
+  };
+
+  const refresh = async (p: InstalledPlugin) => {
+    const reloadOnly = p.source === "local" || p.source === "builtin";
+    setBusyFor(p.name, reloadOnly ? "Memuat ulang…" : "Memperbarui…");
+    try {
+      const r = await refreshPlugin(p.name);
+      setNotice({
+        ok: r.state !== "failed",
+        text:
+          p.source === "builtin"
+            ? `${p.name} dimuat ulang.`
+            : p.source === "local"
+              ? `${p.name} dimuat ulang dari ${p.sourceSpec}.`
+              : `${p.name} diperbarui ke v${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}.`,
+      });
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+    setBusyFor(p.name, null);
+    await reload();
+  };
+
+  if (detail && builtin) {
+    return (
+      <>
+        {notice && detail === "browser" && (
+          <div className={`pane-notice floating ${notice.ok ? "ok" : "err"}`}>{notice.text}</div>
+        )}
+        <BuiltinDetail
+          id={detail}
+          settings={builtin}
+          browser={browserPlugin}
+          busy={browserPlugin ? busy[browserPlugin.name] : undefined}
+          onBack={() => {
+            setDetail(null);
+            setNotice(null);
+          }}
+          onSave={async (patch) => {
+            try {
+              setBuiltin(await updateBuiltinSettings(patch));
+              return true;
+            } catch (e) {
+              setNotice({ ok: false, text: (e as Error).message });
+              return false;
+            }
+          }}
+          onBrowserToggle={togglePlugin}
+          onBrowserSave={savePluginConfig}
+          onBrowserReload={refresh}
+        />
+      </>
+    );
+  }
+
   if (!enabled) {
     return (
       <div className="pane">
         <PaneHead />
+        <BuiltinList settings={builtin} onOpen={setDetail} />
         <div className="pane-empty">Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS=1).</div>
       </div>
     );
@@ -111,9 +202,12 @@ export default function PluginsPane({ enabled }: Props) {
     <div className="pane">
       <PaneHead />
 
+      <BuiltinList settings={builtin} browser={browserPlugin} onOpen={setDetail} />
+
+      <div className="builtin-section-title">Plugin DSH</div>
       <div className="seg pane-seg">
         <button type="button" className={`seg-btn ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
-          Terpasang{installed && installed.length ? ` (${installed.length})` : ""}
+          Terpasang{userPlugins && userPlugins.length ? ` (${userPlugins.length})` : ""}
         </button>
         <button type="button" className={`seg-btn ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
           Jelajahi
@@ -127,47 +221,13 @@ export default function PluginsPane({ enabled }: Props) {
 
       {tab === "installed" ? (
         <InstalledList
-          plugins={installed}
+          plugins={userPlugins}
           error={loadError}
           busy={busy}
           onBrowse={() => setTab("browse")}
-          onToggle={async (p) => {
-            setBusyFor(p.name, p.enabled ? "Menonaktifkan…" : "Mengaktifkan…");
-            await updatePlugin(p.name, { enabled: !p.enabled }).catch((e) => setNotice({ ok: false, text: e.message }));
-            setBusyFor(p.name, null);
-            await reload();
-          }}
-          onSaveConfig={async (p, config) => {
-            setBusyFor(p.name, "Menyimpan…");
-            try {
-              await updatePlugin(p.name, { config });
-              setNotice({ ok: true, text: `Konfigurasi ${p.name} disimpan dan plugin dimuat ulang.` });
-            } catch (e) {
-              setNotice({ ok: false, text: (e as Error).message });
-            }
-            setBusyFor(p.name, null);
-            await reload();
-          }}
-          onRefresh={async (p) => {
-            const reloadOnly = p.source === "local" || p.source === "builtin";
-            setBusyFor(p.name, reloadOnly ? "Memuat ulang…" : "Memperbarui…");
-            try {
-              const r = await refreshPlugin(p.name);
-              setNotice({
-                ok: r.state !== "failed",
-                text:
-                  p.source === "builtin"
-                    ? `${p.name} dimuat ulang.`
-                    : p.source === "local"
-                    ? `${p.name} dimuat ulang dari ${p.sourceSpec}.`
-                    : `${p.name} diperbarui ke v${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}.`,
-              });
-            } catch (e) {
-              setNotice({ ok: false, text: (e as Error).message });
-            }
-            setBusyFor(p.name, null);
-            await reload();
-          }}
+          onToggle={togglePlugin}
+          onSaveConfig={savePluginConfig}
+          onRefresh={refresh}
           onUninstall={async (p) => {
             setBusyFor(p.name, "Mencopot…");
             try {

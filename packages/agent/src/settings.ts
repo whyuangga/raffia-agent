@@ -1,0 +1,294 @@
+/**
+ * Built-in plugin settings (Settings → Plugins → "Pengaturan plugin bawaan"):
+ * web search & fetch, shell, and the agent loop. Stored as one JSON row in the
+ * `settings` table and cached in memory so tools can read them synchronously.
+ */
+import type {
+  AgentLoopSettings,
+  BuiltinSettings,
+  BuiltinSettingsPatch,
+  BuiltinSettingsPublic,
+  ShellSettings,
+  VisionMode,
+  WebSearchProvider,
+  WebSettings,
+} from "@rune/shared";
+import type { RuneStore } from "./db.js";
+import { maskKey } from "./providers.js";
+
+const STORE_KEY = "builtin";
+
+export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "brave", "tavily", "searxng"];
+
+export const DEFAULT_SETTINGS: BuiltinSettings = {
+  web: {
+    searchProvider: "duckduckgo",
+    fallback: true,
+    maxResults: 8,
+    region: "id-id",
+    safeSearch: "moderate",
+    blockedDomains: [],
+    searxngUrl: "",
+    fetchTimeoutMs: 15_000,
+    fetchMaxChars: 12_000,
+  },
+  shell: {
+    timeoutMs: 60_000,
+    maxOutputChars: 12_000,
+    blockedPatterns: [],
+    confirmEach: false,
+    shellPath: "",
+  },
+  agent: {
+    maxSteps: 20,
+    onLimit: "summarize",
+    parallelTools: true,
+    maxParallel: 4,
+    toolTimeoutMs: 0,
+    temperature: null,
+    maxTokens: null,
+    vision: "auto",
+    visionModels: [],
+    maxImages: 2,
+  },
+};
+
+interface Secrets {
+  braveApiKey: string;
+  tavilyApiKey: string;
+}
+
+interface StoredShape {
+  web?: Partial<WebSettings>;
+  shell?: Partial<ShellSettings>;
+  agent?: Partial<AgentLoopSettings>;
+  secrets?: Partial<Secrets>;
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+let current: BuiltinSettings = clone(DEFAULT_SETTINGS);
+let secrets: Secrets = { braveApiKey: "", tavilyApiKey: "" };
+
+// ---------- normalisation ----------
+
+const int = (v: unknown, d: number, min: number, max: number): number =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : d;
+
+const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
+
+const pick = <T extends string>(v: unknown, allowed: readonly T[], d: T): T =>
+  typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : d;
+
+function strList(v: unknown, d: string[], max = 100): string[] {
+  if (!Array.isArray(v)) return d;
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== "string") continue;
+    const t = x.trim();
+    if (t && !out.includes(t)) out.push(t.slice(0, 200));
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function hostList(v: unknown, d: string[]): string[] {
+  return strList(v, d).map((h) =>
+    h
+      .toLowerCase()
+      .replace(/^[a-z]+:\/\//, "")
+      .replace(/^\*\./, "")
+      .replace(/^www\./, "")
+      .replace(/[/:].*$/, "")
+  ).filter((h, i, all) => h && all.indexOf(h) === i);
+}
+
+function httpUrl(v: unknown, d: string): string {
+  if (typeof v !== "string") return d;
+  const t = v.trim().replace(/\/+$/, "");
+  if (!t) return "";
+  try {
+    const u = new URL(t);
+    return u.protocol === "http:" || u.protocol === "https:" ? t : d;
+  } catch {
+    return d;
+  }
+}
+
+export function normalizeWeb(v: Partial<WebSettings> | undefined, base: WebSettings = DEFAULT_SETTINGS.web): WebSettings {
+  const x = (v ?? {}) as Record<string, unknown>;
+  return {
+    searchProvider: pick(x.searchProvider, WEB_SEARCH_PROVIDERS, base.searchProvider),
+    fallback: bool(x.fallback, base.fallback),
+    maxResults: int(x.maxResults, base.maxResults, 1, 20),
+    region:
+      typeof x.region === "string" && /^[a-z]{2}-[a-z]{2}$/i.test(x.region.trim())
+        ? x.region.trim().toLowerCase()
+        : base.region,
+    safeSearch: pick(x.safeSearch, ["off", "moderate", "strict"] as const, base.safeSearch),
+    blockedDomains: hostList(x.blockedDomains, base.blockedDomains),
+    searxngUrl: httpUrl(x.searxngUrl, base.searxngUrl),
+    fetchTimeoutMs: int(x.fetchTimeoutMs, base.fetchTimeoutMs, 2_000, 120_000),
+    fetchMaxChars: int(x.fetchMaxChars, base.fetchMaxChars, 1_000, 100_000),
+  };
+}
+
+export function normalizeShell(
+  v: Partial<ShellSettings> | undefined,
+  base: ShellSettings = DEFAULT_SETTINGS.shell
+): ShellSettings {
+  const x = (v ?? {}) as Record<string, unknown>;
+  return {
+    timeoutMs: int(x.timeoutMs, base.timeoutMs, 5_000, 30 * 60_000),
+    maxOutputChars: int(x.maxOutputChars, base.maxOutputChars, 1_000, 200_000),
+    blockedPatterns: strList(x.blockedPatterns, base.blockedPatterns, 50),
+    confirmEach: bool(x.confirmEach, base.confirmEach),
+    shellPath: typeof x.shellPath === "string" ? x.shellPath.trim().slice(0, 300) : base.shellPath,
+  };
+}
+
+export function normalizeAgent(
+  v: Partial<AgentLoopSettings> | undefined,
+  base: AgentLoopSettings = DEFAULT_SETTINGS.agent
+): AgentLoopSettings {
+  const x = (v ?? {}) as Record<string, unknown>;
+  const nullableNum = (val: unknown, d: number | null, min: number, max: number, round: boolean) => {
+    if (val === null) return null;
+    if (typeof val !== "number" || !Number.isFinite(val)) return d;
+    const c = Math.min(max, Math.max(min, val));
+    return round ? Math.round(c) : Math.round(c * 100) / 100;
+  };
+  return {
+    maxSteps: int(x.maxSteps, base.maxSteps, 1, 100),
+    onLimit: pick(x.onLimit, ["summarize", "stop"] as const, base.onLimit),
+    parallelTools: bool(x.parallelTools, base.parallelTools),
+    maxParallel: int(x.maxParallel, base.maxParallel, 1, 16),
+    toolTimeoutMs: x.toolTimeoutMs === 0 ? 0 : int(x.toolTimeoutMs, base.toolTimeoutMs, 5_000, 30 * 60_000),
+    temperature: nullableNum(x.temperature, base.temperature, 0, 2, false),
+    maxTokens: nullableNum(x.maxTokens, base.maxTokens, 64, 1_000_000, true),
+    vision: pick<VisionMode>(x.vision, ["auto", "always", "never"], base.vision),
+    visionModels: strList(x.visionModels, base.visionModels, 50),
+    maxImages: int(x.maxImages, base.maxImages, 1, 10),
+  };
+}
+
+// ---------- access ----------
+
+/** Current settings (defaults until loadSettings() ran). */
+export function getSettings(): BuiltinSettings {
+  return current;
+}
+
+/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY from .env. */
+export function getSecrets(): Secrets {
+  return {
+    braveApiKey: secrets.braveApiKey || (process.env.BRAVE_API_KEY ?? "").trim(),
+    tavilyApiKey: secrets.tavilyApiKey || (process.env.TAVILY_API_KEY ?? "").trim(),
+  };
+}
+
+/** SearXNG URL from settings, else SEARXNG_URL from .env. */
+export function getSearxngUrl(): string {
+  return current.web.searxngUrl || httpUrl(process.env.SEARXNG_URL ?? "", "");
+}
+
+export function loadSettings(store: RuneStore): BuiltinSettings {
+  let raw: StoredShape = {};
+  try {
+    raw = JSON.parse(store.getSetting(STORE_KEY) ?? "{}") as StoredShape;
+  } catch {
+    raw = {};
+  }
+  current = {
+    web: normalizeWeb(raw.web),
+    shell: normalizeShell(raw.shell),
+    agent: normalizeAgent(raw.agent),
+  };
+  secrets = {
+    braveApiKey: typeof raw.secrets?.braveApiKey === "string" ? raw.secrets.braveApiKey : "",
+    tavilyApiKey: typeof raw.secrets?.tavilyApiKey === "string" ? raw.secrets.tavilyApiKey : "",
+  };
+  return current;
+}
+
+function secretPatch(v: unknown, prev: string): string {
+  if (v === undefined) return prev;
+  if (v === null) return "";
+  return typeof v === "string" ? v.trim().slice(0, 500) : prev;
+}
+
+export function updateSettings(store: RuneStore | null, patch: BuiltinSettingsPatch): BuiltinSettingsPublic {
+  const p = patch ?? {};
+  const next: BuiltinSettings = {
+    web: p.web ? normalizeWeb({ ...current.web, ...p.web }, current.web) : current.web,
+    shell: p.shell ? normalizeShell({ ...current.shell, ...p.shell }, current.shell) : current.shell,
+    agent: p.agent ? normalizeAgent({ ...current.agent, ...p.agent }, current.agent) : current.agent,
+  };
+  const nextSecrets: Secrets = {
+    braveApiKey: secretPatch(p.web?.braveApiKey, secrets.braveApiKey),
+    tavilyApiKey: secretPatch(p.web?.tavilyApiKey, secrets.tavilyApiKey),
+  };
+  current = next;
+  secrets = nextSecrets;
+  store?.setSetting(STORE_KEY, JSON.stringify({ ...next, secrets: nextSecrets }));
+  return publicSettings();
+}
+
+function hint(stored: string, envName: string): string {
+  if (stored) return maskKey(stored);
+  return (process.env[envName] ?? "").trim() ? `.env ${envName}` : "";
+}
+
+/** Safe to send to the browser: API keys only as hints. */
+export function publicSettings(): BuiltinSettingsPublic {
+  const s = getSecrets();
+  return {
+    web: {
+      ...current.web,
+      searxngUrl: current.web.searxngUrl,
+      hasBraveKey: Boolean(s.braveApiKey),
+      braveKeyHint: hint(secrets.braveApiKey, "BRAVE_API_KEY"),
+      hasTavilyKey: Boolean(s.tavilyApiKey),
+      tavilyKeyHint: hint(secrets.tavilyApiKey, "TAVILY_API_KEY"),
+    },
+    shell: current.shell,
+    agent: current.agent,
+    defaults: DEFAULT_SETTINGS,
+  };
+}
+
+/** Tests: back to defaults. */
+export function resetSettings(): void {
+  current = clone(DEFAULT_SETTINGS);
+  secrets = { braveApiKey: "", tavilyApiKey: "" };
+}
+
+/** Override in-memory settings without a store (tests / embedding). */
+export function setSettingsForTests(patch: BuiltinSettingsPatch): void {
+  updateSettings(null, patch);
+}
+
+// ---------- vision detection ----------
+
+const VISION_RE =
+  /(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-4-vision|gpt-5|chatgpt-4o|\bo[134](-|$)|claude-(3|sonnet|opus|haiku|4)|gemini|gemma-?3|vision|[-_.]vl\b|[-_.]vl[-_.]|qwen[\d.]*-?vl|qvq|llava|bakllava|pixtral|mistral-(small|medium)-3|llama-?4|llama-3\.2-\d+b-vision|minicpm-?v|internvl|glm-4(\.\d)?v|cogvlm|grok-(2-vision|4|vision)|kimi-vl|moondream|phi-4-multimodal|phi-3\.5-vision|molmo|step-1v|doubao.*vision|ui-tars)/i;
+
+/** Whether tool images should be sent to this model. */
+export function modelSupportsVision(model: string, s: AgentLoopSettings = current.agent): boolean {
+  if (s.vision === "never") return false;
+  if (s.vision === "always") return true;
+  const m = model.toLowerCase();
+  if (
+    s.visionModels.some((p) => {
+      const q = p.toLowerCase();
+      return q.includes("*") ? new RegExp(`^${q.split("*").map(escapeRe).join(".*")}$`).test(m) : m.includes(q);
+    })
+  ) {
+    return true;
+  }
+  return VISION_RE.test(m);
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

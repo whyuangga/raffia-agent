@@ -42,10 +42,12 @@ export const TOOL_NAME = "browser";
 
 export const DESCRIPTION =
   "Kendalikan browser desktop milik pengguna (Chrome/Edge/Brave) via CDP — sesi login pengguna ikut terpakai. " +
-  "Read-only tanpa izin: status, list_tabs, get_text (opsi selector, include_links), screenshot (opsi full_page). " +
-  "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (tab baru), navigate, click, type (opsi submit=Enter), press (tombol keyboard), close_tab. " +
+  "Alur yang disarankan: snapshot → lihat daftar elemen bernomor → click/type/press dengan ref=<nomor> → snapshot lagi untuk cek hasil. " +
+  "Read-only tanpa izin: status, list_tabs, snapshot (elemen interaktif bernomor), get_text (opsi selector/ref, include_links), " +
+  "screenshot (opsi full_page; model vision ikut melihat gambarnya), scroll (direction down/up/top/bottom, atau ref). " +
+  "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (tab baru), navigate, click, type (isi input / pilih opsi dropdown; opsi submit=Enter), press (tombol keyboard), close_tab. " +
   "Parameter tab = indeks dari list_tabs; tanpa tab dipakai tab terakhir yang kamu pakai/yang sedang tampil. " +
-  'Selector boleh CSS, text=Masuk, atau role=button[name="Kirim"]. Mulai dengan list_tabs atau get_text sebelum klik.';
+  'Tanpa ref boleh pakai selector Playwright: CSS, text=Masuk, atau role=button[name="Kirim"].';
 
 export const PARAMETERS = {
   type: "object",
@@ -53,6 +55,7 @@ export const PARAMETERS = {
     action: { type: "string", enum: [...ACTIONS], description: "Aksi browser" },
     url: { type: "string", description: "URL untuk open_url / navigate / launch (domain saja boleh)" },
     tab: { type: "integer", minimum: 0, description: "Indeks tab dari list_tabs" },
+    ref: { type: "integer", minimum: 1, description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text)" },
     selector: {
       type: "string",
       description: 'Elemen untuk click / type / press / get_text: CSS, text=…, atau role=button[name="…"]',
@@ -61,6 +64,7 @@ export const PARAMETERS = {
     submit: { type: "boolean", description: "type: tekan Enter setelah mengetik" },
     key: { type: "string", description: 'press: mis. "Enter", "Escape", "PageDown", "Control+L"' },
     full_page: { type: "boolean", description: "screenshot: seluruh halaman, bukan hanya layar" },
+    direction: { type: "string", enum: ["down", "up", "top", "bottom"], description: "scroll: arah (default down)" },
     include_links: { type: "boolean", description: "get_text: sertakan daftar link (teks → URL)" },
   },
   required: ["action"],
@@ -76,8 +80,16 @@ const RISK_TEXT: Record<string, { id: string; en: string }> = {
   close_tab: { id: "menutup tab", en: "close a tab" },
 };
 
-function summarize(args: BrowserArgs): string {
-  const bits = [args.url, args.selector && `"${args.selector}"`, args.key, args.tab !== undefined && `tab ${args.tab}`];
+function summarize(args: BrowserArgs, describeRef?: (ref: unknown) => string | undefined): string {
+  const refLabel = args.ref !== undefined && args.ref !== "" ? describeRef?.(args.ref) : undefined;
+  const bits = [
+    args.url,
+    args.ref !== undefined && args.ref !== "" && (refLabel ? `${refLabel} [ref ${args.ref}]` : `ref ${args.ref}`),
+    args.selector && `"${args.selector}"`,
+    args.text !== undefined && args.action === "type" && `teks "${String(args.text).slice(0, 60)}${String(args.text).length > 60 ? "…" : ""}"`,
+    args.key,
+    args.tab !== undefined && `tab ${args.tab}`,
+  ];
   return bits.filter(Boolean).join(" · ");
 }
 
@@ -92,13 +104,21 @@ export function createBrowserTool(controller: BrowserController) {
       schema: { type: "object" },
       render(_args: unknown, value: unknown) {
         const v = value as BrowserResult | undefined;
-        return [{ type: "text", text: v?.text ?? JSON.stringify(value) }];
+        const blocks: Record<string, unknown>[] = [{ type: "text", text: v?.text ?? JSON.stringify(value) }];
+        if (typeof v?.image === "string" && v.image) {
+          blocks.push({ type: "image", data: v.image, mimeType: typeof v.imageMime === "string" ? v.imageMime : "image/jpeg" });
+        }
+        return blocks;
       },
     },
-    async execute(args: unknown, exec?: { signal?: AbortSignal }): Promise<BrowserResult> {
-      return controller.run((args ?? {}) as BrowserArgs, exec?.signal);
+    async execute(args: unknown, exec?: { signal?: AbortSignal; agent?: { id?: string } }): Promise<BrowserResult> {
+      // Inline image bytes only for hosts that understand them (Rune); DSH uses attachment refs instead.
+      return controller.run((args ?? {}) as BrowserArgs, { signal: exec?.signal, withImage: exec?.agent?.id === "rune" });
     },
-    isConcurrencySafe: () => false,
+    // Pure reads may overlap; snapshot/scroll/screenshot touch page state (refs, scroll, focus) and stay serial.
+    isConcurrencySafe: (args: unknown) =>
+      ["status", "list_tabs", "get_text"].includes(String((args as BrowserArgs | undefined)?.action ?? "")) &&
+      (args as BrowserArgs).ref === undefined,
   };
 }
 
@@ -120,7 +140,7 @@ type PreToolDecision =
   | { kind: "ask"; reason?: string; displayReason?: { en: string; [locale: string]: string } };
 
 /** Approval gate: ask for risky actions, deny them in read-only mode, allow the rest. */
-export function preExecuteGate(config: BrowserConfig) {
+export function preExecuteGate(config: BrowserConfig, describeRef?: (ref: unknown) => string | undefined) {
   return async (exec: PreExecuteExec, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> => {
     if (exec?.name !== TOOL_NAME) return next();
     const args = (exec.arguments ?? {}) as BrowserArgs;
@@ -128,7 +148,7 @@ export function preExecuteGate(config: BrowserConfig) {
     if (!isRiskyAction(action)) return next();
     if (config.readOnly) return { kind: "deny", reason: `Plugin browser dalam mode read-only; aksi "${action}" dimatikan.` };
     const t = RISK_TEXT[action] ?? { id: action, en: action };
-    const detail = summarize(args);
+    const detail = summarize(args, describeRef);
     return {
       kind: "ask",
       reason: `browser ${action}${detail ? `: ${detail}` : ""}`,
@@ -144,6 +164,6 @@ export function apply(ctx: PluginContext, rawConfig: unknown, connectFn?: Connec
   const config = normalizeConfig(rawConfig);
   const controller = new BrowserController(config, connectFn);
   ctx.effect?.(() => () => controller.dispose());
-  ctx.on?.("tools/pre-execute", preExecuteGate(config));
+  ctx.on?.("tools/pre-execute", preExecuteGate(config, (ref) => controller.describeRef(ref)));
   ctx.tools.register(createBrowserTool(controller));
 }

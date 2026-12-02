@@ -387,6 +387,7 @@ export default function App() {
     abortRef.current = controller;
     const turnActivities: ToolActivity[] = [];
     const startedAt: number[] = [];
+    const callIds: (string | undefined)[] = [];
     let convId: string | null = activeId;
     setStreamingId(activeId);
 
@@ -422,15 +423,19 @@ export default function App() {
           });
         } else if (ev.type === "tool_call") {
           turnActivities.push({ name: ev.name, args: ev.args ?? {}, status: "running" });
+          callIds.push(ev.callId);
           startedAt.push(performance.now());
           setLiveActivities([...turnActivities]);
         } else if (ev.type === "tool_result") {
-          const i = turnActivities.length - 1;
+          // Parallel tool calls: several tool_call events arrive before their results, so match by callId.
+          let i = ev.callId ? callIds.lastIndexOf(ev.callId) : -1;
+          if (i < 0) i = turnActivities.findIndex((a) => a.status === "running");
+          if (i < 0) i = turnActivities.length - 1;
           const last = turnActivities[i];
           if (last) {
             turnActivities[i] = {
               ...last,
-              output: ev.output,
+              output: ev.images ? `${ev.output}\n[${ev.images} gambar dikirim ke model]` : ev.output,
               status: "done",
               durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
             };

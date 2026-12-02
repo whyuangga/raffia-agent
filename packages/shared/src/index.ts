@@ -16,6 +16,8 @@ export interface ChatMessage {
   toolResult?: string;
   // id linking an assistant tool_call with its tool result message
   toolCallId?: string;
+  // images for vision models (in-memory only, never persisted): e.g. a browser screenshot
+  images?: ToolImage[];
   // concise list of tools executed during this assistant turn (for activity line)
   activities?: ToolActivity[];
 }
@@ -43,8 +45,15 @@ export interface Folder {
   createdAt: number;
 }
 
+/** Base64 image returned by a tool (e.g. browser screenshot), sent to vision-capable models. */
+export interface ToolImage {
+  mimeType: string;
+  data: string;
+}
+
 export interface ToolResult {
   output: string;
+  images?: ToolImage[];
 }
 
 export interface Attachment {
@@ -57,8 +66,8 @@ export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
   | { type: "message_start" }
   | { type: "token"; text: string }
-  | { type: "tool_call"; name: string; args: Record<string, unknown> }
-  | { type: "tool_result"; name: string; output: string }
+  | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
+  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number }
   | {
       type: "confirm_request";
       id: string;
@@ -280,3 +289,105 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: "ollama", name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", keyRequired: false, hint: "Model lokal di mesin agent" },
   { id: "lmstudio", name: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", keyRequired: false, hint: "Server lokal LM Studio" },
 ];
+
+// ---------- Settings → Plugins → built-in plugin settings ----------
+
+export type WebSearchProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
+
+export interface WebSettings {
+  /** Preferred search provider */
+  searchProvider: WebSearchProvider;
+  /** Try the other configured providers when the preferred one fails */
+  fallback: boolean;
+  maxResults: number;
+  /** Region / language, DuckDuckGo style (e.g. "id-id", "us-en", "wt-wt" = no region) */
+  region: string;
+  safeSearch: "off" | "moderate" | "strict";
+  /** Hosts (and subdomains) removed from results and refused by web_fetch */
+  blockedDomains: string[];
+  /** Base URL of a SearXNG instance with format=json enabled */
+  searxngUrl: string;
+  fetchTimeoutMs: number;
+  fetchMaxChars: number;
+}
+
+export interface WebSettingsPublic extends WebSettings {
+  hasBraveKey: boolean;
+  braveKeyHint: string;
+  hasTavilyKey: boolean;
+  tavilyKeyHint: string;
+}
+
+export interface WebSettingsPatch extends Partial<WebSettings> {
+  /** New key; null or "" clears it; omitted keeps the stored one */
+  braveApiKey?: string | null;
+  tavilyApiKey?: string | null;
+}
+
+export interface ShellSettings {
+  timeoutMs: number;
+  /** Max characters returned to the model (head + tail are kept) */
+  maxOutputChars: number;
+  /** Extra blocked patterns (regex, or plain text when not a valid regex) on top of the built-in list */
+  blockedPatterns: string[];
+  /** Ask for approval before every command, even in a trusted workspace */
+  confirmEach: boolean;
+  /** Shell executable; empty = system default (/bin/sh, cmd.exe) */
+  shellPath: string;
+}
+
+export type VisionMode = "auto" | "always" | "never";
+
+export interface AgentLoopSettings {
+  /** Max model ↔ tool rounds per answer */
+  maxSteps: number;
+  /** What happens when maxSteps is reached */
+  onLimit: "summarize" | "stop";
+  /** Run concurrency-safe (read-only) tool calls of one turn at the same time */
+  parallelTools: boolean;
+  maxParallel: number;
+  /** Per tool call; 0 = no limit beyond the tool's own */
+  toolTimeoutMs: number;
+  /** null = provider default */
+  temperature: number | null;
+  maxTokens: number | null;
+  /** Send tool images (browser screenshots) to the model */
+  vision: VisionMode;
+  /** Extra model ids/patterns treated as vision-capable in "auto" mode */
+  visionModels: string[];
+  /** Keep at most this many recent tool images in the request */
+  maxImages: number;
+}
+
+export interface BuiltinSettings {
+  web: WebSettings;
+  shell: ShellSettings;
+  agent: AgentLoopSettings;
+}
+
+export interface BuiltinSettingsPublic {
+  web: WebSettingsPublic;
+  shell: ShellSettings;
+  agent: AgentLoopSettings;
+  defaults: BuiltinSettings;
+}
+
+export interface BuiltinSettingsPatch {
+  web?: WebSettingsPatch;
+  shell?: Partial<ShellSettings>;
+  agent?: Partial<AgentLoopSettings>;
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface WebSearchResponse {
+  query: string;
+  provider: WebSearchProvider | null;
+  results: WebSearchResult[];
+  /** Providers tried in order, with the error when one failed */
+  tried: { provider: WebSearchProvider; error?: string; ms: number }[];
+}

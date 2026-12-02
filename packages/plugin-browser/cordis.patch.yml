@@ -11,5 +11,11 @@
         cdpUrl: ''
         # Start the browser (dedicated profile) when nothing listens on cdpUrl.
         autoLaunch: false
-        # Only list_tabs / get_text / screenshot / status.
+        # Only status / list_tabs / snapshot / get_text / screenshot / scroll.
         readOnly: false
+        # Restrict open_url / navigate to these hosts (empty = any).
+        allowHosts: []
+        # Max numbered elements returned by snapshot.
+        maxSnapshotElements: 150
+        # Let vision models see screenshots (Rune only; text models get the file path).
+        screenshotToModel: true

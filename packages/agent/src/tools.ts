@@ -3,6 +3,7 @@ import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
+import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
 
 export interface ToolContext {
@@ -64,7 +65,8 @@ export const toolSchemas: ToolSchema[] = [
     type: "function",
     function: {
       name: "web_fetch",
-      description: "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS.",
+      description:
+        "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS (judul + teks utama halaman, JSON/teks apa adanya). Cocok setelah web_search.",
       parameters: {
         type: "object",
         properties: {
@@ -74,7 +76,40 @@ export const toolSchemas: ToolSchema[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description:
+        "Cari di web (DuckDuckGo/Brave/Tavily/SearXNG sesuai pengaturan) → daftar judul, URL, dan cuplikan. " +
+        "Pakai untuk info terbaru, berita, harga, dokumentasi, atau saat kamu tidak tahu URL-nya; lalu baca halamannya dengan web_fetch.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Kata kunci pencarian" },
+          max_results: { type: "integer", minimum: 1, maximum: 20, description: "Jumlah hasil (default dari pengaturan)" },
+          time_range: { type: "string", enum: ["day", "week", "month", "year"], description: "Batasi ke hasil terbaru" },
+          region: { type: "string", description: 'Wilayah-bahasa, mis. "id-id", "us-en", "wt-wt" (global)' },
+        },
+        required: ["query"],
+      },
+    },
+  },
 ];
+
+/** Built-in tools that only read, so several calls may run at the same time. */
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search"]);
+
+export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
+  if (CONCURRENCY_SAFE.has(name)) return true;
+  const ext = externalTools.get(name);
+  if (!ext?.isConcurrencySafe) return false;
+  try {
+    return ext.isConcurrencySafe(args) === true;
+  } catch {
+    return false;
+  }
+}
 
 export const BUILTIN_TOOL_NAMES = toolSchemas.map((t) => t.function.name);
 
@@ -97,6 +132,8 @@ export async function runTool(
       return searchFilesTool(String(args.pattern ?? ""), String(args.path ?? ""), ctx);
     case "web_fetch":
       return webFetchTool(String(args.url ?? ""), ctx);
+    case "web_search":
+      return webSearchTool(args, ctx);
     default: {
       const ext = externalTools.get(name);
       if (ext) {

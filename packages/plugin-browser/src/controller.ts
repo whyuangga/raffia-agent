@@ -8,8 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { DEFAULT_PROFILE_DIR, launchBrowser, probeCdp } from "./launcher.js";
+import { collectSnapshot, formatSnapshot, refSelector } from "./snapshot.js";
 
-export const READ_ONLY_ACTIONS = ["status", "list_tabs", "get_text", "screenshot"] as const;
+export const READ_ONLY_ACTIONS = ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll"] as const;
 export const RISKY_ACTIONS = ["launch", "open_url", "navigate", "click", "type", "press", "close_tab"] as const;
 export const ACTIONS = [...READ_ONLY_ACTIONS, ...RISKY_ACTIONS] as const;
 export type BrowserAction = (typeof ACTIONS)[number];
@@ -37,6 +38,10 @@ export interface BrowserConfig {
   timeoutMs: number;
   /** When non-empty, open_url/navigate may only visit these hosts (and their subdomains) */
   allowHosts: string[];
+  /** Max numbered elements in a snapshot */
+  maxSnapshotElements: number;
+  /** Attach a JPEG of the screenshot so vision models can see the page (Rune host only) */
+  screenshotToModel: boolean;
 }
 
 export function normalizeConfig(input: unknown): BrowserConfig {
@@ -53,6 +58,8 @@ export function normalizeConfig(input: unknown): BrowserConfig {
     screenshotDir: str(c.screenshotDir, path.join(os.homedir(), ".rune", "screenshots")),
     maxTextChars: num(c.maxTextChars, 8000, 500, 100_000),
     timeoutMs: num(c.timeoutMs, 20_000, 1000, 120_000),
+    maxSnapshotElements: num(c.maxSnapshotElements, 150, 20, 1000),
+    screenshotToModel: c.screenshotToModel !== false,
     allowHosts: Array.isArray(c.allowHosts)
       ? c.allowHosts.filter((h): h is string => typeof h === "string" && Boolean(h.trim())).map((h) => h.trim().toLowerCase())
       : [],
@@ -69,6 +76,16 @@ export interface BrowserArgs {
   key?: string;
   full_page?: boolean;
   include_links?: boolean;
+  /** Element number from the last snapshot */
+  ref?: number | string;
+  /** scroll: down | up | top | bottom */
+  direction?: string;
+}
+
+export interface RunOptions {
+  signal?: AbortSignal;
+  /** Attach a model-sized JPEG to screenshot results */
+  withImage?: boolean;
 }
 
 /** JSON value returned to the host; `text` is what the model reads. */
@@ -133,6 +150,9 @@ export class BrowserController {
   private browser: Browser | null = null;
   /** The tab the agent last worked with */
   private current: Page | null = null;
+  /** Page and labels of the last snapshot, for ref=N */
+  private refPage: Page | null = null;
+  private refLabels = new Map<number, string>();
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -149,8 +169,9 @@ export class BrowserController {
   }
 
   /** Run one action; actions are serialised so tab bookkeeping stays consistent. */
-  run(args: BrowserArgs, signal?: AbortSignal): Promise<BrowserResult> {
-    const next = this.queue.then(() => this.exec(args, signal));
+  run(args: BrowserArgs, opts: RunOptions | AbortSignal = {}): Promise<BrowserResult> {
+    const o: RunOptions = opts instanceof AbortSignal ? { signal: opts } : opts;
+    const next = this.queue.then(() => this.exec(args, o.signal, o.withImage === true));
     this.queue = next.catch(() => undefined);
     return next;
   }
@@ -230,7 +251,45 @@ export class BrowserController {
     return { title: await page.title().catch(() => ""), url: page.url() };
   }
 
-  private async exec(args: BrowserArgs, signal?: AbortSignal): Promise<BrowserResult> {
+  /** Short label of a ref from the last snapshot, e.g. `button "Masuk"` (used in approval prompts). */
+  describeRef(ref: unknown): string | undefined {
+    const n = Number(ref);
+    return Number.isInteger(n) ? this.refLabels.get(n) : undefined;
+  }
+
+  /**
+   * Element target: ref=N (from the last snapshot) or a Playwright selector.
+   * With a ref the snapshot's page is used, so tab may be omitted.
+   */
+  private async element(
+    browser: Browser,
+    args: BrowserArgs,
+    required: boolean
+  ): Promise<{ page: Page; index: number; selector: string | null; label: string } | string> {
+    if (args.ref !== undefined && args.ref !== null && String(args.ref).trim() !== "") {
+      const n = Number(String(args.ref).replace(/^\[|\]$/g, ""));
+      if (!Number.isInteger(n) || n < 1) return `ref tidak valid: ${args.ref}`;
+      const page = this.refPage;
+      if (!page || page.isClosed()) return "Belum ada snapshot untuk tab ini. Jalankan aksi snapshot dulu.";
+      if (!this.refLabels.has(n)) {
+        return `ref ${n} tidak ada di snapshot terakhir${this.refLabels.size ? ` (1–${this.refLabels.size})` : ""}. Jalankan snapshot lagi.`;
+      }
+      const index = this.pages(browser).indexOf(page);
+      const selector = refSelector(n);
+      const exists = await page.$(selector).catch(() => null);
+      if (!exists) return `ref ${n} sudah tidak ada di halaman (halaman berubah). Jalankan snapshot lagi.`;
+      return { page, index, selector, label: `ref ${n}${this.refLabels.get(n) ? ` (${this.refLabels.get(n)})` : ""}` };
+    }
+    const selector = String(args.selector ?? "").trim();
+    if (!selector && required) {
+      return 'Butuh ref (dari snapshot) atau selector (CSS, text=Masuk, role=button[name="Kirim"]).';
+    }
+    const t = await this.target(browser, args.tab);
+    if (!t) return "Tidak ada tab terbuka.";
+    return { ...t, selector: selector || null, label: selector ? `"${selector}"` : "" };
+  }
+
+  private async exec(args: BrowserArgs, signal?: AbortSignal, withImage = false): Promise<BrowserResult> {
     const action = String(args.action ?? "") as BrowserAction;
     const fail = (text: string, extra: Partial<BrowserResult> = {}): BrowserResult => ({ action, ok: false, text, ...extra });
     if (!(ACTIONS as readonly string[]).includes(action)) {
@@ -317,25 +376,82 @@ export class BrowserController {
         }
 
         case "click": {
-          const selector = String(args.selector ?? "").trim();
-          if (!selector) return fail("Parameter selector wajib diisi (CSS, text=Masuk, atau role=button[name=\"Kirim\"]).");
-          const t = await this.target(browser, args.tab);
-          if (!t) return fail("Tidak ada tab terbuka.");
+          const t = await this.element(browser, args, true);
+          if (typeof t === "string") return fail(t);
           this.current = t.page;
-          await t.page.click(selector, { timeout: Math.min(timeout, 10_000) });
+          const before = t.page.url();
+          await t.page.click(t.selector!, { timeout: Math.min(timeout, 10_000) });
           await t.page.waitForLoadState("domcontentloaded", { timeout: 3000 }).catch(() => undefined);
           const d = await this.describe(t.page);
-          return { action, ok: true, text: `Klik "${selector}" di tab [${t.index}] · sekarang: ${d.url}`, ...d, tab: t.index };
+          const moved = d.url !== before ? ` · pindah ke ${d.title ? `${d.title} — ` : ""}${d.url}` : ` · masih di ${d.url}`;
+          return { action, ok: true, text: `Klik ${t.label} di tab [${t.index}]${moved}`, ...d, tab: t.index };
+        }
+
+        case "scroll": {
+          const t = await this.element(browser, args, false);
+          if (typeof t === "string") return fail(t);
+          this.current = t.page;
+          const dir = String(args.direction ?? "down").toLowerCase();
+          if (t.selector) {
+            await t.page.locator(t.selector).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+          } else {
+            await t.page.evaluate((dirArg: string) => {
+              const h = window.innerHeight * 0.85;
+              if (dirArg === "top") window.scrollTo(0, 0);
+              else if (dirArg === "bottom") window.scrollTo(0, document.documentElement.scrollHeight);
+              else window.scrollBy(0, dirArg === "up" ? -h : h);
+            }, dir);
+          }
+          const pos = await t.page
+            .evaluate(() => [Math.round(window.scrollY), Math.max(0, document.documentElement.scrollHeight - window.innerHeight)])
+            .catch(() => [0, 0]);
+          return {
+            action,
+            ok: true,
+            text: `Scroll ${t.selector ? `ke ${t.label}` : dir} di tab [${t.index}] · posisi ${pos[0]}/${pos[1]}px. Jalankan snapshot untuk elemen yang sekarang terlihat.`,
+            tab: t.index,
+          };
+        }
+
+        case "snapshot": {
+          const t = await this.target(browser, args.tab);
+          if (!t) return fail("Tidak ada tab terbuka. Buka dulu dengan open_url.");
+          this.current = t.page;
+          const d = await this.describe(t.page);
+          const data = await t.page.evaluate(collectSnapshot, this.config.maxSnapshotElements);
+          this.refPage = t.page;
+          this.refLabels = new Map(
+            data.items.map((i) => [i.ref, `${i.role}${i.name ? ` "${i.name.slice(0, 40)}"` : ""}`])
+          );
+          return {
+            action,
+            ok: true,
+            text: formatSnapshot(data, { ...d, tab: t.index }),
+            ...d,
+            tab: t.index,
+            elements: data.items.length,
+          };
         }
 
         case "type": {
-          const selector = String(args.selector ?? "").trim();
-          if (!selector) return fail("Parameter selector wajib diisi.");
+          const t = await this.element(browser, args, true);
+          if (typeof t === "string") return fail(t);
+          const selector = t.selector!;
           const text = String(args.text ?? "");
-          const t = await this.target(browser, args.tab);
-          if (!t) return fail("Tidak ada tab terbuka.");
           this.current = t.page;
-          await t.page.fill(selector, text, { timeout: Math.min(timeout, 10_000) });
+          const tag = await Promise.resolve()
+            .then(() => t.page.$eval(selector, (el) => el.tagName.toLowerCase(), undefined))
+            .catch(() => "");
+          let how = `Mengetik ${text.length} karakter ke ${t.label}`;
+          if (tag === "select") {
+            // Dropdowns: pick the option by visible label, else by value.
+            const picked = await t.page
+              .selectOption(selector, { label: text }, { timeout: 5000 })
+              .catch(() => t.page.selectOption(selector, text, { timeout: 5000 }));
+            how = `Memilih "${text}" di ${t.label}${picked.length ? "" : " (opsi tidak ditemukan)"}`;
+          } else {
+            await t.page.fill(selector, text, { timeout: Math.min(timeout, 10_000) });
+          }
           if (args.submit) {
             await t.page.press(selector, "Enter", { timeout: 5000 });
             await t.page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined);
@@ -343,7 +459,7 @@ export class BrowserController {
           return {
             action,
             ok: true,
-            text: `Mengetik ${text.length} karakter ke "${selector}" di tab [${t.index}]${args.submit ? " lalu Enter" : ""}.`,
+            text: `${how} di tab [${t.index}]${args.submit ? " lalu Enter" : ""}.`,
             tab: t.index,
             url: t.page.url(),
           };
@@ -352,10 +468,10 @@ export class BrowserController {
         case "press": {
           const key = String(args.key ?? "").trim();
           if (!key) return fail('Parameter key wajib diisi (mis. "Enter", "Escape", "Control+L").');
-          const t = await this.target(browser, args.tab);
-          if (!t) return fail("Tidak ada tab terbuka.");
+          const t = await this.element(browser, args, false);
+          if (typeof t === "string") return fail(t);
           this.current = t.page;
-          if (args.selector) await t.page.press(String(args.selector), key, { timeout: 5000 });
+          if (t.selector) await t.page.press(t.selector, key, { timeout: 5000 });
           else await t.page.keyboard.press(key);
           return { action, ok: true, text: `Menekan ${key} di tab [${t.index}].`, tab: t.index };
         }
@@ -366,6 +482,7 @@ export class BrowserController {
           const d = await this.describe(t.page);
           await t.page.close();
           if (this.current === t.page) this.current = null;
+          if (this.refPage === t.page) this.refPage = null;
           return { action, ok: true, text: `Menutup tab [${t.index}]: ${d.title || d.url}`, ...d, tab: t.index };
         }
 
@@ -373,7 +490,7 @@ export class BrowserController {
           const t = await this.target(browser, args.tab);
           if (!t) return fail("Tidak ada tab terbuka. Buka dulu dengan open_url.");
           const d = await this.describe(t.page);
-          const sel = args.selector ? String(args.selector) : "body";
+          const sel = args.ref !== undefined && args.ref !== "" ? refSelector(Number(args.ref)) : args.selector ? String(args.selector) : "body";
           const raw = await t.page
             .innerText(sel, { timeout: 5000 })
             .catch(async () => (await t.page.textContent(sel, { timeout: 3000 }).catch(() => "")) ?? "");
@@ -421,14 +538,23 @@ export class BrowserController {
             `${new Date().toISOString().replace(/[:.]/g, "-")}-${host}.png`
           );
           await writeFile(file, buf);
+          let image: string | undefined;
+          if (withImage && this.config.screenshotToModel) {
+            // Viewport-only JPEG keeps the request small for vision models.
+            const jpg = await t.page.screenshot({ type: "jpeg", quality: 60, timeout }).catch(() => null);
+            if (jpg && jpg.length < 4_000_000) image = jpg.toString("base64");
+          }
           return {
             action,
             ok: true,
-            text: `Screenshot tab [${t.index}] (${d.title || d.url}) disimpan: ${file} (${Math.round(buf.length / 1024)} KB).`,
+            text:
+              `Screenshot tab [${t.index}] (${d.title || d.url}) disimpan: ${file} (${Math.round(buf.length / 1024)} KB).` +
+              (image ? " Gambar layar dilampirkan untuk model." : ""),
             ...d,
             tab: t.index,
             path: file,
             bytes: buf.length,
+            ...(image ? { image, imageMime: "image/jpeg" } : {}),
           };
         }
       }
@@ -439,7 +565,8 @@ export class BrowserController {
         return fail(this.help(msg.split("\n")[0]));
       }
       if (/Timeout .*exceeded/i.test(msg) && (action === "click" || action === "type" || action === "press")) {
-        return fail(`Elemen "${args.selector}" tidak ditemukan/tidak bisa diklik dalam batas waktu. Cek dengan get_text atau pakai selector lain.`);
+        const what = args.ref !== undefined ? `ref ${args.ref}` : `"${args.selector}"`;
+        return fail(`Elemen ${what} tidak ditemukan/tidak bisa diklik dalam batas waktu. Jalankan snapshot lalu pakai ref yang baru.`);
       }
       return fail(`Aksi ${action} gagal: ${msg.split("\n")[0]}`);
     }
