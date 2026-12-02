@@ -11,11 +11,11 @@ import {
   IconEyeOff,
   IconFile,
   IconList,
+  IconPanelRight,
   IconRefresh,
   IconSearch,
   IconTerminal,
   IconTree,
-  IconX,
 } from "./icons";
 
 type Tab = "files" | "agents" | "shells";
@@ -50,8 +50,14 @@ export default function RightPanel(props: Props) {
           <span>Shells</span>
           {props.shells.length > 0 && <span className="rp-badge">{props.shells.length}</span>}
         </button>
-        <button type="button" className="ghost-icon rp-close" onClick={props.onClose} aria-label="Tutup panel">
-          <IconX size={15} />
+        <button
+          type="button"
+          className="ghost-icon rp-close"
+          onClick={props.onClose}
+          title="Tutup panel"
+          aria-label="Toggle panel"
+        >
+          <IconPanelRight size={18} />
         </button>
       </div>
 

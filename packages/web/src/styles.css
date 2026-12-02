@@ -1755,7 +1755,7 @@ pre,
   border: 1px solid var(--card-border);
   border-radius: 12px;
   box-shadow: var(--card-shadow);
-  margin-top: 6px;
+  margin-left: 4px;
   overflow: hidden;
   z-index: 30;
 }
@@ -1812,7 +1812,6 @@ pre,
 }
 
 .rp-close {
-  display: none;
   margin-left: auto;
 }
 
@@ -2283,10 +2282,6 @@ pre,
     inset: 0;
     z-index: 65;
     background: var(--overlay);
-  }
-
-  .rp-close {
-    display: inline-flex;
   }
 }
 

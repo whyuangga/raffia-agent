@@ -625,7 +625,7 @@ export default function App() {
             {inSession && <span className="topbar-title">{activeConversation?.title ?? "New session"}</span>}
           </div>
 
-          {inSession && (
+          {inSession && !rightOpen && (
             <div className="topbar-right">
               <div className="info-wrap">
                 <button
@@ -678,9 +678,9 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`ghost-icon ${rightOpen ? "on" : ""}`}
+                className="ghost-icon"
                 onClick={toggleRight}
-                title={rightOpen ? "Tutup panel" : "Buka panel"}
+                title="Buka panel"
                 aria-label="Toggle panel"
               >
                 <IconPanelRight size={18} />
@@ -708,7 +708,7 @@ export default function App() {
             hasProviders={providers.some((x) => x.enabled)}
           />
         ) : (
-          <div className={`session ${rightOpen ? "with-panel" : ""}`}>
+          <div className="session">
             <div className="session-main">
               <Thread
                 messages={messages}
@@ -731,23 +731,25 @@ export default function App() {
               </div>
             </div>
 
-            {rightOpen && (
-              <>
-                <div className="rp-backdrop" onClick={toggleRight} />
-                <RightPanel
-                  workspaceName={workspaceName}
-                  refreshToken={refreshToken}
-                  shells={shells}
-                  streaming={streaming}
-                  model={model}
-                  accessMode={accessMode}
-                  onClose={toggleRight}
-                />
-              </>
-            )}
           </div>
         )}
       </main>
+
+      {/* Right panel: full-height card mirroring the sidebar; its own header holds the collapse button. */}
+      {inSession && rightOpen && (
+        <>
+          <div className="rp-backdrop" onClick={toggleRight} />
+          <RightPanel
+            workspaceName={workspaceName}
+            refreshToken={refreshToken}
+            shells={shells}
+            streaming={streaming}
+            model={model}
+            accessMode={accessMode}
+            onClose={toggleRight}
+          />
+        </>
+      )}
 
       {settingsOpen && (
         <Settings
