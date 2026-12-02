@@ -1,0 +1,328 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import cors from "cors";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import type { ChatEvent, ChatRequest, HealthStatus, PublicConfig } from "@rune/shared";
+import { config } from "./config.js";
+import { getStore, type RuneStore } from "./db.js";
+import { runAgent } from "./agent.js";
+import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
+import type { StreamChatFn } from "./llm.js";
+
+export interface ServerDeps {
+  store?: RuneStore;
+  streamFn?: StreamChatFn;
+}
+
+function tokenMatches(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+export function createServer(deps: ServerDeps = {}) {
+  const store = deps.store ?? getStore();
+  const app = express();
+  app.use(
+    cors({
+      origin: true,
+      allowedHeaders: ["Content-Type", "Authorization"],
+    })
+  );
+  app.use(express.json({ limit: "2mb" }));
+
+  // Pending risky-tool confirmations keyed by request id
+  const pendingConfirms = new Map<string, (approved: boolean) => void>();
+
+  // ---------- Health Check (always public for mobile/PWA reachability check) ----------
+  app.get("/api/health", (_req: Request, res: Response) => {
+    const status: HealthStatus = {
+      ok: true,
+      authRequired: Boolean(config.authToken),
+      version: "0.1.0",
+    };
+    res.json(status);
+  });
+
+  // ---------- Optional Bearer Token Guard for LAN / Mobile ----------
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    const required = config.authToken;
+    if (!required) {
+      next();
+      return;
+    }
+    const header = req.headers.authorization ?? "";
+    const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!provided || !tokenMatches(provided, required)) {
+      res.status(401).json({
+        error: "Token akses tidak valid atau kosong. Isi Access Token (RUNE_AUTH_TOKEN) di Settings.",
+      });
+      return;
+    }
+    next();
+  });
+
+  // ---------- Runtime Config (safe, no secrets) ----------
+  app.get("/api/config", (_req: Request, res: Response) => {
+    const pub: PublicConfig = {
+      hasApiKey: Boolean(config.llmApiKey),
+      baseUrl: config.llmBaseUrl,
+      model: config.llmModel,
+      cdpTarget: config.cdpTarget,
+      workspaceName: path.basename(config.workspaceDir) || "workspace",
+      authRequired: Boolean(config.authToken),
+      hostName: os.hostname(),
+      contextWindow: config.contextWindow,
+    };
+    res.json(pub);
+  });
+
+  // ---------- Folders ----------
+  app.get("/api/folders", (_req: Request, res: Response) => {
+    res.json(store.listFolders());
+  });
+  app.post("/api/folders", (req: Request, res: Response) => {
+    const name = String(req.body?.name ?? "").trim() || "Folder baru";
+    res.json(store.createFolder(name));
+  });
+  app.patch("/api/folders/:id", (req: Request, res: Response) => {
+    const name = String(req.body?.name ?? "").trim();
+    if (!name) {
+      res.status(400).json({ error: "name required" });
+      return;
+    }
+    store.renameFolder(req.params.id, name);
+    res.json({ ok: true });
+  });
+  app.delete("/api/folders/:id", (req: Request, res: Response) => {
+    store.deleteFolder(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Conversations ----------
+  app.get("/api/conversations", (req: Request, res: Response) => {
+    const folderId = req.query.folderId ? String(req.query.folderId) : null;
+    res.json(store.listConversations(folderId));
+  });
+  app.post("/api/conversations", (req: Request, res: Response) => {
+    const folderId = req.body?.folderId ?? null;
+    const title = String(req.body?.title ?? "").trim() || "Percakapan baru";
+    res.json(store.createConversation(folderId, title));
+  });
+  app.patch("/api/conversations/:id", (req: Request, res: Response) => {
+    const updated = store.updateConversation(req.params.id, {
+      title: req.body?.title,
+      folderId: req.body?.folderId,
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+    res.json(updated);
+  });
+  app.delete("/api/conversations/:id", (req: Request, res: Response) => {
+    store.deleteConversation(req.params.id);
+    res.json({ ok: true });
+  });
+  app.post("/api/conversations/:id/fork", (req: Request, res: Response) => {
+    const raw = req.body?.upToTurn;
+    const upToTurn = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
+    const forked = store.forkConversation(req.params.id, upToTurn);
+    if (!forked) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+    res.json(forked);
+  });
+  app.get("/api/conversations/:id/messages", (req: Request, res: Response) => {
+    res.json(store.getDisplayMessages(req.params.id));
+  });
+
+  // ---------- Workspace Browser (read-only, right panel) ----------
+  app.get("/api/workspace/tree", async (req: Request, res: Response) => {
+    try {
+      const rel = req.query.path ? String(req.query.path) : "";
+      res.json(await listWorkspaceDir(config.workspaceDir, rel));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  app.get("/api/workspace/changed", async (_req: Request, res: Response) => {
+    res.json(await getChangedFiles(config.workspaceDir));
+  });
+  app.get("/api/workspace/file", async (req: Request, res: Response) => {
+    try {
+      res.json(await readWorkspaceFile(config.workspaceDir, String(req.query.path ?? "")));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+
+  // ---------- Tool Confirmation ----------
+  app.post("/api/confirm/:id", (req: Request, res: Response) => {
+    const resolver = pendingConfirms.get(req.params.id);
+    if (!resolver) {
+      res.status(404).json({ error: "Confirmation expired or not found" });
+      return;
+    }
+    pendingConfirms.delete(req.params.id);
+    resolver(Boolean(req.body?.approved));
+    res.json({ ok: true });
+  });
+
+  // ---------- Chat (SSE) ----------
+  app.post("/api/chat", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as ChatRequest;
+    const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
+    const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+
+    if (!rawMessage && attachments.length === 0) {
+      res.status(400).json({ error: "message required" });
+      return;
+    }
+
+    const effectiveModel = (body.model ?? "").trim() || config.llmModel.trim();
+    if (!effectiveModel) {
+      res.status(400).json({
+        error:
+          "Model LLM belum dipilih. Ketik/pilih model di composer atau set LLM_MODEL di file .env.",
+      });
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    const send = (e: ChatEvent) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+    };
+
+    try {
+      const attachmentBlock = attachments.length
+        ? "\n\n" +
+          attachments
+            .map((a) => `--- File: ${a.name} ---\n${String(a.content ?? "").slice(0, 12_000)}`)
+            .join("\n\n")
+        : "";
+      const composedUserMessage =
+        (rawMessage || `Lampiran: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
+      const titleSeed = (rawMessage || attachments[0]?.name || "Percakapan baru").slice(0, 48);
+
+      let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
+      if (!conv) {
+        conv = store.createConversation(body.folderId ?? null, titleSeed);
+      } else if (conv.title === "Percakapan baru" && store.getMessageRows(conv.id).length === 0) {
+        conv = store.updateConversation(conv.id, { title: titleSeed }) ?? conv;
+      }
+
+      send({ type: "conversation", conversation: conv });
+
+      store.addMessage(conv.id, "user", composedUserMessage);
+      const history = store.getAgentMessages(conv.id);
+
+      const confirm = (
+        tool: string,
+        action: string,
+        args: Record<string, unknown>
+      ): Promise<boolean> => {
+        const id = randomUUID();
+        send({ type: "confirm_request", id, tool, action, args });
+        return new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => {
+            pendingConfirms.delete(id);
+            resolve(false);
+          }, 60_000);
+
+          pendingConfirms.set(id, (approved) => {
+            clearTimeout(timer);
+            resolve(approved);
+          });
+
+          abortController.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              pendingConfirms.delete(id);
+              resolve(false);
+            },
+            { once: true }
+          );
+        });
+      };
+
+      const convId = conv.id;
+      await runAgent({
+        messages: history,
+        model: effectiveModel,
+        trusted: Boolean(body.trusted),
+        workspaceDir: config.workspaceDir,
+        signal: abortController.signal,
+        confirm,
+        streamFn: deps.streamFn,
+        onEvent: send,
+        onStep: (step) => {
+          if (step.role === "assistant" && step.toolName) {
+            store.addMessage(
+              convId,
+              "assistant",
+              step.content,
+              step.toolName,
+              JSON.stringify(step.toolArgs ?? {}),
+              null,
+              step.toolCallId ?? null
+            );
+          } else if (step.role === "tool") {
+            store.addMessage(
+              convId,
+              "tool",
+              "",
+              null,
+              null,
+              step.toolResult ?? "",
+              step.toolCallId ?? null
+            );
+          } else {
+            store.addMessage(convId, "assistant", step.content);
+          }
+        },
+      });
+    } catch (e: unknown) {
+      if (!abortController.signal.aborted) {
+        send({ type: "error", message: (e as Error)?.message ?? String(e) });
+      }
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  // ---------- Built Web / PWA Static Hosting (for single-port LAN / Tailscale mode) ----------
+  const indexHtml = path.join(config.webDistDir, "index.html");
+  if (existsSync(indexHtml)) {
+    app.use(express.static(config.webDistDir));
+    app.get("*", (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith("/api")) {
+        next();
+        return;
+      }
+      res.sendFile(indexHtml);
+    });
+  }
+
+  return app;
+}

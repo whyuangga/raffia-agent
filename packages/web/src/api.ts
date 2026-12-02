@@ -1,0 +1,244 @@
+import { Capacitor } from "@capacitor/core";
+import type {
+  Attachment,
+  ChangedFile,
+  ChatEvent,
+  ChatMessage,
+  Conversation,
+  Folder,
+  HealthStatus,
+  PublicConfig,
+  WorkspaceEntry,
+  WorkspaceFileContent,
+} from "@rune/shared";
+
+const SERVER_URL_KEY = "rune.serverUrl";
+const AUTH_TOKEN_KEY = "rune.authToken";
+
+export function isNativeApp(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export function normalizeServerUrl(raw: string): string {
+  let trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed.endsWith("/api")) {
+    trimmed = trimmed.slice(0, -4);
+  }
+  return trimmed;
+}
+
+export function getServerUrl(): string {
+  return normalizeServerUrl(localStorage.getItem(SERVER_URL_KEY) ?? "");
+}
+
+export function getAuthToken(): string {
+  return (localStorage.getItem(AUTH_TOKEN_KEY) ?? "").trim();
+}
+
+export function saveConnectionSettings(serverUrl: string, authToken: string): void {
+  localStorage.setItem(SERVER_URL_KEY, normalizeServerUrl(serverUrl));
+  localStorage.setItem(AUTH_TOKEN_KEY, authToken.trim());
+}
+
+function buildUrl(apiPath: string, overrideBase?: string): string {
+  const base = overrideBase !== undefined ? normalizeServerUrl(overrideBase) : getServerUrl();
+  return base ? `${base}${apiPath}` : apiPath;
+}
+
+function buildHeaders(extra?: Record<string, string>, overrideToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token = overrideToken !== undefined ? overrideToken.trim() : getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function apiFetch(apiPath: string, init: RequestInit = {}): Promise<Response> {
+  const headers = buildHeaders(init.headers as Record<string, string> | undefined);
+  return fetch(buildUrl(apiPath), { ...init, headers });
+}
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  authRequired?: boolean;
+  config?: PublicConfig;
+  error?: string;
+}
+
+export async function testServerConnection(
+  candidateUrl: string,
+  candidateToken: string
+): Promise<ConnectionTestResult> {
+  const norm = normalizeServerUrl(candidateUrl);
+  if (isNativeApp() && !norm) {
+    return {
+      ok: false,
+      error: "Masukkan URL server PC (cth: http://192.168.1.10:3000).",
+    };
+  }
+
+  const start = performance.now();
+  const timeout = AbortSignal.timeout(6000);
+  try {
+    const healthRes = await fetch(buildUrl("/api/health", norm), { signal: timeout });
+    if (!healthRes.ok) {
+      return { ok: false, error: `HTTP ${healthRes.status} dari server` };
+    }
+    const health = (await healthRes.json()) as HealthStatus;
+
+    const cfgRes = await fetch(buildUrl("/api/config", norm), {
+      headers: buildHeaders(undefined, candidateToken),
+      signal: timeout,
+    });
+    if (cfgRes.status === 401) {
+      return {
+        ok: false,
+        authRequired: true,
+        error: "Server membutuhkan Access Token (RUNE_AUTH_TOKEN).",
+      };
+    }
+    if (!cfgRes.ok) {
+      return { ok: false, error: `Gagal memuat config (${cfgRes.status})` };
+    }
+    const cfg = (await cfgRes.json()) as PublicConfig;
+    return {
+      ok: true,
+      latencyMs: Math.round(performance.now() - start),
+      authRequired: health.authRequired,
+      config: cfg,
+    };
+  } catch (e: unknown) {
+    return {
+      ok: false,
+      error: `Tidak terjangkau: ${(e as Error)?.message ?? String(e)}`,
+    };
+  }
+}
+
+export const getPublicConfig = () => apiFetch("/api/config").then(json<PublicConfig>);
+
+export const listFolders = () => apiFetch("/api/folders").then(json<Folder[]>);
+export const createFolder = (name: string) =>
+  apiFetch("/api/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  }).then(json<Folder>);
+export const deleteFolder = (id: string) =>
+  apiFetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+export const listConversations = (folderId: string | null = null) =>
+  apiFetch(`/api/conversations${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(
+    json<Conversation[]>
+  );
+export const createConversation = (folderId: string | null, title?: string) =>
+  apiFetch("/api/conversations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folderId, title }),
+  }).then(json<Conversation>);
+export const updateConversation = (
+  id: string,
+  patch: { title?: string; folderId?: string | null }
+) =>
+  apiFetch(`/api/conversations/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  }).then(json<Conversation>);
+export const deleteConversation = (id: string) =>
+  apiFetch(`/api/conversations/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+export const getConversationMessages = (id: string) =>
+  apiFetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
+
+export const forkConversation = (id: string, upToTurn?: number) =>
+  apiFetch(`/api/conversations/${id}/fork`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ upToTurn }),
+  }).then(json<Conversation>);
+
+export const listWorkspaceTree = (path = "") =>
+  apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);
+export const listChangedFiles = () =>
+  apiFetch("/api/workspace/changed").then(json<ChangedFile[]>);
+export const readWorkspaceFile = (path: string) =>
+  apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(json<WorkspaceFileContent>);
+
+export const respondConfirmation = (id: string, approved: boolean) =>
+  apiFetch(`/api/confirm/${id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approved }),
+  }).then(json<{ ok: boolean }>);
+
+export interface ChatOptions {
+  message: string;
+  model: string;
+  conversationId?: string;
+  folderId?: string | null;
+  trusted: boolean;
+  attachments?: Attachment[];
+  signal?: AbortSignal;
+}
+
+export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> {
+  const { signal, ...payload } = opts;
+  const res = await apiFetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.error ?? `HTTP ${res.status}: ${res.statusText}`);
+  }
+  if (!res.body) {
+    throw new Error("Response stream kosong");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+
+    for (const block of blocks) {
+      const dataLines: string[] = [];
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (!dataLines.length) continue;
+      const rawJson = dataLines.join("\n").trim();
+      if (!rawJson || rawJson === "{}") continue;
+      try {
+        const parsed = JSON.parse(rawJson) as ChatEvent;
+        if (parsed && typeof parsed === "object" && "type" in parsed) {
+          yield parsed;
+        }
+      } catch {
+        // skip malformed frame
+      }
+    }
+  }
+}

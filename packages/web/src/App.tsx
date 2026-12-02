@@ -1,0 +1,743 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  AccentTheme,
+  Attachment,
+  ChatMessage,
+  Conversation,
+  Folder,
+  PublicConfig,
+  ToolActivity,
+} from "@rune/shared";
+import {
+  createConversation,
+  createFolder,
+  deleteConversation,
+  deleteFolder,
+  forkConversation,
+  getAuthToken,
+  getConversationMessages,
+  getPublicConfig,
+  getServerUrl,
+  isNativeApp,
+  listConversations,
+  listFolders,
+  respondConfirmation,
+  saveConnectionSettings,
+  streamChat,
+  updateConversation,
+} from "./api";
+import { estimateTokens, formatRelative, shortModelName } from "./format";
+import Sidebar from "./components/Sidebar";
+import Home from "./components/Home";
+import Thread from "./components/Thread";
+import Composer from "./components/Composer";
+import RightPanel from "./components/RightPanel";
+import TerminalView from "./components/TerminalView";
+import Settings from "./components/Settings";
+import {
+  IconInfo,
+  IconMessage,
+  IconPanelLeftOpen,
+  IconPanelRight,
+  IconShare,
+  IconTerminal,
+} from "./components/icons";
+
+export interface ConfirmPrompt {
+  id: string;
+  tool: string;
+  action: string;
+  args: Record<string, unknown>;
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+const THEME_KEY = "rune.theme.v2";
+const ACCENT_KEY = "rune.accent.v2";
+const LAST_SEEN_KEY = "rune.lastSeen";
+const MOBILE_BP = 860;
+const PANEL_BP = 1100;
+
+function readLastSeen(): Record<string, number> | null {
+  try {
+    const raw = localStorage.getItem(LAST_SEEN_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function sessionIdFromHash(): string | null {
+  const m = /^#\/s\/([\w-]+)/.exec(window.location.hash);
+  return m ? m[1] : null;
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"
+  );
+  const [accent, setAccent] = useState<AccentTheme>(() => {
+    const saved = localStorage.getItem(ACCENT_KEY);
+    return saved === "abyssal" || saved === "chaos" || saved === "primal" ? saved : "primal";
+  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => window.innerWidth > MOBILE_BP);
+  const [rightOpen, setRightOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem("rune.rightPanel");
+    return window.innerWidth > PANEL_BP && saved !== "closed";
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [view, setView] = useState<"chat" | "terminal">("chat");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
+  const [authToken, setAuthToken] = useState<string>(() => getAuthToken());
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const [serverConfig, setServerConfig] = useState<PublicConfig | null>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
+  const [refreshToken, setRefreshToken] = useState(0);
+
+  // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
+  const [model, setModel] = useState<string>(() => localStorage.getItem("rune.model") ?? "");
+  const [recentModels, setRecentModels] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("rune.recentModels") ?? "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [trusted, setTrusted] = useState<boolean>(() => localStorage.getItem("rune.trusted") === "true");
+  const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [streaming, setStreaming] = useState(false);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
+
+  // ---------- Persisted preferences ----------
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_KEY, theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute("content", theme === "light" ? "#fcfbfc" : "#0c0e13");
+    const fav = document.getElementById("dynamic-favicon") as HTMLLinkElement | null;
+    if (fav) fav.href = theme === "light" ? "/assets/favicon_krem-32.png" : "/assets/favicon-32.png";
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    localStorage.setItem(ACCENT_KEY, accent);
+  }, [accent]);
+
+  useEffect(() => {
+    localStorage.setItem("rune.trusted", String(trusted));
+  }, [trusted]);
+
+  useEffect(() => {
+    if (lastSeen) localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(lastSeen));
+  }, [lastSeen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Capture browser PWA install prompt when available
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const triggerPwaInstall = useCallback(async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    setInstallPrompt(null);
+  }, [installPrompt]);
+
+  const applyModel = useCallback((nextModel: string) => {
+    const trimmed = nextModel.trim();
+    setModel(trimmed);
+    localStorage.setItem("rune.model", trimmed);
+    if (trimmed) {
+      setRecentModels((prev) => {
+        const next = [trimmed, ...prev.filter((m) => m !== trimmed)].slice(0, 8);
+        localStorage.setItem("rune.recentModels", JSON.stringify(next));
+        return next;
+      });
+    }
+  }, []);
+
+  const markSeen = useCallback((id: string) => {
+    setLastSeen((prev) => ({ ...(prev ?? {}), [id]: Date.now() }));
+  }, []);
+
+  // ---------- Data loading ----------
+  const refresh = useCallback(async () => {
+    if (isNativeApp() && !getServerUrl()) return;
+    try {
+      const [f, c] = await Promise.all([listFolders(), listConversations(null)]);
+      setFolders(f);
+      setConversations(c);
+      setServerError(null);
+      // First run: baseline every session as "seen" so nothing shows as unread
+      setLastSeen((prev) => {
+        if (prev) return prev;
+        const base: Record<string, number> = {};
+        for (const conv of c) base[conv.id] = conv.updatedAt;
+        return base;
+      });
+    } catch (e: unknown) {
+      setServerError((e as Error)?.message ?? "Tidak dapat terhubung ke server");
+    }
+  }, []);
+
+  const loadRuntimeConfig = useCallback(async () => {
+    if (isNativeApp() && !getServerUrl()) {
+      setServerConfig(null);
+      return;
+    }
+    try {
+      const cfg = await getPublicConfig();
+      setServerConfig(cfg);
+      setServerError(null);
+      if (cfg.model && !localStorage.getItem("rune.model")) applyModel(cfg.model);
+    } catch (e: unknown) {
+      setServerConfig(null);
+      setServerError((e as Error)?.message ?? "Gagal memuat konfigurasi server");
+    }
+  }, [applyModel]);
+
+  useEffect(() => {
+    refresh();
+    loadRuntimeConfig();
+  }, [refresh, loadRuntimeConfig, serverUrl, authToken]);
+
+  const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
+    saveConnectionSettings(nextUrl, nextToken);
+    setServerUrl(getServerUrl());
+    setAuthToken(getAuthToken());
+    setActiveId(null);
+    setMessages([]);
+  }, []);
+
+  const closeSidebarOnMobile = () => {
+    if (window.innerWidth <= MOBILE_BP) setSidebarOpen(false);
+  };
+
+  const selectConversation = useCallback(
+    async (id: string) => {
+      if (streaming && activeIdRef.current !== id) {
+        abortRef.current?.abort();
+      }
+      setActiveId(id);
+      setView("chat");
+      setLiveActivities([]);
+      setConfirmPrompt(null);
+      markSeen(id);
+      if (window.location.hash !== `#/s/${id}`) {
+        history.replaceState(null, "", `#/s/${id}`);
+      }
+      try {
+        setMessages(await getConversationMessages(id));
+      } catch {
+        setMessages([]);
+      }
+      closeSidebarOnMobile();
+    },
+    [markSeen, streaming]
+  );
+
+  // Deep link: #/s/<conversationId>
+  useEffect(() => {
+    const id = sessionIdFromHash();
+    if (id) selectConversation(id);
+    const onHash = () => {
+      const next = sessionIdFromHash();
+      if (next && next !== activeIdRef.current) selectConversation(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const newChat = useCallback((folderId: string | null = null) => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStreamingId(null);
+    setConfirmPrompt(null);
+    setLiveActivities([]);
+    setSelectedFolderId(folderId);
+    setActiveId(null);
+    setMessages([]);
+    setView("chat");
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (window.innerWidth <= MOBILE_BP) setSidebarOpen(false);
+  }, []);
+
+  const stopStreaming = useCallback(() => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStreamingId(null);
+    setConfirmPrompt(null);
+  }, []);
+
+  const handleConfirm = useCallback(async (id: string, approved: boolean) => {
+    setConfirmPrompt(null);
+    try {
+      await respondConfirmation(id, approved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const appendToLastAssistant = (text: string) =>
+    setMessages((prev) => {
+      const copy = [...prev];
+      const last = copy[copy.length - 1];
+      if (last && last.role === "assistant") {
+        const prefix = last.content ? "\n\n" : "";
+        copy[copy.length - 1] = { ...last, content: `${last.content}${prefix}${text}` };
+      }
+      return copy;
+    });
+
+  // ---------- Send ----------
+  const send = useCallback(async () => {
+    const text = input.trim();
+    if (!text && attachments.length === 0) return;
+    if (!model.trim()) return;
+
+    const currentAttachments = [...attachments];
+    setInput("");
+    setAttachments([]);
+    setStreaming(true);
+    setLiveActivities([]);
+    setConfirmPrompt(null);
+    setView("chat");
+
+    const activeConv = conversations.find((c) => c.id === activeId);
+    const targetFolderId = activeConv ? activeConv.folderId : selectedFolderId;
+
+    const displayUserText =
+      text + (currentAttachments.length ? `\n\n📎 ${currentAttachments.map((a) => a.name).join(", ")}` : "");
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: displayUserText.trim() },
+      { role: "assistant", content: "" },
+    ]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const turnActivities: ToolActivity[] = [];
+    const startedAt: number[] = [];
+    let convId: string | null = activeId;
+    setStreamingId(activeId);
+
+    try {
+      const stream = streamChat({
+        message: text,
+        model: model.trim(),
+        conversationId: activeId ?? undefined,
+        folderId: targetFolderId,
+        trusted,
+        attachments: currentAttachments,
+        signal: controller.signal,
+      });
+
+      for await (const ev of stream) {
+        if (ev.type === "conversation") {
+          convId = ev.conversation.id;
+          setStreamingId(convId);
+          if (activeIdRef.current === null || activeIdRef.current === convId) {
+            setActiveId(convId);
+            history.replaceState(null, "", `#/s/${convId}`);
+          }
+          setConversations((prev) => [ev.conversation, ...prev.filter((c) => c.id !== ev.conversation.id)]);
+        } else if (ev.type === "token") {
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") {
+              copy[copy.length - 1] = { ...last, content: last.content + ev.text };
+            }
+            return copy;
+          });
+        } else if (ev.type === "tool_call") {
+          turnActivities.push({ name: ev.name, args: ev.args ?? {}, status: "running" });
+          startedAt.push(performance.now());
+          setLiveActivities([...turnActivities]);
+        } else if (ev.type === "tool_result") {
+          const i = turnActivities.length - 1;
+          const last = turnActivities[i];
+          if (last) {
+            turnActivities[i] = {
+              ...last,
+              output: ev.output,
+              status: "done",
+              durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
+            };
+          }
+          setLiveActivities([...turnActivities]);
+        } else if (ev.type === "confirm_request") {
+          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args });
+        } else if (ev.type === "error") {
+          appendToLastAssistant(`⚠️ ${ev.message}`);
+        }
+      }
+
+      if (turnActivities.length > 0) {
+        setMessages((prev) => {
+          const copy = [...prev];
+          const last = copy[copy.length - 1];
+          if (last && last.role === "assistant") {
+            copy[copy.length - 1] = { ...last, activities: [...turnActivities] };
+          }
+          return copy;
+        });
+        setLiveActivities([]);
+      }
+    } catch (e: unknown) {
+      if ((e as Error)?.name !== "AbortError") {
+        appendToLastAssistant(`⚠️ ${(e as Error)?.message ?? String(e)}`);
+      }
+    } finally {
+      setStreaming(false);
+      setStreamingId(null);
+      setConfirmPrompt(null);
+      if (convId && activeIdRef.current === convId) markSeen(convId);
+      setRefreshToken((t) => t + 1);
+      refresh();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, attachments, model, activeId, selectedFolderId, conversations, trusted, refresh, markSeen]);
+
+  const handleFork = useCallback(
+    async (upToTurn: number) => {
+      if (!activeId) return;
+      try {
+        const forked = await forkConversation(activeId, upToTurn);
+        await refresh();
+        await selectConversation(forked.id);
+        setToast("Sesi di-fork");
+      } catch (e: unknown) {
+        setToast((e as Error)?.message ?? "Gagal fork sesi");
+      }
+    },
+    [activeId, refresh, selectConversation]
+  );
+
+  const handleShare = useCallback(async () => {
+    if (!activeId) return;
+    const base = serverUrl || window.location.origin;
+    const link = `${base}${window.location.pathname}#/s/${activeId}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setToast("Link sesi disalin");
+    } catch {
+      setToast(link);
+    }
+  }, [activeId, serverUrl]);
+
+  // ---------- Derived ----------
+  const activeConversation = conversations.find((c) => c.id === activeId);
+  const inSession = activeId !== null || messages.length > 0;
+
+  const unreadIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!lastSeen) return set;
+    for (const c of conversations) {
+      if (c.id === activeId) continue;
+      const seen = lastSeen[c.id];
+      if (seen !== undefined && c.updatedAt > seen + 1500) set.add(c.id);
+    }
+    return set;
+  }, [conversations, lastSeen, activeId]);
+
+  const shells = useMemo(() => {
+    const all: ToolActivity[] = [];
+    for (const m of messages) for (const a of m.activities ?? []) if (a.name === "shell") all.push(a);
+    for (const a of liveActivities) if (a.name === "shell") all.push(a);
+    return all;
+  }, [messages, liveActivities]);
+
+  const contextWindow = serverConfig?.contextWindow ?? 128000;
+  const usedPct = Math.min(100, Math.round((estimateTokens(messages) / contextWindow) * 100));
+  const workspaceName = serverConfig?.workspaceName ?? "workspace";
+
+  const toggleRight = () => {
+    setRightOpen((o) => {
+      localStorage.setItem("rune.rightPanel", o ? "closed" : "open");
+      return !o;
+    });
+  };
+
+  const composerProps = {
+    input,
+    setInput,
+    attachments,
+    setAttachments,
+    onSend: send,
+    onStop: stopStreaming,
+    streaming,
+    model,
+    setModel: applyModel,
+    recentModels,
+  };
+
+  return (
+    <div className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"}`}>
+      <Sidebar
+        open={sidebarOpen}
+        onToggle={() => setSidebarOpen((o) => !o)}
+        folders={folders}
+        conversations={conversations}
+        activeId={activeId}
+        streamingId={streamingId}
+        unreadIds={unreadIds}
+        onSelectConversation={selectConversation}
+        onNewChat={newChat}
+        onCreateConversationInFolder={async (folderId) => {
+          const conv = await createConversation(folderId, "Percakapan baru");
+          await refresh();
+          setSelectedFolderId(folderId);
+          await selectConversation(conv.id);
+        }}
+        onMoveConversation={async (convId, folderId) => {
+          await updateConversation(convId, { folderId });
+          refresh();
+        }}
+        onDeleteConversation={async (id) => {
+          await deleteConversation(id);
+          if (activeId === id) newChat(null);
+          refresh();
+        }}
+        onCreateFolder={async (name) => {
+          await createFolder(name);
+          refresh();
+        }}
+        onDeleteFolder={async (id) => {
+          await deleteFolder(id);
+          if (selectedFolderId === id) setSelectedFolderId(null);
+          refresh();
+        }}
+        onOpenServer={() => setSettingsOpen(true)}
+      />
+
+      <main className="main">
+        <header className="topbar">
+          <div className="topbar-left">
+            {!sidebarOpen && (
+              <button
+                type="button"
+                className="ghost-icon"
+                onClick={() => setSidebarOpen(true)}
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+              >
+                <IconPanelLeftOpen size={18} />
+              </button>
+            )}
+            {inSession && <span className="topbar-title">{activeConversation?.title ?? "New session"}</span>}
+          </div>
+
+          {inSession && (
+            <div className="topbar-right">
+              <div className="info-wrap">
+                <button
+                  type="button"
+                  className="ghost-icon"
+                  onClick={() => setInfoOpen((o) => !o)}
+                  title="Info sesi"
+                  aria-label="Info sesi"
+                >
+                  <IconInfo size={18} />
+                </button>
+                {infoOpen && (
+                  <>
+                    <div className="click-catcher" onClick={() => setInfoOpen(false)} />
+                    <div className="menu-pop info-pop">
+                      <div className="info-title">{activeConversation?.title ?? "New session"}</div>
+                      <div className="kv">
+                        <span>Model</span>
+                        <span className="mono-xs">{model ? shortModelName(model) : "—"}</span>
+                      </div>
+                      <div className="kv">
+                        <span>Workspace</span>
+                        <span className="mono-xs">{workspaceName}</span>
+                      </div>
+                      <div className="kv">
+                        <span>Host</span>
+                        <span className="mono-xs">{serverConfig?.hostName ?? "—"}</span>
+                      </div>
+                      <div className="kv">
+                        <span>Pesan</span>
+                        <span>{messages.filter((m) => m.role !== "tool").length}</span>
+                      </div>
+                      {activeConversation && (
+                        <div className="kv">
+                          <span>Dibuat</span>
+                          <span>{formatRelative(activeConversation.createdAt)} lalu</span>
+                        </div>
+                      )}
+                      <div className="kv">
+                        <span>Akses</span>
+                        <span>{trusted ? "Trusted" : "Untrusted"}</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              <button type="button" className="share-btn" onClick={handleShare} disabled={!activeId}>
+                <IconShare size={15} />
+                <span>Share</span>
+              </button>
+              <button
+                type="button"
+                className={`ghost-icon ${rightOpen ? "on" : ""}`}
+                onClick={toggleRight}
+                title={rightOpen ? "Tutup panel" : "Buka panel"}
+                aria-label="Toggle panel"
+              >
+                <IconPanelRight size={18} />
+              </button>
+            </div>
+          )}
+        </header>
+
+        {!inSession ? (
+          <Home
+            composer={<Composer variant="hero" {...composerProps} />}
+            serverConfig={serverConfig}
+            serverUrl={serverUrl}
+            authToken={authToken}
+            serverError={serverError}
+            onSaveConnection={handleSaveConnection}
+            folders={folders}
+            selectedFolderId={selectedFolderId}
+            setSelectedFolderId={setSelectedFolderId}
+            trusted={trusted}
+            setTrusted={setTrusted}
+            model={model}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : (
+          <div className={`session ${rightOpen ? "with-panel" : ""}`}>
+            <div className="session-main">
+              {view === "chat" ? (
+                <>
+                  <Thread
+                    messages={messages}
+                    liveActivities={liveActivities}
+                    streaming={streaming}
+                    confirmPrompt={confirmPrompt}
+                    onConfirm={handleConfirm}
+                    onFork={handleFork}
+                    canFork={Boolean(activeId) && !streaming}
+                  />
+                  <div className="thread-bottom">
+                    <Composer variant="thread" {...composerProps} />
+                    <div className="composer-meta">
+                      <ContextRing pct={usedPct} tokensLabel={`${contextWindow.toLocaleString()} token context`} />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <TerminalView shells={shells} workspaceName={workspaceName} streaming={streaming} />
+              )}
+
+              <div className="view-switch">
+                <button type="button" className={view === "chat" ? "active" : ""} onClick={() => setView("chat")}>
+                  <IconMessage size={14} />
+                  <span>Chat</span>
+                </button>
+                <button
+                  type="button"
+                  className={view === "terminal" ? "active" : ""}
+                  onClick={() => setView("terminal")}
+                >
+                  <IconTerminal size={14} />
+                  <span>Terminal</span>
+                </button>
+              </div>
+            </div>
+
+            {rightOpen && (
+              <>
+                <div className="rp-backdrop" onClick={toggleRight} />
+                <RightPanel
+                  workspaceName={workspaceName}
+                  refreshToken={refreshToken}
+                  shells={shells}
+                  streaming={streaming}
+                  model={model}
+                  trusted={trusted}
+                  onClose={toggleRight}
+                />
+              </>
+            )}
+          </div>
+        )}
+      </main>
+
+      {settingsOpen && (
+        <Settings
+          theme={theme}
+          setTheme={setTheme}
+          accent={accent}
+          setAccent={setAccent}
+          serverConfig={serverConfig}
+          serverUrl={serverUrl}
+          authToken={authToken}
+          onSaveConnection={handleSaveConnection}
+          canInstallPwa={Boolean(installPrompt)}
+          onInstallPwa={triggerPwaInstall}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function ContextRing({ pct, tokensLabel }: { pct: number; tokensLabel: string }) {
+  const r = 6;
+  const c = 2 * Math.PI * r;
+  const level = pct >= 85 ? "high" : pct >= 50 ? "mid" : "low";
+  return (
+    <span className={`ctx-ring ${level}`} title={`Perkiraan pemakaian konteks · ${tokensLabel}`}>
+      <svg width="16" height="16" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r={r} className="ctx-track" />
+        <circle
+          cx="8"
+          cy="8"
+          r={r}
+          className="ctx-fill"
+          strokeDasharray={`${(Math.max(pct, 2) / 100) * c} ${c}`}
+          transform="rotate(-90 8 8)"
+        />
+      </svg>
+      <span>{pct}%</span>
+    </span>
+  );
+}

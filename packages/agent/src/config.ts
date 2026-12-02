@@ -1,0 +1,49 @@
+import dotenv from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../../..");
+
+// Load .env from repo root first, then current working directory if different.
+dotenv.config({ path: path.join(repoRoot, ".env") });
+dotenv.config();
+
+export const config = {
+  get llmApiKey(): string {
+    return process.env.LLM_API_KEY ?? "";
+  },
+  get llmBaseUrl(): string {
+    return process.env.LLM_BASE_URL || "https://openrouter.ai/api/v1";
+  },
+  // Intentionally NO default model — user configures LLM_MODEL or selects in UI.
+  get llmModel(): string {
+    return process.env.LLM_MODEL ?? "";
+  },
+  // Approximate model context window (tokens) used for the UI context-usage ring.
+  get contextWindow(): number {
+    const n = Number(process.env.LLM_CONTEXT_WINDOW || 128000);
+    return Number.isFinite(n) && n > 0 ? n : 128000;
+  },
+  get cdpTarget(): string {
+    return process.env.CDP_TARGET || "http://127.0.0.1:9222";
+  },
+  get port(): number {
+    return Number(process.env.PORT || 3000);
+  },
+  get webPort(): number {
+    return Number(process.env.WEB_PORT || 5173);
+  },
+  get authToken(): string {
+    return (process.env.RUNE_AUTH_TOKEN ?? "").trim();
+  },
+  get workspaceDir(): string {
+    return process.env.RUNE_WORKSPACE ? path.resolve(process.env.RUNE_WORKSPACE) : repoRoot;
+  },
+  get dbPath(): string {
+    return process.env.RUNE_DB_PATH || path.join(repoRoot, "rune.db");
+  },
+  get webDistDir(): string {
+    return path.join(repoRoot, "packages/web/dist");
+  },
+};
