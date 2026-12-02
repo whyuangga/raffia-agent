@@ -148,6 +148,12 @@ export const createFolder = (name: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   }).then(json<Folder>);
+export const renameFolder = (id: string, name: string) =>
+  apiFetch(`/api/folders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  }).then(json<{ ok: boolean }>);
 export const deleteFolder = (id: string) =>
   apiFetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 

@@ -226,7 +226,7 @@ npm run dev          # backend (:3000) + frontend (:5173)
 | `electron-builder.yml` | NSIS x64, `asar: false`, `npmRebuild: false` |
 
 Env yang diberikan ke agent: `PORT`, `RUNE_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RUNE_AUTH_TOKEN`, `RUNE_WORKSPACE`, `RUNE_DB_PATH`, `RUNE_PLUGINS_DIR`, `RUNE_WEB_DIST`.
-CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Rune.exe` (`ELECTRON_RUN_AS_NODE`) → artifact / GitHub Release.
+CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Rune.exe` (`ELECTRON_RUN_AS_NODE`). Push ke `main` → Release otomatis `v<major>.<minor>.<run number>` (versi disuntik lewat `RUNE_APP_VERSION` di `stage.mjs`); PR → artifact; tag `v*` → versi persis.
 
 ## 10. Testing
 

@@ -14,8 +14,8 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
   - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
   - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
-  - UI bergaya agent workspace: sidebar mengambang (New session · folder · search · Recent dengan waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
-  - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks, toggle **Chat / Terminal** (riwayat perintah shell)
+  - UI bergaya agent workspace: sidebar mengambang ala DeepSeek Harness (logo + **rune-agent** + tombol ciutkan; daftar **Workspaces** berbentuk pohon: *Default workspace* + workspace buatan sendiri berisi sesi, dengan cari · opsi tampilan (urutan, waktu, buka/ciutkan semua) · workspace baru; waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
+  - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks (riwayat perintah shell ada di panel kanan → **Shells**)
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
@@ -55,7 +55,9 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Update | belum otomatis: download installer versi baru lalu pasang di atasnya — data tetap aman |
 
 **Membuat installer sendiri**
-- Lewat GitHub: tab **Actions → Desktop (Windows) → Run workflow** → installer terbit di Releases sebagai `v<versi package.json>`. PR yang menyentuh `packages/**` juga membangun installer sebagai artifact (untuk dicek, tanpa rilis).
+- **Otomatis:** setiap merge/push ke `main` yang mengubah `packages/**`, `package.json`, atau `package-lock.json` membangun installer dan menerbitkan **Release baru** (ditandai *Latest*). Versinya `<major>.<minor>` dari `package.json` + nomor run workflow, mis. `0.1.12` → `Rune-Setup-0.1.12.exe`. Naikkan `version` di `package.json` (mis. `0.2.0`) untuk lompat ke seri berikutnya.
+- PR yang menyentuh file tersebut membangun installer sebagai **artifact** saja (untuk dicek, tanpa rilis).
+- Manual: tab **Actions → Desktop (Windows) → Run workflow**. Atau push tag `v1.2.3` untuk versi persis.
 - Di PC Windows: `npm install` lalu `npm run desktop:dist` → `packages/desktop/release/Rune-Setup-<versi>.exe`.
 - Coba versi dev tanpa installer: `npm run desktop` (server dijalankan dengan Node sistem; data di `%APPDATA%\Rune-dev`).
 

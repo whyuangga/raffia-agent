@@ -4,12 +4,15 @@ import { formatRelative } from "../format";
 import {
   IconSettings,
   IconChevronRight,
+  IconFolder,
+  IconFolderOpen,
   IconFolderPlus,
   IconMoreH,
   IconPanelLeft,
   IconPencil,
-  IconPlus,
   IconSearch,
+  IconSliders,
+  IconTrash,
   IconX,
 } from "./icons";
 
@@ -28,17 +31,50 @@ interface Props {
   onDeleteConversation: (id: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
+  onRenameFolder: (id: string, name: string) => void;
   onOpenSettings: () => void;
+}
+
+/** Sessions without a folder live in the built-in "Default workspace". */
+const DEFAULT_WS = "__default__";
+export const DEFAULT_WORKSPACE_NAME = "Default workspace";
+
+type SortMode = "updated" | "title";
+const PREFS_KEY = "rune.sidebar";
+
+interface Prefs {
+  sort: SortMode;
+  showTime: boolean;
+  collapsed: Record<string, boolean>;
+}
+
+function loadPrefs(): Prefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
+    return {
+      sort: raw.sort === "title" ? "title" : "updated",
+      showTime: raw.showTime !== false,
+      collapsed: raw.collapsed && typeof raw.collapsed === "object" ? raw.collapsed : {},
+    };
+  } catch {
+    return { sort: "updated", showTime: true, collapsed: {} };
+  }
 }
 
 export default function Sidebar(props: Props) {
   const { open, folders, conversations, activeId } = props;
   const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [wsMenuFor, setWsMenuFor] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [viewMenu, setViewMenu] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [now, setNow] = useState(Date.now());
+  const viewMenuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // Keep relative times ("34m") fresh
   useEffect(() => {
@@ -46,13 +82,47 @@ export default function Sidebar(props: Props) {
     return () => clearInterval(t);
   }, []);
 
+  useEffect(() => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [prefs]);
+
+  useEffect(() => {
+    if (searching) searchRef.current?.focus();
+  }, [searching]);
+
+  useEffect(() => {
+    if (!viewMenu) return;
+    const onDoc = (e: MouseEvent) => {
+      if (viewMenuRef.current && !viewMenuRef.current.contains(e.target as Node)) setViewMenu(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [viewMenu]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter((c) => c.title.toLowerCase().includes(q));
-  }, [conversations, query]);
+    const list = q ? conversations.filter((c) => c.title.toLowerCase().includes(q)) : [...conversations];
+    if (prefs.sort === "title") list.sort((a, b) => a.title.localeCompare(b.title, "id", { sensitivity: "base" }));
+    return list;
+  }, [conversations, query, prefs.sort]);
 
-  const recent = filtered.filter((c) => !c.folderId || !folders.some((f) => f.id === c.folderId));
+  const workspaces = useMemo(() => {
+    const known = new Set(folders.map((f) => f.id));
+    return [
+      {
+        id: DEFAULT_WS,
+        folderId: null as string | null,
+        name: DEFAULT_WORKSPACE_NAME,
+        items: filtered.filter((c) => !c.folderId || !known.has(c.folderId)),
+      },
+      ...folders.map((f) => ({
+        id: f.id,
+        folderId: f.id as string | null,
+        name: f.name,
+        items: filtered.filter((c) => c.folderId === f.id),
+      })),
+    ];
+  }, [folders, filtered]);
 
   const submitFolder = () => {
     const trimmed = folderName.trim();
@@ -61,11 +131,32 @@ export default function Sidebar(props: Props) {
     setCreatingFolder(false);
   };
 
+  const submitRename = () => {
+    if (renaming) {
+      const name = renaming.name.trim();
+      const current = folders.find((f) => f.id === renaming.id)?.name;
+      if (name && name !== current) props.onRenameFolder(renaming.id, name);
+    }
+    setRenaming(null);
+  };
+
+  const closeSearch = () => {
+    setQuery("");
+    setSearching(false);
+  };
+
+  const setCollapsed = (id: string, value: boolean) =>
+    setPrefs((p) => ({ ...p, collapsed: { ...p.collapsed, [id]: value } }));
+
+  const setAllCollapsed = (value: boolean) =>
+    setPrefs((p) => ({ ...p, collapsed: Object.fromEntries(workspaces.map((w) => [w.id, value])) }));
+
   const renderRow = (c: Conversation) => (
     <SessionRow
       key={c.id}
       conv={c}
       now={now}
+      showTime={prefs.showTime}
       active={c.id === activeId}
       running={c.id === props.streamingId}
       unread={props.unreadIds.has(c.id)}
@@ -90,62 +181,133 @@ export default function Sidebar(props: Props) {
       {open && <div className="sb-backdrop" onClick={props.onToggle} />}
       <aside className={`sidebar ${open ? "is-open" : "is-closed"}`} aria-hidden={!open}>
         <div className="sb-header">
-          <span className="sb-brand">Rune</span>
-          <div className="sb-header-actions">
+          <button
+            type="button"
+            className="sb-brand"
+            onClick={() => props.onNewChat(null)}
+            title="Sesi baru"
+            aria-label="rune-agent — sesi baru"
+          >
+            <span aria-hidden="true" className="rune-logo sb-brand-logo" />
+            <span className="sb-brand-text">rune-agent</span>
+          </button>
+          <button
+            type="button"
+            className="ghost-icon"
+            onClick={props.onToggle}
+            title="Ciutkan sidebar"
+            aria-label="Ciutkan sidebar"
+          >
+            <IconPanelLeft size={17} />
+          </button>
+        </div>
+
+        <div className="sb-ws-head">
+          <span className="sb-ws-title">Workspaces</span>
+          <div className="sb-ws-tools">
             <button
               type="button"
-              className="ghost-icon"
-              onClick={props.onToggle}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
+              className={`ghost-icon sm ${searching ? "on" : ""}`}
+              onClick={() => (searching ? closeSearch() : setSearching(true))}
+              title="Cari sesi"
+              aria-label="Cari sesi"
+              aria-pressed={searching}
             >
-              <IconPanelLeft size={17} />
+              <IconSearch size={15} />
+            </button>
+            <div className="sb-view-wrap" ref={viewMenuRef}>
+              <button
+                type="button"
+                className={`ghost-icon sm ${viewMenu ? "on" : ""}`}
+                onClick={() => setViewMenu((v) => !v)}
+                title="Tampilan"
+                aria-label="Opsi tampilan"
+                aria-expanded={viewMenu}
+              >
+                <IconSliders size={15} />
+              </button>
+              {viewMenu && (
+                <div className="menu-pop sb-view-menu" role="menu">
+                  <div className="menu-label">Urutkan sesi</div>
+                  {(
+                    [
+                      ["updated", "Terakhir diperbarui"],
+                      ["title", "Judul A–Z"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={prefs.sort === mode}
+                      className={`menu-item ${prefs.sort === mode ? "selected" : ""}`}
+                      onClick={() => setPrefs((p) => ({ ...p, sort: mode }))}
+                    >
+                      <span>{label}</span>
+                      {prefs.sort === mode && <span className="sb-check">✓</span>}
+                    </button>
+                  ))}
+                  <div className="menu-sep" />
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={prefs.showTime}
+                    className="menu-item"
+                    onClick={() => setPrefs((p) => ({ ...p, showTime: !p.showTime }))}
+                  >
+                    <span>Tampilkan waktu</span>
+                    {prefs.showTime && <span className="sb-check">✓</span>}
+                  </button>
+                  <div className="menu-sep" />
+                  <button type="button" className="menu-item" onClick={() => setAllCollapsed(false)}>
+                    Buka semua workspace
+                  </button>
+                  <button type="button" className="menu-item" onClick={() => setAllCollapsed(true)}>
+                    Ciutkan semua workspace
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="ghost-icon sm"
+              onClick={() => setCreatingFolder(true)}
+              title="Workspace baru"
+              aria-label="Workspace baru"
+            >
+              <IconFolderPlus size={15} />
             </button>
           </div>
         </div>
 
-        <nav className="sb-nav">
-          <button
-            type="button"
-            className={`sb-nav-item ${activeId === null ? "active" : ""}`}
-            onClick={() => props.onNewChat(null)}
-          >
-            <IconPencil size={16} />
-            <span>New session</span>
-          </button>
-          <button
-            type="button"
-            className="sb-nav-item"
-            onClick={() => setCreatingFolder(true)}
-          >
-            <IconFolderPlus size={16} />
-            <span>New folder</span>
-          </button>
-        </nav>
-
-        <label className="sb-search">
-          <IconSearch size={15} />
-          <input
-            type="text"
-            value={query}
-            placeholder="Search sessions"
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button type="button" className="sb-search-clear" onClick={() => setQuery("")} aria-label="Clear">
+        {searching && (
+          <label className="sb-search">
+            <IconSearch size={14} />
+            <input
+              ref={searchRef}
+              type="text"
+              value={query}
+              placeholder="Cari sesi…"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") closeSearch();
+              }}
+            />
+            <button type="button" className="sb-search-clear" onClick={closeSearch} aria-label="Tutup pencarian">
               <IconX size={13} />
             </button>
-          )}
-        </label>
+          </label>
+        )}
 
         <div className="sb-scroll">
           {creatingFolder && (
             <div className="sb-folder-create">
+              <IconFolder size={15} />
               <input
                 autoFocus
                 type="text"
                 value={folderName}
-                placeholder="Nama folder…"
+                placeholder="Nama workspace…"
                 onChange={(e) => setFolderName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") submitFolder();
@@ -159,58 +321,96 @@ export default function Sidebar(props: Props) {
             </div>
           )}
 
-          <div className="sb-section">
-            <div className="sb-section-label">Recent</div>
-            {recent.length === 0 ? (
-              <div className="sb-empty">{query ? "Tidak ada hasil" : "Belum ada sesi"}</div>
-            ) : (
-              recent.map(renderRow)
-            )}
-          </div>
-
-          {folders.map((folder) => {
-            const items = filtered.filter((c) => c.folderId === folder.id);
-            if (query && items.length === 0) return null;
-            const isCollapsed = collapsed[folder.id] ?? false;
+          {workspaces.map((ws) => {
+            if (query && ws.items.length === 0) return null;
+            const isCollapsed = !query && (prefs.collapsed[ws.id] ?? false);
+            const isDefault = ws.id === DEFAULT_WS;
             return (
-              <div className="sb-section" key={folder.id}>
-                <div className="sb-section-label with-actions">
+              <div className="sb-ws" key={ws.id}>
+                <div className="sb-ws-row">
+                  {renaming?.id === ws.id ? (
+                    <div className="sb-folder-create sb-ws-rename">
+                      <IconFolderOpen size={16} className="sb-ws-icon" />
+                      <input
+                        autoFocus
+                        type="text"
+                        value={renaming.name}
+                        onChange={(e) => setRenaming({ id: ws.id, name: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") submitRename();
+                          if (e.key === "Escape") setRenaming(null);
+                        }}
+                        onBlur={submitRename}
+                      />
+                    </div>
+                  ) : (
                   <button
                     type="button"
-                    className="sb-section-toggle"
-                    onClick={() => setCollapsed((p) => ({ ...p, [folder.id]: !isCollapsed }))}
+                    className="sb-ws-toggle"
+                    onClick={() => setCollapsed(ws.id, !isCollapsed)}
+                    aria-expanded={!isCollapsed}
+                    title={ws.name}
                   >
-                    <span>{folder.name}</span>
+                    {isCollapsed ? (
+                      <IconFolder size={16} className="sb-ws-icon" />
+                    ) : (
+                      <IconFolderOpen size={16} className="sb-ws-icon" />
+                    )}
+                    <span className="sb-ws-name">{ws.name}</span>
                     <IconChevronRight size={12} className={`sb-caret ${isCollapsed ? "" : "down"}`} />
                   </button>
-                  <span className="sb-section-actions">
+                  )}
+                  <span className="sb-ws-actions">
                     <button
                       type="button"
                       className="ghost-icon xs"
-                      title="Sesi baru di folder ini"
-                      onClick={() => props.onCreateConversationInFolder(folder.id)}
+                      title={`Sesi baru di ${ws.name}`}
+                      aria-label={`Sesi baru di ${ws.name}`}
+                      onClick={() => props.onNewChat(ws.folderId)}
                     >
-                      <IconPlus size={13} />
+                      <IconPencil size={13} />
                     </button>
-                    <button
-                      type="button"
-                      className="ghost-icon xs"
-                      title="Hapus folder"
-                      onClick={() => props.onDeleteFolder(folder.id)}
-                    >
-                      <IconX size={13} />
-                    </button>
+                    {!isDefault && (
+                      <button
+                        type="button"
+                        className="ghost-icon xs"
+                        title="Opsi workspace"
+                        aria-label="Opsi workspace"
+                        onClick={() => setWsMenuFor(wsMenuFor === ws.id ? null : ws.id)}
+                      >
+                        <IconMoreH size={13} />
+                      </button>
+                    )}
                   </span>
+                  {wsMenuFor === ws.id && ws.folderId && (
+                    <WorkspaceMenu
+                      onClose={() => setWsMenuFor(null)}
+                      onRename={() => {
+                        setWsMenuFor(null);
+                        setRenaming({ id: ws.id, name: ws.name });
+                      }}
+                      onDelete={() => {
+                        setWsMenuFor(null);
+                        props.onDeleteFolder(ws.folderId as string);
+                      }}
+                    />
+                  )}
                 </div>
-                {!isCollapsed &&
-                  (items.length === 0 ? (
-                    <div className="sb-empty">Kosong</div>
-                  ) : (
-                    items.map(renderRow)
-                  ))}
+                {!isCollapsed && (
+                  <div className="sb-ws-items">
+                    {ws.items.length === 0 ? (
+                      <button type="button" className="sb-empty sb-empty-btn" onClick={() => props.onNewChat(ws.folderId)}>
+                        {query ? "Tidak ada hasil" : "Belum ada sesi — mulai baru"}
+                      </button>
+                    ) : (
+                      ws.items.map(renderRow)
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
+          {query && workspaces.every((w) => w.items.length === 0) && <div className="sb-empty">Tidak ada hasil</div>}
         </div>
         <div className="sb-foot">
           <button type="button" className="sb-foot-btn" onClick={props.onOpenSettings}>
@@ -223,9 +423,43 @@ export default function Sidebar(props: Props) {
   );
 }
 
+function WorkspaceMenu({
+  onClose,
+  onRename,
+  onDelete,
+}: {
+  onClose: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [onClose]);
+  return (
+    <div className="menu-pop sb-row-menu" ref={ref}>
+      <button type="button" className="menu-item" onClick={onRename}>
+        <span>Ganti nama</span>
+        <IconPencil size={14} />
+      </button>
+      <div className="menu-sep" />
+      <button type="button" className="menu-item danger" onClick={onDelete}>
+        <span>Hapus workspace</span>
+        <IconTrash size={14} />
+      </button>
+      <div className="menu-hint">Sesi di dalamnya pindah ke {DEFAULT_WORKSPACE_NAME}.</div>
+    </div>
+  );
+}
+
 function SessionRow({
   conv,
   now,
+  showTime,
   active,
   running,
   unread,
@@ -239,6 +473,7 @@ function SessionRow({
 }: {
   conv: Conversation;
   now: number;
+  showTime: boolean;
   active: boolean;
   running: boolean;
   unread: boolean;
@@ -265,9 +500,9 @@ function SessionRow({
     <span className="sb-dot running" title="Sedang berjalan" />
   ) : unread ? (
     <span className="sb-dot" title="Ada balasan baru" />
-  ) : (
+  ) : showTime ? (
     <span className="sb-time">{formatRelative(conv.updatedAt, now)}</span>
-  );
+  ) : null;
 
   return (
     <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""}`}>
@@ -291,7 +526,7 @@ function SessionRow({
         <div className="menu-pop sb-row-menu" ref={menuRef}>
           <div className="menu-label">Pindahkan ke</div>
           <button type="button" className="menu-item" onClick={() => onMove(null)}>
-            Recent
+            {DEFAULT_WORKSPACE_NAME}
           </button>
           {folders.map((f) => (
             <button key={f.id} type="button" className="menu-item" onClick={() => onMove(f.id)}>
