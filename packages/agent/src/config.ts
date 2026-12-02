@@ -20,6 +20,11 @@ export const config = {
   get llmModel(): string {
     return process.env.LLM_MODEL ?? "";
   },
+  // Approximate model context window (tokens) used for the UI context-usage ring.
+  get contextWindow(): number {
+    const n = Number(process.env.LLM_CONTEXT_WINDOW || 128000);
+    return Number.isFinite(n) && n > 0 ? n : 128000;
+  },
   get cdpTarget(): string {
     return process.env.CDP_TARGET || "http://127.0.0.1:9222";
   },

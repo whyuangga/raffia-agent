@@ -1,12 +1,15 @@
 import { Capacitor } from "@capacitor/core";
 import type {
   Attachment,
+  ChangedFile,
   ChatEvent,
   ChatMessage,
   Conversation,
   Folder,
   HealthStatus,
   PublicConfig,
+  WorkspaceEntry,
+  WorkspaceFileContent,
 } from "@rune/shared";
 
 const SERVER_URL_KEY = "rune.serverUrl";
@@ -157,6 +160,20 @@ export const deleteConversation = (id: string) =>
   apiFetch(`/api/conversations/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 export const getConversationMessages = (id: string) =>
   apiFetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
+
+export const forkConversation = (id: string, upToTurn?: number) =>
+  apiFetch(`/api/conversations/${id}/fork`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ upToTurn }),
+  }).then(json<Conversation>);
+
+export const listWorkspaceTree = (path = "") =>
+  apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);
+export const listChangedFiles = () =>
+  apiFetch("/api/workspace/changed").then(json<ChangedFile[]>);
+export const readWorkspaceFile = (path: string) =>
+  apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(json<WorkspaceFileContent>);
 
 export const respondConfirmation = (id: string, approved: boolean) =>
   apiFetch(`/api/confirm/${id}`, {

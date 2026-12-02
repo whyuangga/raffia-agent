@@ -1,0 +1,354 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@rune/shared";
+import { listChangedFiles, listWorkspaceTree, readWorkspaceFile } from "../api";
+import { formatBytes, formatDuration, shortModelName } from "../format";
+import {
+  IconBot,
+  IconChevronLeft,
+  IconChevronRight,
+  IconEye,
+  IconEyeOff,
+  IconFile,
+  IconList,
+  IconRefresh,
+  IconSearch,
+  IconTerminal,
+  IconTree,
+  IconX,
+} from "./icons";
+
+type Tab = "files" | "agents" | "shells";
+
+interface Props {
+  workspaceName: string;
+  refreshToken: number;
+  shells: ToolActivity[];
+  streaming: boolean;
+  model: string;
+  trusted: boolean;
+  onClose: () => void;
+}
+
+export default function RightPanel(props: Props) {
+  const [tab, setTab] = useState<Tab>("files");
+
+  return (
+    <aside className="rpanel">
+      <div className="rp-tabs">
+        <button type="button" className={`rp-tab ${tab === "files" ? "active" : ""}`} onClick={() => setTab("files")}>
+          <IconFile size={15} />
+          <span>Files</span>
+        </button>
+        <button type="button" className={`rp-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
+          <IconBot size={15} />
+          <span>Agents</span>
+          <span className="rp-badge">1</span>
+        </button>
+        <button type="button" className={`rp-tab ${tab === "shells" ? "active" : ""}`} onClick={() => setTab("shells")}>
+          <IconTerminal size={15} />
+          <span>Shells</span>
+          {props.shells.length > 0 && <span className="rp-badge">{props.shells.length}</span>}
+        </button>
+        <button type="button" className="ghost-icon rp-close" onClick={props.onClose} aria-label="Tutup panel">
+          <IconX size={15} />
+        </button>
+      </div>
+
+      {tab === "files" && <FilesTab workspaceName={props.workspaceName} refreshToken={props.refreshToken} />}
+      {tab === "agents" && (
+        <AgentsTab streaming={props.streaming} model={props.model} trusted={props.trusted} shells={props.shells} />
+      )}
+      {tab === "shells" && <ShellsTab shells={props.shells} />}
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------- Files
+
+function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refreshToken: number }) {
+  const [mode, setMode] = useState<"changed" | "all">("all");
+  const [showHidden, setShowHidden] = useState(false);
+  const [query, setQuery] = useState("");
+  const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [changed, setChanged] = useState<ChangedFile[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<WorkspaceFileContent | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const loadDir = useCallback(async (dir: string) => {
+    try {
+      const entries = await listWorkspaceTree(dir);
+      setChildren((prev) => ({ ...prev, [dir]: entries }));
+      setError(null);
+    } catch (e: unknown) {
+      setError((e as Error)?.message ?? "Gagal memuat file");
+    }
+  }, []);
+
+  const reload = useCallback(async () => {
+    const dirs = ["", ...Array.from(expanded)];
+    await Promise.all(dirs.map((d) => loadDir(d)));
+    try {
+      setChanged(await listChangedFiles());
+    } catch {
+      setChanged([]);
+    }
+  }, [expanded, loadDir]);
+
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken]);
+
+  const toggleDir = (dir: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(dir)) {
+        next.delete(dir);
+      } else {
+        next.add(dir);
+        if (!children[dir]) loadDir(dir);
+      }
+      return next;
+    });
+  };
+
+  const openFile = async (filePath: string) => {
+    setPreviewError(null);
+    try {
+      setPreview(await readWorkspaceFile(filePath));
+    } catch (e: unknown) {
+      setPreview(null);
+      setPreviewError(`${filePath}: ${(e as Error)?.message ?? "gagal dibuka"}`);
+    }
+  };
+
+  // Flatten visible tree rows
+  const rows = useMemo(() => {
+    const out: { entry: WorkspaceEntry; depth: number }[] = [];
+    const q = query.trim().toLowerCase();
+    const walk = (dir: string, depth: number) => {
+      for (const entry of children[dir] ?? []) {
+        if (!showHidden && entry.name.startsWith(".")) continue;
+        const matches = !q || entry.name.toLowerCase().includes(q);
+        if (matches || entry.type === "dir") {
+          if (matches) out.push({ entry, depth });
+          if (entry.type === "dir" && (expanded.has(entry.path) || (q && children[entry.path]))) {
+            walk(entry.path, matches ? depth + 1 : depth);
+          }
+        }
+      }
+    };
+    walk("", 0);
+    return out;
+  }, [children, expanded, showHidden, query]);
+
+  const changedRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return changed.filter((c) => !q || c.path.toLowerCase().includes(q));
+  }, [changed, query]);
+
+  if (preview || previewError) {
+    return (
+      <div className="rp-body">
+        <div className="rp-preview-head">
+          <button
+            type="button"
+            className="ghost-icon"
+            onClick={() => {
+              setPreview(null);
+              setPreviewError(null);
+            }}
+            aria-label="Kembali"
+          >
+            <IconChevronLeft size={16} />
+          </button>
+          <span className="mono-sm rp-preview-path">{preview?.path ?? "Error"}</span>
+        </div>
+        {previewError ? (
+          <div className="rp-note">{previewError}</div>
+        ) : preview?.binary ? (
+          <div className="rp-note">File biner — tidak bisa ditampilkan.</div>
+        ) : (
+          <pre className="rp-preview">
+            {preview?.content}
+            {preview?.truncated ? "\n… (dipotong)" : ""}
+          </pre>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rp-body">
+      <div className="rp-folder-head">
+        <span className="rp-folder-title">Working folder</span>
+        <span className="mono-xs rp-folder-name">{workspaceName}</span>
+        <button
+          type="button"
+          className="ghost-icon rp-eye"
+          onClick={() => setShowHidden((v) => !v)}
+          title={showHidden ? "Sembunyikan dotfiles" : "Tampilkan dotfiles"}
+        >
+          {showHidden ? <IconEyeOff size={16} /> : <IconEye size={16} />}
+        </button>
+      </div>
+
+      <div className="rp-seg">
+        <button type="button" className={`rp-seg-btn ${mode === "changed" ? "active" : ""}`} onClick={() => setMode("changed")}>
+          <IconList size={14} />
+          <span>Changed</span>
+          {changed.length > 0 && <span className="rp-count">{changed.length}</span>}
+        </button>
+        <button type="button" className={`rp-seg-btn ${mode === "all" ? "active" : ""}`} onClick={() => setMode("all")}>
+          <IconTree size={14} />
+          <span>All</span>
+        </button>
+      </div>
+
+      <div className="rp-search-row">
+        <label className="rp-search">
+          <IconSearch size={14} />
+          <input type="text" value={query} placeholder="Search" onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <button type="button" className="ghost-icon" onClick={reload} title="Refresh">
+          <IconRefresh size={15} />
+        </button>
+      </div>
+
+      <div className="rp-tree">
+        {error && <div className="rp-note">{error}</div>}
+        {mode === "all" &&
+          rows.map(({ entry, depth }) =>
+            entry.type === "dir" ? (
+              <button
+                key={entry.path}
+                type="button"
+                className="tree-row"
+                style={{ paddingLeft: 10 + depth * 14 }}
+                onClick={() => toggleDir(entry.path)}
+              >
+                <IconChevronRight size={13} className={`tree-caret ${expanded.has(entry.path) ? "down" : ""}`} />
+                <span className="tree-name">{entry.name}/</span>
+              </button>
+            ) : (
+              <button
+                key={entry.path}
+                type="button"
+                className="tree-row"
+                style={{ paddingLeft: 10 + depth * 14 }}
+                onClick={() => openFile(entry.path)}
+              >
+                <IconFile size={13} className="tree-file-icon" />
+                <span className="tree-name">{entry.name}</span>
+                <span className="tree-size">{formatBytes(entry.size)}</span>
+              </button>
+            )
+          )}
+        {mode === "all" && !error && rows.length === 0 && (
+          <div className="rp-note">{query ? "Tidak ada yang cocok" : "Folder kosong"}</div>
+        )}
+
+        {mode === "changed" &&
+          (changedRows.length === 0 ? (
+            <div className="rp-note">Tidak ada perubahan (git status bersih).</div>
+          ) : (
+            changedRows.map((c) => (
+              <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)}>
+                <span className={`git-badge s-${c.status.replace("?", "u").charAt(0).toLowerCase()}`}>
+                  {c.status === "??" ? "U" : c.status.charAt(0)}
+                </span>
+                <span className="tree-name">{c.path}</span>
+              </button>
+            ))
+          ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Agents
+
+const TOOLS: { id: string; label: string; needsTrust: boolean }[] = [
+  { id: "shell", label: "shell", needsTrust: true },
+  { id: "read_file", label: "read_file", needsTrust: true },
+  { id: "search_files", label: "search_files", needsTrust: true },
+  { id: "web_fetch", label: "web_fetch", needsTrust: false },
+  { id: "browser", label: "browser", needsTrust: false },
+];
+
+function AgentsTab({
+  streaming,
+  model,
+  trusted,
+  shells,
+}: {
+  streaming: boolean;
+  model: string;
+  trusted: boolean;
+  shells: ToolActivity[];
+}) {
+  return (
+    <div className="rp-body">
+      <div className="agent-card">
+        <div className="agent-head">
+          <img src="/assets/logo_rune_favicon_traced.svg" alt="" className="agent-logo" />
+          <div className="agent-meta">
+            <div className="agent-name">Rune</div>
+            <div className="agent-sub mono-xs">{model ? shortModelName(model) : "model belum dipilih"}</div>
+          </div>
+          <span className={`agent-status ${streaming ? "busy" : ""}`}>
+            <i />
+            {streaming ? "Working" : "Idle"}
+          </span>
+        </div>
+        <div className="agent-section-label">Tools</div>
+        <div className="agent-tools">
+          {TOOLS.map((t) => {
+            const enabled = !t.needsTrust || trusted;
+            return (
+              <span key={t.id} className={`tool-chip ${enabled ? "" : "off"}`} title={enabled ? "Aktif" : "Butuh Trusted workspace"}>
+                {t.label}
+              </span>
+            );
+          })}
+        </div>
+        <div className="agent-foot">
+          {shells.length} perintah shell di sesi ini · workspace {trusted ? "trusted" : "untrusted"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Shells
+
+function ShellsTab({ shells }: { shells: ToolActivity[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (shells.length === 0) {
+    return (
+      <div className="rp-body">
+        <div className="rp-note">Belum ada perintah shell di sesi ini.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="rp-body">
+      <div className="rp-tree">
+        {shells.map((s, idx) => (
+          <div key={idx} className="shell-item">
+            <button type="button" className="tree-row" onClick={() => setOpen(open === idx ? null : idx)}>
+              <IconTerminal size={13} className="tree-file-icon" />
+              <span className="tree-name">{String(s.args?.command ?? "")}</span>
+              <span className="tree-size">
+                {s.status === "running" ? <span className="spinner" /> : formatDuration(s.durationMs)}
+              </span>
+            </button>
+            {open === idx && s.output && <pre className="rp-preview small">{s.output.slice(0, 4000)}</pre>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

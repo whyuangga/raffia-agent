@@ -1,6 +1,10 @@
-# <img src="packages/web/public/assets/logo_rune_favicon_traced.svg" width="36" align="top" alt="Rune" /> Rune
+<p align="center">
+  <img src="docs/assets/rune-banner.png" alt="rune-agent — Personal AI agent" width="100%" />
+</p>
 
-Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK) bergaya DeepSeek, ditenagai oleh **custom provider** LLM kamu (OpenAI-compatible, tanpa default model) dan tool-use (shell, baca file, cari file, web fetch, browser desktop).
+# Rune
+
+Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK), ditenagai oleh **custom provider** LLM kamu (OpenAI-compatible, tanpa default model) dan tool-use (shell, baca file, cari file, web fetch, browser desktop).
 
 > *Filosofi:* code is modern magic — setiap baris kode adalah sebuah "rune".
 
@@ -9,7 +13,10 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK) 
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
   - 5 tools: `shell`, `read_file`, `search_files`, `web_fetch`, `browser` (CDP ke Chrome/Edge/Brave desktop)
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
-  - UI minimal: composer (`upload` · `trust workspace` · `input` · `model selector` · `send`), toggle tema Dark/Light (default Dark), dan 3 tema aksen (**Chaos** cyan-indigo default, **Abyssal** merah, **Primal** magenta)
+  - UI bergaya agent workspace: sidebar mengambang (New session · folder · search · Recent dengan waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · Trusted/Untrusted · Advanced)
+  - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks, toggle **Chat / Terminal** (riwayat perintah shell)
+  - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
+  - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
   - **Native Android APK (`packages/web/android`):** project Capacitor Android siap build dengan dukungan koneksi LAN / Tailscale (`http://<IP-PC>:3000`) + `RUNE_AUTH_TOKEN` opsional

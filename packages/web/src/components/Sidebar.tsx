@@ -1,6 +1,17 @@
-import { useState } from "react";
-import type { AccentTheme, Conversation, Folder, PublicConfig } from "@rune/shared";
-import Settings from "./Settings";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Conversation, Folder } from "@rune/shared";
+import { formatRelative } from "../format";
+import {
+  IconChevronRight,
+  IconFolderPlus,
+  IconLaptop,
+  IconMoreH,
+  IconPanelLeft,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconX,
+} from "./icons";
 
 interface Props {
   open: boolean;
@@ -8,7 +19,8 @@ interface Props {
   folders: Folder[];
   conversations: Conversation[];
   activeId: string | null;
-  selectedFolderId: string | null;
+  streamingId: string | null;
+  unreadIds: Set<string>;
   onSelectConversation: (id: string) => void;
   onNewChat: (folderId?: string | null) => void;
   onCreateConversationInFolder: (folderId: string) => void;
@@ -16,325 +28,283 @@ interface Props {
   onDeleteConversation: (id: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
-  settingsOpen: boolean;
-  setSettingsOpen: (v: boolean) => void;
-  accent: AccentTheme;
-  setAccent: (a: AccentTheme) => void;
-  serverConfig: PublicConfig | null;
-  serverUrl: string;
-  authToken: string;
-  onSaveConnection: (serverUrl: string, authToken: string) => void;
-  canInstallPwa: boolean;
-  onInstallPwa: () => void;
+  onOpenServer: () => void;
 }
 
 export default function Sidebar(props: Props) {
   const { open, folders, conversations, activeId } = props;
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderName, setFolderName] = useState("");
-  const [moveMenuConvId, setMoveMenuConvId] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [now, setNow] = useState(Date.now());
 
-  const toggleFolder = (id: string) =>
-    setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+  // Keep relative times ("34m") fresh
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+  }, [conversations, query]);
+
+  const recent = filtered.filter((c) => !c.folderId || !folders.some((f) => f.id === c.folderId));
 
   const submitFolder = () => {
     const trimmed = folderName.trim();
-    if (trimmed) {
-      props.onCreateFolder(trimmed);
-    }
+    if (trimmed) props.onCreateFolder(trimmed);
     setFolderName("");
     setCreatingFolder(false);
   };
 
-  const uncategorized = conversations.filter((c) => !c.folderId);
+  const renderRow = (c: Conversation) => (
+    <SessionRow
+      key={c.id}
+      conv={c}
+      now={now}
+      active={c.id === activeId}
+      running={c.id === props.streamingId}
+      unread={props.unreadIds.has(c.id)}
+      folders={folders}
+      menuOpen={menuFor === c.id}
+      onMenu={() => setMenuFor(menuFor === c.id ? null : c.id)}
+      onCloseMenu={() => setMenuFor(null)}
+      onSelect={() => props.onSelectConversation(c.id)}
+      onMove={(fid) => {
+        setMenuFor(null);
+        props.onMoveConversation(c.id, fid);
+      }}
+      onDelete={() => {
+        setMenuFor(null);
+        props.onDeleteConversation(c.id);
+      }}
+    />
+  );
 
   return (
     <>
-      {open && <div className="sidebar-backdrop" onClick={props.onToggle} />}
-      <aside className={`sidebar ${open ? "expanded" : "collapsed"}`}>
-        {/* Slim icon rail always visible on desktop */}
-        <div className="sidebar-rail">
-          <button
-            className="rail-btn"
-            onClick={props.onToggle}
-            title={open ? "Tutup sidebar" : "Buka sidebar"}
-            aria-label="Toggle sidebar"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
-
-          <button
-            className="rail-btn active-soft"
-            onClick={() => props.onNewChat(null)}
-            title="New chat"
-            aria-label="New chat"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-          </button>
-
-          <div className="rail-spacer" />
-
-          <div className="rail-settings-wrap">
+      {open && <div className="sb-backdrop" onClick={props.onToggle} />}
+      <aside className={`sidebar ${open ? "is-open" : "is-closed"}`} aria-hidden={!open}>
+        <div className="sb-header">
+          <span className="sb-brand">Rune</span>
+          <div className="sb-header-actions">
             <button
-              className={`rail-btn ${props.settingsOpen ? "active-soft" : ""}`}
-              onClick={() => props.setSettingsOpen(!props.settingsOpen)}
-              title="Settings & Accent"
-              aria-label="Settings"
+              type="button"
+              className="ghost-icon"
+              onClick={props.onOpenServer}
+              title="Server & koneksi"
+              aria-label="Server & koneksi"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.41 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
+              <IconLaptop size={17} />
+            </button>
+            <button
+              type="button"
+              className="ghost-icon"
+              onClick={props.onToggle}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+            >
+              <IconPanelLeft size={17} />
             </button>
           </div>
         </div>
 
-        {/* Expanded drawer panel */}
-        {open && (
-          <div className="sidebar-panel">
-            <div className="sidebar-header">
-              <div className="brand-lockup">
-                <img
-                  src="/assets/logo_rune_favicon_traced.svg"
-                  alt="Rune"
-                  className="brand-mark"
-                />
-                <span className="brand-logo">Rune</span>
-              </div>
-            </div>
+        <nav className="sb-nav">
+          <button
+            type="button"
+            className={`sb-nav-item ${activeId === null ? "active" : ""}`}
+            onClick={() => props.onNewChat(null)}
+          >
+            <IconPencil size={16} />
+            <span>New session</span>
+          </button>
+          <button
+            type="button"
+            className="sb-nav-item"
+            onClick={() => setCreatingFolder(true)}
+          >
+            <IconFolderPlus size={16} />
+            <span>New folder</span>
+          </button>
+        </nav>
 
-            <button className="new-chat-btn" onClick={() => props.onNewChat(null)}>
-              <span className="plus-sign">＋</span> New chat
-            </button>
-
-            <div className="sidebar-scroll">
-              {folders.map((folder) => {
-                const items = conversations.filter((c) => c.folderId === folder.id);
-                const isOpen = expanded[folder.id] ?? true;
-                const hasActive = items.some((c) => c.id === activeId);
-
-                return (
-                  <div className={`folder-group ${hasActive ? "has-active" : ""}`} key={folder.id}>
-                    <div className="folder-row">
-                      <button
-                        type="button"
-                        className="folder-label-btn"
-                        onClick={() => toggleFolder(folder.id)}
-                      >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                        </svg>
-                        <span className="folder-title">{folder.name}</span>
-                      </button>
-
-                      <div className="folder-actions">
-                        <button
-                          type="button"
-                          className="mini-action"
-                          title="Chat baru di folder ini"
-                          onClick={() => props.onCreateConversationInFolder(folder.id)}
-                        >
-                          ＋
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-action"
-                          title="Hapus folder"
-                          onClick={() => props.onDeleteFolder(folder.id)}
-                        >
-                          ×
-                        </button>
-                        <button
-                          type="button"
-                          className="chevron-btn"
-                          onClick={() => toggleFolder(folder.id)}
-                          aria-label="Toggle folder"
-                        >
-                          {isOpen ? "▾" : "▸"}
-                        </button>
-                      </div>
-                    </div>
-
-                    {isOpen && (
-                      <div className="folder-children">
-                        {items.length === 0 ? (
-                          <div className="folder-empty">Kosong</div>
-                        ) : (
-                          items.map((c) => (
-                            <ConversationRow
-                              key={c.id}
-                              conv={c}
-                              active={c.id === activeId}
-                              folders={folders}
-                              moveMenuOpen={moveMenuConvId === c.id}
-                              onToggleMoveMenu={() =>
-                                setMoveMenuConvId(moveMenuConvId === c.id ? null : c.id)
-                              }
-                              onMove={(folderId) => {
-                                setMoveMenuConvId(null);
-                                props.onMoveConversation(c.id, folderId);
-                              }}
-                              onSelect={() => props.onSelectConversation(c.id)}
-                              onDelete={() => props.onDeleteConversation(c.id)}
-                            />
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Recent / uncategorized sessions */}
-              {uncategorized.length > 0 && (
-                <div className="folder-group">
-                  <div className="folder-row static">
-                    <span className="folder-label-static">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                      </svg>
-                      <span className="folder-title">Recent Chats</span>
-                    </span>
-                  </div>
-                  <div className="folder-children">
-                    {uncategorized.map((c) => (
-                      <ConversationRow
-                        key={c.id}
-                        conv={c}
-                        active={c.id === activeId}
-                        folders={folders}
-                        moveMenuOpen={moveMenuConvId === c.id}
-                        onToggleMoveMenu={() =>
-                          setMoveMenuConvId(moveMenuConvId === c.id ? null : c.id)
-                        }
-                        onMove={(folderId) => {
-                          setMoveMenuConvId(null);
-                          props.onMoveConversation(c.id, folderId);
-                        }}
-                        onSelect={() => props.onSelectConversation(c.id)}
-                        onDelete={() => props.onDeleteConversation(c.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {creatingFolder ? (
-                <div className="new-folder-form">
-                  <input
-                    autoFocus
-                    value={folderName}
-                    placeholder="Nama folder..."
-                    onChange={(e) => setFolderName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") submitFolder();
-                      if (e.key === "Escape") setCreatingFolder(false);
-                    }}
-                  />
-                  <button type="button" className="mini-action confirm" onClick={submitFolder}>
-                    ✓
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="add-folder-btn"
-                  onClick={() => setCreatingFolder(true)}
-                >
-                  + New folder
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {props.settingsOpen && (
-          <Settings
-            accent={props.accent}
-            setAccent={props.setAccent}
-            serverConfig={props.serverConfig}
-            serverUrl={props.serverUrl}
-            authToken={props.authToken}
-            onSaveConnection={props.onSaveConnection}
-            canInstallPwa={props.canInstallPwa}
-            onInstallPwa={props.onInstallPwa}
-            onClose={() => props.setSettingsOpen(false)}
+        <label className="sb-search">
+          <IconSearch size={15} />
+          <input
+            type="text"
+            value={query}
+            placeholder="Search sessions"
+            onChange={(e) => setQuery(e.target.value)}
           />
-        )}
+          {query && (
+            <button type="button" className="sb-search-clear" onClick={() => setQuery("")} aria-label="Clear">
+              <IconX size={13} />
+            </button>
+          )}
+        </label>
+
+        <div className="sb-scroll">
+          {creatingFolder && (
+            <div className="sb-folder-create">
+              <input
+                autoFocus
+                type="text"
+                value={folderName}
+                placeholder="Nama folder…"
+                onChange={(e) => setFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") submitFolder();
+                  if (e.key === "Escape") {
+                    setCreatingFolder(false);
+                    setFolderName("");
+                  }
+                }}
+                onBlur={submitFolder}
+              />
+            </div>
+          )}
+
+          <div className="sb-section">
+            <div className="sb-section-label">Recent</div>
+            {recent.length === 0 ? (
+              <div className="sb-empty">{query ? "Tidak ada hasil" : "Belum ada sesi"}</div>
+            ) : (
+              recent.map(renderRow)
+            )}
+          </div>
+
+          {folders.map((folder) => {
+            const items = filtered.filter((c) => c.folderId === folder.id);
+            if (query && items.length === 0) return null;
+            const isCollapsed = collapsed[folder.id] ?? false;
+            return (
+              <div className="sb-section" key={folder.id}>
+                <div className="sb-section-label with-actions">
+                  <button
+                    type="button"
+                    className="sb-section-toggle"
+                    onClick={() => setCollapsed((p) => ({ ...p, [folder.id]: !isCollapsed }))}
+                  >
+                    <span>{folder.name}</span>
+                    <IconChevronRight size={12} className={`sb-caret ${isCollapsed ? "" : "down"}`} />
+                  </button>
+                  <span className="sb-section-actions">
+                    <button
+                      type="button"
+                      className="ghost-icon xs"
+                      title="Sesi baru di folder ini"
+                      onClick={() => props.onCreateConversationInFolder(folder.id)}
+                    >
+                      <IconPlus size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-icon xs"
+                      title="Hapus folder"
+                      onClick={() => props.onDeleteFolder(folder.id)}
+                    >
+                      <IconX size={13} />
+                    </button>
+                  </span>
+                </div>
+                {!isCollapsed &&
+                  (items.length === 0 ? (
+                    <div className="sb-empty">Kosong</div>
+                  ) : (
+                    items.map(renderRow)
+                  ))}
+              </div>
+            );
+          })}
+        </div>
       </aside>
     </>
   );
 }
 
-function ConversationRow({
+function SessionRow({
   conv,
+  now,
   active,
+  running,
+  unread,
   folders,
-  moveMenuOpen,
-  onToggleMoveMenu,
-  onMove,
+  menuOpen,
+  onMenu,
+  onCloseMenu,
   onSelect,
+  onMove,
   onDelete,
 }: {
   conv: Conversation;
+  now: number;
   active: boolean;
+  running: boolean;
+  unread: boolean;
   folders: Folder[];
-  moveMenuOpen: boolean;
-  onToggleMoveMenu: () => void;
-  onMove: (folderId: string | null) => void;
+  menuOpen: boolean;
+  onMenu: () => void;
+  onCloseMenu: () => void;
   onSelect: () => void;
+  onMove: (folderId: string | null) => void;
   onDelete: () => void;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onCloseMenu();
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [menuOpen, onCloseMenu]);
+
+  const meta = running ? (
+    <span className="sb-dot running" title="Sedang berjalan" />
+  ) : unread ? (
+    <span className="sb-dot" title="Ada balasan baru" />
+  ) : (
+    <span className="sb-time">{formatRelative(conv.updatedAt, now)}</span>
+  );
+
   return (
-    <div className={`conv-item ${active ? "active" : ""}`}>
-      <button type="button" className="conv-select-btn" onClick={onSelect}>
-        {conv.title}
+    <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""}`}>
+      <button type="button" className="sb-row-main" onClick={onSelect} title={conv.title}>
+        <span className="sb-row-title">{conv.title}</span>
+      </button>
+      <span className="sb-row-meta">{meta}</span>
+      <button
+        type="button"
+        className="sb-row-more"
+        onClick={(e) => {
+          e.stopPropagation();
+          onMenu();
+        }}
+        aria-label="Opsi sesi"
+      >
+        <IconMoreH size={15} />
       </button>
 
-      <div className="conv-actions">
-        {folders.length > 0 && (
-          <button
-            type="button"
-            className="mini-action"
-            title="Pindahkan ke folder"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleMoveMenu();
-            }}
-          >
-            📁
-          </button>
-        )}
-        <button
-          type="button"
-          className="mini-action"
-          title="Hapus chat"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-        >
-          ×
-        </button>
-      </div>
-
-      {moveMenuOpen && (
-        <div className="move-popover">
-          <button type="button" onClick={() => onMove(null)}>
-            Recent Chats (tanpa folder)
+      {menuOpen && (
+        <div className="menu-pop sb-row-menu" ref={menuRef}>
+          <div className="menu-label">Pindahkan ke</div>
+          <button type="button" className="menu-item" onClick={() => onMove(null)}>
+            Recent
           </button>
           {folders.map((f) => (
-            <button key={f.id} type="button" onClick={() => onMove(f.id)}>
-              📁 {f.name}
+            <button key={f.id} type="button" className="menu-item" onClick={() => onMove(f.id)}>
+              {f.name}
             </button>
           ))}
+          <div className="menu-sep" />
+          <button type="button" className="menu-item danger" onClick={onDelete}>
+            Hapus sesi
+          </button>
         </div>
       )}
     </div>

@@ -25,6 +25,8 @@ export interface ToolActivity {
   args: Record<string, unknown>;
   output?: string;
   status: "running" | "done";
+  // wall-clock duration of the tool call in milliseconds (when known)
+  durationMs?: number;
 }
 
 export interface Conversation {
@@ -67,7 +69,7 @@ export type ChatEvent =
   | { type: "message_end" }
   | { type: "error"; message: string };
 
-// Accent theme identifiers (Abyssal red, Primal magenta, Chaos cyan-indigo default)
+// Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
 export type AccentTheme = "abyssal" | "primal" | "chaos";
 
 export interface HealthStatus {
@@ -84,6 +86,32 @@ export interface PublicConfig {
   cdpTarget: string;
   workspaceName: string;
   authRequired: boolean;
+  // host name of the machine running the agent (shown in the composer chips)
+  hostName: string;
+  // approximate context window of the configured model, used for the usage ring
+  contextWindow: number;
+}
+
+// Workspace file browser (right panel)
+export interface WorkspaceEntry {
+  name: string;
+  // path relative to the workspace root, using forward slashes
+  path: string;
+  type: "dir" | "file";
+  size?: number;
+}
+
+export interface ChangedFile {
+  path: string;
+  // git porcelain status code, e.g. "M", "A", "D", "??"
+  status: string;
+}
+
+export interface WorkspaceFileContent {
+  path: string;
+  content: string;
+  truncated: boolean;
+  binary: boolean;
 }
 
 // Request body for POST /api/chat

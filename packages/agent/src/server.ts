@@ -2,11 +2,13 @@ import express, { type NextFunction, type Request, type Response } from "express
 import cors from "cors";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { ChatEvent, ChatRequest, HealthStatus, PublicConfig } from "@rune/shared";
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
+import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 
 export interface ServerDeps {
@@ -72,6 +74,8 @@ export function createServer(deps: ServerDeps = {}) {
       cdpTarget: config.cdpTarget,
       workspaceName: path.basename(config.workspaceDir) || "workspace",
       authRequired: Boolean(config.authToken),
+      hostName: os.hostname(),
+      contextWindow: config.contextWindow,
     };
     res.json(pub);
   });
@@ -123,8 +127,38 @@ export function createServer(deps: ServerDeps = {}) {
     store.deleteConversation(req.params.id);
     res.json({ ok: true });
   });
+  app.post("/api/conversations/:id/fork", (req: Request, res: Response) => {
+    const raw = req.body?.upToTurn;
+    const upToTurn = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
+    const forked = store.forkConversation(req.params.id, upToTurn);
+    if (!forked) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+    res.json(forked);
+  });
   app.get("/api/conversations/:id/messages", (req: Request, res: Response) => {
     res.json(store.getDisplayMessages(req.params.id));
+  });
+
+  // ---------- Workspace Browser (read-only, right panel) ----------
+  app.get("/api/workspace/tree", async (req: Request, res: Response) => {
+    try {
+      const rel = req.query.path ? String(req.query.path) : "";
+      res.json(await listWorkspaceDir(config.workspaceDir, rel));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  app.get("/api/workspace/changed", async (_req: Request, res: Response) => {
+    res.json(await getChangedFiles(config.workspaceDir));
+  });
+  app.get("/api/workspace/file", async (req: Request, res: Response) => {
+    try {
+      res.json(await readWorkspaceFile(config.workspaceDir, String(req.query.path ?? "")));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
   });
 
   // ---------- Tool Confirmation ----------

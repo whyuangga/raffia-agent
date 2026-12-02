@@ -29,6 +29,7 @@ export interface RuneStore {
     patch: { title?: string; folderId?: string | null }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
+  forkConversation(id: string, upToTurn?: number): Conversation | undefined;
 
   getMessageRows(convId: string): MessageRow[];
   getDisplayMessages(convId: string): ChatMessage[];
@@ -157,6 +158,44 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
     },
 
+    // Copy a conversation (optionally only the first `upToTurn + 1` user turns) into a new session
+    forkConversation(id: string, upToTurn?: number): Conversation | undefined {
+      const source = this.getConversation(id);
+      if (!source) return undefined;
+      const rows = this.getMessageRows(id);
+      const copy: MessageRow[] = [];
+      let userSeen = 0;
+      for (const r of rows) {
+        if (r.role === "user") {
+          if (upToTurn !== undefined && userSeen > upToTurn) break;
+          userSeen += 1;
+        }
+        copy.push(r);
+      }
+      const forked = this.createConversation(source.folderId, `${source.title} (fork)`);
+      const insert = db.prepare(
+        `INSERT INTO messages
+          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      const tx = db.transaction((items: MessageRow[]) => {
+        for (const r of items) {
+          insert.run(
+            forked.id,
+            r.role,
+            r.content,
+            r.tool_name,
+            r.tool_args,
+            r.tool_result,
+            r.tool_call_id,
+            r.created_at
+          );
+        }
+      });
+      tx(copy);
+      return forked;
+    },
+
     getMessageRows(convId: string): MessageRow[] {
       return db
         .prepare("SELECT * FROM messages WHERE conversation_id = ? ORDER BY id ASC")
@@ -173,6 +212,7 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       const rows = this.getMessageRows(convId);
       const display: ChatMessage[] = [];
       let pendingActivities: ToolActivity[] = [];
+      let lastToolStartedAt = 0;
 
       for (const r of rows) {
         if (r.role === "user") {
@@ -186,6 +226,7 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
             args = {};
           }
           pendingActivities.push({ name: r.tool_name, args, status: "done" });
+          lastToolStartedAt = r.created_at;
           if (r.content.trim()) {
             display.push({ role: "assistant", content: r.content });
           }
@@ -194,6 +235,9 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
           if (last) {
             last.output = r.tool_result ?? "";
             last.status = "done";
+            if (lastToolStartedAt) {
+              last.durationMs = Math.max(0, r.created_at - lastToolStartedAt);
+            }
           }
         } else if (r.role === "assistant") {
           display.push({
