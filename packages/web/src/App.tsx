@@ -36,18 +36,15 @@ import Home from "./components/Home";
 import Thread from "./components/Thread";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
-import TerminalView from "./components/TerminalView";
 import Settings, { type SettingsTab } from "./components/Settings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
 import { ACCESS_MODE_INFO, isAccessMode, loadAccessMode, saveAccessMode } from "./components/AccessMode";
 import {
   IconInfo,
-  IconMessage,
   IconPanelLeftOpen,
   IconPanelRight,
   IconShare,
-  IconTerminal,
 } from "./components/icons";
 
 export interface ConfirmPrompt {
@@ -99,7 +96,6 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [infoOpen, setInfoOpen] = useState(false);
-  const [view, setView] = useState<"chat" | "terminal">("chat");
   const [toast, setToast] = useState<string | null>(null);
 
   const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
@@ -292,7 +288,6 @@ export default function App() {
         abortRef.current?.abort();
       }
       setActiveId(id);
-      setView("chat");
       setLiveActivities([]);
       setConfirmPrompt(null);
       markSeen(id);
@@ -332,7 +327,6 @@ export default function App() {
     setActiveId(null);
     setMessages([]);
     setAccessMode(loadAccessMode());
-    setView("chat");
     history.replaceState(null, "", window.location.pathname + window.location.search);
     if (window.innerWidth <= MOBILE_BP) setSidebarOpen(false);
   }, []);
@@ -376,7 +370,6 @@ export default function App() {
     setStreaming(true);
     setLiveActivities([]);
     setConfirmPrompt(null);
-    setView("chat");
 
     const activeConv = conversations.find((c) => c.id === activeId);
     const targetFolderId = activeConv ? activeConv.folderId : selectedFolderId;
@@ -717,45 +710,24 @@ export default function App() {
         ) : (
           <div className={`session ${rightOpen ? "with-panel" : ""}`}>
             <div className="session-main">
-              {view === "chat" ? (
-                <>
-                  <Thread
-                    messages={messages}
-                    liveActivities={liveActivities}
-                    streaming={streaming}
-                    confirmPrompt={confirmPrompt}
-                    onConfirm={handleConfirm}
-                    onFork={handleFork}
-                    canFork={Boolean(activeId) && !streaming}
-                  />
-                  <div className="thread-bottom">
-                    <Composer
-                      variant="thread"
-                      {...composerProps}
-                      accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
-                    />
-                    <div className="composer-meta">
-                      <ContextRing pct={usedPct} tokensLabel={`${contextWindow.toLocaleString()} token context`} />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <TerminalView shells={shells} workspaceName={workspaceName} streaming={streaming} />
-              )}
-
-              <div className="view-switch">
-                <button type="button" className={view === "chat" ? "active" : ""} onClick={() => setView("chat")}>
-                  <IconMessage size={14} />
-                  <span>Chat</span>
-                </button>
-                <button
-                  type="button"
-                  className={view === "terminal" ? "active" : ""}
-                  onClick={() => setView("terminal")}
-                >
-                  <IconTerminal size={14} />
-                  <span>Terminal</span>
-                </button>
+              <Thread
+                messages={messages}
+                liveActivities={liveActivities}
+                streaming={streaming}
+                confirmPrompt={confirmPrompt}
+                onConfirm={handleConfirm}
+                onFork={handleFork}
+                canFork={Boolean(activeId) && !streaming}
+              />
+              <div className="thread-bottom">
+                <Composer
+                  variant="thread"
+                  {...composerProps}
+                  accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
+                />
+                <div className="composer-meta">
+                  <ContextRing pct={usedPct} tokensLabel={`${contextWindow.toLocaleString()} token context`} />
+                </div>
               </div>
             </div>
 
