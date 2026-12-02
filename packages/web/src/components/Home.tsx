@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Folder, PublicConfig } from "@rune/shared";
 import { isNativeApp, testServerConnection } from "../api";
-import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconSettings, IconShield, IconShieldCheck } from "./icons";
+import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconShield, IconShieldCheck } from "./icons";
 
 interface Props {
   composer: ReactNode;
@@ -140,12 +140,6 @@ export default function Home(p: Props) {
               </>
             )}
           </Chip>
-
-          <button type="button" className="chip" onClick={p.onOpenSettings}>
-            <IconSettings size={15} />
-            <span>Advanced</span>
-            <IconChevronDown size={13} className="chip-caret" />
-          </button>
         </div>
 
         {needsServer && (
