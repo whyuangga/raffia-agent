@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Folder, PublicConfig } from "@rune/shared";
+import type { AccessMode, Folder, PublicConfig } from "@rune/shared";
 import { isNativeApp, testServerConnection } from "../api";
-import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconShield, IconShieldCheck } from "./icons";
+import { IconCheck, IconChevronDown, IconFolder, IconMonitor } from "./icons";
+import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
 
 interface Props {
   composer: ReactNode;
@@ -13,8 +14,8 @@ interface Props {
   folders: Folder[];
   selectedFolderId: string | null;
   setSelectedFolderId: (id: string | null) => void;
-  trusted: boolean;
-  setTrusted: (v: boolean) => void;
+  accessMode: AccessMode;
+  setAccessMode: (m: AccessMode) => void;
   model: string;
   onOpenSettings: () => void;
   onOpenModels: () => void;
@@ -102,42 +103,16 @@ export default function Home(p: Props) {
             )}
           </Chip>
 
-          <Chip
-            icon={p.trusted ? <IconShieldCheck size={15} /> : <IconShield size={15} />}
-            label={p.trusted ? "Trusted" : "Untrusted"}
-          >
+          <Chip icon={ACCESS_MODE_INFO[p.accessMode].icon(15)} label={ACCESS_MODE_INFO[p.accessMode].label}>
             {(close) => (
-              <>
-                <div className="menu-label">Akses workspace</div>
-                <button
-                  type="button"
-                  className={`menu-item tall ${!p.trusted ? "selected" : ""}`}
-                  onClick={() => {
-                    p.setTrusted(false);
-                    close();
-                  }}
-                >
-                  <span>
-                    <strong>Untrusted</strong>
-                    <small>Shell &amp; file tool dinonaktifkan</small>
-                  </span>
-                  {!p.trusted && <IconCheck size={14} />}
-                </button>
-                <button
-                  type="button"
-                  className={`menu-item tall ${p.trusted ? "selected" : ""}`}
-                  onClick={() => {
-                    p.setTrusted(true);
-                    close();
-                  }}
-                >
-                  <span>
-                    <strong>Trusted</strong>
-                    <small>Izinkan shell, read &amp; search di {p.serverConfig?.workspaceName ?? "workspace"}</small>
-                  </span>
-                  {p.trusted && <IconCheck size={14} />}
-                </button>
-              </>
+              <AccessModeItems
+                mode={p.accessMode}
+                workspaceName={p.serverConfig?.workspaceName ?? "workspace"}
+                onPick={(m) => {
+                  p.setAccessMode(m);
+                  close();
+                }}
+              />
             )}
           </Chip>
         </div>

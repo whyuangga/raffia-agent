@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@rune/shared";
+import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@rune/shared";
+import { ACCESS_MODE_INFO } from "./AccessMode";
 import { listChangedFiles, listWorkspaceTree, readWorkspaceFile } from "../api";
 import { formatBytes, formatDuration, shortModelName } from "../format";
 import {
@@ -25,7 +26,7 @@ interface Props {
   shells: ToolActivity[];
   streaming: boolean;
   model: string;
-  trusted: boolean;
+  accessMode: AccessMode;
   onClose: () => void;
 }
 
@@ -56,7 +57,7 @@ export default function RightPanel(props: Props) {
 
       {tab === "files" && <FilesTab workspaceName={props.workspaceName} refreshToken={props.refreshToken} />}
       {tab === "agents" && (
-        <AgentsTab streaming={props.streaming} model={props.model} trusted={props.trusted} shells={props.shells} />
+        <AgentsTab streaming={props.streaming} model={props.model} accessMode={props.accessMode} shells={props.shells} />
       )}
       {tab === "shells" && <ShellsTab shells={props.shells} />}
     </aside>
@@ -270,23 +271,30 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
 
 // ---------------------------------------------------------------- Agents
 
-const TOOLS: { id: string; label: string; needsTrust: boolean }[] = [
-  { id: "shell", label: "shell", needsTrust: true },
-  { id: "read_file", label: "read_file", needsTrust: true },
-  { id: "search_files", label: "search_files", needsTrust: true },
-  { id: "web_fetch", label: "web_fetch", needsTrust: false },
-  { id: "browser", label: "browser", needsTrust: false },
+const SHELL_SCOPE: Record<AccessMode, string> = {
+  "read-only": "shell: perintah baca saja",
+  "workspace-write": "shell: tulis di dalam workspace",
+  "danger-full-access": "shell: tanpa batas folder",
+};
+
+const TOOLS: { id: string; label: string; limited?: (m: AccessMode) => boolean }[] = [
+  { id: "shell", label: "shell", limited: (m) => m !== "danger-full-access" },
+  { id: "read_file", label: "read_file" },
+  { id: "search_files", label: "search_files" },
+  { id: "web_search", label: "web_search" },
+  { id: "web_fetch", label: "web_fetch" },
+  { id: "browser", label: "browser" },
 ];
 
 function AgentsTab({
   streaming,
   model,
-  trusted,
+  accessMode,
   shells,
 }: {
   streaming: boolean;
   model: string;
-  trusted: boolean;
+  accessMode: AccessMode;
   shells: ToolActivity[];
 }) {
   return (
@@ -306,16 +314,20 @@ function AgentsTab({
         <div className="agent-section-label">Tools</div>
         <div className="agent-tools">
           {TOOLS.map((t) => {
-            const enabled = !t.needsTrust || trusted;
+            const limited = t.limited?.(accessMode) ?? false;
             return (
-              <span key={t.id} className={`tool-chip ${enabled ? "" : "off"}`} title={enabled ? "Aktif" : "Butuh Trusted workspace"}>
+              <span
+                key={t.id}
+                className={`tool-chip ${limited ? "limited" : ""}`}
+                title={limited ? `${SHELL_SCOPE[accessMode]} — selebihnya minta izin` : "Aktif"}
+              >
                 {t.label}
               </span>
             );
           })}
         </div>
         <div className="agent-foot">
-          {shells.length} perintah shell di sesi ini · workspace {trusted ? "trusted" : "untrusted"}
+          {shells.length} perintah shell di sesi ini · mode {ACCESS_MODE_INFO[accessMode].label} ({SHELL_SCOPE[accessMode]})
         </div>
       </div>
     </div>

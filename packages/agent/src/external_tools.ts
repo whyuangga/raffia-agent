@@ -1,9 +1,11 @@
-import type { ToolResult } from "@rune/shared";
+import type { AccessMode, ToolResult } from "@rune/shared";
 import type { ToolSchema } from "./llm.js";
 
 export interface ExternalToolContext {
   signal?: AbortSignal;
-  /** Workspace trust toggle of the current chat */
+  /** Workspace access mode of the current chat */
+  mode: AccessMode;
+  /** mode !== "read-only" (kept for older plugin hosts / gates) */
   trusted: boolean;
   /** Ask the user to approve a step (Rune's "Butuh izin" card) */
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;

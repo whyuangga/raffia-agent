@@ -17,6 +17,8 @@ import type {
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
+import { normalizeAccessMode } from "./access.js";
+import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 import {
@@ -31,7 +33,7 @@ import {
   ENV_PROVIDER_ID,
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
-import { loadSettings, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 import { webSearch } from "./web_search.js";
 
 export interface ServerDeps {
@@ -208,6 +210,17 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(updateSettings(store, body));
   });
 
+  // Shell templates detected on this machine (+ what "auto" resolves to)
+  app.get("/api/settings/shells", (req: Request, res: Response) => {
+    if (req.query.rescan) clearShellCache();
+    res.json(shellsInfo(getSettings().shell));
+  });
+
+  app.post("/api/settings/shells/test", async (req: Request, res: Response) => {
+    const s = normalizeShell({ ...getSettings().shell, ...(req.body ?? {}) }, getSettings().shell);
+    res.json(await testShell(s, config.workspaceDir));
+  });
+
   app.post("/api/settings/web-search/test", async (req: Request, res: Response) => {
     const query = String(req.body?.query ?? "").trim() || "Rune AI agent";
     const provider = WEB_SEARCH_PROVIDERS.includes(req.body?.provider) ? (req.body.provider as WebSearchProvider) : undefined;
@@ -350,6 +363,7 @@ export function createServer(deps: ServerDeps = {}) {
     const updated = store.updateConversation(req.params.id, {
       title: req.body?.title,
       folderId: req.body?.folderId,
+      ...(req.body?.accessMode !== undefined ? { accessMode: normalizeAccessMode(req.body.accessMode) } : {}),
     });
     if (!updated) {
       res.status(404).json({ error: "Conversation not found" });
@@ -472,11 +486,15 @@ export function createServer(deps: ServerDeps = {}) {
         (rawMessage || `Lampiran: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
       const titleSeed = (rawMessage || attachments[0]?.name || "Percakapan baru").slice(0, 48);
 
+      const accessMode = normalizeAccessMode(body.accessMode, body.trusted);
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
       if (!conv) {
-        conv = store.createConversation(body.folderId ?? null, titleSeed);
-      } else if (conv.title === "Percakapan baru" && store.getMessageRows(conv.id).length === 0) {
-        conv = store.updateConversation(conv.id, { title: titleSeed }) ?? conv;
+        conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode);
+      } else {
+        const retitle = conv.title === "Percakapan baru" && store.getMessageRows(conv.id).length === 0;
+        if (retitle || conv.accessMode !== accessMode) {
+          conv = store.updateConversation(conv.id, { ...(retitle ? { title: titleSeed } : {}), accessMode }) ?? conv;
+        }
       }
 
       send({ type: "conversation", conversation: conv });
@@ -520,7 +538,7 @@ export function createServer(deps: ServerDeps = {}) {
         messages: history,
         model: effectiveModel,
         endpoint,
-        trusted: Boolean(body.trusted),
+        mode: accessMode,
         workspaceDir: config.workspaceDir,
         signal: abortController.signal,
         confirm,

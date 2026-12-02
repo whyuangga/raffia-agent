@@ -30,8 +30,8 @@ export default function TerminalView({ shells, workspaceName, streaming }: Props
         <div className="terminal-body">
           {shells.length === 0 ? (
             <div className="terminal-empty">
-              Belum ada perintah shell di sesi ini. Aktifkan <strong>Trusted</strong> agar Rune bisa
-              menjalankan shell di workspace.
+              Belum ada perintah shell di sesi ini. Rune menjalankan perintah di shell kamu sendiri, dibatasi
+              mode akses (<strong>Read-only</strong>, <strong>Workspace</strong>, atau <strong>Full access</strong>).
             </div>
           ) : (
             shells.map((s, idx) => (

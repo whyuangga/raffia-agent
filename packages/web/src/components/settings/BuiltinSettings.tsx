@@ -4,13 +4,16 @@ import type {
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   InstalledPlugin,
+  ShellChoice,
   ShellSettings,
+  ShellsInfo,
+  ShellTestResult,
   VisionMode,
   WebSearchProvider,
   WebSearchResponse,
   WebSettings,
 } from "@rune/shared";
-import { testWebSearch } from "../../api";
+import { getShells, testShellChoice, testWebSearch } from "../../api";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -78,8 +81,8 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
       id: "shell",
       icon: <IconTerminal size={18} />,
       title: "Shell",
-      desc: "Batas waktu dan output perintah, pola yang diblokir.",
-      meta: settings ? secs(settings.shell.timeoutMs) : undefined,
+      desc: "Pilih shell (Auto, PowerShell, cmd, bash, …), batas waktu, pola yang diblokir.",
+      meta: settings ? `${SHELL_SHORT[settings.shell.shell] ?? "Auto"} · ${secs(settings.shell.timeoutMs)}` : undefined,
     },
     {
       id: "agent",
@@ -575,14 +578,152 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
 
 // ----- shell -----
 
+const SHELL_SHORT: Record<ShellChoice, string> = {
+  auto: "Auto",
+  system: "Bawaan sistem",
+  pwsh: "PowerShell 7",
+  powershell: "Windows PowerShell",
+  cmd: "cmd",
+  "git-bash": "Git Bash",
+  bash: "Bash",
+  zsh: "Zsh",
+  sh: "sh",
+  custom: "Custom",
+};
+
 function shellDraft(s: ShellSettings) {
   return {
     timeout: String(Math.round(s.timeoutMs / 1000)),
     maxOutputChars: String(s.maxOutputChars),
     blockedPatterns: s.blockedPatterns.join("\n"),
     confirmEach: s.confirmEach,
+    shell: s.shell,
     shellPath: s.shellPath,
   };
+}
+
+function ShellPicker({
+  value,
+  customPath,
+  onChange,
+  onCustomPath,
+}: {
+  value: ShellChoice;
+  customPath: string;
+  onChange: (v: ShellChoice) => void;
+  onCustomPath: (v: string) => void;
+}) {
+  const [info, setInfo] = useState<ShellsInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [test, setTest] = useState<ShellTestResult | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  const load = async (rescan = false) => {
+    setScanning(true);
+    try {
+      setInfo(await getShells(rescan));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setScanning(false);
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  useEffect(() => setTest(null), [value, customPath]);
+
+  const runTest = async () => {
+    setTesting(true);
+    try {
+      setTest(await testShellChoice(value, customPath.trim()));
+    } catch (e) {
+      setTest({ ok: false, label: SHELL_SHORT[value], path: "", output: (e as Error).message, ms: 0 });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const os = info?.platform === "win32" ? "Windows" : info?.platform === "darwin" ? "macOS" : info ? "Linux" : "";
+  return (
+    <section className="pane-card">
+      <div className="pane-card-title-row">
+        <div className="pane-card-title">Shell yang dipakai</div>
+        <button type="button" className="ghost-icon sm" title="Pindai ulang shell" aria-label="Pindai ulang shell" onClick={() => load(true)} disabled={scanning}>
+          <IconRefresh size={14} className={scanning ? "spin" : ""} />
+        </button>
+      </div>
+      <p className="pane-card-sub">
+        Terdeteksi di mesin server Rune{os ? ` (${os})` : ""}. Mode akses (Read-only / Workspace / Full access) memahami sintaks
+        bash, PowerShell, dan cmd.
+      </p>
+      {error && <div className="pane-notice err">Gagal memuat daftar shell: {error}</div>}
+      <div className="radio-cards shell-cards">
+        {(info?.options ?? []).map((o) => {
+          const disabled = !o.available;
+          const sub =
+            o.id === "auto"
+              ? `Sekarang → ${info!.auto.label}`
+              : o.id === "custom"
+                ? "Isi path executable sendiri"
+                : disabled
+                  ? "Tidak ditemukan di mesin ini"
+                  : o.hint;
+          const where = o.id === "auto" ? info!.auto.path : o.id === "custom" ? null : o.path;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              disabled={disabled}
+              className={`radio-card ${value === o.id ? "active" : ""} ${disabled ? "disabled" : ""}`}
+              onClick={() => onChange(o.id)}
+              title={where ?? undefined}
+            >
+              <span className="radio-dot" />
+              <span className="radio-text">
+                <strong>
+                  {o.label}
+                  {o.id === "auto" && <em className="shell-badge">disarankan</em>}
+                </strong>
+                <small>{sub}</small>
+                {where && !disabled && <code className="shell-path">{where}</code>}
+              </span>
+            </button>
+          );
+        })}
+        {!info && !error && <div className="muted">Mendeteksi shell…</div>}
+      </div>
+      {value === "custom" && (
+        <Field label="Path executable" hint="Contoh: C:\\Program Files\\PowerShell\\7\\pwsh.exe, /opt/homebrew/bin/bash. Jenis sintaks ditebak dari nama file.">
+          <input
+            className="field mono-input"
+            value={customPath}
+            placeholder={info?.platform === "win32" ? "C:\\path\\to\\shell.exe" : "/path/to/shell"}
+            onChange={(e) => onCustomPath(e.target.value)}
+          />
+        </Field>
+      )}
+      {info?.active.fallback && <div className="pane-notice warn">Setelan tersimpan: {info.active.fallback}.</div>}
+      <div className="shell-test-row">
+        <button type="button" className="btn-secondary" onClick={runTest} disabled={testing || (value === "custom" && !customPath.trim())}>
+          {testing ? "Menguji…" : "Tes shell"}
+        </button>
+        <small className="muted">Menjalankan perintah versi (tidak mengubah apa pun).</small>
+      </div>
+      {test && (
+        <div className={`pane-notice ${test.ok ? "ok" : "err"} shell-test-out`}>
+          <strong>
+            {test.ok ? "Berhasil" : "Gagal"} · {test.label}
+            {test.ms ? ` · ${test.ms} ms` : ""}
+          </strong>
+          {test.path && <code className="shell-path">{test.path}</code>}
+          <pre>{test.output}</pre>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ShellDetail({ settings, onBack, onSave }: DetailProps) {
@@ -596,8 +737,14 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
     <div className="pane">
       <Head
         title="Shell"
-        desc="Tool shell menjalankan perintah di folder workspace, hanya kalau Workspace di-trust (tombol perisai di composer)."
+        desc="Tool shell menjalankan perintah di shell milikmu sendiri, mulai dari folder workspace. Batasnya diatur mode akses chat (Read-only / Workspace / Full access)."
         onBack={onBack}
+      />
+      <ShellPicker
+        value={d.shell}
+        customPath={d.shellPath}
+        onChange={(v) => set("shell", v)}
+        onCustomPath={(v) => set("shellPath", v)}
       />
       <section className="pane-card">
         <div className="field-grid">
@@ -619,7 +766,7 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <Toggle
           label="Tanya dulu sebelum setiap perintah"
-          hint="Muncul kartu Butuh izin untuk tiap perintah, walaupun Workspace sudah di-trust."
+          hint="Muncul kartu Butuh izin untuk tiap perintah, apa pun mode aksesnya."
           checked={d.confirmEach}
           onChange={(v) => set("confirmEach", v)}
         />
@@ -627,7 +774,7 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <Field
           label="Pola tambahan yang diblokir"
-          hint="Satu per baris — regex (mis. \bgit\s+push\b) atau teks biasa. Daftar bawaan (rm -rf, mkfs, shutdown, curl | sh, …) selalu aktif."
+          hint="Satu per baris — regex (mis. \bgit\s+push\b) atau teks biasa. Daftar bawaan (rm -rf, mkfs, Format-Volume, iwr | iex, …) selalu aktif."
         >
           <textarea
             className="field mono-input"
@@ -636,9 +783,6 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
             placeholder={"\\bgit\\s+push\\b\nnpm publish\ndocker system prune"}
             onChange={(e) => set("blockedPatterns", e.target.value)}
           />
-        </Field>
-        <Field label="Shell" hint="Kosong = bawaan sistem (/bin/sh, cmd.exe). Contoh: /bin/bash, /bin/zsh, powershell.exe">
-          <input className="field mono-input" value={d.shellPath} placeholder="bawaan sistem" onChange={(e) => set("shellPath", e.target.value)} />
         </Field>
       </section>
       <Footer
@@ -653,6 +797,7 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
               maxOutputChars: num(d.maxOutputChars, s.maxOutputChars),
               blockedPatterns: lines(d.blockedPatterns),
               confirmEach: d.confirmEach,
+              shell: d.shell,
               shellPath: d.shellPath.trim(),
             },
           });

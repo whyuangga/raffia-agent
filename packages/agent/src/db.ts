@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import type { ChatMessage, Conversation, Folder, ToolActivity } from "@rune/shared";
+import type { AccessMode, ChatMessage, Conversation, Folder, ToolActivity } from "@rune/shared";
 
 export interface MessageRow {
   id: number;
@@ -23,10 +23,10 @@ export interface RuneStore {
 
   listConversations(folderId?: string | null): Conversation[];
   getConversation(id: string): Conversation | undefined;
-  createConversation(folderId: string | null, title: string): Conversation;
+  createConversation(folderId: string | null, title: string, accessMode?: AccessMode | null): Conversation;
   updateConversation(
     id: string,
-    patch: { title?: string; folderId?: string | null }
+    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
@@ -159,6 +159,10 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
   if (!pluginCols.has("source")) db.exec("ALTER TABLE plugins ADD COLUMN source TEXT NOT NULL DEFAULT 'npm'");
   if (!pluginCols.has("spec")) db.exec("ALTER TABLE plugins ADD COLUMN spec TEXT");
   if (!pluginCols.has("ref")) db.exec("ALTER TABLE plugins ADD COLUMN ref TEXT");
+  const convCols = new Set(
+    (db.prepare("PRAGMA table_info(conversations)").all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!convCols.has("access_mode")) db.exec("ALTER TABLE conversations ADD COLUMN access_mode TEXT");
 
   return {
     listFolders(): Folder[] {
@@ -186,14 +190,14 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       if (folderId) {
         return db
           .prepare(
-            `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt
+            `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
              FROM conversations WHERE folder_id = ? ORDER BY updated_at DESC`
           )
           .all(folderId) as Conversation[];
       }
       return db
         .prepare(
-          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt
+          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
            FROM conversations ORDER BY updated_at DESC`
         )
         .all() as Conversation[];
@@ -202,34 +206,35 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
     getConversation(id: string): Conversation | undefined {
       return db
         .prepare(
-          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt
+          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
            FROM conversations WHERE id = ?`
         )
         .get(id) as Conversation | undefined;
     },
 
-    createConversation(folderId: string | null, title: string): Conversation {
+    createConversation(folderId: string | null, title: string, accessMode: AccessMode | null = null): Conversation {
       const id = randomUUID();
       const now = Date.now();
       db.prepare(
-        "INSERT INTO conversations (id, folder_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-      ).run(id, folderId ?? null, title, now, now);
-      return { id, folderId: folderId ?? null, title, createdAt: now, updatedAt: now };
+        "INSERT INTO conversations (id, folder_id, title, created_at, updated_at, access_mode) VALUES (?, ?, ?, ?, ?, ?)"
+      ).run(id, folderId ?? null, title, now, now, accessMode);
+      return { id, folderId: folderId ?? null, title, createdAt: now, updatedAt: now, accessMode };
     },
 
     updateConversation(
       id: string,
-      patch: { title?: string; folderId?: string | null }
+      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null }
     ): Conversation | undefined {
       const existing = this.getConversation(id);
       if (!existing) return undefined;
       const nextTitle = patch.title !== undefined ? patch.title : existing.title;
       const nextFolder = patch.folderId !== undefined ? patch.folderId : existing.folderId;
+      const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
       const now = Date.now();
       db.prepare(
-        "UPDATE conversations SET title = ?, folder_id = ?, updated_at = ? WHERE id = ?"
-      ).run(nextTitle, nextFolder ?? null, now, id);
-      return { ...existing, title: nextTitle, folderId: nextFolder ?? null, updatedAt: now };
+        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, updated_at = ? WHERE id = ?"
+      ).run(nextTitle, nextFolder ?? null, nextMode, now, id);
+      return { ...existing, title: nextTitle, folderId: nextFolder ?? null, accessMode: nextMode, updatedAt: now };
     },
 
     deleteConversation(id: string): void {
@@ -250,7 +255,7 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
         }
         copy.push(r);
       }
-      const forked = this.createConversation(source.folderId, `${source.title} (fork)`);
+      const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null);
       const insert = db.prepare(
         `INSERT INTO messages
           (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, created_at)

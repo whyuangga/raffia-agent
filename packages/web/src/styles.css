@@ -2124,6 +2124,10 @@ pre,
   text-decoration: line-through;
 }
 
+.tool-chip.limited {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
 .agent-foot {
   margin-top: 12px;
   font-size: 12px;
@@ -4009,4 +4013,174 @@ a.source-spec:hover {
   .radio-cards {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------------------------------------------------------------- Access mode (Read-only / Workspace / Full access) */
+
+.access-item {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+
+.access-item > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-item-icon {
+  display: inline-flex;
+  padding-top: 2px;
+  color: var(--muted);
+}
+
+.access-item.selected .access-item-icon {
+  color: var(--accent);
+}
+
+.access-item.warn.selected .access-item-icon {
+  color: var(--amber);
+}
+
+.access-item > svg:last-child,
+.access-item-gap {
+  flex: 0 0 14px;
+  margin-top: 3px;
+}
+
+.menu-foot {
+  margin: 4px 4px 0;
+  padding: 8px 6px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--faint);
+}
+
+.access-wrap {
+  position: relative;
+  margin-left: 2px;
+}
+
+.access-trigger {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.access-trigger svg {
+  color: var(--muted);
+}
+
+.access-trigger:hover,
+.access-trigger.open {
+  background: var(--hover);
+}
+
+.access-trigger.mode-danger-full-access,
+.access-trigger.mode-danger-full-access svg {
+  color: var(--amber);
+}
+
+.access-trigger .chip-caret {
+  color: var(--faint);
+}
+
+.access-pop {
+  left: 0;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+}
+
+.access-pop.up {
+  bottom: 36px;
+}
+
+.access-pop.down {
+  top: 34px;
+}
+
+@media (max-width: 560px) {
+  .access-trigger-label {
+    display: none;
+  }
+
+  .access-pop {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- Settings → Shell picker */
+
+.pane-card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shell-cards {
+  margin-top: 4px;
+}
+
+.radio-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.radio-card:disabled:hover {
+  background: var(--card);
+}
+
+.shell-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  vertical-align: 1px;
+}
+
+.shell-path {
+  display: block;
+  margin-top: 3px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-test-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.shell-test-out {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shell-test-out pre {
+  margin: 2px 0 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

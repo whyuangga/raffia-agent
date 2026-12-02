@@ -8,11 +8,13 @@ import type {
   BuiltinSettings,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
+  ShellChoice,
   ShellSettings,
   VisionMode,
   WebSearchProvider,
   WebSettings,
 } from "@rune/shared";
+import { SHELL_CHOICES } from "@rune/shared";
 import type { RuneStore } from "./db.js";
 import { maskKey } from "./providers.js";
 
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     maxOutputChars: 12_000,
     blockedPatterns: [],
     confirmEach: false,
+    shell: "auto",
     shellPath: "",
   },
   agent: {
@@ -143,6 +146,13 @@ export function normalizeShell(
     maxOutputChars: int(x.maxOutputChars, base.maxOutputChars, 1_000, 200_000),
     blockedPatterns: strList(x.blockedPatterns, base.blockedPatterns, 50),
     confirmEach: bool(x.confirmEach, base.confirmEach),
+    // Settings saved before shell templates only had shellPath: a non-empty path means "custom".
+    shell:
+      typeof x.shell === "string" && (SHELL_CHOICES as string[]).includes(x.shell)
+        ? (x.shell as ShellChoice)
+        : typeof x.shellPath === "string" && x.shellPath.trim()
+          ? "custom"
+          : base.shell,
     shellPath: typeof x.shellPath === "string" ? x.shellPath.trim().slice(0, 300) : base.shellPath,
   };
 }

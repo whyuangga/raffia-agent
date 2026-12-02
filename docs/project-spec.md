@@ -94,7 +94,9 @@ event: error          data: {"message": "..."}
 | `agent.ts` | **loop agent**: prompt → LLM → tool → ulang |
 | `llm.ts` | client OpenRouter + streaming |
 | `tools.ts` | registry tool + dispatch |
-| `shell.ts` | tool: jalankan perintah |
+| `shell.ts` | tool: jalankan perintah (shell milik pengguna) |
+| `shells.ts` | template shell (Auto / pwsh / PowerShell / cmd / Git Bash / bash / zsh / sh / custom): deteksi, resolusi Auto, cara spawn, tes |
+| `access.ts` | mode akses `read-only` / `workspace-write` / `danger-full-access`: parser perintah + kebijakan (izin sekali pakai di luar mode) |
 | `fs_tools.ts` | tool: read_file, search_files |
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) |
 | `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Brave / Tavily / SearXNG + cadangan, cache 5 menit |
@@ -115,7 +117,7 @@ event: error          data: {"message": "..."}
 | `components/ModelSelector.tsx` | pilih model OpenRouter |
 | `components/Chat.tsx` | daftar pesan |
 | `components/Message.tsx` | bubble (user/assistant), render markdown + code |
-| `components/Composer.tsx` | input + ikon upload file, toggle trust workspace, pemilih model, tombol send |
+| `components/Composer.tsx` | input + ikon upload file, pemilih mode akses (sesi), pemilih model, tombol send |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 
 ### Tampilan ala DeepSeek
@@ -130,7 +132,7 @@ event: error          data: {"message": "..."}
 
 | Tool | Fungsi | Catatan keamanan |
 |---|---|---|
-| `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + scope ke direktori kerja |
+| `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + mode akses (Read-only / Workspace / Full access, lihat README → Keamanan) |
 | `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
 | `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
 | `web_search` | cari di web (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |

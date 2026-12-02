@@ -31,12 +31,28 @@ export interface ToolActivity {
   durationMs?: number;
 }
 
+/**
+ * Workspace access mode (same vocabulary as DeepSeek Harness sandbox modes), enforced by Rune's own
+ * command policy — commands still run in the user's own shell:
+ * - read-only: read/search files; shell only for commands Rune can classify as read-only
+ * - workspace-write: shell may change files only inside the workspace folder
+ * - danger-full-access: no path policy (destructive-command guard + Settings → Shell still apply)
+ * Anything outside the policy asks the user for a one-time approval.
+ */
+export type AccessMode = "read-only" | "workspace-write" | "danger-full-access";
+
+export const ACCESS_MODES: AccessMode[] = ["read-only", "workspace-write", "danger-full-access"];
+
+export const DEFAULT_ACCESS_MODE: AccessMode = "workspace-write";
+
 export interface Conversation {
   id: string;
   folderId: string | null;
   title: string;
   createdAt: number;
   updatedAt: number;
+  /** Access mode last used in this session (null = default) */
+  accessMode?: AccessMode | null;
 }
 
 export interface Folder {
@@ -135,6 +151,9 @@ export interface ChatRequest {
   providerId?: string;
   conversationId?: string;
   folderId?: string | null;
+  /** Workspace access mode; default workspace-write */
+  accessMode?: AccessMode;
+  /** @deprecated pre-1.x clients: true → workspace-write, false → read-only */
   trusted?: boolean;
   attachments?: Attachment[];
 }
@@ -330,10 +349,61 @@ export interface ShellSettings {
   maxOutputChars: number;
   /** Extra blocked patterns (regex, or plain text when not a valid regex) on top of the built-in list */
   blockedPatterns: string[];
-  /** Ask for approval before every command, even in a trusted workspace */
+  /** Ask for approval before every command, whatever the access mode */
   confirmEach: boolean;
-  /** Shell executable; empty = system default (/bin/sh, cmd.exe) */
+  /** Which shell runs commands; "auto" picks the best one found on the server machine */
+  shell: ShellChoice;
+  /** Executable for shell = "custom" */
   shellPath: string;
+}
+
+/**
+ * Shell templates for Settings → Shell.
+ * auto: Windows → PowerShell 7 (pwsh) → Windows PowerShell → cmd; macOS/Linux → $SHELL (bash/zsh) → bash → sh.
+ * system: Node's default (cmd.exe on Windows, /bin/sh elsewhere).
+ */
+export type ShellChoice =
+  | "auto"
+  | "system"
+  | "pwsh"
+  | "powershell"
+  | "cmd"
+  | "git-bash"
+  | "bash"
+  | "zsh"
+  | "sh"
+  | "custom";
+
+export const SHELL_CHOICES: ShellChoice[] = ["auto", "system", "pwsh", "powershell", "cmd", "git-bash", "bash", "zsh", "sh", "custom"];
+
+/** Syntax family of a shell — used by the access-mode policy and the system prompt */
+export type ShellDialect = "posix" | "powershell" | "cmd";
+
+export interface ShellOptionInfo {
+  id: ShellChoice;
+  label: string;
+  hint: string;
+  dialect: ShellDialect | null;
+  /** Resolved executable on the server machine (null = not found / not applicable) */
+  path: string | null;
+  available: boolean;
+}
+
+export interface ShellsInfo {
+  platform: string;
+  options: ShellOptionInfo[];
+  /** What "auto" currently resolves to */
+  auto: { id: ShellChoice; label: string; path: string; dialect: ShellDialect };
+  /** What the saved setting resolves to right now */
+  active: { id: ShellChoice; label: string; path: string; dialect: ShellDialect; fallback?: string };
+}
+
+export interface ShellTestResult {
+  ok: boolean;
+  label: string;
+  path: string;
+  output: string;
+  ms: number;
 }
 
 export type VisionMode = "auto" | "always" | "never";

@@ -8,9 +8,11 @@ import { webFetchTool } from "../src/web_fetch.js";
 import { runTool } from "../src/tools.js";
 
 describe("shell tool", () => {
-  it("rejects when workspace is not trusted", async () => {
-    const r = await runShell("echo hello", { trusted: false });
-    expect(r.output).toContain("ditolak");
+  it("read-only mode without an approval channel denies file-changing commands but runs reads", async () => {
+    const r = await runShell("touch rune-should-not-exist.txt", { mode: "read-only" });
+    expect(r.output).toContain("ditolak oleh mode Read-only");
+    const ok = await runShell("echo hello", { mode: "read-only" });
+    expect(ok.output).toContain("hello");
   });
 
   it("rejects destructive commands even when trusted", async () => {
@@ -44,18 +46,15 @@ describe("fs_tools (read_file & search_files)", () => {
     if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
   });
 
-  it("requires workspace trust for read_file and search_files", async () => {
-    const r1 = await readFileTool("notes/spellbook.md", {
-      trusted: false,
-      workspaceDir: tmpDir,
-    });
-    expect(r1.output).toContain("ditolak");
+  it("read_file and search_files work in read-only mode (still confined to the workspace)", async () => {
+    const r1 = await readFileTool("notes/spellbook.md", { mode: "read-only", workspaceDir: tmpDir });
+    expect(r1.output).toContain("#38BDF8");
 
-    const r2 = await searchFilesTool("Chaos", "", {
-      trusted: false,
-      workspaceDir: tmpDir,
-    });
-    expect(r2.output).toContain("ditolak");
+    const r2 = await searchFilesTool("Chaos", "", { mode: "read-only", workspaceDir: tmpDir });
+    expect(r2.output).toContain("notes/spellbook.md:2:");
+
+    const r3 = await readFileTool("../../etc/passwd", { mode: "danger-full-access", workspaceDir: tmpDir });
+    expect(r3.output).toContain("di luar workspace");
   });
 
   it("blocks path traversal outside workspaceDir", async () => {

@@ -1,5 +1,9 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  AccessMode,
+  ShellChoice,
+  ShellsInfo,
+  ShellTestResult,
   Attachment,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
@@ -230,6 +234,10 @@ export const uninstallPlugin = (name: string) =>
 export const getBuiltinSettings = () => apiFetch("/api/settings/builtin").then(json<BuiltinSettingsPublic>);
 export const updateBuiltinSettings = (patch: BuiltinSettingsPatch) =>
   apiFetch("/api/settings/builtin", jsonBody("PATCH", patch)).then(json<BuiltinSettingsPublic>);
+export const getShells = (rescan = false) =>
+  apiFetch(`/api/settings/shells${rescan ? "?rescan=1" : ""}`).then(json<ShellsInfo>);
+export const testShellChoice = (shell: ShellChoice, shellPath: string) =>
+  apiFetch("/api/settings/shells/test", jsonBody("POST", { shell, shellPath })).then(json<ShellTestResult>);
 export const testWebSearch = (query: string, provider?: WebSearchProvider) =>
   apiFetch("/api/settings/web-search/test", jsonBody("POST", { query, provider })).then(json<WebSearchResponse>);
 
@@ -239,7 +247,7 @@ export interface ChatOptions {
   providerId?: string;
   conversationId?: string;
   folderId?: string | null;
-  trusted: boolean;
+  accessMode: AccessMode;
   attachments?: Attachment[];
   signal?: AbortSignal;
 }
