@@ -208,7 +208,7 @@ describe("skill tools", () => {
 
   it("are exposed to the model", () => {
     const names = getToolSchemas().map((t) => t.function.name);
-    expect(names).toEqual(expect.arrayContaining(["use_skill", "list_skills", "preview_skills", "install_skill"]));
+    expect(names).toEqual(expect.arrayContaining(["use_skill", "list_skills", "preview_skills", "install_skill", "set_skill"]));
   });
 
   it("use_skill loads instructions and helper files", async () => {
@@ -223,18 +223,16 @@ describe("skill tools", () => {
     expect((await runTool("use_skill", { name: "skill-finder" }, {})).output).toContain("Skill finder");
   });
 
-  it("install_skill always asks, and respects a refusal", async () => {
+  it("install_skill asks outside Full access, installs directly in Full access", async () => {
     write(path.join(tmp, "src", "a", "SKILL.md"), skillMd("alpha", "Alpha"));
     write(path.join(tmp, "src", "b", "SKILL.md"), skillMd("beta", "Beta"));
     const asked: string[] = [];
+    const ask = (answer: boolean) => async (_t: string, _a: string, _args: Record<string, unknown>, reason?: string) => {
+      asked.push(reason ?? "");
+      return answer;
+    };
 
-    const no = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["a"] }, {
-      mode: "danger-full-access",
-      confirm: async (_t, _a, _args, reason) => {
-        asked.push(reason ?? "");
-        return false;
-      },
-    });
+    const no = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["a"] }, { mode: "workspace-write", confirm: ask(false) });
     expect(no.output).toMatch(/menolak/);
     expect(asked[0]).toMatch(/Pasang 1 skill .*local\/alpha/);
     expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder"]);
@@ -242,12 +240,37 @@ describe("skill tools", () => {
     const noUi = await runSkillTool("install_skill", { source: path.join(tmp, "src") }, {});
     expect(noUi.output).toMatch(/persetujuan/);
 
-    const yes = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["a"] }, { confirm: async () => true });
+    const yes = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["a"] }, { mode: "read-only", confirm: ask(true) });
     expect(yes.output).toContain("local/alpha");
-    expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder", "local/alpha"]);
+    expect(asked).toHaveLength(2);
+
+    const full = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["b"] }, { mode: "danger-full-access", confirm: ask(false) });
+    expect(full.output).toContain("local/beta");
+    expect(asked).toHaveLength(2);
+    expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder", "local/alpha", "local/beta"]);
 
     const listed = await runSkillTool("list_skills", {}, {});
     expect(listed.output).toContain("local/alpha [aktif");
+  });
+
+  it("set_skill toggles and removes skills with the same approval rule", async () => {
+    write(path.join(tmp, "s", "SKILL.md"), skillMd("gamma", "Gamma"));
+    await m.install(path.join(tmp, "s"));
+    let asked = 0;
+    const confirm = async () => {
+      asked++;
+      return true;
+    };
+    expect((await runTool("set_skill", { name: "gamma", action: "disable" }, { mode: "workspace-write", confirm })).output).toMatch(/dinonaktifkan/);
+    expect(asked).toBe(1);
+    expect((await m.get("local/gamma"))?.enabled).toBe(false);
+    expect((await runTool("set_skill", { name: "local/gamma", action: "disable" }, { mode: "danger-full-access" })).output).toMatch(/sudah nonaktif/);
+    expect((await runTool("set_skill", { name: "gamma", action: "enable" }, { mode: "danger-full-access" })).output).toMatch(/diaktifkan/);
+    expect(asked).toBe(1);
+    expect((await runTool("set_skill", { name: "skill-finder", action: "uninstall" }, { mode: "danger-full-access" })).output).toMatch(/bawaan/);
+    expect((await runTool("set_skill", { name: "gamma", action: "uninstall" }, { mode: "workspace-write", confirm: async () => false })).output).toMatch(/menolak/);
+    expect((await runTool("set_skill", { name: "gamma", action: "uninstall" }, { mode: "danger-full-access" })).output).toMatch(/dicopot/);
+    expect(await m.get("local/gamma")).toBeNull();
   });
 
   it("preview_skills filters candidates by query", async () => {

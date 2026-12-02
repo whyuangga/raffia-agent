@@ -37,6 +37,7 @@ import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettin
 import { webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { availableToolNames } from "./tools.js";
+import { setChatPluginManager } from "./plugin_tools.js";
 
 export interface ServerDeps {
   store?: RuneStore;
@@ -64,6 +65,7 @@ export function createServer(deps: ServerDeps = {}) {
         ? new PluginManager({ store, dir: config.pluginsDir })
         : null;
   loadSettings(store);
+  setChatPluginManager(plugins);
   const app = express();
   app.use(
     cors({

@@ -212,7 +212,7 @@ function ChatTip() {
           >
             {copied ? "Disalin ✓" : `“${CHAT_PROMPT}”`}
           </button>
-          . Agent membaca projekmu, membandingkan SKILL.md kandidat, mengusulkan 3–5 skill, lalu memasangnya setelah kamu setujui.
+          . Agent membaca projekmu, membandingkan SKILL.md kandidat, mengusulkan 3–5 skill, lalu memasangnya setelah kamu setujui. Skill juga bisa dinyalakan/dimatikan lewat chat. Di mode Full access tanpa kartu izin.
         </div>
       </div>
     </div>

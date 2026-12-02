@@ -274,7 +274,8 @@ function PaneHead() {
       <p>
         Pasang plugin <strong>DeepSeek Harness (DSH)</strong> dari npm, GitHub, atau folder lokal. Rune menjalankannya di runtime Cordis dan
         menyediakan service <span className="mono-xs">tools</span>, jadi plugin yang menambah tool untuk agent langsung
-        jalan. Plugin UI/sesi/memori butuh runtime DSH penuh.{" "}
+        jalan. Plugin UI/sesi/memori butuh runtime DSH penuh. Bisa juga lewat chat, mis. “cari plugin git lalu pasang” atau “matikan plugin
+        X” — di mode Full access tanpa kartu izin.{" "}
         <a href="https://dsh-plugin.org/tools" target="_blank" rel="noreferrer" className="inline-link">
           dsh-plugin.org <IconExternal size={12} />
         </a>

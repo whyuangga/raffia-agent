@@ -21,7 +21,9 @@ Built-in tools (use only when helpful):
 - browser (built-in plugin): the user's own desktop Chrome/Edge/Brave over CDP. Start with action "snapshot" to get
   numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
 - use_skill / list_skills: agent skills (SKILL.md playbooks) installed in Rune — see the skill index below
-- preview_skills / install_skill: look at skills in a GitHub repo, awesome list or folder; installing always asks the user
+- preview_skills / install_skill / set_skill: find skills in a GitHub repo, awesome list or folder; install, enable/disable, uninstall
+- find_plugins / install_plugin / set_plugin: search, install, enable/disable, reload or uninstall DSH plugins (they add tools)
+Managing skills/plugins runs directly in Full access and asks the user in the other modes. Only install what the user asked for or agreed to.
 More tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
 When you used web results, mention the source URLs. Explain results clearly.`;
 

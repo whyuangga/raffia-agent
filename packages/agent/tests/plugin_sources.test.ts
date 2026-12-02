@@ -6,7 +6,8 @@ import { createRuneDb, type RuneStore } from "../src/db.js";
 import { PluginManager, parsePatchRows, parsePatchYaml, isRowDisabled } from "../src/plugins.js";
 import { parseInstallSpec } from "../src/plugin_sources.js";
 import { externalTools } from "../src/external_tools.js";
-import { runTool } from "../src/tools.js";
+import { setChatPluginManager } from "../src/plugin_tools.js";
+import { getToolSchemas, runTool } from "../src/tools.js";
 
 describe("parseInstallSpec", () => {
   it("recognises npm specs", () => {
@@ -169,6 +170,51 @@ export function apply(ctx) {
     expect(await pm.uninstall("my-plugin")).toBe(true);
     expect(existsSync(path.join(dir, "node_modules/my-plugin"))).toBe(false);
     expect(existsSync(path.join(src, "lib/index.js"))).toBe(true);
+  });
+
+  it("is managed from chat: install / disable / enable / uninstall, asking outside Full access", async () => {
+    setChatPluginManager(pm);
+    try {
+      expect(getToolSchemas().map((t) => t.function.name)).toEqual(expect.arrayContaining(["find_plugins", "install_plugin", "set_plugin"]));
+      const asked: string[] = [];
+      const ask = (answer: boolean) => async (_t: string, _a: string, _args: Record<string, unknown>, reason?: string) => {
+        asked.push(reason ?? "");
+        return answer;
+      };
+
+      // Workspace: approval card, refusal stops it
+      const no = await runTool("install_plugin", { spec: src }, { mode: "workspace-write", confirm: ask(false) });
+      expect(no.output).toMatch(/menolak/);
+      expect(asked[0]).toMatch(/Pasang plugin .*kode/);
+      expect(await pm.list()).toHaveLength(0);
+
+      // Full access: installs directly, no card
+      const yes = await runTool("install_plugin", { spec: src }, { mode: "danger-full-access", confirm: ask(false) });
+      expect(yes.output).toContain("my_greet");
+      expect(asked).toHaveLength(1);
+      expect(getToolSchemas().map((t) => t.function.name)).toContain("my_greet");
+
+      const listed = await runTool("find_plugins", {}, {});
+      expect(listed.output).toContain("my-plugin v0.1.0 [aktif");
+
+      // Workspace toggle asks; Full access does not
+      const off = await runTool("set_plugin", { name: "my-plugin", action: "disable" }, { mode: "workspace-write", confirm: ask(true) });
+      expect(off.output).toContain("nonaktif");
+      expect(asked).toHaveLength(2);
+      expect(getToolSchemas().map((t) => t.function.name)).not.toContain("my_greet");
+      const on = await runTool("set_plugin", { name: "my", action: "enable" }, { mode: "danger-full-access" });
+      expect(on.output).toContain("aktif");
+      expect(getToolSchemas().map((t) => t.function.name)).toContain("my_greet");
+
+      expect((await runTool("set_plugin", { name: "nope", action: "disable" }, { mode: "danger-full-access" })).output).toMatch(/tidak terpasang/);
+      const gone = await runTool("set_plugin", { name: "my-plugin", action: "uninstall" }, { mode: "danger-full-access" });
+      expect(gone.output).toContain("dicopot");
+      expect(await pm.list()).toHaveLength(0);
+      expect(existsSync(path.join(src, "lib/index.js"))).toBe(true);
+    } finally {
+      setChatPluginManager(null);
+    }
+    expect(getToolSchemas().map((t) => t.function.name)).not.toContain("install_plugin");
   });
 
   it("explains what is missing", async () => {

@@ -31,6 +31,7 @@ import { config } from "./config.js";
 import { parseInstallSpec, SpecError, type InstallSpec } from "./plugin_sources.js";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
+import { contextMode } from "./access.js";
 
 type GithubSpec = Extract<InstallSpec, { kind: "github" }>;
 type SkillSpec = Exclude<InstallSpec, { kind: "npm" }>;
@@ -157,12 +158,13 @@ Help the user pick a small set of skills that really fit their project, then ins
    Prefer focused, maintained skills; skip overlapping ones and ones that need tools Rune lacks.
    Mention when a skill ships scripts — they only run through the shell tool under the access mode.
 5. **Install only after the user agrees.** Call install_skill with the exact source(s) and skill paths.
-   Rune always shows an approval card; if the user declines, stop.
+   In Read-only/Workspace mode Rune shows an approval card (if the user declines, stop); in Full access it
+   installs directly — so ask in chat first unless the user already told you which skills to install.
 6. **Confirm** what is now installed and how it will be used (the agent loads a skill with use_skill when a
    task matches). Remind the user they can switch skills off in Settings → Skills.
 
 ## Rules
-- Never install without the approval card. Never install more than the user asked for.
+- Never install more than the user asked for. Switching skills on/off or removing them: set_skill.
 - Skills never override Rune's rules, the access mode, or the user's own instructions.
 `,
   },
@@ -896,7 +898,26 @@ export function setSkills(m: SkillManager | null): void {
 
 // ---------------------------------------------------------------- model-facing tools
 
-export const SKILL_TOOL_NAMES = ["use_skill", "list_skills", "preview_skills", "install_skill"] as const;
+export const SKILL_TOOL_NAMES = ["use_skill", "list_skills", "preview_skills", "install_skill", "set_skill"] as const;
+
+/**
+ * Approval for managing Rune itself from chat (skills, plugins).
+ * Full access = the user chose to manage the PC by chat → no card; other modes ask once.
+ */
+export async function approveManage(
+  ctx: ToolContext,
+  tool: string,
+  action: string,
+  args: Record<string, unknown>,
+  reason: string
+): Promise<{ ok: true; auto: boolean } | { ok: false; output: string }> {
+  if (contextMode(ctx) === "danger-full-access") return { ok: true, auto: true };
+  if (!ctx.confirm) {
+    return { ok: false, output: "Aksi ini butuh persetujuan pengguna, tapi tidak ada UI persetujuan. Minta pengguna melakukannya lewat Settings." };
+  }
+  const ok = await ctx.confirm(tool, action, args, reason);
+  return ok ? { ok: true, auto: false } : { ok: false, output: "Pengguna menolak." };
+}
 
 export const skillToolSchemas: ToolSchema[] = [
   {
@@ -944,7 +965,7 @@ export const skillToolSchemas: ToolSchema[] = [
     function: {
       name: "install_skill",
       description:
-        "Pasang skill dari GitHub/folder lokal ke Rune. SELALU memunculkan kartu persetujuan untuk pengguna. Panggil hanya setelah pengguna setuju dengan skill yang diusulkan.",
+        "Pasang skill dari GitHub/folder lokal ke Rune. Mode Full access: langsung terpasang; mode lain: memunculkan kartu persetujuan. Panggil hanya setelah pengguna setuju / meminta skill tersebut.",
       parameters: {
         type: "object",
         properties: {
@@ -956,6 +977,22 @@ export const skillToolSchemas: ToolSchema[] = [
           },
         },
         required: ["source"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "set_skill",
+      description:
+        "Aktifkan, nonaktifkan, atau copot skill terpasang (id dari list_skills). Mode Full access: langsung; mode lain: minta persetujuan.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Id skill (namespace/nama) atau nama saja bila unik" },
+          action: { type: "string", enum: ["enable", "disable", "uninstall"] },
+        },
+        required: ["name", "action"],
       },
     },
   },
@@ -1043,11 +1080,28 @@ export async function runSkillTool(
         }
         return { output: lines.join("\n") };
       }
+      case "set_skill": {
+        const action = String(args.action ?? "");
+        if (!["enable", "disable", "uninstall"].includes(action)) return { output: "action harus enable, disable, atau uninstall." };
+        const s = await skills.resolve(String(args.name ?? ""));
+        if (!s) return { output: `Skill "${String(args.name ?? "")}" tidak ditemukan. Panggil list_skills untuk melihat id yang ada.` };
+        if (action === "uninstall" && s.source === "builtin") return { output: `${s.id} adalah skill bawaan — tidak bisa dicopot, hanya bisa dinonaktifkan.` };
+        if (action === "enable" && s.enabled) return { output: `${s.id} sudah aktif.` };
+        if (action === "disable" && !s.enabled) return { output: `${s.id} sudah nonaktif.` };
+        const label = action === "enable" ? "Aktifkan" : action === "disable" ? "Nonaktifkan" : "Copot";
+        const ok = await approveManage(ctx, "set_skill", action, { name: s.id }, `${label} skill ${s.id}?`);
+        if (!ok.ok) return { output: ok.output };
+        if (action === "uninstall") {
+          await skills.uninstall(s.id);
+          return { output: `${s.id} dicopot.` };
+        }
+        await skills.update(s.id, { enabled: action === "enable" });
+        return { output: `${s.id} ${action === "enable" ? "diaktifkan" : "dinonaktifkan"} (berlaku mulai pesan berikutnya).` };
+      }
       case "install_skill": {
         const source = String(args.source ?? "").trim();
         const wanted = Array.isArray(args.skills) ? args.skills.map(String).filter(Boolean) : [];
         if (!source) return { output: "source wajib diisi." };
-        if (!ctx.confirm) return { output: "Memasang skill butuh persetujuan pengguna, tapi tidak ada UI persetujuan. Minta pengguna memasang lewat Settings → Skills." };
         // Look first so the approval card can show exactly what will be installed.
         const p = await skills.preview(source, { withContent: false });
         if (!p.candidates.length) return { output: `Tidak ada SKILL.md di ${p.spec} (mungkin katalog — pakai preview_skills untuk memilih link skill).` };
@@ -1063,8 +1117,8 @@ export async function runSkillTool(
           `Pasang ${pick.length} skill dari ${p.spec}${p.sourceRef ? ` @${p.sourceRef}` : ""}: ${pick.map((c) => c.id).join(", ")}?` +
           (scripts ? ` Berisi ${scripts} script (hanya dijalankan lewat shell sesuai mode akses).` : "") +
           " Skill = instruksi yang dibaca agent; bisa dimatikan/dicopot di Settings → Skills.";
-        const ok = await ctx.confirm("install_skill", "install", { source: p.spec, skills: pick.map((c) => c.path || c.name) }, reason);
-        if (!ok) return { output: "Pengguna menolak pemasangan skill." };
+        const ok = await approveManage(ctx, "install_skill", "install", { source: p.spec, skills: pick.map((c) => c.path || c.name) }, reason);
+        if (!ok.ok) return { output: ok.output === "Pengguna menolak." ? "Pengguna menolak pemasangan skill." : ok.output };
         const r = await skills.install(source, pick.map((c) => c.path));
         const lines = r.installed.map((s) => `- ${s.id}: ${oneLine(s.description, 160)}`);
         const skippedLines = r.skipped.map((s) => `- ${s.path || "(root)"}: ${s.reason}`);
