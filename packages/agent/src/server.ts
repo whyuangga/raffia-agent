@@ -35,12 +35,16 @@ import {
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 import { webSearch } from "./web_search.js";
+import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
+import { availableToolNames } from "./tools.js";
 
 export interface ServerDeps {
   store?: RuneStore;
   streamFn?: StreamChatFn;
   /** Pass null to disable plugins (tests); omitted = default manager when enabled in config */
   plugins?: PluginManager | null;
+  /** Agent Skills manager (tests); omitted = <config.skillsDir> */
+  skills?: SkillManager;
   fetchImpl?: typeof fetch;
 }
 
@@ -326,6 +330,121 @@ export function createServer(deps: ServerDeps = {}) {
   if (plugins) {
     void plugins.loadAll();
   }
+
+  // ---------- Settings → Skills (SKILL.md: GitHub, local folders, written in Rune) ----------
+  if (deps.skills) setSkills(deps.skills);
+  const skills = () => getSkills();
+  const skillError = (res: Response, e: unknown) => {
+    const status = e instanceof SkillError ? e.status : 500;
+    res.status(status).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  const skillId = (req: Request) => decodeURIComponent((req.params as unknown as string[])[0]);
+
+  app.get("/api/skills", async (_req: Request, res: Response) => {
+    try {
+      res.json(await skills().list(availableToolNames()));
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.post("/api/skills/preview", async (req: Request, res: Response) => {
+    const spec = typeof req.body?.spec === "string" ? req.body.spec : "";
+    if (!spec.trim()) {
+      res.status(400).json({ error: "spec required" });
+      return;
+    }
+    try {
+      res.json(await skills().preview(spec));
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.post("/api/skills", async (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const spec = typeof body.spec === "string" ? body.spec : "";
+    if (!spec.trim()) {
+      res.status(400).json({ error: "spec required" });
+      return;
+    }
+    const paths = Array.isArray(body.paths) ? body.paths.filter((p: unknown) => typeof p === "string") : undefined;
+    try {
+      const r = await skills().install(spec, paths);
+      if (!r.installed.length) {
+        res.status(400).json({ error: r.skipped.map((s) => `${s.path || "(root)"}: ${s.reason}`).join("\n") || "Tidak ada skill terpasang." });
+        return;
+      }
+      res.status(201).json(r);
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.post("/api/skills/create", async (req: Request, res: Response) => {
+    const b = req.body ?? {};
+    try {
+      res.status(201).json(await skills().create({ name: String(b.name ?? ""), description: String(b.description ?? ""), body: String(b.body ?? "") }));
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.post(/^\/api\/skills\/([^/]+\/[^/]+)\/refresh$/, async (req: Request, res: Response) => {
+    try {
+      const s = await skills().refresh(skillId(req));
+      if (!s) {
+        res.status(404).json({ error: "Skill tidak ditemukan" });
+        return;
+      }
+      res.json(s);
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.get(/^\/api\/skills\/([^/]+\/[^/]+)$/, async (req: Request, res: Response) => {
+    try {
+      const s = await skills().get(skillId(req), availableToolNames());
+      if (!s) {
+        res.status(404).json({ error: "Skill tidak ditemukan" });
+        return;
+      }
+      res.json(s);
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.patch(/^\/api\/skills\/([^/]+\/[^/]+)$/, async (req: Request, res: Response) => {
+    const b = req.body ?? {};
+    try {
+      const s = await skills().update(skillId(req), {
+        enabled: typeof b.enabled === "boolean" ? b.enabled : undefined,
+        content: typeof b.content === "string" ? b.content : undefined,
+      });
+      if (!s) {
+        res.status(404).json({ error: "Skill tidak ditemukan" });
+        return;
+      }
+      res.json(s);
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
+
+  app.delete(/^\/api\/skills\/([^/]+\/[^/]+)$/, async (req: Request, res: Response) => {
+    try {
+      const ok = await skills().uninstall(skillId(req));
+      if (!ok) {
+        res.status(404).json({ error: "Skill tidak ditemukan" });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      skillError(res, e);
+    }
+  });
 
   // ---------- Folders ----------
   app.get("/api/folders", (_req: Request, res: Response) => {

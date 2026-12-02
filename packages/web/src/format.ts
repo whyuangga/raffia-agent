@@ -37,11 +37,15 @@ const TOOL_LABELS: Record<string, string> = {
   search_files: "Search",
   web_fetch: "Fetch",
   browser: "Browser",
+  use_skill: "Skill",
+  list_skills: "Skills",
+  preview_skills: "PreviewSkills",
+  install_skill: "InstallSkill",
 };
 
 function primaryArg(a: ToolActivity): string {
   const args = a.args ?? {};
-  const preferred = ["command", "path", "query", "pattern", "url", "action"];
+  const preferred = ["command", "path", "query", "pattern", "url", "action", "source", "name"];
   for (const key of preferred) {
     const v = args[key];
     if (typeof v === "string" && v.trim()) {

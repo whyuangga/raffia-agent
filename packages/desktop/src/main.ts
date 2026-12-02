@@ -106,6 +106,7 @@ async function startServer(settleMs = 0): Promise<void> {
     RUNE_WORKSPACE: ensureWorkspace(),
     RUNE_DB_PATH: path.join(USER_DATA, "rune.db"),
     RUNE_PLUGINS_DIR: path.join(USER_DATA, "plugins"),
+    RUNE_SKILLS_DIR: path.join(USER_DATA, "skills"),
     RUNE_WEB_DIST: WEB_DIST,
     RUNE_DESKTOP: "1",
   };

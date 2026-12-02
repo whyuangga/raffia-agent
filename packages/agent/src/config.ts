@@ -49,6 +49,12 @@ export const config = {
       ? path.resolve(process.env.RUNE_PLUGINS_DIR)
       : path.join(repoRoot, ".rune", "plugins");
   },
+  /** Agent Skills (SKILL.md folders) live here: <skillsDir>/<namespace>/<name>/SKILL.md */
+  get skillsDir(): string {
+    return process.env.RUNE_SKILLS_DIR
+      ? path.resolve(process.env.RUNE_SKILLS_DIR)
+      : path.join(repoRoot, ".rune", "skills");
+  },
   /** RUNE_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
   get pluginsEnabled(): boolean {
     return !/^(1|true|yes|on)$/i.test(process.env.RUNE_DISABLE_PLUGINS ?? "");

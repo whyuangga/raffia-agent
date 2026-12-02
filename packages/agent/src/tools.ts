@@ -8,6 +8,7 @@ import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
 import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
+import { runSkillTool, SKILL_TOOLS_CONCURRENCY_SAFE, skillToolSchemas } from "./skills.js";
 
 export interface ToolContext {
   /** Workspace access mode of the chat (default workspace-write) */
@@ -104,7 +105,7 @@ export const toolSchemas: ToolSchema[] = [
 ];
 
 /** Built-in tools that only read, so several calls may run at the same time. */
-const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search"]);
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE]);
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
@@ -117,11 +118,16 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = toolSchemas.map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas].map((t) => t.function.name);
 
-/** Built-in tools plus any tools registered by active plugins. */
+/** Built-in tools, the Agent Skills tools, plus any tools registered by active plugins. */
 export function getToolSchemas(): ToolSchema[] {
-  return [...toolSchemas, ...externalTools.schemas()];
+  return [...toolSchemas, ...skillToolSchemas, ...externalTools.schemas()];
+}
+
+/** Names of every tool the model can call right now (for skills' `requires`). */
+export function availableToolNames(): string[] {
+  return getToolSchemas().map((t) => t.function.name);
 }
 
 export async function runTool(
@@ -140,6 +146,11 @@ export async function runTool(
       return webFetchTool(String(args.url ?? ""), ctx);
     case "web_search":
       return webSearchTool(args, ctx);
+    case "use_skill":
+    case "list_skills":
+    case "preview_skills":
+    case "install_skill":
+      return runSkillTool(name, args, ctx, availableToolNames());
     default: {
       const ext = externalTools.get(name);
       if (ext) {

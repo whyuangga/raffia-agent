@@ -1,0 +1,800 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { InstalledSkill, SkillCandidate, SkillDetail, SkillPreview, SkillSource } from "@rune/shared";
+import {
+  createSkill,
+  getSkill,
+  installSkills,
+  listSkills,
+  previewSkills,
+  refreshSkill,
+  uninstallSkill,
+  updateSkill,
+} from "../../api";
+import {
+  IconBook,
+  IconChevronDown,
+  IconChevronRight,
+  IconExternal,
+  IconFile,
+  IconFolder,
+  IconGithub,
+  IconMessage,
+  IconPencil,
+  IconRefresh,
+  IconSearch,
+  IconShieldCheck,
+  IconTerminal,
+} from "../icons";
+
+type Tab = "installed" | "install" | "create";
+
+const SOURCE_LABEL: Record<SkillSource, string> = {
+  builtin: "Bawaan Rune",
+  user: "Buatan sendiri",
+  github: "GitHub",
+  local: "Lokal",
+};
+
+const SOURCE_ICON: Record<SkillSource, typeof IconGithub> = {
+  builtin: IconShieldCheck,
+  user: IconPencil,
+  github: IconGithub,
+  local: IconFolder,
+};
+
+const EXAMPLES = [
+  "anthropics/skills",
+  "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
+  "vercel-labs/agent-skills",
+  "heilcheng/awesome-agent-skills",
+];
+
+const CHAT_PROMPT = "Pilihkan skill yang cocok untuk projek ini dari heilcheng/awesome-agent-skills";
+
+function ghUrl(spec?: string): string | null {
+  if (!spec) return null;
+  const [p, ref] = spec.split("#");
+  const segs = p.split("/");
+  if (segs.length < 2) return null;
+  return `https://github.com/${segs[0]}/${segs[1]}${segs.length > 2 ? `/tree/${ref ?? "HEAD"}/${segs.slice(2).join("/")}` : ""}`;
+}
+
+function bytes(n?: number) {
+  if (n === undefined) return "";
+  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export default function SkillsPane() {
+  const [tab, setTab] = useState<Tab>("installed");
+  const [skills, setSkills] = useState<InstalledSkill[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setSkills(await listSkills());
+      setLoadError(null);
+    } catch (e) {
+      setLoadError((e as Error).message);
+      setSkills([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const setBusyFor = (id: string, label: string | null) =>
+    setBusy((prev) => {
+      const next = { ...prev };
+      if (label) next[id] = label;
+      else delete next[id];
+      return next;
+    });
+
+  const act = async (id: string, label: string, fn: () => Promise<string | void>) => {
+    setBusyFor(id, label);
+    setNotice(null);
+    try {
+      const text = await fn();
+      if (text) setNotice({ ok: true, text });
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+    setBusyFor(id, null);
+    await reload();
+  };
+
+  const userCount = skills?.filter((s) => s.source !== "builtin").length ?? 0;
+
+  return (
+    <div className="pane">
+      <header className="pane-head">
+        <h2>Skills</h2>
+        <p>
+          Skill adalah instruksi siap pakai (<span className="mono-xs">SKILL.md</span>) yang dibaca agent saat tugasnya cocok, misalnya cara
+          mendesain landing page atau mengolah PDF. Agent hanya melihat nama dan deskripsinya, lalu memuat isi lengkapnya bila perlu.
+          Format sama dengan Claude Code, Codex, dan Hermes.{" "}
+          <a href="https://agentskills.io" target="_blank" rel="noreferrer" className="inline-link">
+            agentskills.io <IconExternal size={12} />
+          </a>
+        </p>
+      </header>
+
+      <div className="seg pane-seg">
+        <button type="button" className={`seg-btn ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
+          Terpasang{skills ? ` (${skills.length})` : ""}
+        </button>
+        <button type="button" className={`seg-btn ${tab === "install" ? "active" : ""}`} onClick={() => setTab("install")}>
+          Pasang
+        </button>
+        <button type="button" className={`seg-btn ${tab === "create" ? "active" : ""}`} onClick={() => setTab("create")}>
+          Buat skill
+        </button>
+      </div>
+
+      {notice && <div className={`pane-notice ${notice.ok ? "ok" : "err"}`}>{notice.text}</div>}
+
+      {tab === "installed" ? (
+        <InstalledSkills
+          skills={skills}
+          error={loadError}
+          busy={busy}
+          showChatTip={userCount === 0}
+          onInstall={() => setTab("install")}
+          onToggle={(s) =>
+            act(s.id, s.enabled ? "Menonaktifkan…" : "Mengaktifkan…", async () => {
+              await updateSkill(s.id, { enabled: !s.enabled });
+            })
+          }
+          onRefresh={(s) =>
+            act(s.id, s.source === "github" ? "Memperbarui…" : "Menyalin ulang…", async () => {
+              const r = await refreshSkill(s.id);
+              return `${r.id} diperbarui${r.sourceRef ? ` ke ${r.sourceRef}` : ""}.`;
+            })
+          }
+          onRemove={(s) =>
+            act(s.id, "Mencopot…", async () => {
+              await uninstallSkill(s.id);
+              return `${s.id} dicopot.`;
+            })
+          }
+          onSave={(s, content) =>
+            act(s.id, "Menyimpan…", async () => {
+              await updateSkill(s.id, { content });
+              return `${s.id} disimpan.`;
+            })
+          }
+        />
+      ) : tab === "install" ? (
+        <InstallSkills
+          installedIds={new Set(skills?.map((s) => s.id) ?? [])}
+          onInstalled={async (text) => {
+            setNotice({ ok: true, text });
+            await reload();
+            setTab("installed");
+          }}
+        />
+      ) : (
+        <CreateSkill
+          onCreated={async (s) => {
+            setNotice({ ok: true, text: `${s.id} dibuat dan aktif.` });
+            await reload();
+            setTab("installed");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function ChatTip() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="skill-tip">
+      <IconMessage size={16} />
+      <div>
+        <div className="skill-tip-title">Biar agent yang memilihkan</div>
+        <div className="skill-tip-sub">
+          Minta di chat, misalnya:{" "}
+          <button
+            type="button"
+            className="example-chip mono-xs"
+            title="Salin"
+            onClick={() => {
+              navigator.clipboard?.writeText(CHAT_PROMPT).catch(() => undefined);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? "Disalin ✓" : `“${CHAT_PROMPT}”`}
+          </button>
+          . Agent membaca projekmu, membandingkan SKILL.md kandidat, mengusulkan 3–5 skill, lalu memasangnya setelah kamu setujui.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SkillSourceLine({ s }: { s: InstalledSkill }) {
+  const Icon = SOURCE_ICON[s.source];
+  const url = s.source === "github" ? ghUrl(s.sourceSpec) : null;
+  return (
+    <div className={`plugin-source src-${s.source === "user" ? "local" : s.source}`}>
+      <span className="source-chip">
+        <Icon size={11} /> {SOURCE_LABEL[s.source]}
+      </span>
+      {url ? (
+        <a className="mono-xs source-spec" href={url} target="_blank" rel="noreferrer" title={s.sourceSpec}>
+          {s.sourceSpec}
+        </a>
+      ) : (
+        s.sourceSpec && (
+          <span className="mono-xs source-spec" title={s.sourceSpec}>
+            {s.sourceSpec}
+          </span>
+        )
+      )}
+      {s.sourceRef && <span className="mono-xs source-ref">@{s.sourceRef}</span>}
+    </div>
+  );
+}
+
+function FileChips({ files }: { files: { path: string; size?: number; script?: boolean }[] }) {
+  const extra = files.filter((f) => f.path !== "SKILL.md");
+  if (!extra.length) return null;
+  const scripts = extra.filter((f) => f.script);
+  return (
+    <div className="skill-files">
+      <span className="skill-files-count">
+        <IconFile size={12} /> {extra.length} file pendukung
+      </span>
+      {scripts.length > 0 && (
+        <span className="skill-files-count script" title={scripts.map((f) => f.path).join("\n")}>
+          <IconTerminal size={12} /> {scripts.length} script · jalan lewat shell sesuai mode akses
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface InstalledProps {
+  skills: InstalledSkill[] | null;
+  error: string | null;
+  busy: Record<string, string>;
+  showChatTip: boolean;
+  onInstall: () => void;
+  onToggle: (s: InstalledSkill) => void;
+  onRefresh: (s: InstalledSkill) => void;
+  onRemove: (s: InstalledSkill) => void;
+  onSave: (s: InstalledSkill, content: string) => void;
+}
+
+function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle, onRefresh, onRemove, onSave }: InstalledProps) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SkillDetail | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const toggleOpen = async (s: InstalledSkill) => {
+    setDraft(null);
+    if (open === s.id) {
+      setOpen(null);
+      return;
+    }
+    setOpen(s.id);
+    setDetail(null);
+    try {
+      setDetail(await getSkill(s.id));
+    } catch {
+      setDetail(null);
+    }
+  };
+
+  if (skills === null) {
+    return (
+      <div className="pane-empty">
+        <span className="spinner" /> Memuat skill…
+      </div>
+    );
+  }
+  if (error) return <div className="pane-notice err">{error}</div>;
+
+  const q = filter.trim().toLowerCase();
+  const shown = q ? skills.filter((s) => `${s.id} ${s.description}`.toLowerCase().includes(q)) : skills;
+
+  return (
+    <>
+      {showChatTip && <ChatTip />}
+      {skills.length > 6 && (
+        <div className="model-search boxed">
+          <IconSearch size={14} />
+          <input placeholder="Saring skill…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </div>
+      )}
+      <div className="plugin-list">
+        {shown.map((s) => {
+          const isBusy = busy[s.id];
+          const state = s.active ? "active" : s.enabled ? "pending" : "disabled";
+          const editable = s.source === "user" || s.source === "local";
+          return (
+            <div key={s.id} className={`plugin-card skill-card state-${state}`}>
+              <div className="plugin-top">
+                <div className="plugin-title">
+                  <IconBook size={15} className="title-icon" />
+                  <span className="plugin-name">{s.name}</span>
+                  <span className="mono-xs plugin-version">{s.namespace}/</span>
+                  <span className={`state-chip ${state}`}>
+                    {s.active ? "Aktif" : s.enabled ? `Butuh tool: ${s.missingTools.join(", ")}` : "Nonaktif"}
+                  </span>
+                </div>
+                <label className={`switch ${isBusy ? "busy" : ""}`} title={s.enabled ? "Nonaktifkan" : "Aktifkan"}>
+                  <input type="checkbox" checked={s.enabled} disabled={Boolean(isBusy)} onChange={() => onToggle(s)} aria-label={`Aktifkan ${s.id}`} />
+                  <span className="switch-track" />
+                </label>
+              </div>
+              <SkillSourceLine s={s} />
+              {s.description && <div className="plugin-desc">{s.description}</div>}
+              <FileChips files={s.files} />
+
+              {open === s.id && (
+                <div className="skill-viewer">
+                  {!detail ? (
+                    <div className="pane-empty">
+                      <span className="spinner" /> Memuat SKILL.md…
+                    </div>
+                  ) : draft !== null ? (
+                    <>
+                      <textarea
+                        className="field mono-input skill-editor"
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        rows={Math.min(22, Math.max(8, draft.split("\n").length + 1))}
+                        spellCheck={false}
+                      />
+                      <div className="set-row end">
+                        <button type="button" className="btn-secondary" onClick={() => setDraft(null)}>
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => {
+                            onSave(s, draft);
+                            setOpen(null);
+                            setDraft(null);
+                          }}
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <pre className="skill-md">{detail.content}</pre>
+                      {detail.files.length > 1 && (
+                        <ul className="skill-file-list">
+                          {detail.files
+                            .filter((f) => f.path !== "SKILL.md")
+                            .map((f) => (
+                              <li key={f.path} className={f.script ? "script" : ""}>
+                                <span className="mono-xs">{f.path}</span>
+                                <span className="mono-xs faint">{bytes(f.size)}</span>
+                              </li>
+                            ))}
+                        </ul>
+                      )}
+                      {s.source !== "builtin" && <div className="mono-xs faint skill-dir">{detail.dir}</div>}
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="plugin-actions">
+                {isBusy ? (
+                  <span className="busy-label">
+                    <span className="spinner" /> {isBusy}
+                  </span>
+                ) : confirmRemove === s.id ? (
+                  <>
+                    <span className="confirm-text">Copot skill ini?</span>
+                    <button type="button" className="pill-btn" onClick={() => setConfirmRemove(null)}>
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn danger-solid"
+                      onClick={() => {
+                        setConfirmRemove(null);
+                        onRemove(s);
+                      }}
+                    >
+                      Copot
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="pill-btn" onClick={() => toggleOpen(s)}>
+                      {open === s.id ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />} SKILL.md
+                    </button>
+                    {editable && open === s.id && detail && draft === null && (
+                      <button type="button" className="pill-btn" onClick={() => setDraft(detail.content)}>
+                        <IconPencil size={12} /> Edit
+                      </button>
+                    )}
+                    {(s.source === "github" || s.source === "local") && s.sourceSpec && (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => onRefresh(s)}
+                        title={s.source === "github" ? "Ambil versi terbaru dari GitHub" : "Salin ulang dari folder sumber"}
+                      >
+                        <IconRefresh size={12} /> Perbarui
+                      </button>
+                    )}
+                    {s.source !== "builtin" && (
+                      <button type="button" className="text-btn danger" onClick={() => setConfirmRemove(s.id)}>
+                        Copot
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {shown.length === 0 && <div className="pane-empty">Tidak ada skill yang cocok.</div>}
+      </div>
+      {skills.every((s) => s.source === "builtin") && (
+        <div className="pane-empty">
+          Belum ada skill tambahan.{" "}
+          <button type="button" className="text-btn accent" onClick={onInstall}>
+            Pasang dari GitHub
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string>; onInstalled: (text: string) => void }) {
+  const [spec, setSpec] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<SkillPreview | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+
+  const runPreview = async (raw: string, fromCatalog = false) => {
+    const s = raw.trim();
+    if (!s) return;
+    setSpec(s);
+    setLoading(true);
+    setError(null);
+    setExpanded(null);
+    setFilter("");
+    try {
+      const p = await previewSkills(s);
+      if (fromCatalog && preview) setHistory((h) => [...h, preview.spec]);
+      else if (!fromCatalog) setHistory([]);
+      setPreview(p);
+      const fresh = p.candidates.filter((c) => !c.installed && !installedIds.has(c.id));
+      setPicked(new Set(p.candidates.length === 1 || fresh.length <= 3 ? fresh.map((c) => c.path) : []));
+    } catch (e) {
+      setError((e as Error).message);
+      setPreview(null);
+    }
+    setLoading(false);
+  };
+
+  const q = filter.trim().toLowerCase();
+  const candidates = useMemo(
+    () => (preview?.candidates ?? []).filter((c) => !q || `${c.name} ${c.path} ${c.description}`.toLowerCase().includes(q)),
+    [preview, q]
+  );
+  const catalog = useMemo(
+    () => (preview?.catalog ?? []).filter((c) => !q || `${c.title} ${c.url} ${c.description}`.toLowerCase().includes(q)),
+    [preview, q]
+  );
+  const pickedScripts = (preview?.candidates ?? [])
+    .filter((c) => picked.has(c.path))
+    .reduce((n, c) => n + c.files.filter((f) => f.script).length, 0);
+
+  const install = async () => {
+    if (!preview || picked.size === 0) return;
+    setInstalling(true);
+    setError(null);
+    try {
+      const r = await installSkills(preview.spec, [...picked]);
+      const skipped = r.skipped.length ? ` · dilewati: ${r.skipped.map((s) => `${s.path || "root"} (${s.reason})`).join(", ")}` : "";
+      onInstalled(`${r.installed.length} skill terpasang: ${r.installed.map((s) => s.id).join(", ")}${skipped}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setInstalling(false);
+  };
+
+  return (
+    <div className="custom-install">
+      <form
+        className="pane-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          runPreview(spec);
+        }}
+      >
+        <div className="pane-card-title">Pasang dari GitHub atau folder</div>
+        <div className="pane-card-sub">
+          URL GitHub, <span className="mono-xs">owner/repo</span>, <span className="mono-xs">owner/repo/path</span>, atau path folder di mesin
+          agent. Rune menampilkan pratinjau SKILL.md dan script-nya dulu sebelum dipasang.
+        </div>
+        <div className="field-with-btn">
+          <input
+            className="field mono-input"
+            value={spec}
+            onChange={(e) => setSpec(e.target.value)}
+            placeholder="https://github.com/owner/repo/tree/main/skills/nama"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+          />
+          <button type="submit" className="btn-primary" disabled={!spec.trim() || loading}>
+            {loading ? (
+              <>
+                <span className="spinner" /> Membaca…
+              </>
+            ) : (
+              "Pratinjau"
+            )}
+          </button>
+        </div>
+        <div className="example-row">
+          <span className="example-label">Contoh:</span>
+          {EXAMPLES.map((ex) => (
+            <button key={ex} type="button" className="example-chip mono-xs" onClick={() => runPreview(ex)}>
+              {ex.replace("https://github.com/", "")}
+            </button>
+          ))}
+        </div>
+      </form>
+
+      {error && <div className="pane-notice err">{error}</div>}
+
+      {preview && (
+        <div className="skill-preview">
+          <div className="skill-preview-head">
+            {history.length > 0 && (
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => {
+                  const prev = history[history.length - 1];
+                  setHistory((h) => h.slice(0, -1));
+                  void previewSkills(prev).then((p) => {
+                    setPreview(p);
+                    setSpec(prev);
+                    setPicked(new Set());
+                  });
+                }}
+              >
+                ← Kembali
+              </button>
+            )}
+            <span className="source-chip">
+              {preview.source === "github" ? <IconGithub size={11} /> : <IconFolder size={11} />}{" "}
+              {preview.source === "github" ? "GitHub" : "Lokal"}
+            </span>
+            <span className="mono-xs source-spec">{preview.spec}</span>
+            {preview.sourceRef && <span className="mono-xs source-ref">@{preview.sourceRef}</span>}
+            <span className="skill-preview-count">
+              {preview.candidates.length
+                ? `${preview.candidates.length} skill`
+                : `Katalog · ${preview.catalog?.length ?? 0} link`}
+            </span>
+          </div>
+
+          {(preview.candidates.length > 6 || (preview.catalog?.length ?? 0) > 6) && (
+            <div className="model-search boxed">
+              <IconSearch size={14} />
+              <input placeholder="Saring: react, seo, pdf…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            </div>
+          )}
+
+          {preview.candidates.length > 0 ? (
+            <>
+              <div className="skill-cand-list">
+                {candidates.map((c) => (
+                  <CandidateRow
+                    key={c.path || "(root)"}
+                    c={c}
+                    installed={c.installed || installedIds.has(c.id)}
+                    checked={picked.has(c.path)}
+                    expanded={expanded === c.path}
+                    onToggle={() =>
+                      setPicked((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(c.path)) next.delete(c.path);
+                        else next.add(c.path);
+                        return next;
+                      })
+                    }
+                    onExpand={() => setExpanded(expanded === c.path ? null : c.path)}
+                  />
+                ))}
+              </div>
+              <div className="skill-install-bar">
+                <span className="faint-text">
+                  {picked.size} dipilih
+                  {pickedScripts > 0 && ` · ${pickedScripts} script (tidak dijalankan saat pasang)`}
+                </span>
+                <button type="button" className="btn-primary" disabled={picked.size === 0 || installing} onClick={install}>
+                  {installing ? (
+                    <>
+                      <span className="spinner" /> Memasang…
+                    </>
+                  ) : (
+                    `Pasang ${picked.size || ""} skill`
+                  )}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="pane-notice warn">
+                Repo ini tidak berisi SKILL.md — ini daftar/katalog. Pilih link untuk melihat skill aslinya.
+              </div>
+              <div className="skill-catalog">
+                {catalog.slice(0, 150).map((l) => (
+                  <div key={l.url} className="skill-catalog-row">
+                    <div className="skill-catalog-text">
+                      <div className="skill-catalog-title">{l.title}</div>
+                      {l.description && <div className="plugin-desc">{l.description}</div>}
+                      <a className="mono-xs source-spec" href={l.url} target="_blank" rel="noreferrer">
+                        {l.url.replace("https://github.com/", "")}
+                      </a>
+                    </div>
+                    <button type="button" className="pill-btn" disabled={loading} onClick={() => runPreview(l.url, true)}>
+                      Pratinjau
+                    </button>
+                  </div>
+                ))}
+                {catalog.length > 150 && <div className="pane-empty">+{catalog.length - 150} lagi — persempit saringan.</div>}
+                {catalog.length === 0 && <div className="pane-empty">Tidak ada link yang cocok.</div>}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {!preview && <ChatTip />}
+    </div>
+  );
+}
+
+function CandidateRow({
+  c,
+  installed,
+  checked,
+  expanded,
+  onToggle,
+  onExpand,
+}: {
+  c: SkillCandidate;
+  installed: boolean;
+  checked: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onExpand: () => void;
+}) {
+  return (
+    <div className={`skill-cand ${checked ? "checked" : ""}`}>
+      <div className="skill-cand-top">
+        <label className="skill-check">
+          <input type="checkbox" checked={checked} onChange={onToggle} />
+          <span className="plugin-name">{c.name}</span>
+        </label>
+        <span className="mono-xs faint">{c.path || "(root)"}</span>
+        {installed && <span className="state-chip active">Terpasang · akan diperbarui</span>}
+      </div>
+      <div className="plugin-desc">{c.description || "—"}</div>
+      <FileChips files={c.files} />
+      {c.warnings.filter((w) => !/script/.test(w)).map((w) => (
+        <div key={w} className="plugin-hint">
+          {w}
+        </div>
+      ))}
+      <div className="plugin-actions">
+        <button type="button" className="pill-btn" onClick={onExpand} disabled={!c.content}>
+          {expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />} {c.content ? "Lihat SKILL.md" : "SKILL.md (pratinjau link ini)"}
+        </button>
+        {c.files.some((f) => f.script) && (
+          <span className="mono-xs faint" title={c.files.filter((f) => f.script).map((f) => f.path).join("\n")}>
+            {c.files
+              .filter((f) => f.script)
+              .slice(0, 3)
+              .map((f) => f.path)
+              .join(", ")}
+            {c.files.filter((f) => f.script).length > 3 ? ", …" : ""}
+          </span>
+        )}
+      </div>
+      {expanded && c.content && <pre className="skill-md">{c.content}</pre>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function CreateSkill({ onCreated }: { onCreated: (s: InstalledSkill) => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [body, setBody] = useState("# Langkah\n\n1. \n2. \n\n# Aturan\n\n- ");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  return (
+    <form
+      className="pane-card skill-create"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        try {
+          onCreated(await createSkill({ name, description, body }));
+        } catch (err) {
+          setError((err as Error).message);
+        }
+        setSaving(false);
+      }}
+    >
+      <div className="pane-card-title">Tulis skill sendiri</div>
+      <div className="pane-card-sub">
+        Simpan cara kerjamu sebagai playbook. Deskripsi menentukan kapan agent memakainya, jadi tulis{" "}
+        <em>kapan</em> skill ini harus dipakai.
+      </div>
+      <label className="set-label">
+        Nama
+        <input className="field mono-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="review-pr" />
+        {slug && <span className="mono-xs faint">id: user/{slug}</span>}
+      </label>
+      <label className="set-label">
+        Deskripsi (kapan dipakai)
+        <input
+          className="field"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Pakai saat pengguna minta review pull request atau diff kode."
+        />
+      </label>
+      <label className="set-label">
+        Instruksi (Markdown)
+        <textarea className="field mono-input skill-editor" rows={12} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
+      </label>
+      {error && <div className="form-error">{error}</div>}
+      <div className="set-row end">
+        <button type="submit" className="btn-primary" disabled={saving || !slug || !description.trim()}>
+          {saving ? (
+            <>
+              <span className="spinner" /> Menyimpan…
+            </>
+          ) : (
+            "Simpan skill"
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}

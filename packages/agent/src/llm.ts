@@ -20,6 +20,8 @@ Built-in tools (use only when helpful):
 - shell: the user's own shell, started in the workspace, limited by the chat's access mode (see below)
 - browser (built-in plugin): the user's own desktop Chrome/Edge/Brave over CDP. Start with action "snapshot" to get
   numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
+- use_skill / list_skills: agent skills (SKILL.md playbooks) installed in Rune — see the skill index below
+- preview_skills / install_skill: look at skills in a GitHub repo, awesome list or folder; installing always asks the user
 More tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
 When you used web results, mention the source URLs. Explain results clearly.`;
 
