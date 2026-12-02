@@ -57,7 +57,10 @@ Buka **Settings** (kiri bawah sidebar) → tiga tab:
   - **Tes koneksi & ambil model** memanggil `/models`, lalu centang model yang mau muncul di pemilih model composer.
   - API key disimpan di SQLite server agent dan **tidak pernah dikirim balik ke browser** (hanya hint `sk-…abcd`).
   - Provider dari `.env` (`LLM_BASE_URL`/`LLM_API_KEY`) tetap muncul sebagai provider read-only.
-- **Plugins** — pasang plugin [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) dari npm (keyword `dsh-plugin`, katalog: [dsh-plugin.org](https://dsh-plugin.org)).
+- **Plugins** — pasang plugin [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) dari tiga sumber:
+  - **npm** — tab *Jelajahi* → npm (keyword `dsh-plugin`, katalog: [dsh-plugin.org](https://dsh-plugin.org)), atau `nama-paket@versi`.
+  - **GitHub** — tab *Jelajahi* → GitHub ([topic `dsh-plugin`](https://github.com/topics/dsh-plugin)), atau tab *Custom*: `owner/repo`, `owner/repo#v1.2.0`, `owner/repo/packages/nama` (monorepo), `https://github.com/owner/repo/tree/main/packages/x`. Rune meng-clone ke `.rune/plugins/sources/`, memasang dependency, dan menjalankan `build` kalau repo belum menyertakan hasil build. **Perbarui** = ambil commit terbaru.
+  - **Folder lokal** — tab *Custom* → path di mesin agent (mis. `~/dev/dsh-plugin-saya`). Folder di-symlink (tidak disalin), jadi setelah edit/build cukup klik **Muat ulang**. Paket yang tidak ada di folder kamu (`@deepseek-ai/dsh-tools`, `schemastery`, `cordis`) diambil dari runtime Rune. Rune tidak pernah mengubah/menghapus folder kamu.
   - Rune menjalankan plugin di runtime Cordis dan menyediakan service `tools`, jadi plugin yang mendaftarkan tool (`ctx.tools.register(defineTool(...))`) langsung bisa dipakai agent.
   - Plugin yang butuh service DSH lain (UI, sesi, memori, `fs`, …) akan tampil sebagai **Butuh service DSH** dan tidak aktif.
   - Plugin diinstal ke `.rune/plugins` (ubah via `RUNE_PLUGINS_DIR`); matikan total dengan `RUNE_DISABLE_PLUGINS=1`.

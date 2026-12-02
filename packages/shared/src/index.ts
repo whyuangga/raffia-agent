@@ -193,8 +193,16 @@ export interface PluginToolInfo {
   conflict?: boolean;
 }
 
+/** Where a plugin was installed from. */
+export type PluginSource = "npm" | "github" | "local";
+
 export interface InstalledPlugin {
   name: string;
+  source: PluginSource;
+  /** What the user typed: npm spec, GitHub repo spec, or absolute local path */
+  sourceSpec: string;
+  /** GitHub: short commit SHA currently checked out */
+  sourceRef?: string;
   version: string;
   description: string;
   homepage?: string;
@@ -209,6 +217,9 @@ export interface InstalledPlugin {
 }
 
 export interface PluginSearchItem {
+  source: Exclude<PluginSource, "local">;
+  /** What to POST to /api/plugins to install this item */
+  installSpec: string;
   name: string;
   version: string;
   description: string;
@@ -216,6 +227,8 @@ export interface PluginSearchItem {
   date?: string;
   publisher?: string;
   weeklyDownloads?: number;
+  stars?: number;
+  /** npm page or GitHub repo page */
   npmUrl: string;
   repositoryUrl?: string;
   homepage?: string;
@@ -225,6 +238,17 @@ export interface PluginSearchItem {
 export interface PluginSearchResult {
   total: number;
   items: PluginSearchItem[];
+  /** e.g. GitHub's unauthenticated search rate limit */
+  notice?: string;
+}
+
+export interface PluginInstallRequest {
+  /**
+   * npm: `dsh-hello-tool`, `@scope/name@1.2.0`
+   * GitHub: `owner/repo`, `github:owner/repo#tag`, `https://github.com/owner/repo/tree/main/packages/x`
+   * Local: `/abs/path/to/plugin`, `~/dev/my-plugin`, `file:/abs/path`
+   */
+  spec: string;
 }
 
 export interface ProviderPreset {

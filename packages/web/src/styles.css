@@ -3526,3 +3526,189 @@ textarea.field {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ---------- Plugins: sources (npm / GitHub / local) ---------- */
+.seg-sm .seg-btn {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.seg-sm {
+  flex-shrink: 0;
+  align-self: stretch;
+}
+
+.browse-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.pane-notice.warn {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 25%, transparent);
+}
+
+.plugin-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: -2px;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.src-github .source-chip {
+  color: var(--text);
+}
+
+.src-local .source-chip {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-soft);
+}
+
+.source-spec {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  text-decoration: none;
+}
+
+a.source-spec:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.source-ref {
+  color: var(--faint);
+  flex-shrink: 0;
+}
+
+.title-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.plugin-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--amber);
+}
+
+.custom-install {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.source-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.source-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.source-option:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.source-option.active {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.source-option.active svg {
+  color: var(--accent);
+}
+
+.example-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.example-label {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.example-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.example-chip:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.tip-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.btn-primary .spinner {
+  width: 12px;
+  height: 12px;
+}
+
+@media (max-width: 760px) {
+  .browse-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .seg-sm {
+    align-self: flex-start;
+  }
+
+  .source-option {
+    flex-direction: column;
+    gap: 2px;
+    height: 56px;
+    font-size: 12.5px;
+  }
+}

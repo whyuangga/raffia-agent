@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { InstalledPlugin, PluginSearchItem, PluginState } from "@rune/shared";
-import { installPlugin, listPlugins, searchPlugins, uninstallPlugin, updatePlugin } from "../../api";
-import { IconDownload, IconExternal, IconSearch, IconWrench } from "../icons";
+import type { InstalledPlugin, PluginSearchItem, PluginSource, PluginState } from "@rune/shared";
+import { installPlugin, listPlugins, refreshPlugin, searchPlugins, uninstallPlugin, updatePlugin } from "../../api";
+import {
+  IconDownload,
+  IconExternal,
+  IconFolder,
+  IconGithub,
+  IconPackage,
+  IconRefresh,
+  IconSearch,
+  IconStar,
+  IconWrench,
+} from "../icons";
 
 interface Props {
   /** false when the server runs with RUNE_DISABLE_PLUGINS */
@@ -16,13 +26,19 @@ const STATE_LABEL: Record<PluginState, string> = {
   invalid: "Bukan plugin DSH",
 };
 
+const SOURCE_LABEL: Record<PluginSource, string> = { npm: "npm", github: "GitHub", local: "Lokal" };
+
+type Tab = "installed" | "browse" | "custom";
+type BrowseSource = "npm" | "github";
+
 function compact(n?: number) {
   if (n === undefined) return "";
   return new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
 export default function PluginsPane({ enabled }: Props) {
-  const [tab, setTab] = useState<"installed" | "browse">("installed");
+  const [tab, setTab] = useState<Tab>("installed");
+  const [browseSource, setBrowseSource] = useState<BrowseSource>("npm");
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
@@ -57,9 +73,9 @@ export default function PluginsPane({ enabled }: Props) {
       return next;
     });
 
-  const doInstall = async (spec: string) => {
+  const doInstall = async (spec: string): Promise<boolean> => {
     const name = spec.trim();
-    if (!name) return;
+    if (!name) return false;
     setBusyFor(name, "Memasang…");
     setNotice(null);
     try {
@@ -72,8 +88,10 @@ export default function PluginsPane({ enabled }: Props) {
             : `${p.name} terpasang, status: ${STATE_LABEL[p.state]}.`,
       });
       await reload();
+      return true;
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
+      return false;
     } finally {
       setBusyFor(name, null);
     }
@@ -98,6 +116,9 @@ export default function PluginsPane({ enabled }: Props) {
         </button>
         <button type="button" className={`seg-btn ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
           Jelajahi
+        </button>
+        <button type="button" className={`seg-btn ${tab === "custom" ? "active" : ""}`} onClick={() => setTab("custom")}>
+          Custom
         </button>
       </div>
 
@@ -126,6 +147,23 @@ export default function PluginsPane({ enabled }: Props) {
             setBusyFor(p.name, null);
             await reload();
           }}
+          onRefresh={async (p) => {
+            setBusyFor(p.name, p.source === "local" ? "Memuat ulang…" : "Memperbarui…");
+            try {
+              const r = await refreshPlugin(p.name);
+              setNotice({
+                ok: r.state !== "failed",
+                text:
+                  p.source === "local"
+                    ? `${p.name} dimuat ulang dari ${p.sourceSpec}.`
+                    : `${p.name} diperbarui ke v${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}.`,
+              });
+            } catch (e) {
+              setNotice({ ok: false, text: (e as Error).message });
+            }
+            setBusyFor(p.name, null);
+            await reload();
+          }}
           onUninstall={async (p) => {
             setBusyFor(p.name, "Mencopot…");
             try {
@@ -138,8 +176,28 @@ export default function PluginsPane({ enabled }: Props) {
             await reload();
           }}
         />
+      ) : tab === "browse" ? (
+        <Browse
+          source={browseSource}
+          setSource={setBrowseSource}
+          busy={busy}
+          installed={installed ?? []}
+          onInstall={doInstall}
+          onCustom={() => setTab("custom")}
+        />
       ) : (
-        <Browse busy={busy} installedNames={new Set((installed ?? []).map((p) => p.name))} onInstall={doInstall} />
+        <CustomInstall
+          busy={busy}
+          onInstall={async (spec) => {
+            const ok = await doInstall(spec);
+            if (ok) setTab("installed");
+            return ok;
+          }}
+          onBrowseGithub={() => {
+            setBrowseSource("github");
+            setTab("browse");
+          }}
+        />
       )}
     </div>
   );
@@ -150,7 +208,7 @@ function PaneHead() {
     <header className="pane-head">
       <h2>Plugins</h2>
       <p>
-        Pasang plugin <strong>DeepSeek Harness (DSH)</strong> dari npm. Rune menjalankannya di runtime Cordis dan
+        Pasang plugin <strong>DeepSeek Harness (DSH)</strong> dari npm, GitHub, atau folder lokal. Rune menjalankannya di runtime Cordis dan
         menyediakan service <span className="mono-xs">tools</span>, jadi plugin yang menambah tool untuk agent langsung
         jalan. Plugin UI/sesi/memori butuh runtime DSH penuh.{" "}
         <a href="https://dsh-plugin.org/tools" target="_blank" rel="noreferrer" className="inline-link">
@@ -170,10 +228,41 @@ interface InstalledProps {
   onBrowse: () => void;
   onToggle: (p: InstalledPlugin) => void;
   onSaveConfig: (p: InstalledPlugin, config: Record<string, unknown>) => void;
+  onRefresh: (p: InstalledPlugin) => void;
   onUninstall: (p: InstalledPlugin) => void;
 }
 
-function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig, onUninstall }: InstalledProps) {
+function SourceLine({ p }: { p: InstalledPlugin }) {
+  const Icon = p.source === "github" ? IconGithub : p.source === "local" ? IconFolder : IconPackage;
+  const repoPath = p.sourceSpec.split("#")[0].split("/");
+  const ghUrl =
+    p.source === "github"
+      ? `https://github.com/${repoPath.slice(0, 2).join("/")}${
+          repoPath.length > 2 ? `/tree/${p.sourceSpec.split("#")[1] ?? "HEAD"}/${repoPath.slice(2).join("/")}` : ""
+        }`
+      : null;
+  return (
+    <div className={`plugin-source src-${p.source}`}>
+      <span className="source-chip">
+        <Icon size={11} /> {SOURCE_LABEL[p.source]}
+      </span>
+      {ghUrl ? (
+        <a className="mono-xs source-spec" href={ghUrl} target="_blank" rel="noreferrer" title={p.sourceSpec}>
+          {p.sourceSpec}
+        </a>
+      ) : (
+        p.sourceSpec !== p.name && (
+          <span className="mono-xs source-spec" title={p.sourceSpec}>
+            {p.sourceSpec}
+          </span>
+        )
+      )}
+      {p.sourceRef && <span className="mono-xs source-ref">@{p.sourceRef}</span>}
+    </div>
+  );
+}
+
+function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig, onRefresh, onUninstall }: InstalledProps) {
   const [configOpen, setConfigOpen] = useState<string | null>(null);
   const [configDraft, setConfigDraft] = useState("");
   const [configError, setConfigError] = useState<string | null>(null);
@@ -216,6 +305,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                 <span className="switch-track" />
               </label>
             </div>
+            <SourceLine p={p} />
             {p.description && <div className="plugin-desc">{p.description}</div>}
 
             {activeTools.length > 0 && (
@@ -321,7 +411,21 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                   >
                     Konfigurasi
                   </button>
-                  {p.homepage && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={() => onRefresh(p)}
+                    title={
+                      p.source === "local"
+                        ? "Impor ulang kode dari folder (setelah kamu edit/build)"
+                        : p.source === "github"
+                          ? "Ambil commit terbaru dari GitHub"
+                          : "Pasang versi terbaru dari npm"
+                    }
+                  >
+                    <IconRefresh size={12} /> {p.source === "local" ? "Muat ulang" : "Perbarui"}
+                  </button>
+                  {p.homepage && p.source !== "github" && (
                     <a className="pill-btn" href={p.homepage} target="_blank" rel="noreferrer">
                       Repo <IconExternal size={11} />
                     </a>
@@ -342,102 +446,177 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
 // ---------------------------------------------------------------------------
 
 interface BrowseProps {
+  source: BrowseSource;
+  setSource: (s: BrowseSource) => void;
   busy: Record<string, string>;
-  installedNames: Set<string>;
-  onInstall: (spec: string) => Promise<void>;
+  installed: InstalledPlugin[];
+  onInstall: (spec: string) => Promise<boolean>;
+  onCustom: () => void;
 }
 
-function Browse({ busy, installedNames, onInstall }: BrowseProps) {
+function fmtDate(d: string) {
+  return new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function InstallConfirm({
+  spec,
+  onCancel,
+  onConfirm,
+}: {
+  spec: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="install-confirm">
+      <div>
+        <strong>
+          Pasang <span className="mono-sm">{spec}</span>?
+        </strong>
+        <p>
+          Plugin menjalankan kode dengan akses penuh di mesin agent. Pasang hanya dari sumber yang kamu percaya — cek
+          repo-nya dulu kalau ragu.
+        </p>
+      </div>
+      <div className="set-row end">
+        <button type="button" className="btn-secondary" onClick={onCancel}>
+          Batal
+        </button>
+        <button type="button" className="btn-primary" onClick={onConfirm}>
+          Pasang
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Browse({ source, setSource, busy, installed, onInstall, onCustom }: BrowseProps) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<PluginSearchItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [manual, setManual] = useState("");
   const reqId = useRef(0);
 
-  const run = useCallback(async (q: string, from = 0) => {
-    const id = ++reqId.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await searchPlugins(q, from);
-      if (id !== reqId.current) return;
-      setTotal(res.total);
-      setItems((prev) => (from ? [...prev, ...res.items] : res.items));
-    } catch (e) {
-      if (id === reqId.current) setError((e as Error).message);
-    } finally {
-      if (id === reqId.current) setLoading(false);
-    }
-  }, []);
+  const installedNpm = new Set(installed.filter((p) => p.source === "npm").map((p) => p.name));
+  const installedRepos = new Set(
+    installed
+      .filter((p) => p.source === "github")
+      .map((p) => p.sourceSpec.split("#")[0].split("/").slice(0, 2).join("/").toLowerCase())
+  );
+
+  const run = useCallback(
+    async (q: string, from = 0) => {
+      const id = ++reqId.current;
+      setLoading(true);
+      setError(null);
+      if (!from) setNotice(null);
+      try {
+        const res = await searchPlugins(q, from, source);
+        if (id !== reqId.current) return;
+        setTotal(res.total);
+        setNotice(res.notice ?? null);
+        setItems((prev) => (from ? [...prev, ...res.items] : res.items));
+      } catch (e) {
+        if (id === reqId.current) setError((e as Error).message);
+      } finally {
+        if (id === reqId.current) setLoading(false);
+      }
+    },
+    [source]
+  );
 
   useEffect(() => {
-    const t = setTimeout(() => run(query), query ? 350 : 0);
+    setItems([]);
+    const t = setTimeout(() => run(query), query ? (source === "github" ? 600 : 350) : 0);
     return () => clearTimeout(t);
-  }, [query, run]);
-
-  const askInstall = (name: string) => setConfirm(name);
+  }, [query, run, source]);
 
   return (
     <div className="browse">
       <div className="browse-bar">
+        <div className="seg seg-sm" role="tablist" aria-label="Sumber">
+          <button type="button" className={`seg-btn ${source === "npm" ? "active" : ""}`} onClick={() => setSource("npm")}>
+            <IconPackage size={13} /> npm
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${source === "github" ? "active" : ""}`}
+            onClick={() => setSource("github")}
+          >
+            <IconGithub size={13} /> GitHub
+          </button>
+        </div>
         <div className="model-search boxed grow">
           <IconSearch size={14} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari plugin DSH di npm (cth: search, database, git)…"
+            placeholder={
+              source === "github" ? "Cari repo bertopik dsh-plugin (cth: memory, tool, git)…" : "Cari plugin DSH di npm (cth: search, database, git)…"
+            }
             aria-label="Cari plugin"
           />
           {loading && <span className="spinner" />}
         </div>
       </div>
 
-      {confirm && (
-        <div className="install-confirm">
-          <div>
-            <strong>Pasang {confirm}?</strong>
-            <p>
-              Plugin menjalankan kode dengan akses penuh di mesin agent. Pasang hanya dari sumber yang kamu percaya — cek
-              repo-nya dulu kalau ragu.
-            </p>
-          </div>
-          <div className="set-row end">
-            <button type="button" className="btn-secondary" onClick={() => setConfirm(null)}>
-              Batal
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={async () => {
-                const name = confirm;
-                setConfirm(null);
-                await onInstall(name);
-                setItems((prev) => prev.map((it) => (it.name === name ? { ...it, installed: true } : it)));
-              }}
-            >
-              Pasang
-            </button>
-          </div>
+      {source === "github" && (
+        <div className="browse-note">
+          Repo dari{" "}
+          <a href="https://github.com/topics/dsh-plugin" target="_blank" rel="noreferrer" className="inline-link">
+            github.com/topics/dsh-plugin <IconExternal size={11} />
+          </a>
+          , diurutkan berdasarkan bintang. Plugin di subfolder monorepo atau branch tertentu?{" "}
+          <button type="button" className="text-link" onClick={onCustom}>
+            Pakai tab Custom
+          </button>
+          .
         </div>
       )}
 
+      {confirm && (
+        <InstallConfirm
+          spec={confirm}
+          onCancel={() => setConfirm(null)}
+          onConfirm={async () => {
+            const spec = confirm;
+            setConfirm(null);
+            if (await onInstall(spec)) {
+              setItems((prev) => prev.map((it) => (it.installSpec === spec ? { ...it, installed: true } : it)));
+            }
+          }}
+        />
+      )}
+
+      {notice && <div className="pane-notice warn">{notice}</div>}
       {error && <div className="pane-notice err">{error}</div>}
 
       <div className="plugin-list">
         {items.map((it) => {
-          const isInstalled = it.installed || installedNames.has(it.name);
-          const isBusy = busy[it.name];
+          const isInstalled =
+            it.installed ||
+            (it.source === "npm" ? installedNpm.has(it.name) : installedRepos.has(it.name.toLowerCase()));
+          const isBusy = busy[it.installSpec];
           return (
-            <div key={it.name} className="plugin-card result">
+            <div key={`${it.source}:${it.name}`} className="plugin-card result">
               <div className="plugin-top">
                 <div className="plugin-title">
+                  {it.source === "github" && <IconGithub size={14} className="title-icon" />}
                   <a className="plugin-name link" href={it.npmUrl} target="_blank" rel="noreferrer">
                     {it.name}
                   </a>
-                  <span className="mono-xs plugin-version">v{it.version}</span>
+                  {it.source === "npm" ? (
+                    <span className="mono-xs plugin-version">v{it.version}</span>
+                  ) : (
+                    it.stars !== undefined && (
+                      <span className="mono-xs plugin-stars">
+                        <IconStar size={11} /> {compact(it.stars)}
+                      </span>
+                    )
+                  )}
                 </div>
                 {isBusy ? (
                   <span className="busy-label">
@@ -446,7 +625,7 @@ function Browse({ busy, installedNames, onInstall }: BrowseProps) {
                 ) : isInstalled ? (
                   <span className="state-chip active">Terpasang</span>
                 ) : (
-                  <button type="button" className="pill-btn" onClick={() => askInstall(it.name)}>
+                  <button type="button" className="pill-btn" onClick={() => setConfirm(it.installSpec)}>
                     <IconDownload size={13} /> Pasang
                   </button>
                 )}
@@ -454,18 +633,19 @@ function Browse({ busy, installedNames, onInstall }: BrowseProps) {
               {it.description && <div className="plugin-desc">{it.description}</div>}
               <div className="plugin-meta mono-xs">
                 {it.weeklyDownloads !== undefined && <span>{compact(it.weeklyDownloads)} unduhan/minggu</span>}
-                {it.date && <span>diperbarui {new Date(it.date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}</span>}
+                {it.date && <span>diperbarui {fmtDate(it.date)}</span>}
                 {it.publisher && <span>@{it.publisher}</span>}
-                {it.repositoryUrl && (
+                {it.source === "npm" && it.repositoryUrl && (
                   <a href={it.repositoryUrl} target="_blank" rel="noreferrer">
                     repo
                   </a>
                 )}
+                {it.source === "github" && it.keywords.slice(0, 4).map((k) => <span key={k}>#{k}</span>)}
               </div>
             </div>
           );
         })}
-        {!loading && !error && items.length === 0 && <div className="pane-empty">Tidak ada plugin yang cocok.</div>}
+        {!loading && !error && !notice && items.length === 0 && <div className="pane-empty">Tidak ada plugin yang cocok.</div>}
       </div>
 
       {items.length > 0 && items.length < total && (
@@ -473,24 +653,164 @@ function Browse({ busy, installedNames, onInstall }: BrowseProps) {
           {loading ? "Memuat…" : `Muat lagi (${items.length} dari ${total.toLocaleString("id-ID")})`}
         </button>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+type CustomKind = "github" | "local" | "npm";
+
+const CUSTOM: Record<
+  CustomKind,
+  { label: string; title: string; sub: string; placeholder: string; examples: string[]; tips: string[] }
+> = {
+  github: {
+    label: "GitHub",
+    title: "Repo GitHub",
+    sub: "Rune meng-clone repo ke folder plugin, memasang dependency, dan build otomatis kalau repo belum menyertakan hasil build.",
+    placeholder: "owner/repo  ·  https://github.com/owner/repo",
+    examples: ["owner/repo", "owner/repo#v1.2.0", "owner/repo/packages/nama-plugin", "https://github.com/owner/repo/tree/main/packages/x"],
+    tips: [
+      "Tambahkan #branch, #tag, atau #commit untuk versi tertentu.",
+      "Monorepo: tulis path subfolder-nya. Rune akan menyarankan subfolder kalau ketemu.",
+      "Tombol Perbarui mengambil commit terbaru dari branch yang sama.",
+    ],
+  },
+  local: {
+    label: "Folder lokal",
+    title: "Folder di mesin agent",
+    sub: "Untuk plugin buatan sendiri. Folder di-link (symlink), bukan disalin, jadi perubahan kode langsung terbaca setelah Muat ulang.",
+    placeholder: "/home/kamu/dsh-plugin-saya",
+    examples: ["~/dev/dsh-plugin-saya", "/Users/kamu/code/my-tool"],
+    tips: [
+      "Path di komputer tempat server Rune berjalan, bukan di HP/browser.",
+      'Butuh package.json dengan "dsh": { "bundle": { "patch": "./cordis.patch.yml" } } dan file hasil build (mis. lib/index.js).',
+      "Dependency yang tidak ada di folder kamu (dsh-tools, schemastery, cordis) diambil dari runtime Rune.",
+      "Rune tidak pernah mengubah atau menghapus folder kamu, termasuk saat dicopot.",
+    ],
+  },
+  npm: {
+    label: "npm",
+    title: "Paket npm",
+    sub: "Nama paket, opsional dengan versi atau tag.",
+    placeholder: "nama-paket@versi",
+    examples: ["dsh-hello-tool", "dsh-hello-tool@0.1.0", "@scope/nama@next"],
+    tips: ["Paket harus punya dsh.bundle.patch di package.json."],
+  },
+};
+
+function CustomInstall({
+  busy,
+  onInstall,
+  onBrowseGithub,
+}: {
+  busy: Record<string, string>;
+  onInstall: (spec: string) => Promise<boolean>;
+  onBrowseGithub: () => void;
+}) {
+  const [kind, setKind] = useState<CustomKind>("github");
+  const [value, setValue] = useState("");
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const meta = CUSTOM[kind];
+  const spec = value.trim();
+  const pending = Object.entries(busy).find(([k]) => k === spec || k === confirm);
+
+  const KindIcon = { github: IconGithub, local: IconFolder, npm: IconPackage };
+
+  return (
+    <div className="custom-install">
+      <div className="source-picker" role="tablist" aria-label="Sumber plugin">
+        {(Object.keys(CUSTOM) as CustomKind[]).map((k) => {
+          const Icon = KindIcon[k];
+          return (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              className={`source-option ${kind === k ? "active" : ""}`}
+              onClick={() => {
+                setKind(k);
+                setValue("");
+                setConfirm(null);
+              }}
+            >
+              <Icon size={18} />
+              <span>{CUSTOM[k].label}</span>
+            </button>
+          );
+        })}
+      </div>
 
       <form
-        className="pane-card manual-install"
+        className="pane-card"
         onSubmit={(e) => {
           e.preventDefault();
-          if (manual.trim()) askInstall(manual.trim());
-          setManual("");
+          if (spec) setConfirm(spec);
         }}
       >
-        <div className="pane-card-title">Pasang manual</div>
-        <div className="pane-card-sub">Nama paket npm, opsional dengan versi — cth: dsh-hello-tool@0.1.0</div>
+        <div className="pane-card-title">{meta.title}</div>
+        <div className="pane-card-sub">{meta.sub}</div>
         <div className="field-with-btn">
-          <input className="field mono-input" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="nama-paket@versi" />
-          <button type="submit" className="btn-secondary" disabled={!manual.trim()}>
-            Pasang
+          <input
+            className="field mono-input"
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setConfirm(null);
+            }}
+            placeholder={meta.placeholder}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+          />
+          <button type="submit" className="btn-primary" disabled={!spec || Boolean(pending)}>
+            {pending ? (
+              <>
+                <span className="spinner" /> {pending[1]}
+              </>
+            ) : (
+              "Pasang"
+            )}
           </button>
         </div>
+        <div className="example-row">
+          <span className="example-label">Contoh:</span>
+          {meta.examples.map((ex) => (
+            <button key={ex} type="button" className="example-chip mono-xs" onClick={() => setValue(ex)}>
+              {ex}
+            </button>
+          ))}
+        </div>
+        <ul className="tip-list">
+          {meta.tips.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        {kind === "github" && (
+          <div className="set-row">
+            <button type="button" className="pill-btn" onClick={onBrowseGithub}>
+              <IconSearch size={12} /> Telusuri repo bertopik dsh-plugin
+            </button>
+            <a className="pill-btn" href="https://github.com/topics/dsh-plugin" target="_blank" rel="noreferrer">
+              github.com/topics/dsh-plugin <IconExternal size={11} />
+            </a>
+          </div>
+        )}
       </form>
+
+      {confirm && (
+        <InstallConfirm
+          spec={confirm}
+          onCancel={() => setConfirm(null)}
+          onConfirm={async () => {
+            const s = confirm;
+            setConfirm(null);
+            if (await onInstall(s)) setValue("");
+          }}
+        />
+      )}
     </div>
   );
 }

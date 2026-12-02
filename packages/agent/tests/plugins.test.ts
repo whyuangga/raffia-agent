@@ -59,7 +59,16 @@ describe("DSH plugin host", () => {
   });
 
   const add = (name: string, config = "{}") =>
-    store.upsertPluginRow({ name, version: "1.0.0", enabled: 1, config, installed_at: Date.now() });
+    store.upsertPluginRow({
+      name,
+      version: "1.0.0",
+      enabled: 1,
+      config,
+      installed_at: Date.now(),
+      source: "npm",
+      spec: null,
+      ref: null,
+    });
 
   it("parses specs, inject declarations and patch rows", () => {
     expect(parsePackageSpec("@scope/dsh-x@1.2.0")).toEqual({ name: "@scope/dsh-x", version: "1.2.0" });

@@ -79,6 +79,12 @@ export interface PluginRow {
   enabled: number;
   config: string; // JSON object
   installed_at: number;
+  /** "npm" | "github" | "local" */
+  source: string;
+  /** Original install spec (npm spec, GitHub spec, or absolute local path) */
+  spec: string | null;
+  /** GitHub: checked-out commit SHA */
+  ref: string | null;
 }
 
 export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
@@ -136,6 +142,14 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       installed_at INTEGER NOT NULL
     );
   `);
+
+  // Migrations for databases created before plugin sources existed.
+  const pluginCols = new Set(
+    (db.prepare("PRAGMA table_info(plugins)").all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!pluginCols.has("source")) db.exec("ALTER TABLE plugins ADD COLUMN source TEXT NOT NULL DEFAULT 'npm'");
+  if (!pluginCols.has("spec")) db.exec("ALTER TABLE plugins ADD COLUMN spec TEXT");
+  if (!pluginCols.has("ref")) db.exec("ALTER TABLE plugins ADD COLUMN ref TEXT");
 
   return {
     listFolders(): Folder[] {
@@ -372,9 +386,10 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
 
     upsertPluginRow(row: PluginRow): void {
       db.prepare(
-        `INSERT INTO plugins (name, version, enabled, config, installed_at)
-         VALUES (@name, @version, @enabled, @config, @installed_at)
-         ON CONFLICT(name) DO UPDATE SET version=excluded.version, enabled=excluded.enabled, config=excluded.config`
+        `INSERT INTO plugins (name, version, enabled, config, installed_at, source, spec, ref)
+         VALUES (@name, @version, @enabled, @config, @installed_at, @source, @spec, @ref)
+         ON CONFLICT(name) DO UPDATE SET version=excluded.version, enabled=excluded.enabled, config=excluded.config,
+           source=excluded.source, spec=excluded.spec, ref=excluded.ref`
       ).run(row);
     },
 

@@ -176,7 +176,7 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(result);
   });
 
-  // ---------- Settings → Plugins (DeepSeek Harness plugins from npm) ----------
+  // ---------- Settings → Plugins (DeepSeek Harness plugins: npm, GitHub, local folders) ----------
   const pluginGuard = (res: Response): PluginManager | null => {
     if (!plugins) {
       res.status(503).json({ error: "Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS)." });
@@ -203,7 +203,8 @@ export function createServer(deps: ServerDeps = {}) {
     const pm = pluginGuard(res);
     if (!pm) return;
     try {
-      res.json(await pm.search(String(req.query.q ?? ""), Number(req.query.from ?? 0)));
+      const source = req.query.source === "github" ? "github" : "npm";
+      res.json(await pm.search(String(req.query.q ?? ""), Number(req.query.from ?? 0), source));
     } catch (e) {
       pluginError(res, e);
     }
@@ -212,13 +213,32 @@ export function createServer(deps: ServerDeps = {}) {
   app.post("/api/plugins", async (req: Request, res: Response) => {
     const pm = pluginGuard(res);
     if (!pm) return;
-    const spec = typeof req.body?.name === "string" ? req.body.name : "";
+    // { spec } — npm name, GitHub repo/URL, or absolute local path. `name` kept for older clients.
+    const body = req.body ?? {};
+    const spec = typeof body.spec === "string" ? body.spec : typeof body.name === "string" ? body.name : "";
     if (!spec.trim()) {
-      res.status(400).json({ error: "name required" });
+      res.status(400).json({ error: "spec required" });
       return;
     }
     try {
       res.status(201).json(await pm.install(spec));
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  // Update from source: npm → latest/pinned spec, GitHub → fetch again, local → re-import.
+  app.post(/^\/api\/plugins\/(.+)\/refresh$/, async (req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    const name = decodeURIComponent((req.params as unknown as string[])[0]);
+    try {
+      const updated = await pm.refresh(name);
+      if (!updated) {
+        res.status(404).json({ error: "Plugin tidak ditemukan" });
+        return;
+      }
+      res.json(updated);
     } catch (e) {
       pluginError(res, e);
     }

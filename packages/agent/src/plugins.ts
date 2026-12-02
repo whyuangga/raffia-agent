@@ -10,7 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -19,12 +19,14 @@ import YAML from "yaml";
 import type {
   InstalledPlugin,
   PluginSearchItem,
+  PluginSource,
   PluginSearchResult,
   PluginState,
   PluginToolInfo,
   ToolResult,
 } from "@rune/shared";
 import type { PluginRow, RuneStore } from "./db.js";
+import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
 import { externalTools } from "./external_tools.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
 
@@ -98,7 +100,43 @@ interface PatchRow {
   id?: string;
   name: string;
   config?: Record<string, unknown>;
-  disabled?: boolean;
+  /** true, or a `!!js` expression (DSH evaluates those against its loader; see parsePatchYaml) */
+  disabled?: unknown;
+}
+
+/** Marker for DSH `!!js "<expr>"` values, which the DSH loader evaluates at boot. */
+const DSH_EXPR = "__dshExpr";
+const JS_TAG = {
+  tag: "tag:yaml.org,2002:js",
+  resolve: (src: string) => ({ [DSH_EXPR]: src }),
+};
+
+function isDshExpr(v: unknown): boolean {
+  return Boolean(v && typeof v === "object" && DSH_EXPR in (v as object));
+}
+
+/** Parse cordis.patch.yml, understanding DSH's `!!js` expression tag. */
+export function parsePatchYaml(text: string): unknown {
+  return YAML.parse(text, { customTags: [JS_TAG] });
+}
+
+/**
+ * Rune has no DSH loader to evaluate `!!js` expressions: a dynamic `disabled` is a double-mount
+ * guard in practice (Rune mounts each bundle once) so only a literal `true` disables a row, and
+ * expression-valued config keys are dropped so the plugin's Config schema supplies defaults.
+ */
+export function isRowDisabled(row: PatchRow): boolean {
+  return row.disabled === true;
+}
+
+function stripExprs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.filter((v) => !isDshExpr(v)).map(stripExprs);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) if (!isDshExpr(v)) out[k] = stripExprs(v);
+    return out;
+  }
+  return value;
 }
 
 /** Extract inserted plugin rows from a cordis.patch.yml document. */
@@ -188,6 +226,7 @@ export interface PluginManagerOptions {
   store: RuneStore;
   dir: string;
   npmCommand?: string;
+  gitCommand?: string;
   /** Override for tests (defaults to global fetch) */
   fetchImpl?: typeof fetch;
 }
@@ -198,6 +237,7 @@ export class PluginManager {
   private readonly store: RuneStore;
   readonly dir: string;
   private readonly npm: string;
+  private readonly git: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: PluginManagerOptions) {
@@ -205,6 +245,9 @@ export class PluginManager {
     this.dir = opts.dir;
     this.npm = opts.npmCommand || (process.platform === "win32" ? "npm.cmd" : "npm");
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.git = opts.gitCommand || "git";
+    // GitHub checkouts and local folders resolve missing peers from the plugin runtime here.
+    addModuleFallback(this.dir);
   }
 
   // ---------- filesystem / npm ----------
@@ -220,12 +263,21 @@ export class PluginManager {
     }
   }
 
-  private runNpm(args: string[], timeoutMs = 5 * 60_000): Promise<{ code: number; output: string }> {
+  private runNpm(args: string[], timeoutMs = 5 * 60_000, cwd = this.dir): Promise<{ code: number; output: string }> {
+    return this.run(this.npm, args, cwd, timeoutMs);
+  }
+
+  private run(cmd: string, args: string[], cwd: string, timeoutMs = 5 * 60_000): Promise<{ code: number; output: string }> {
     return new Promise((resolve) => {
-      const child = spawn(this.npm, args, {
-        cwd: this.dir,
-        env: { ...process.env, npm_config_yes: "true", npm_config_update_notifier: "false" },
-        shell: process.platform === "win32",
+      const child = spawn(cmd, args, {
+        cwd,
+        env: {
+          ...process.env,
+          npm_config_yes: "true",
+          npm_config_update_notifier: "false",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+        shell: process.platform === "win32" && cmd.endsWith(".cmd"),
       });
       let output = "";
       const onData = (d: Buffer) => {
@@ -288,7 +340,7 @@ export class PluginManager {
     if (!meta.patchFile) return [];
     try {
       const text = await readFile(path.join(meta.pkgDir, meta.patchFile), "utf8");
-      return parsePatchRows(YAML.parse(text));
+      return parsePatchRows(parsePatchYaml(text));
     } catch {
       return [];
     }
@@ -299,51 +351,7 @@ export class PluginManager {
     const parts = spec.startsWith("@") ? spec.split("/") : [spec.split("/")[0]];
     const pkgName = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
     const subpath = spec.slice(pkgName.length); // "" or "/x"
-    const pkgDir = path.join(this.dir, "node_modules", ...pkgName.split("/"));
-    const pkgJson = path.join(pkgDir, "package.json");
-    if (!existsSync(pkgJson)) return null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let raw: any;
-    try {
-      raw = JSON.parse(readFileSync(pkgJson, "utf8"));
-    } catch {
-      return null;
-    }
-    const pick = (target: unknown): string | null => {
-      if (typeof target === "string") return target;
-      if (Array.isArray(target)) {
-        for (const t of target) {
-          const r = pick(t);
-          if (r) return r;
-        }
-        return null;
-      }
-      if (target && typeof target === "object") {
-        const o = target as Record<string, unknown>;
-        for (const cond of ["import", "node", "default", "require"]) {
-          if (cond in o) {
-            const r = pick(o[cond]);
-            if (r) return r;
-          }
-        }
-      }
-      return null;
-    };
-    let rel: string | null = null;
-    const exp = raw.exports;
-    const key = subpath ? `.${subpath}` : ".";
-    if (exp !== undefined) {
-      if (typeof exp === "string" || Array.isArray(exp)) rel = key === "." ? pick(exp) : null;
-      else if (exp && typeof exp === "object") {
-        const hasDotKeys = Object.keys(exp).some((k) => k.startsWith("."));
-        rel = hasDotKeys ? pick(exp[key]) : key === "." ? pick(exp) : null;
-      }
-    }
-    if (!rel) rel = subpath ? `.${subpath}` : raw.module || raw.main || "index.js";
-    const full = path.join(pkgDir, rel!);
-    if (existsSync(full)) return full;
-    for (const ext of [".js", ".mjs", "/index.js"]) if (existsSync(full + ext)) return full + ext;
-    return null;
+    return resolvePackageEntry(path.join(this.dir, "node_modules", ...pkgName.split("/")), subpath);
   }
 
   // ---------- loading ----------
@@ -427,7 +435,7 @@ export class PluginManager {
       record.error = "Paket tidak ditemukan di folder plugin. Coba pasang ulang.";
       return;
     }
-    const rows = (await this.readPatchRows(meta)).filter((r) => !r.disabled);
+    const rows = (await this.readPatchRows(meta)).filter((r) => !isRowDisabled(r));
     if (!meta.patchFile || rows.length === 0) {
       record.state = "invalid";
       record.error = "Bukan bundle DSH (package.json tidak punya dsh.bundle.patch yang memasang plugin).";
@@ -450,7 +458,7 @@ export class PluginManager {
         continue;
       }
       try {
-        const mod = await import(`${pathToFileURL(entry).href}?v=${Date.now()}`);
+        const mod = await import(`${pathToFileURL(entry).href}?${cacheBustQuery()}`);
         const plugin = pickPluginExport(mod);
         if (!plugin) {
           errors.push(`${r.name}: tidak mengekspor apply()/plugin`);
@@ -458,7 +466,7 @@ export class PluginManager {
         }
         const need = missingServices((plugin as { inject?: unknown }).inject);
         need.forEach((s) => missing.add(s));
-        let cfg: unknown = { ...sanitizeConfig(r.config), ...(r.name === name ? userConfig : {}) };
+        let cfg: unknown = { ...sanitizeConfig(stripExprs(r.config)), ...(r.name === name ? userConfig : {}) };
         const schema = (plugin as { Config?: unknown }).Config ?? (mod as { Config?: unknown }).Config;
         if (typeof schema === "function") {
           try {
@@ -548,6 +556,9 @@ export class PluginManager {
       const rec = this.loaded.get(row.name);
       out.push({
         name: row.name,
+        source: (["npm", "github", "local"].includes(row.source) ? row.source : "npm") as PluginSource,
+        sourceSpec: row.spec || row.name,
+        sourceRef: row.ref ?? undefined,
         version: meta.version ?? row.version,
         description: meta.description ?? "",
         homepage: meta.homepage,
@@ -577,35 +588,243 @@ export class PluginManager {
     }
   }
 
-  async install(spec: string): Promise<InstalledPlugin> {
-    const { name, version } = parsePackageSpec(spec);
-    return this.withLock(name, async () => {
+  /**
+   * Install from npm (`name[@version]`), GitHub (`owner/repo[/subdir][#ref]` or a github.com URL)
+   * or a local folder (absolute path). Every source ends up under `<dir>/node_modules/<name>`.
+   */
+  async install(rawSpec: string): Promise<InstalledPlugin> {
+    let spec: InstallSpec;
+    try {
+      spec = parseInstallSpec(rawSpec);
+    } catch (e) {
+      throw new PluginError((e as Error).message);
+    }
+    const lockKey = spec.kind === "npm" ? spec.name : `${spec.kind}:${spec.display}`;
+    return this.withLock(lockKey, async () => {
       await this.ensureDir();
       await this.ensureRuntime();
-      await this.npmInstall([version ? `${name}@${version}` : name]);
-      const meta = await this.readMeta(name);
-      if (!meta.patchFile) {
-        await this.runNpm(["uninstall", name, "--no-audit", "--no-fund"]);
-        throw new PluginError(`${name} bukan plugin DSH (tidak ada dsh.bundle.patch di package.json).`);
+      if (spec.kind === "npm") return this.installFromNpm(spec);
+      if (spec.kind === "github") return this.installFromGithub(spec);
+      return this.installFromLocal(spec);
+    });
+  }
+
+  private async installFromNpm(spec: Extract<InstallSpec, { kind: "npm" }>): Promise<InstalledPlugin> {
+    const { name, version } = spec;
+    await this.npmInstall([version ? `${name}@${version}` : name]);
+    const meta = await this.readMeta(name);
+    if (!meta.patchFile) {
+      await this.runNpm(["uninstall", name, "--no-audit", "--no-fund"]);
+      throw new PluginError(`${name} bukan plugin DSH (tidak ada dsh.bundle.patch di package.json).`);
+    }
+    // Best effort: peers published on npm that the first pass did not bring in.
+    const missingPeers = Object.entries(meta.peerDependencies)
+      .filter(([peer]) => !existsSync(path.join(this.dir, "node_modules", ...peer.split("/"), "package.json")))
+      .map(([peer, range]) => `${peer}@${range.startsWith("workspace:") ? "next" : range}`);
+    if (missingPeers.length) {
+      await this.runNpm(["install", ...missingPeers, "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps"]);
+    }
+    return this.register(name, meta.version, "npm", spec.display, null);
+  }
+
+  private sourceDir(slug: string): string {
+    return path.join(this.dir, "sources", slug);
+  }
+
+  /** Shallow-fetch `ref` (branch, tag, commit; default branch when omitted) into `dest`. */
+  private async fetchGithub(spec: Extract<InstallSpec, { kind: "github" }>, dest: string): Promise<string> {
+    const git = (args: string[], timeout = 3 * 60_000) => this.run(this.git, args, dest, timeout);
+    await mkdir(dest, { recursive: true });
+    if (!existsSync(path.join(dest, ".git"))) {
+      const init = await git(["init", "-q"]);
+      if (init.code === 127) {
+        await rm(dest, { recursive: true, force: true });
+        throw new PluginError("git tidak ditemukan di mesin agent. Install git dulu untuk memasang plugin dari GitHub.", 500);
       }
-      // Best effort: peers published on npm that the first pass did not bring in.
-      const missingPeers = Object.entries(meta.peerDependencies)
-        .filter(([peer]) => !existsSync(path.join(this.dir, "node_modules", ...peer.split("/"), "package.json")))
-        .map(([peer, range]) => `${peer}@${range.startsWith("workspace:") ? "next" : range}`);
-      if (missingPeers.length) {
-        await this.runNpm(["install", ...missingPeers, "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps"]);
+      await git(["remote", "add", "origin", spec.url]);
+    } else {
+      await git(["remote", "set-url", "origin", spec.url]);
+    }
+    const fetched = await git(["fetch", "-q", "--depth", "1", "origin", spec.ref ?? "HEAD"]);
+    if (fetched.code !== 0) {
+      const tail = fetched.output.trim().split("\n").slice(-3).join("\n");
+      throw new PluginError(
+        /not found|could not read|Repository not found|authentication/i.test(tail)
+          ? `Repo ${spec.owner}/${spec.repo} tidak ditemukan atau privat.`
+          : /couldn't find remote ref/i.test(tail)
+            ? `Branch/tag "${spec.ref}" tidak ada di ${spec.owner}/${spec.repo}.`
+            : `git fetch gagal:\n${tail}`,
+        502
+      );
+    }
+    const co = await git(["checkout", "-q", "-f", "FETCH_HEAD"]);
+    if (co.code !== 0) throw new PluginError(`git checkout gagal:\n${co.output.trim().slice(-400)}`, 502);
+    await git(["clean", "-q", "-fdx", "-e", "node_modules"]);
+    const sha = await git(["rev-parse", "--short", "HEAD"]);
+    return sha.output.trim().split("\n").pop() ?? "";
+  }
+
+  /** Install runtime deps (and build when the entry file is missing) inside a checkout. */
+  private async prepareCheckout(pkgRoot: string, raw: PackageJson): Promise<void> {
+    const pnpmLock = existsSync(path.join(pkgRoot, "pnpm-lock.yaml"));
+    const needsBuild = !resolvePackageEntry(pkgRoot);
+    const hasDeps = Object.keys(raw.dependencies ?? {}).length > 0;
+    if (needsBuild) {
+      if (!raw.scripts?.build) {
+        throw new PluginError(
+          "Repo ini tidak menyertakan file hasil build (mis. lib/) dan tidak punya script build. Coba pasang dari npm atau rilis/tag lain."
+        );
       }
-      const existing = this.store.getPluginRow(name);
-      const row: PluginRow = {
-        name,
-        version: meta.version,
-        enabled: existing ? existing.enabled : 1,
-        config: existing?.config ?? "{}",
-        installed_at: existing?.installed_at ?? Date.now(),
-      };
-      this.store.upsertPluginRow(row);
+      const pnpm = pnpmLock ? await this.run("pnpm", ["--version"], pkgRoot, 20_000) : { code: 1, output: "" };
+      const useP = pnpm.code === 0;
+      const inst = useP
+        ? await this.run("pnpm", ["install", "--ignore-scripts", "--config.strict-peer-dependencies=false"], pkgRoot, 10 * 60_000)
+        : await this.runNpm(["install", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps"], 10 * 60_000, pkgRoot);
+      if (inst.code !== 0) throw new PluginError(`Gagal memasang dependency untuk build:\n${tail(inst.output)}`, 502);
+      const build = useP
+        ? await this.run("pnpm", ["run", "build"], pkgRoot, 10 * 60_000)
+        : await this.runNpm(["run", "build"], 10 * 60_000, pkgRoot);
+      if (build.code !== 0) throw new PluginError(`Build gagal:\n${tail(build.output)}`, 502);
+      if (!resolvePackageEntry(pkgRoot)) throw new PluginError("Build selesai tapi file entry plugin tetap tidak ada.");
+      return;
+    }
+    if (hasDeps) {
+      const inst = await this.runNpm(
+        ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps", "--no-package-lock"],
+        10 * 60_000,
+        pkgRoot
+      );
+      if (inst.code !== 0) throw new PluginError(`Gagal memasang dependency plugin:\n${tail(inst.output)}`, 502);
+    }
+  }
+
+  /** List DSH bundles inside a monorepo checkout, as installable sub-specs. */
+  private async findBundlesIn(root: string, spec: Extract<InstallSpec, { kind: "github" }>): Promise<string[]> {
+    const found: string[] = [];
+    for (const parent of ["packages", "plugins", "apps"]) {
+      const dir = path.join(root, parent);
+      if (!existsSync(dir)) continue;
+      for (const entry of await readdir(dir)) {
+        const pj = readPackageJson(path.join(dir, entry));
+        if (pj?.dsh?.bundle?.patch) found.push(`${spec.owner}/${spec.repo}/${parent}/${entry}`);
+      }
+    }
+    return found.slice(0, 12);
+  }
+
+  private async installFromGithub(spec: Extract<InstallSpec, { kind: "github" }>): Promise<InstalledPlugin> {
+    const dest = this.sourceDir(spec.slug);
+    const fresh = !existsSync(dest);
+    try {
+      const sha = await this.fetchGithub(spec, dest);
+      const pkgRoot = spec.subdir ? path.join(dest, spec.subdir) : dest;
+      const raw = readPackageJson(pkgRoot);
+      if (!raw) {
+        throw new PluginError(
+          spec.subdir
+            ? `Tidak ada package.json di ${spec.subdir}.`
+            : "Tidak ada package.json di root repo. Kalau plugin ada di subfolder, tulis owner/repo/path/ke/plugin."
+        );
+      }
+      if (!raw.dsh?.bundle?.patch) {
+        const subs = spec.subdir ? [] : await this.findBundlesIn(dest, spec);
+        throw new PluginError(
+          subs.length
+            ? `Repo ini monorepo. Pilih salah satu plugin di dalamnya:\n${subs.join("\n")}`
+            : `${raw.name ?? spec.display} bukan plugin DSH (tidak ada dsh.bundle.patch di package.json).`
+        );
+      }
+      if (typeof raw.name !== "string" || !raw.name) throw new PluginError("package.json repo tidak punya \"name\".");
+      await this.prepareCheckout(pkgRoot, raw);
+      await this.npmInstall([`file:${toPosix(path.relative(this.dir, pkgRoot))}`]);
+      return await this.register(raw.name, raw.version ?? "0.0.0", "github", spec.display, sha);
+    } catch (e) {
+      if (fresh) await rm(dest, { recursive: true, force: true }).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  private async installFromLocal(spec: Extract<InstallSpec, { kind: "local" }>): Promise<InstalledPlugin> {
+    const dir = spec.path;
+    const st = await stat(dir).catch(() => null);
+    if (!st?.isDirectory()) throw new PluginError(`Folder tidak ditemukan di mesin agent: ${dir}`);
+    const raw = readPackageJson(dir);
+    if (!raw) throw new PluginError(`Tidak ada package.json di ${dir}`);
+    if (!raw.dsh?.bundle?.patch) {
+      throw new PluginError(
+        'Bukan plugin DSH: package.json perlu "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }.'
+      );
+    }
+    if (typeof raw.name !== "string" || !raw.name) throw new PluginError('package.json tidak punya "name".');
+    if (!resolvePackageEntry(dir)) {
+      throw new PluginError(
+        `File entry (${raw.main ?? "exports/main"}) belum ada. Build dulu di folder itu (mis. npm run build), lalu pasang lagi.`
+      );
+    }
+    if (path.resolve(dir).startsWith(path.resolve(this.dir) + path.sep)) {
+      throw new PluginError("Folder plugin tidak boleh berada di dalam folder plugin Rune.");
+    }
+    await this.npmInstall([`file:${toPosix(dir)}`]);
+    return this.register(raw.name, raw.version ?? "0.0.0", "local", dir, null);
+  }
+
+  private async register(
+    name: string,
+    version: string,
+    source: PluginSource,
+    spec: string,
+    ref: string | null
+  ): Promise<InstalledPlugin> {
+    const existing = this.store.getPluginRow(name);
+    this.store.upsertPluginRow({
+      name,
+      version,
+      enabled: existing ? existing.enabled : 1,
+      config: existing?.config ?? "{}",
+      installed_at: existing?.installed_at ?? Date.now(),
+      source,
+      spec,
+      ref,
+    });
+    await this.load(name);
+    return (await this.get(name))!;
+  }
+
+  /**
+   * npm: reinstall the stored spec (latest when unpinned) · GitHub: fetch the branch/tag again,
+   * rebuild if needed · local: just re-import the folder (pick up edits).
+   */
+  async refresh(name: string): Promise<InstalledPlugin | undefined> {
+    const row = this.store.getPluginRow(name);
+    if (!row) return undefined;
+    return this.withLock(name, async () => {
+      if (row.source === "local") {
+        const raw = readPackageJson(row.spec ?? "");
+        if (raw?.version && raw.version !== row.version) this.store.upsertPluginRow({ ...row, version: raw.version });
+        await this.load(name);
+        return this.get(name);
+      }
+      let spec: InstallSpec;
+      try {
+        spec = parseInstallSpec(row.spec || row.name);
+      } catch (e) {
+        throw new PluginError((e as Error).message);
+      }
+      if (spec.kind === "github") {
+        const dest = this.sourceDir(spec.slug);
+        const sha = await this.fetchGithub(spec, dest);
+        const pkgRoot = spec.subdir ? path.join(dest, spec.subdir) : dest;
+        const raw = readPackageJson(pkgRoot);
+        if (!raw) throw new PluginError("package.json hilang setelah update.");
+        await this.prepareCheckout(pkgRoot, raw);
+        this.store.upsertPluginRow({ ...row, version: raw.version ?? row.version, ref: sha });
+      } else if (spec.kind === "npm") {
+        await this.npmInstall([spec.version ? `${spec.name}@${spec.version}` : `${spec.name}@latest`]);
+        const meta = await this.readMeta(name);
+        this.store.upsertPluginRow({ ...row, version: meta.version });
+      }
       await this.load(name);
-      return (await this.get(name))!;
+      return this.get(name);
     });
   }
 
@@ -634,12 +853,22 @@ export class PluginManager {
       if (existsSync(path.join(this.dir, "package.json"))) {
         await this.runNpm(["uninstall", name, "--no-audit", "--no-fund", "--legacy-peer-deps"]);
       }
+      // GitHub checkouts are Rune's own copies; local folders belong to the user and are never touched.
+      if (row.source === "github" && row.spec) {
+        try {
+          const spec = parseInstallSpec(row.spec);
+          if (spec.kind === "github") await rm(this.sourceDir(spec.slug), { recursive: true, force: true });
+        } catch {
+          /* ignore */
+        }
+      }
       return true;
     });
   }
 
   /** Search the npm registry for packages tagged `dsh-plugin` (the DSH plugin convention). */
-  async search(query: string, from = 0): Promise<PluginSearchResult> {
+  async search(query: string, from = 0, source: "npm" | "github" = "npm"): Promise<PluginSearchResult> {
+    if (source === "github") return this.searchGithub(query, from);
     const q = query.trim().slice(0, 100);
     const text = encodeURIComponent(`keywords:dsh-plugin${q ? ` ${q}` : ""}`);
     const url = `https://registry.npmjs.org/-/v1/search?text=${text}&size=20&from=${Math.max(0, from | 0)}`;
@@ -655,6 +884,8 @@ export class PluginManager {
       const items: PluginSearchItem[] = (data.objects ?? []).map((o: any) => {
         const p = o.package ?? {};
         return {
+          source: "npm",
+          installSpec: p.name,
           name: p.name,
           version: p.version,
           description: p.description ?? "",
@@ -680,6 +911,139 @@ export class PluginManager {
       clearTimeout(timer);
     }
   }
+
+  /** GitHub repositories with the `dsh-plugin` topic (https://github.com/topics/dsh-plugin). */
+  async searchGithub(query: string, from = 0): Promise<PluginSearchResult> {
+    const q = query.trim().slice(0, 100);
+    const perPage = 20;
+    const page = Math.floor(Math.max(0, from | 0) / perPage) + 1;
+    if (page > 50) return { total: 1000, items: [] }; // GitHub serves the first 1000 results only
+    const text = encodeURIComponent(`topic:dsh-plugin${q ? ` ${q}` : ""}`);
+    const url = `https://api.github.com/search/repositories?q=${text}&sort=stars&order=desc&per_page=${perPage}&page=${page}`;
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "rune-agent",
+      "X-GitHub-Api-Version": "2022-11-28",
+    };
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 15_000);
+    try {
+      const res = await this.fetchImpl(url, { signal: ac.signal, headers });
+      if (res.status === 403 || res.status === 429) {
+        return {
+          total: 0,
+          items: [],
+          notice:
+            "Batas pencarian GitHub tercapai (10×/menit tanpa token). Tunggu sebentar, atau set GITHUB_TOKEN di .env server.",
+        };
+      }
+      if (!res.ok) throw new PluginError(`GitHub membalas HTTP ${res.status}`, 502);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data: any = await res.json();
+      const installed = new Set(
+        this.store
+          .listPluginRows()
+          .filter((r) => r.source === "github" && r.spec)
+          .map((r) => r.spec!.split("#")[0].split("/").slice(0, 2).join("/").toLowerCase())
+      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const items: PluginSearchItem[] = (data.items ?? []).map((r: any) => ({
+        source: "github",
+        installSpec: r.full_name,
+        name: r.full_name,
+        version: r.default_branch ?? "",
+        description: r.description ?? "",
+        keywords: Array.isArray(r.topics) ? r.topics.filter((t: string) => t !== "dsh-plugin").slice(0, 8) : [],
+        date: r.pushed_at,
+        publisher: r.owner?.login,
+        stars: r.stargazers_count,
+        npmUrl: r.html_url,
+        repositoryUrl: r.html_url,
+        homepage: r.homepage || undefined,
+        installed: installed.has(String(r.full_name).toLowerCase()),
+      }));
+      return { total: Math.min(data.total_count ?? items.length, 1000), items };
+    } catch (e) {
+      if (e instanceof PluginError) throw e;
+      const err = e as Error;
+      throw new PluginError(
+        err.name === "AbortError" ? "GitHub tidak menjawab (timeout)." : `Gagal mencari di GitHub: ${err.message}`,
+        502
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** Entry file of a package directory (exports → import/node/default, module, main, index.js). */
+export function resolvePackageEntry(pkgDir: string, subpath = ""): string | null {
+  const pkgJson = path.join(pkgDir, "package.json");
+  if (!existsSync(pkgJson)) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let raw: any;
+  try {
+    raw = JSON.parse(readFileSync(pkgJson, "utf8"));
+  } catch {
+    return null;
+  }
+  const pick = (target: unknown): string | null => {
+    if (typeof target === "string") return target;
+    if (Array.isArray(target)) {
+      for (const t of target) {
+        const r = pick(t);
+        if (r) return r;
+      }
+      return null;
+    }
+    if (target && typeof target === "object") {
+      const o = target as Record<string, unknown>;
+      for (const cond of ["import", "node", "default", "require"]) {
+        if (cond in o) {
+          const r = pick(o[cond]);
+          if (r) return r;
+        }
+      }
+    }
+    return null;
+  };
+  let rel: string | null = null;
+  const exp = raw.exports;
+  const key = subpath ? `.${subpath}` : ".";
+  if (exp !== undefined) {
+    if (typeof exp === "string" || Array.isArray(exp)) rel = key === "." ? pick(exp) : null;
+    else if (exp && typeof exp === "object") {
+      const hasDotKeys = Object.keys(exp).some((k) => k.startsWith("."));
+      rel = hasDotKeys ? pick(exp[key]) : key === "." ? pick(exp) : null;
+    }
+  }
+  if (!rel) rel = subpath ? `.${subpath}` : raw.module || raw.main || "index.js";
+  const full = path.join(pkgDir, rel!);
+  if (existsSync(full)) return full;
+  for (const ext of [".js", ".mjs", "/index.js"]) if (existsSync(full + ext)) return full + ext;
+  return null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PackageJson = Record<string, any>;
+
+function readPackageJson(dir: string): PackageJson | null {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    return raw && typeof raw === "object" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function toPosix(p: string): string {
+  return p.split(path.sep).join("/");
+}
+
+function tail(output: string, lines = 8): string {
+  return output.trim().split("\n").slice(-lines).join("\n");
 }
 
 function safeJson(text: string): unknown {

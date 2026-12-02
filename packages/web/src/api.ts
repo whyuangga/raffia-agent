@@ -208,10 +208,15 @@ export const testProvider = (req: ProviderTestRequest) =>
 // ---------- Settings → Plugins ----------
 const pluginPath = (name: string) => `/api/plugins/${name.split("/").map(encodeURIComponent).join("/")}`;
 export const listPlugins = () => apiFetch("/api/plugins").then(json<InstalledPlugin[]>);
-export const searchPlugins = (q: string, from = 0) =>
-  apiFetch(`/api/plugins/search?q=${encodeURIComponent(q)}&from=${from}`).then(json<PluginSearchResult>);
-export const installPlugin = (name: string) =>
-  apiFetch("/api/plugins", jsonBody("POST", { name })).then(json<InstalledPlugin>);
+export const searchPlugins = (q: string, from = 0, source: "npm" | "github" = "npm") =>
+  apiFetch(`/api/plugins/search?q=${encodeURIComponent(q)}&from=${from}&source=${source}`).then(
+    json<PluginSearchResult>
+  );
+/** spec: npm name, GitHub repo/URL (owner/repo[/subdir][#ref]), or absolute local folder path */
+export const installPlugin = (spec: string) =>
+  apiFetch("/api/plugins", jsonBody("POST", { spec })).then(json<InstalledPlugin>);
+export const refreshPlugin = (name: string) =>
+  apiFetch(`${pluginPath(name)}/refresh`, jsonBody("POST", {})).then(json<InstalledPlugin>);
 export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: Record<string, unknown> }) =>
   apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
 export const uninstallPlugin = (name: string) =>
