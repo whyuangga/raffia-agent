@@ -5,7 +5,6 @@ import {
   IconSettings,
   IconChevronRight,
   IconFolderPlus,
-  IconLaptop,
   IconMoreH,
   IconPanelLeft,
   IconPencil,
@@ -29,7 +28,6 @@ interface Props {
   onDeleteConversation: (id: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
-  onOpenServer: () => void;
   onOpenSettings: () => void;
 }
 
@@ -94,15 +92,6 @@ export default function Sidebar(props: Props) {
         <div className="sb-header">
           <span className="sb-brand">Rune</span>
           <div className="sb-header-actions">
-            <button
-              type="button"
-              className="ghost-icon"
-              onClick={props.onOpenServer}
-              title="Server & koneksi"
-              aria-label="Server & koneksi"
-            >
-              <IconLaptop size={17} />
-            </button>
             <button
               type="button"
               className="ghost-icon"

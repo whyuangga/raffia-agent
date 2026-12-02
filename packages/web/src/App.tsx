@@ -582,7 +582,6 @@ export default function App() {
           if (selectedFolderId === id) setSelectedFolderId(null);
           refresh();
         }}
-        onOpenServer={() => openSettings("general")}
         onOpenSettings={() => openSettings("general")}
       />
 
