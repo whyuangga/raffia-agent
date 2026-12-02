@@ -16,7 +16,8 @@ Code is modern magic — be concise, accurate, and practical. Answer in the user
 Built-in tools (use only when helpful):
 - web_search: search the web for current information; then read promising pages with web_fetch
 - web_fetch: fetch the readable text of an HTTP/HTTPS URL
-- shell / read_file / search_files: work in the workspace (need the user's Workspace trust toggle)
+- read_file / search_files: read inside the workspace folder
+- shell: the user's own shell, started in the workspace, limited by the chat's access mode (see below)
 - browser (built-in plugin): the user's own desktop Chrome/Edge/Brave over CDP. Start with action "snapshot" to get
   numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
 More tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
@@ -29,10 +30,13 @@ export interface ToOpenAIOptions {
   vision?: boolean;
   /** Keep only the most recent N images; older ones become a text placeholder */
   maxImages?: number;
+  /** Extra system context appended to the prompt (e.g. the workspace access mode) */
+  systemExtra?: string;
 }
 
 export function toOpenAIMessages(messages: ChatMessage[], opts: ToOpenAIOptions = {}): OpenAIMessageParam[] {
-  const out: OpenAIMessageParam[] = [{ role: "system", content: SYSTEM_PROMPT }];
+  const system = opts.systemExtra ? `${SYSTEM_PROMPT}\n${opts.systemExtra}` : SYSTEM_PROMPT;
+  const out: OpenAIMessageParam[] = [{ role: "system", content: system }];
   // Index of the first message whose images are still sent (newest maxImages images win).
   let budget = opts.vision ? Math.max(0, opts.maxImages ?? 2) : 0;
   const keepImages = new Set<number>();

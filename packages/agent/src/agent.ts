@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { AgentLoopSettings, ChatEvent, ChatMessage, ToolResult } from "@rune/shared";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult } from "@rune/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSettings, modelSupportsVision } from "./settings.js";
+import { contextMode, modePrompt } from "./access.js";
+import { config } from "./config.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -18,7 +20,10 @@ export interface RunOptions {
   model: string;
   /** Provider endpoint; omitted = .env (LLM_BASE_URL / LLM_API_KEY) */
   endpoint?: LlmEndpoint;
-  trusted: boolean;
+  /** Workspace access mode (default workspace-write) */
+  mode?: AccessMode;
+  /** @deprecated legacy trust toggle (true → workspace-write, false → read-only) */
+  trusted?: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
   confirm?: ToolContext["confirm"];
@@ -60,7 +65,6 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     messages,
     model,
     endpoint,
-    trusted,
     workspaceDir,
     signal,
     confirm,
@@ -71,7 +75,9 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   const s = opts.settings ?? getSettings().agent;
   const vision = modelSupportsVision(model, s);
   const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
-  const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages });
+  const mode = contextMode(opts);
+  const systemExtra = modePrompt(mode, workspaceDir ?? config.workspaceDir);
+  const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
 
@@ -79,7 +85,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { trusted, workspaceDir, signal, confirm });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +110,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { trusted, workspaceDir, signal: sig, confirm: pausingConfirm }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm }),
         timeout,
       ]);
     } finally {

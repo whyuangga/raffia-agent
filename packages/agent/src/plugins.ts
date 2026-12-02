@@ -509,7 +509,7 @@ export class PluginManager {
             const ok = await rctx.confirm(toolName, action, args, prompt);
             if (!ok) return `Aksi ${toolName} "${action}" ditolak oleh pengguna.`;
           } else if (!rctx.trusted) {
-            return `Aksi ${toolName} "${action}" butuh persetujuan pengguna (atau Workspace terpercaya).`;
+            return `Aksi ${toolName} "${action}" butuh persetujuan pengguna (atau mode akses Workspace/Full access).`;
           }
         }
         return null;

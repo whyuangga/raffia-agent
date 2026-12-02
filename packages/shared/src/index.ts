@@ -31,12 +31,28 @@ export interface ToolActivity {
   durationMs?: number;
 }
 
+/**
+ * Workspace access mode (same vocabulary as DeepSeek Harness sandbox modes), enforced by Rune's own
+ * command policy — commands still run in the user's own shell:
+ * - read-only: read/search files; shell only for commands Rune can classify as read-only
+ * - workspace-write: shell may change files only inside the workspace folder
+ * - danger-full-access: no path policy (destructive-command guard + Settings → Shell still apply)
+ * Anything outside the policy asks the user for a one-time approval.
+ */
+export type AccessMode = "read-only" | "workspace-write" | "danger-full-access";
+
+export const ACCESS_MODES: AccessMode[] = ["read-only", "workspace-write", "danger-full-access"];
+
+export const DEFAULT_ACCESS_MODE: AccessMode = "workspace-write";
+
 export interface Conversation {
   id: string;
   folderId: string | null;
   title: string;
   createdAt: number;
   updatedAt: number;
+  /** Access mode last used in this session (null = default) */
+  accessMode?: AccessMode | null;
 }
 
 export interface Folder {
@@ -135,6 +151,9 @@ export interface ChatRequest {
   providerId?: string;
   conversationId?: string;
   folderId?: string | null;
+  /** Workspace access mode; default workspace-write */
+  accessMode?: AccessMode;
+  /** @deprecated pre-1.x clients: true → workspace-write, false → read-only */
   trusted?: boolean;
   attachments?: Attachment[];
 }

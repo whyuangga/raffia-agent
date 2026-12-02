@@ -14,7 +14,7 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
   - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
   - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
-  - UI bergaya agent workspace: sidebar mengambang (New session · folder · search · Recent dengan waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · Trusted/Untrusted · Advanced)
+  - UI bergaya agent workspace: sidebar mengambang (New session · folder · search · Recent dengan waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
   - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks, toggle **Chat / Terminal** (riwayat perintah shell)
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
@@ -125,8 +125,17 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 3. Saat APK dibuka pertama kali di HP, masukkan alamat server PC kamu (mis. `http://192.168.1.10:3000` atau IP Tailscale) dan `RUNE_AUTH_TOKEN` bila diaktifkan di `.env`.
 
 ## Keamanan
-- Tool `shell`, `read_file`, dan `search_files` hanya jalan bila **Workspace** di-trust (toggle perisai di composer) dan memblokir pola perintah destruktif.
-- Tool `browser` (plugin bawaan): aksi read-only (`status`, `list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`launch`, `open_url`, `navigate`, `click`, `type`, `press`, `close_tab`) wajib konfirmasi pengguna di UI (tanpa kanal UI, hanya jalan bila Workspace di-trust). Mode `readOnly` mematikan aksi berisiko sepenuhnya; `allowHosts` membatasi domain.
+- **Mode akses workspace** (kosakata sama dengan sandbox DeepSeek Harness), dipilih lewat chip di Home atau di composer sesi; default **Workspace**, tersimpan per sesi:
+
+  | Mode | `read_file` / `search_files` | `shell` (shell milikmu sendiri) |
+  |---|---|---|
+  | **Read-only** (`read-only`) | ✅ di dalam workspace | hanya perintah baca (`ls`, `cat`, `grep`, `rg`, `find`, `git status/log/diff`, …) tanpa redirect ke file |
+  | **Workspace** (`workspace-write`) | ✅ di dalam workspace | boleh mengubah file **di dalam workspace** (+ `/tmp`); menulis di luar folder, `sudo`, install global (`npm -g`, `pip install` di luar venv, `apt`/`brew`) minta izin |
+  | **Full access** (`danger-full-access`) | ✅ di dalam workspace | tanpa batas folder |
+
+  Perintah di luar mode **tidak langsung ditolak**: Rune menampilkan kartu "Butuh izin" untuk **izin sekali pakai** (seperti eskalasi sandbox DSH). Pola destruktif (`rm -rf /`, `mkfs`, `curl … | sh`, …), pola blokir tambahan, `confirmEach`, dan timeout di Settings → Shell tetap berlaku di semua mode.
+- ⚠️ Mode akses adalah **aturan Rune** yang membaca teks perintah (`packages/agent/src/access.ts`), **bukan sandbox OS**. Script yang dijalankan (`python x.py`, `npm run …`) tetap bisa melakukan apa pun yang bisa dilakukan user-mu. Untuk isolasi sungguhan jalankan Rune di VM/container.
+- Tool `browser` (plugin bawaan): aksi read-only (`status`, `list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`launch`, `open_url`, `navigate`, `click`, `type`, `press`, `close_tab`) wajib konfirmasi pengguna di UI (tanpa kanal UI, hanya jalan di mode Workspace/Full access). Mode `readOnly` mematikan aksi berisiko sepenuhnya; `allowHosts` membatasi domain.
 - Saat diakses lewat jaringan Wi-Fi bersama, set `RUNE_AUTH_TOKEN` di `.env` agar semua endpoint `/api/*` terlindungi Bearer token.
 - API key hanya lewat `.env` (di-ignore, tidak pernah di-commit).
 

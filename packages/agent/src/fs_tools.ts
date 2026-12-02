@@ -19,12 +19,6 @@ export function safeResolve(root: string, targetPath: string): string {
 }
 
 export async function readFileTool(targetPath: string, ctx: ToolContext): Promise<ToolResult> {
-  if (!ctx.trusted) {
-    return {
-      output:
-        "Akses file ditolak: workspace belum di-trust. Aktifkan tombol Workspace (shield) di composer.",
-    };
-  }
   const root = ctx.workspaceDir ?? config.workspaceDir;
   try {
     const abs = safeResolve(root, targetPath);
@@ -47,12 +41,6 @@ export async function searchFilesTool(
   subPath: string,
   ctx: ToolContext
 ): Promise<ToolResult> {
-  if (!ctx.trusted) {
-    return {
-      output:
-        "Pencarian file ditolak: workspace belum di-trust. Aktifkan tombol Workspace (shield) di composer.",
-    };
-  }
   const q = pattern.trim();
   if (!q) {
     return { output: "Pattern pencarian kosong." };

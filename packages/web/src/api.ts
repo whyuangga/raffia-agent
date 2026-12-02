@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  AccessMode,
   Attachment,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
@@ -239,7 +240,7 @@ export interface ChatOptions {
   providerId?: string;
   conversationId?: string;
   folderId?: string | null;
-  trusted: boolean;
+  accessMode: AccessMode;
   attachments?: Attachment[];
   signal?: AbortSignal;
 }

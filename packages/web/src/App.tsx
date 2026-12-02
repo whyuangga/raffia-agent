@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AccentTheme,
+  AccessMode,
   Attachment,
   ChatMessage,
   Conversation,
@@ -38,6 +39,7 @@ import TerminalView from "./components/TerminalView";
 import Settings, { type SettingsTab } from "./components/Settings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
+import { ACCESS_MODE_INFO, isAccessMode, loadAccessMode, saveAccessMode } from "./components/AccessMode";
 import {
   IconInfo,
   IconMessage,
@@ -134,7 +136,8 @@ export default function App() {
       return [];
     }
   });
-  const [trusted, setTrusted] = useState<boolean>(() => localStorage.getItem("rune.trusted") === "true");
+  // Workspace access mode of the current chat; the last picked mode is the default for new chats.
+  const [accessMode, setAccessMode] = useState<AccessMode>(() => loadAccessMode());
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -157,9 +160,10 @@ export default function App() {
     applyAccentIcons(accent);
   }, [accent]);
 
-  useEffect(() => {
-    localStorage.setItem("rune.trusted", String(trusted));
-  }, [trusted]);
+  const changeAccessMode = useCallback((m: AccessMode) => {
+    setAccessMode(m);
+    saveAccessMode(m);
+  }, []);
 
   useEffect(() => {
     if (lastSeen) localStorage.setItem(LAST_SEEN_KEY, JSON.stringify(lastSeen));
@@ -326,6 +330,7 @@ export default function App() {
     setSelectedFolderId(folderId);
     setActiveId(null);
     setMessages([]);
+    setAccessMode(loadAccessMode());
     setView("chat");
     history.replaceState(null, "", window.location.pathname + window.location.search);
     if (window.innerWidth <= MOBILE_BP) setSidebarOpen(false);
@@ -398,7 +403,7 @@ export default function App() {
         providerId: providerId || undefined,
         conversationId: activeId ?? undefined,
         folderId: targetFolderId,
-        trusted,
+        accessMode,
         attachments: currentAttachments,
         signal: controller.signal,
       });
@@ -472,7 +477,7 @@ export default function App() {
       refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, trusted, refresh, markSeen]);
+  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
 
   const handleFork = useCallback(
     async (upToTurn: number) => {
@@ -503,6 +508,20 @@ export default function App() {
 
   // ---------- Derived ----------
   const activeConversation = conversations.find((c) => c.id === activeId);
+
+  // Opening a session restores the access mode it last ran with (once per opened session).
+  const modeSyncedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeId) {
+      modeSyncedFor.current = null;
+      return;
+    }
+    if (modeSyncedFor.current === activeId) return;
+    const conv = conversations.find((c) => c.id === activeId);
+    if (!conv) return;
+    modeSyncedFor.current = activeId;
+    if (isAccessMode(conv.accessMode)) setAccessMode(conv.accessMode);
+  }, [activeId, conversations]);
   const inSession = activeId !== null || messages.length > 0;
 
   const unreadIds = useMemo(() => {
@@ -649,7 +668,7 @@ export default function App() {
                       )}
                       <div className="kv">
                         <span>Akses</span>
-                        <span>{trusted ? "Trusted" : "Untrusted"}</span>
+                        <span>{ACCESS_MODE_INFO[accessMode].label}</span>
                       </div>
                     </div>
                   </>
@@ -683,8 +702,8 @@ export default function App() {
             folders={folders}
             selectedFolderId={selectedFolderId}
             setSelectedFolderId={setSelectedFolderId}
-            trusted={trusted}
-            setTrusted={setTrusted}
+            accessMode={accessMode}
+            setAccessMode={changeAccessMode}
             model={model}
             onOpenSettings={() => openSettings("general")}
             onOpenModels={() => openSettings("models")}
@@ -705,7 +724,11 @@ export default function App() {
                     canFork={Boolean(activeId) && !streaming}
                   />
                   <div className="thread-bottom">
-                    <Composer variant="thread" {...composerProps} />
+                    <Composer
+                      variant="thread"
+                      {...composerProps}
+                      accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
+                    />
                     <div className="composer-meta">
                       <ContextRing pct={usedPct} tokensLabel={`${contextWindow.toLocaleString()} token context`} />
                     </div>
@@ -740,7 +763,7 @@ export default function App() {
                   shells={shells}
                   streaming={streaming}
                   model={model}
-                  trusted={trusted}
+                  accessMode={accessMode}
                   onClose={toggleRight}
                 />
               </>

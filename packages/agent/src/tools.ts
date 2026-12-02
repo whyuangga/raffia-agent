@@ -1,4 +1,7 @@
-import type { ToolResult } from "@rune/shared";
+import type { AccessMode, ToolResult } from "@rune/shared";
+import { contextMode } from "./access.js";
+
+export { contextMode };
 import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
@@ -7,7 +10,10 @@ import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
 
 export interface ToolContext {
-  trusted: boolean;
+  /** Workspace access mode of the chat (default workspace-write) */
+  mode?: AccessMode;
+  /** @deprecated legacy trust toggle: true → workspace-write, false → read-only */
+  trusted?: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
   /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt. */
@@ -20,7 +26,7 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "shell",
       description:
-        "Jalankan perintah shell di direktori workspace. Membutuhkan toggle Workspace terpercaya (trust) aktif. Perintah destruktif diblokir.",
+        "Jalankan perintah shell (shell milik pengguna) di direktori workspace. Mengikuti mode akses chat: Read-only = hanya perintah baca (ls, cat, grep, git status/log/diff, …); Workspace = boleh mengubah file hanya di dalam workspace; Full access = tanpa batas folder. Perintah di luar mode meminta izin pengguna. Perintah destruktif selalu diblokir.",
       parameters: {
         type: "object",
         properties: {
@@ -35,7 +41,7 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "read_file",
       description:
-        "Baca isi file teks di dalam direktori workspace. Membutuhkan toggle Workspace terpercaya.",
+        "Baca isi file teks di dalam direktori workspace (semua mode akses).",
       parameters: {
         type: "object",
         properties: {
@@ -50,7 +56,7 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "search_files",
       description:
-        "Cari nama file dan pola teks (grep sederhana) di dalam workspace. Membutuhkan toggle Workspace terpercaya.",
+        "Cari nama file dan pola teks (grep sederhana) di dalam workspace (semua mode akses).",
       parameters: {
         type: "object",
         properties: {
@@ -138,7 +144,8 @@ export async function runTool(
       const ext = externalTools.get(name);
       if (ext) {
         try {
-          return await ext.run(args, { signal: ctx.signal, trusted: ctx.trusted, confirm: ctx.confirm });
+          const mode = contextMode(ctx);
+          return await ext.run(args, { signal: ctx.signal, mode, trusted: mode !== "read-only", confirm: ctx.confirm });
         } catch (e) {
           return { output: `Plugin tool "${name}" (${ext.owner}) gagal: ${(e as Error)?.message ?? String(e)}` };
         }

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Attachment } from "@rune/shared";
+import type { AccessMode, Attachment } from "@rune/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
+import { AccessModePicker } from "./AccessMode";
 
 interface Props {
   variant: "hero" | "thread";
@@ -13,6 +14,8 @@ interface Props {
   onStop: () => void;
   streaming: boolean;
   modelSelector: ModelSelectorProps;
+  /** Access-mode picker shown in the toolbar (thread composer; Home has its own chip) */
+  accessMode?: { mode: AccessMode; workspaceName: string; onChange: (m: AccessMode) => void };
 }
 
 // Minimal typing for the (prefixed) Web Speech API used for dictation.
@@ -160,6 +163,14 @@ export default function Composer(p: Props) {
           >
             <IconMic size={17} />
           </button>
+          {p.accessMode && (
+            <AccessModePicker
+              mode={p.accessMode.mode}
+              workspaceName={p.accessMode.workspaceName}
+              onChange={p.accessMode.onChange}
+              placement={p.variant === "hero" ? "down" : "up"}
+            />
+          )}
         </div>
 
         <div className="composer-tools-right">
