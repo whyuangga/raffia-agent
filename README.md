@@ -46,6 +46,23 @@ npm run dev
 # buka http://localhost:5173
 ```
 
+## Settings: Models & Plugins
+
+Buka **Settings** (kiri bawah sidebar) → tiga tab:
+
+- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server.
+- **Models** — tambah provider tanpa edit `.env`:
+  - **Add provider** → pilih preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), isi API key.
+  - **Add a custom provider** → nama + base URL OpenAI-compatible (oMLX, vLLM, LiteLLM, omni-route, dll.).
+  - **Tes koneksi & ambil model** memanggil `/models`, lalu centang model yang mau muncul di pemilih model composer.
+  - API key disimpan di SQLite server agent dan **tidak pernah dikirim balik ke browser** (hanya hint `sk-…abcd`).
+  - Provider dari `.env` (`LLM_BASE_URL`/`LLM_API_KEY`) tetap muncul sebagai provider read-only.
+- **Plugins** — pasang plugin [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) dari npm (keyword `dsh-plugin`, katalog: [dsh-plugin.org](https://dsh-plugin.org)).
+  - Rune menjalankan plugin di runtime Cordis dan menyediakan service `tools`, jadi plugin yang mendaftarkan tool (`ctx.tools.register(defineTool(...))`) langsung bisa dipakai agent.
+  - Plugin yang butuh service DSH lain (UI, sesi, memori, `fs`, …) akan tampil sebagai **Butuh service DSH** dan tidak aktif.
+  - Plugin diinstal ke `.rune/plugins` (ubah via `RUNE_PLUGINS_DIR`); matikan total dengan `RUNE_DISABLE_PLUGINS=1`.
+  - ⚠️ Plugin menjalankan kode dengan akses penuh di mesin agent — pasang hanya dari sumber yang kamu percaya.
+
 ## Cara pakai di HP Android (Phase 2)
 
 ### Opsi A — Install instan sebagai PWA (Tanpa Android Studio)

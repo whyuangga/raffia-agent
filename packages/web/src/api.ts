@@ -7,6 +7,12 @@ import type {
   Conversation,
   Folder,
   HealthStatus,
+  InstalledPlugin,
+  PluginSearchResult,
+  ProviderInfo,
+  ProviderInput,
+  ProviderTestRequest,
+  ProviderTestResult,
   PublicConfig,
   WorkspaceEntry,
   WorkspaceFileContent,
@@ -182,9 +188,39 @@ export const respondConfirmation = (id: string, approved: boolean) =>
     body: JSON.stringify({ approved }),
   }).then(json<{ ok: boolean }>);
 
+// ---------- Settings → Models ----------
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const listProviders = () => apiFetch("/api/providers").then(json<ProviderInfo[]>);
+export const createProvider = (input: ProviderInput) =>
+  apiFetch("/api/providers", jsonBody("POST", input)).then(json<ProviderInfo>);
+export const updateProvider = (id: string, input: ProviderInput) =>
+  apiFetch(`/api/providers/${encodeURIComponent(id)}`, jsonBody("PATCH", input)).then(json<ProviderInfo>);
+export const deleteProvider = (id: string) =>
+  apiFetch(`/api/providers/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+export const testProvider = (req: ProviderTestRequest) =>
+  apiFetch("/api/providers/test", jsonBody("POST", req)).then(json<ProviderTestResult>);
+
+// ---------- Settings → Plugins ----------
+const pluginPath = (name: string) => `/api/plugins/${name.split("/").map(encodeURIComponent).join("/")}`;
+export const listPlugins = () => apiFetch("/api/plugins").then(json<InstalledPlugin[]>);
+export const searchPlugins = (q: string, from = 0) =>
+  apiFetch(`/api/plugins/search?q=${encodeURIComponent(q)}&from=${from}`).then(json<PluginSearchResult>);
+export const installPlugin = (name: string) =>
+  apiFetch("/api/plugins", jsonBody("POST", { name })).then(json<InstalledPlugin>);
+export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: Record<string, unknown> }) =>
+  apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
+export const uninstallPlugin = (name: string) =>
+  apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
 export interface ChatOptions {
   message: string;
   model: string;
+  providerId?: string;
   conversationId?: string;
   folderId?: string | null;
   trusted: boolean;

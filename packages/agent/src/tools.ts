@@ -4,6 +4,7 @@ import { runShell } from "./shell.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
 import { browserTool } from "./browser.js";
+import { externalTools } from "./external_tools.js";
 
 export interface ToolContext {
   trusted: boolean;
@@ -104,6 +105,13 @@ export const toolSchemas: ToolSchema[] = [
   },
 ];
 
+export const BUILTIN_TOOL_NAMES = toolSchemas.map((t) => t.function.name);
+
+/** Built-in tools plus any tools registered by active plugins. */
+export function getToolSchemas(): ToolSchema[] {
+  return [...toolSchemas, ...externalTools.schemas()];
+}
+
 export async function runTool(
   name: string,
   args: Record<string, unknown>,
@@ -120,7 +128,16 @@ export async function runTool(
       return webFetchTool(String(args.url ?? ""), ctx);
     case "browser":
       return browserTool(args, ctx);
-    default:
+    default: {
+      const ext = externalTools.get(name);
+      if (ext) {
+        try {
+          return await ext.run(args, ctx.signal);
+        } catch (e) {
+          return { output: `Plugin tool "${name}" (${ext.owner}) gagal: ${(e as Error)?.message ?? String(e)}` };
+        }
+      }
       return { output: `Unknown tool: ${name}` };
+    }
   }
 }

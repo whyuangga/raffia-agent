@@ -55,7 +55,7 @@ describe("agent loop & HTTP+SSE server", () => {
       yield { type: "done", text: "Halo dari Rune!" };
     };
 
-    const app = createServer({ store, streamFn: mockStream });
+    const app = createServer({ store, streamFn: mockStream, plugins: null });
     const server = app.listen(0);
     const addr = server.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;
@@ -95,7 +95,7 @@ describe("agent loop & HTTP+SSE server", () => {
     const prevToken = process.env.RUNE_AUTH_TOKEN;
     process.env.RUNE_AUTH_TOKEN = "secret-lan-token";
 
-    const app = createServer({ store });
+    const app = createServer({ store, plugins: null });
     const server = app.listen(0);
     const addr = server.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;

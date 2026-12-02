@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatEvent, ChatMessage } from "@rune/shared";
-import { streamChat, toOpenAIMessages, type StreamChatFn } from "./llm.js";
-import { toolSchemas, runTool, type ToolContext } from "./tools.js";
+import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
+import { getToolSchemas, runTool, type ToolContext } from "./tools.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -15,6 +15,8 @@ export interface StepRecord {
 export interface RunOptions {
   messages: ChatMessage[];
   model: string;
+  /** Provider endpoint; omitted = .env (LLM_BASE_URL / LLM_API_KEY) */
+  endpoint?: LlmEndpoint;
   trusted: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
@@ -30,6 +32,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   const {
     messages,
     model,
+    endpoint,
     trusted,
     workspaceDir,
     signal,
@@ -48,7 +51,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     let text = "";
     const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
 
-    const stream = streamFn(toOpenAIMessages(history), toolSchemas, model, signal);
+    const stream = streamFn(toOpenAIMessages(history), getToolSchemas(), model, signal, endpoint);
     for await (const chunk of stream) {
       if (chunk.type === "text" && chunk.text) {
         text += chunk.text;

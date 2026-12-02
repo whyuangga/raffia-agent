@@ -25,6 +25,6 @@ app.listen(config.port, "0.0.0.0", () => {
     console.log("Info: LLM_MODEL kosong — pilih/ketik model di UI atau set LLM_MODEL di .env.");
   }
   if (!config.llmApiKey) {
-    console.log("Info: LLM_API_KEY belum diset di .env.");
+    console.log("Info: LLM_API_KEY belum diset di .env — tambahkan provider di Settings → Models.");
   }
 });

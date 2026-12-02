@@ -17,3 +17,4 @@ coverage/
 
 # Scratch UI mockups
 docs/mockup-*.png
+.rune/

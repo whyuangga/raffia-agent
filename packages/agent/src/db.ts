@@ -43,7 +43,42 @@ export interface RuneStore {
     toolResult?: string | null,
     toolCallId?: string | null
   ): void;
+  // Settings → Models
+  listProviderRows(): ProviderRow[];
+  getProviderRow(id: string): ProviderRow | undefined;
+  insertProviderRow(row: Omit<ProviderRow, "created_at" | "status" | "status_message" | "checked_at">): ProviderRow;
+  updateProviderRow(id: string, patch: Partial<Omit<ProviderRow, "id" | "created_at">>): ProviderRow | undefined;
+  deleteProviderRow(id: string): void;
+
+  // Settings → Plugins
+  listPluginRows(): PluginRow[];
+  getPluginRow(name: string): PluginRow | undefined;
+  upsertPluginRow(row: PluginRow): void;
+  deletePluginRow(name: string): void;
+
   close(): void;
+}
+
+export interface ProviderRow {
+  id: string;
+  name: string;
+  kind: string;
+  base_url: string;
+  api_key: string;
+  models: string; // JSON array
+  enabled: number;
+  status: string;
+  status_message: string | null;
+  checked_at: number | null;
+  created_at: number;
+}
+
+export interface PluginRow {
+  name: string;
+  version: string;
+  enabled: number;
+  config: string; // JSON object
+  installed_at: number;
 }
 
 export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
@@ -80,6 +115,26 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+    CREATE TABLE IF NOT EXISTS providers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'custom',
+      base_url TEXT NOT NULL,
+      api_key TEXT NOT NULL DEFAULT '',
+      models TEXT NOT NULL DEFAULT '[]',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'unknown',
+      status_message TEXT,
+      checked_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS plugins (
+      name TEXT PRIMARY KEY,
+      version TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      config TEXT NOT NULL DEFAULT '{}',
+      installed_at INTEGER NOT NULL
+    );
   `);
 
   return {
@@ -267,6 +322,64 @@ export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(convId, role, content, toolName, toolArgs, toolResult, toolCallId, now);
       db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(now, convId);
+    },
+
+    listProviderRows(): ProviderRow[] {
+      return db.prepare("SELECT * FROM providers ORDER BY created_at ASC").all() as ProviderRow[];
+    },
+
+    getProviderRow(id: string): ProviderRow | undefined {
+      return db.prepare("SELECT * FROM providers WHERE id = ?").get(id) as ProviderRow | undefined;
+    },
+
+    insertProviderRow(row): ProviderRow {
+      const full: ProviderRow = {
+        ...row,
+        status: "unknown",
+        status_message: null,
+        checked_at: null,
+        created_at: Date.now(),
+      };
+      db.prepare(
+        `INSERT INTO providers (id, name, kind, base_url, api_key, models, enabled, status, status_message, checked_at, created_at)
+         VALUES (@id, @name, @kind, @base_url, @api_key, @models, @enabled, @status, @status_message, @checked_at, @created_at)`
+      ).run(full);
+      return full;
+    },
+
+    updateProviderRow(id, patch): ProviderRow | undefined {
+      const existing = this.getProviderRow(id);
+      if (!existing) return undefined;
+      const next: ProviderRow = { ...existing, ...patch, id, created_at: existing.created_at };
+      db.prepare(
+        `UPDATE providers SET name=@name, kind=@kind, base_url=@base_url, api_key=@api_key, models=@models,
+           enabled=@enabled, status=@status, status_message=@status_message, checked_at=@checked_at WHERE id=@id`
+      ).run(next);
+      return next;
+    },
+
+    deleteProviderRow(id: string): void {
+      db.prepare("DELETE FROM providers WHERE id = ?").run(id);
+    },
+
+    listPluginRows(): PluginRow[] {
+      return db.prepare("SELECT * FROM plugins ORDER BY installed_at ASC").all() as PluginRow[];
+    },
+
+    getPluginRow(name: string): PluginRow | undefined {
+      return db.prepare("SELECT * FROM plugins WHERE name = ?").get(name) as PluginRow | undefined;
+    },
+
+    upsertPluginRow(row: PluginRow): void {
+      db.prepare(
+        `INSERT INTO plugins (name, version, enabled, config, installed_at)
+         VALUES (@name, @version, @enabled, @config, @installed_at)
+         ON CONFLICT(name) DO UPDATE SET version=excluded.version, enabled=excluded.enabled, config=excluded.config`
+      ).run(row);
+    },
+
+    deletePluginRow(name: string): void {
+      db.prepare("DELETE FROM plugins WHERE name = ?").run(name);
     },
 
     close(): void {

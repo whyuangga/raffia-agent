@@ -90,6 +90,8 @@ export interface PublicConfig {
   hostName: string;
   // approximate context window of the configured model, used for the usage ring
   contextWindow: number;
+  // false when the server runs with RUNE_DISABLE_PLUGINS
+  pluginsEnabled?: boolean;
 }
 
 // Workspace file browser (right panel)
@@ -118,8 +120,136 @@ export interface WorkspaceFileContent {
 export interface ChatRequest {
   message: string;
   model?: string;
+  // Provider id from Settings → Models; empty/undefined = .env provider ("env")
+  providerId?: string;
   conversationId?: string;
   folderId?: string | null;
   trusted?: boolean;
   attachments?: Attachment[];
 }
+
+// ---------- Settings → Models (LLM providers) ----------
+
+/** Built-in preset ids for "Add provider"; "custom" for "Add a custom provider"; "env" = .env. */
+export type ProviderKind = "env" | "custom" | string;
+
+export type ProviderStatus = "ok" | "error" | "unknown";
+
+/** Provider as returned to the client — the API key is NEVER included. */
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  hasApiKey: boolean;
+  /** Masked hint such as "sk-…a1b2" */
+  apiKeyHint: string;
+  models: string[];
+  enabled: boolean;
+  /** "env" provider is configured in .env and cannot be edited/deleted from the UI */
+  readOnly: boolean;
+  status: ProviderStatus;
+  statusMessage?: string;
+  checkedAt?: number;
+}
+
+export interface ProviderInput {
+  name?: string;
+  kind?: ProviderKind;
+  baseUrl?: string;
+  /** undefined = keep existing key, "" = clear key */
+  apiKey?: string;
+  models?: string[];
+  enabled?: boolean;
+}
+
+export interface ProviderTestRequest {
+  /** Test a saved provider (uses its stored key unless apiKey is given) */
+  providerId?: string;
+  baseUrl?: string;
+  apiKey?: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  models: string[];
+  error?: string;
+}
+
+// ---------- Settings → Plugins (DeepSeek Harness / DSH plugins) ----------
+
+export type PluginState =
+  | "active" // apply() ran; tools registered
+  | "pending" // waiting for DSH services Rune does not provide
+  | "failed" // import/apply threw
+  | "disabled"
+  | "invalid"; // not a DSH bundle (no dsh.bundle.patch)
+
+export interface PluginToolInfo {
+  name: string;
+  description: string;
+  /** true when a built-in or another plugin already owns this name (tool skipped) */
+  conflict?: boolean;
+}
+
+export interface InstalledPlugin {
+  name: string;
+  version: string;
+  description: string;
+  homepage?: string;
+  enabled: boolean;
+  state: PluginState;
+  error?: string;
+  /** DSH services this plugin injects that Rune does not provide */
+  missingServices: string[];
+  tools: PluginToolInfo[];
+  config: Record<string, unknown>;
+  installedAt: number;
+}
+
+export interface PluginSearchItem {
+  name: string;
+  version: string;
+  description: string;
+  keywords: string[];
+  date?: string;
+  publisher?: string;
+  weeklyDownloads?: number;
+  npmUrl: string;
+  repositoryUrl?: string;
+  homepage?: string;
+  installed: boolean;
+}
+
+export interface PluginSearchResult {
+  total: number;
+  items: PluginSearchItem[];
+}
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  baseUrl: string;
+  /** false for local servers (Ollama, LM Studio) */
+  keyRequired: boolean;
+  /** Where the user gets an API key */
+  keyUrl?: string;
+  /** Short hint shown in the preset list */
+  hint: string;
+}
+
+/** OpenAI-compatible endpoints offered by "Add provider". */
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", keyRequired: true, keyUrl: "https://openrouter.ai/keys", hint: "Ratusan model, satu API key" },
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", keyRequired: true, keyUrl: "https://platform.openai.com/api-keys", hint: "GPT-4o, GPT-4.1, o-series" },
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", keyRequired: true, keyUrl: "https://platform.deepseek.com/api_keys", hint: "deepseek-chat, deepseek-reasoner" },
+  { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com/v1", keyRequired: true, keyUrl: "https://console.anthropic.com/settings/keys", hint: "Claude via endpoint OpenAI-compatible" },
+  { id: "gemini", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyRequired: true, keyUrl: "https://aistudio.google.com/apikey", hint: "Gemini via endpoint OpenAI-compatible" },
+  { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", keyRequired: true, keyUrl: "https://console.groq.com/keys", hint: "Inference sangat cepat" },
+  { id: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1", keyRequired: true, keyUrl: "https://console.mistral.ai/api-keys", hint: "Mistral, Codestral" },
+  { id: "xai", name: "xAI", baseUrl: "https://api.x.ai/v1", keyRequired: true, keyUrl: "https://console.x.ai", hint: "Grok" },
+  { id: "together", name: "Together AI", baseUrl: "https://api.together.xyz/v1", keyRequired: true, keyUrl: "https://api.together.ai/settings/api-keys", hint: "Model open-source populer" },
+  { id: "ollama", name: "Ollama", baseUrl: "http://127.0.0.1:11434/v1", keyRequired: false, hint: "Model lokal di mesin agent" },
+  { id: "lmstudio", name: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", keyRequired: false, hint: "Server lokal LM Studio" },
+];

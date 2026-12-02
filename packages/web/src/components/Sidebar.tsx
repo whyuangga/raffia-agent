@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Conversation, Folder } from "@rune/shared";
 import { formatRelative } from "../format";
 import {
+  IconSettings,
   IconChevronRight,
   IconFolderPlus,
   IconLaptop,
@@ -29,6 +30,7 @@ interface Props {
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
   onOpenServer: () => void;
+  onOpenSettings: () => void;
 }
 
 export default function Sidebar(props: Props) {
@@ -220,6 +222,12 @@ export default function Sidebar(props: Props) {
               </div>
             );
           })}
+        </div>
+        <div className="sb-foot">
+          <button type="button" className="sb-foot-btn" onClick={props.onOpenSettings}>
+            <IconSettings size={16} />
+            <span>Settings</span>
+          </button>
         </div>
       </aside>
     </>

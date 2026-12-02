@@ -4,16 +4,38 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import type { ChatEvent, ChatRequest, HealthStatus, PublicConfig } from "@rune/shared";
+import type {
+  ChatEvent,
+  ChatRequest,
+  HealthStatus,
+  ProviderInput,
+  ProviderTestRequest,
+  PublicConfig,
+} from "@rune/shared";
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
 import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
+import {
+  ProviderInputError,
+  createProvider,
+  deleteProvider,
+  listProviders,
+  recordProviderStatus,
+  resolveProvider,
+  testProviderEndpoint,
+  updateProvider,
+  ENV_PROVIDER_ID,
+} from "./providers.js";
+import { PluginError, PluginManager } from "./plugins.js";
 
 export interface ServerDeps {
   store?: RuneStore;
   streamFn?: StreamChatFn;
+  /** Pass null to disable plugins (tests); omitted = default manager when enabled in config */
+  plugins?: PluginManager | null;
+  fetchImpl?: typeof fetch;
 }
 
 function tokenMatches(provided: string, expected: string): boolean {
@@ -25,6 +47,12 @@ function tokenMatches(provided: string, expected: string): boolean {
 
 export function createServer(deps: ServerDeps = {}) {
   const store = deps.store ?? getStore();
+  const plugins =
+    deps.plugins !== undefined
+      ? deps.plugins
+      : config.pluginsEnabled
+        ? new PluginManager({ store, dir: config.pluginsDir })
+        : null;
   const app = express();
   app.use(
     cors({
@@ -76,9 +104,166 @@ export function createServer(deps: ServerDeps = {}) {
       authRequired: Boolean(config.authToken),
       hostName: os.hostname(),
       contextWindow: config.contextWindow,
+      pluginsEnabled: Boolean(plugins),
     };
     res.json(pub);
   });
+
+  // ---------- Settings → Models (providers; API keys never leave the server) ----------
+  const providerError = (res: Response, e: unknown) => {
+    const status = e instanceof ProviderInputError ? 400 : 500;
+    res.status(status).json({ error: (e as Error)?.message ?? String(e) });
+  };
+
+  app.get("/api/providers", (_req: Request, res: Response) => {
+    res.json(listProviders(store));
+  });
+
+  app.post("/api/providers", (req: Request, res: Response) => {
+    try {
+      res.status(201).json(createProvider(store, (req.body ?? {}) as ProviderInput));
+    } catch (e) {
+      providerError(res, e);
+    }
+  });
+
+  app.patch("/api/providers/:id", (req: Request, res: Response) => {
+    try {
+      const updated = updateProvider(store, req.params.id, (req.body ?? {}) as ProviderInput);
+      if (!updated) {
+        res.status(404).json({ error: "Provider tidak ditemukan" });
+        return;
+      }
+      res.json(updated);
+    } catch (e) {
+      providerError(res, e);
+    }
+  });
+
+  app.delete("/api/providers/:id", (req: Request, res: Response) => {
+    try {
+      deleteProvider(store, req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      providerError(res, e);
+    }
+  });
+
+  // Test an unsaved draft (baseUrl + apiKey) or a saved provider (providerId, optional new apiKey)
+  app.post("/api/providers/test", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as ProviderTestRequest;
+    let baseUrl = body.baseUrl ?? "";
+    let apiKey = body.apiKey ?? "";
+    const id = (body.providerId ?? "").trim();
+    if (id) {
+      if (id === ENV_PROVIDER_ID) {
+        baseUrl = baseUrl || config.llmBaseUrl;
+        apiKey = body.apiKey !== undefined && body.apiKey !== "" ? body.apiKey : config.llmApiKey;
+      } else {
+        const row = store.getProviderRow(id);
+        if (!row) {
+          res.status(404).json({ error: "Provider tidak ditemukan" });
+          return;
+        }
+        baseUrl = baseUrl || row.base_url;
+        apiKey = body.apiKey !== undefined && body.apiKey !== "" ? body.apiKey : row.api_key;
+      }
+    }
+    const result = await testProviderEndpoint(baseUrl, apiKey, deps.fetchImpl);
+    if (id && !body.baseUrl && (body.apiKey === undefined || body.apiKey === "")) {
+      recordProviderStatus(store, id, result);
+    }
+    res.json(result);
+  });
+
+  // ---------- Settings → Plugins (DeepSeek Harness plugins from npm) ----------
+  const pluginGuard = (res: Response): PluginManager | null => {
+    if (!plugins) {
+      res.status(503).json({ error: "Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS)." });
+      return null;
+    }
+    return plugins;
+  };
+  const pluginError = (res: Response, e: unknown) => {
+    const status = e instanceof PluginError ? e.status : 500;
+    res.status(status).json({ error: (e as Error)?.message ?? String(e) });
+  };
+
+  app.get("/api/plugins", async (_req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    try {
+      res.json(await pm.list());
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  app.get("/api/plugins/search", async (req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    try {
+      res.json(await pm.search(String(req.query.q ?? ""), Number(req.query.from ?? 0)));
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  app.post("/api/plugins", async (req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    const spec = typeof req.body?.name === "string" ? req.body.name : "";
+    if (!spec.trim()) {
+      res.status(400).json({ error: "name required" });
+      return;
+    }
+    try {
+      res.status(201).json(await pm.install(spec));
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  // Package names may be scoped (@scope/name) — take everything after /api/plugins/
+  app.patch(/^\/api\/plugins\/(.+)$/, async (req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    const name = decodeURIComponent((req.params as unknown as string[])[0]);
+    try {
+      const body = req.body ?? {};
+      const updated = await pm.update(name, {
+        enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+        config: body.config && typeof body.config === "object" ? body.config : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ error: "Plugin tidak ditemukan" });
+        return;
+      }
+      res.json(updated);
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  app.delete(/^\/api\/plugins\/(.+)$/, async (req: Request, res: Response) => {
+    const pm = pluginGuard(res);
+    if (!pm) return;
+    const name = decodeURIComponent((req.params as unknown as string[])[0]);
+    try {
+      const ok = await pm.uninstall(name);
+      if (!ok) {
+        res.status(404).json({ error: "Plugin tidak ditemukan" });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      pluginError(res, e);
+    }
+  });
+
+  if (plugins) {
+    void plugins.loadAll();
+  }
 
   // ---------- Folders ----------
   app.get("/api/folders", (_req: Request, res: Response) => {
@@ -184,13 +369,29 @@ export function createServer(deps: ServerDeps = {}) {
       return;
     }
 
-    const effectiveModel = (body.model ?? "").trim() || config.llmModel.trim();
+    const providerId = (body.providerId ?? "").trim();
+    const effectiveModel =
+      (body.model ?? "").trim() || (!providerId || providerId === ENV_PROVIDER_ID ? config.llmModel.trim() : "");
     if (!effectiveModel) {
       res.status(400).json({
         error:
           "Model LLM belum dipilih. Ketik/pilih model di composer atau set LLM_MODEL di file .env.",
       });
       return;
+    }
+
+    let endpoint: { baseUrl: string; apiKey: string } | undefined;
+    if (!deps.streamFn || providerId) {
+      try {
+        const resolved = resolveProvider(store, providerId);
+        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+      } catch (e) {
+        // Keep the old .env behaviour for streamFn mocks; real requests fail early with a clear message.
+        if (!deps.streamFn) {
+          res.status(400).json({ error: (e as Error).message });
+          return;
+        }
+      }
     }
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -268,6 +469,7 @@ export function createServer(deps: ServerDeps = {}) {
       await runAgent({
         messages: history,
         model: effectiveModel,
+        endpoint,
         trusted: Boolean(body.trusted),
         workspaceDir: config.workspaceDir,
         signal: abortController.signal,

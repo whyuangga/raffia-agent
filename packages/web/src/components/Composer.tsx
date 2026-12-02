@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment } from "@rune/shared";
-import ModelSelector from "./ModelSelector";
+import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 
 interface Props {
@@ -12,9 +12,7 @@ interface Props {
   onSend: () => void;
   onStop: () => void;
   streaming: boolean;
-  model: string;
-  setModel: (v: string) => void;
-  recentModels: string[];
+  modelSelector: ModelSelectorProps;
 }
 
 // Minimal typing for the (prefixed) Web Speech API used for dictation.
@@ -98,8 +96,8 @@ export default function Composer(p: Props) {
     rec.start();
   };
 
-  const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.model.trim());
-  const placeholder = !p.model.trim()
+  const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
+  const placeholder = !p.modelSelector.model.trim()
     ? "Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…"
     : p.variant === "hero"
       ? "Describe a task to start a new session..."
@@ -165,12 +163,7 @@ export default function Composer(p: Props) {
         </div>
 
         <div className="composer-tools-right">
-          <ModelSelector
-            model={p.model}
-            setModel={p.setModel}
-            recentModels={p.recentModels}
-            placement={p.variant === "hero" ? "down" : "up"}
-          />
+          <ModelSelector {...p.modelSelector} placement={p.variant === "hero" ? "down" : "up"} />
           {p.streaming ? (
             <button type="button" className="send-btn stop" onClick={p.onStop} title="Hentikan" aria-label="Hentikan">
               <span className="stop-square" />
@@ -181,7 +174,7 @@ export default function Composer(p: Props) {
               className={`send-btn ${canSend ? "ready" : ""}`}
               disabled={!canSend}
               onClick={p.onSend}
-              title={p.model.trim() ? "Kirim" : "Pilih model terlebih dahulu"}
+              title={p.modelSelector.model.trim() ? "Kirim" : "Pilih model terlebih dahulu"}
               aria-label="Kirim"
             >
               <IconArrowUp size={16} />

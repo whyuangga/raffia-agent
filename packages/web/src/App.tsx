@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   Conversation,
   Folder,
+  ProviderInfo,
   PublicConfig,
   ToolActivity,
 } from "@rune/shared";
@@ -21,6 +22,7 @@ import {
   isNativeApp,
   listConversations,
   listFolders,
+  listProviders,
   respondConfirmation,
   saveConnectionSettings,
   streamChat,
@@ -33,7 +35,8 @@ import Thread from "./components/Thread";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import TerminalView from "./components/TerminalView";
-import Settings from "./components/Settings";
+import Settings, { type SettingsTab } from "./components/Settings";
+import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
 import {
   IconInfo,
@@ -90,6 +93,7 @@ export default function App() {
     return window.innerWidth > PANEL_BP && saved !== "closed";
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [infoOpen, setInfoOpen] = useState(false);
   const [view, setView] = useState<"chat" | "terminal">("chat");
   const [toast, setToast] = useState<string | null>(null);
@@ -112,10 +116,19 @@ export default function App() {
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
   const [model, setModel] = useState<string>(() => localStorage.getItem("rune.model") ?? "");
-  const [recentModels, setRecentModels] = useState<string[]>(() => {
+  // "" = .env provider; otherwise an id from Settings → Models
+  const [providerId, setProviderId] = useState<string>(() => localStorage.getItem("rune.provider") ?? "");
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [recentModels, setRecentModels] = useState<RecentModel[]>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem("rune.recentModels") ?? "[]");
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      // v1 stored plain model ids (all from the .env provider)
+      return parsed
+        .map((r: unknown) =>
+          typeof r === "string" ? { providerId: "", model: r } : (r as RecentModel)
+        )
+        .filter((r: RecentModel) => r && typeof r.model === "string");
     } catch {
       return [];
     }
@@ -174,17 +187,27 @@ export default function App() {
     setInstallPrompt(null);
   }, [installPrompt]);
 
-  const applyModel = useCallback((nextModel: string) => {
+  const applyModel = useCallback((nextModel: string, nextProvider = "") => {
     const trimmed = nextModel.trim();
     setModel(trimmed);
+    setProviderId(nextProvider);
     localStorage.setItem("rune.model", trimmed);
+    localStorage.setItem("rune.provider", nextProvider);
     if (trimmed) {
       setRecentModels((prev) => {
-        const next = [trimmed, ...prev.filter((m) => m !== trimmed)].slice(0, 8);
+        const next = [
+          { providerId: nextProvider, model: trimmed },
+          ...prev.filter((r) => !(r.model === trimmed && r.providerId === nextProvider)),
+        ].slice(0, 12);
         localStorage.setItem("rune.recentModels", JSON.stringify(next));
         return next;
       });
     }
+  }, []);
+
+  const openSettings = useCallback((tab: SettingsTab = "general") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
   }, []);
 
   const markSeen = useCallback((id: string) => {
@@ -227,10 +250,23 @@ export default function App() {
     }
   }, [applyModel]);
 
+  const loadProviders = useCallback(async () => {
+    if (isNativeApp() && !getServerUrl()) {
+      setProviders([]);
+      return;
+    }
+    try {
+      setProviders(await listProviders());
+    } catch {
+      setProviders([]);
+    }
+  }, []);
+
   useEffect(() => {
     refresh();
     loadRuntimeConfig();
-  }, [refresh, loadRuntimeConfig, serverUrl, authToken]);
+    loadProviders();
+  }, [refresh, loadRuntimeConfig, loadProviders, serverUrl, authToken]);
 
   const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
     saveConnectionSettings(nextUrl, nextToken);
@@ -357,6 +393,7 @@ export default function App() {
       const stream = streamChat({
         message: text,
         model: model.trim(),
+        providerId: providerId || undefined,
         conversationId: activeId ?? undefined,
         folderId: targetFolderId,
         trusted,
@@ -429,7 +466,7 @@ export default function App() {
       refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, attachments, model, activeId, selectedFolderId, conversations, trusted, refresh, markSeen]);
+  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, trusted, refresh, markSeen]);
 
   const handleFork = useCallback(
     async (upToTurn: number) => {
@@ -499,9 +536,14 @@ export default function App() {
     onSend: send,
     onStop: stopStreaming,
     streaming,
-    model,
-    setModel: applyModel,
-    recentModels,
+    modelSelector: {
+      model,
+      providerId,
+      providers,
+      setModel: applyModel,
+      recentModels,
+      onManageProviders: () => openSettings("models"),
+    },
   };
 
   return (
@@ -540,7 +582,8 @@ export default function App() {
           if (selectedFolderId === id) setSelectedFolderId(null);
           refresh();
         }}
-        onOpenServer={() => setSettingsOpen(true)}
+        onOpenServer={() => openSettings("general")}
+        onOpenSettings={() => openSettings("general")}
       />
 
       <main className="main">
@@ -638,7 +681,9 @@ export default function App() {
             trusted={trusted}
             setTrusted={setTrusted}
             model={model}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => openSettings("general")}
+            onOpenModels={() => openSettings("models")}
+            hasProviders={providers.some((x) => x.enabled)}
           />
         ) : (
           <div className={`session ${rightOpen ? "with-panel" : ""}`}>
@@ -709,6 +754,9 @@ export default function App() {
           serverUrl={serverUrl}
           authToken={authToken}
           onSaveConnection={handleSaveConnection}
+          initialTab={settingsTab}
+          providers={providers}
+          onProvidersChanged={loadProviders}
           canInstallPwa={Boolean(installPrompt)}
           onInstallPwa={triggerPwaInstall}
           onClose={() => setSettingsOpen(false)}

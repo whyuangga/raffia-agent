@@ -17,11 +17,14 @@ interface Props {
   setTrusted: (v: boolean) => void;
   model: string;
   onOpenSettings: () => void;
+  onOpenModels: () => void;
+  hasProviders: boolean;
 }
 
 export default function Home(p: Props) {
   const needsServer = (isNativeApp() && !p.serverUrl) || Boolean(p.serverError);
-  const missingKey = !needsServer && p.serverConfig !== null && !p.serverConfig.hasApiKey;
+  // Only nag when neither .env nor Settings → Models has a provider.
+  const missingKey = !needsServer && p.serverConfig !== null && !p.serverConfig.hasApiKey && !p.hasProviders;
   const host = p.serverConfig?.hostName ?? safeHost(p.serverUrl);
   const folderName = p.folders.find((f) => f.id === p.selectedFolderId)?.name;
 
@@ -156,8 +159,12 @@ export default function Home(p: Props) {
 
         {missingKey && (
           <div className="notice">
-            <strong>LLM_API_KEY</strong> belum terdeteksi. Salin <code>.env.example</code> ke{" "}
-            <code>.env</code>, isi <code>LLM_API_KEY</code> &amp; <code>LLM_BASE_URL</code>, lalu restart server.
+            Belum ada provider model.{" "}
+            <button type="button" className="text-link" onClick={p.onOpenModels}>
+              Tambahkan di Settings → Models
+            </button>{" "}
+            (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom), atau isi <code>LLM_API_KEY</code> di{" "}
+            <code>.env</code>.
           </div>
         )}
       </div>

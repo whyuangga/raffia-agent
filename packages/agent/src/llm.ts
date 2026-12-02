@@ -19,6 +19,7 @@ You have 5 tools available when needed:
 - search_files: search file names and text patterns in the workspace (requires Workspace trust)
 - web_fetch: fetch plain text content from an HTTP/HTTPS URL
 - browser: inspect or control the user's Chromium desktop browser over CDP (risky actions ask confirmation)
+Additional tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
 Use tools only when helpful, and explain results clearly.`;
 
 export type OpenAIMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -57,26 +58,39 @@ export function toOpenAIMessages(messages: ChatMessage[]): OpenAIMessageParam[] 
   return out;
 }
 
+/** Endpoint + secret for one request (Settings → Models or .env). */
+export interface LlmEndpoint {
+  baseUrl: string;
+  apiKey: string;
+}
+
 export type StreamChatFn = (
   messages: OpenAIMessageParam[],
   tools: ToolSchema[],
   model: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  endpoint?: LlmEndpoint
 ) => AsyncGenerator<StreamYield>;
 
 export const streamChat: StreamChatFn = async function* (
   messages: OpenAIMessageParam[],
   tools: ToolSchema[],
   model: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  endpoint?: LlmEndpoint
 ): AsyncGenerator<StreamYield> {
-  if (!config.llmApiKey) {
-    throw new Error("LLM_API_KEY belum diisi. Tambahkan LLM_API_KEY di file .env lalu muat ulang.");
+  const target = endpoint ?? { baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey };
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:|\/|$)/.test(target.baseUrl);
+  if (!target.apiKey && !isLocal) {
+    throw new Error(
+      "API key belum diisi. Tambahkan provider di Settings → Models, atau isi LLM_API_KEY di file .env."
+    );
   }
 
   const client = new OpenAI({
-    apiKey: config.llmApiKey,
-    baseURL: config.llmBaseUrl,
+    // Local servers (Ollama / LM Studio) accept any key; the SDK requires a non-empty string.
+    apiKey: target.apiKey || "rune-local",
+    baseURL: target.baseUrl,
   });
 
   const stream = await client.chat.completions.create(
