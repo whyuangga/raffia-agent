@@ -2,11 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Browser } from "playwright";
 import { runShell } from "../src/shell.js";
 import { readFileTool, searchFilesTool } from "../src/fs_tools.js";
 import { webFetchTool } from "../src/web_fetch.js";
-import { browserTool, resetBrowserCache } from "../src/browser.js";
 import { runTool } from "../src/tools.js";
 
 describe("shell tool", () => {
@@ -97,78 +95,8 @@ describe("web_fetch tool", () => {
       );
     const r = await webFetchTool("https://example.com", { trusted: false }, fakeFetch);
     expect(r.output).toContain("Status 200");
-    expect(r.output).toContain("Rune Modern magic");
+    expect(r.output).toContain("Rune\nModern magic");
     expect(r.output).not.toContain("alert(1)");
-  });
-});
-
-describe("browser tool (CDP)", () => {
-  beforeEach(() => {
-    resetBrowserCache();
-  });
-
-  it("allows read-only list_tabs without confirmation", async () => {
-    const mockBrowser = {
-      isConnected: () => true,
-      on: () => {},
-      contexts: () => [
-        {
-          pages: () => [{ title: async () => "Rune Docs", url: () => "https://example.com" }],
-        },
-      ],
-    } as unknown as Browser;
-
-    const r = await browserTool(
-      { action: "list_tabs" },
-      { trusted: false },
-      async () => mockBrowser
-    );
-    expect(r.output).toContain("0: Rune Docs — https://example.com");
-  });
-
-  it("requires confirmation for risky actions and respects denial/approval", async () => {
-    let openedUrl = "";
-    const mockBrowser = {
-      isConnected: () => true,
-      on: () => {},
-      contexts: () => [
-        {
-          pages: () => [],
-          newPage: async () => ({
-            goto: async (u: string) => {
-              openedUrl = u;
-            },
-          }),
-        },
-      ],
-    } as unknown as Browser;
-
-    const denied = await browserTool(
-      { action: "open_url", url: "https://example.org" },
-      { trusted: false, confirm: async () => false },
-      async () => mockBrowser
-    );
-    expect(denied.output).toContain("ditolak oleh pengguna");
-    expect(openedUrl).toBe("");
-
-    const approved = await browserTool(
-      { action: "open_url", url: "https://example.org" },
-      { trusted: false, confirm: async () => true },
-      async () => mockBrowser
-    );
-    expect(approved.output).toContain("Membuka tab baru: https://example.org");
-    expect(openedUrl).toBe("https://example.org");
-  });
-
-  it("returns helpful setup hint when CDP browser is unreachable", async () => {
-    const r = await browserTool(
-      { action: "list_tabs" },
-      { trusted: false },
-      async () => {
-        throw new Error("connect ECONNREFUSED 127.0.0.1:9222");
-      }
-    );
-    expect(r.output).toContain("remote-debugging-port=9222");
   });
 });
 

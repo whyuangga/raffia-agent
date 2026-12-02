@@ -3,13 +3,15 @@ import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
-import { browserTool } from "./browser.js";
+import { webSearchTool } from "./web_search.js";
+import { externalTools } from "./external_tools.js";
 
 export interface ToolContext {
   trusted: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
-  confirm?: (tool: string, action: string, args: Record<string, unknown>) => Promise<boolean>;
+  /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt. */
+  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -63,7 +65,8 @@ export const toolSchemas: ToolSchema[] = [
     type: "function",
     function: {
       name: "web_fetch",
-      description: "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS.",
+      description:
+        "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS (judul + teks utama halaman, JSON/teks apa adanya). Cocok setelah web_search.",
       parameters: {
         type: "object",
         properties: {
@@ -76,33 +79,44 @@ export const toolSchemas: ToolSchema[] = [
   {
     type: "function",
     function: {
-      name: "browser",
+      name: "web_search",
       description:
-        "Kendalikan browser desktop berbasis Chromium (Chrome/Edge/Brave) via CDP. Aksi read-only (list_tabs, get_text, screenshot) langsung jalan; aksi berisiko (open_url, navigate, click, type) meminta konfirmasi pengguna.",
+        "Cari di web (DuckDuckGo/Brave/Tavily/SearXNG sesuai pengaturan) → daftar judul, URL, dan cuplikan. " +
+        "Pakai untuk info terbaru, berita, harga, dokumentasi, atau saat kamu tidak tahu URL-nya; lalu baca halamannya dengan web_fetch.",
       parameters: {
         type: "object",
         properties: {
-          action: {
-            type: "string",
-            enum: [
-              "list_tabs",
-              "open_url",
-              "navigate",
-              "click",
-              "type",
-              "get_text",
-              "screenshot",
-            ],
-          },
-          url: { type: "string", description: "URL tujuan untuk open_url / navigate" },
-          selector: { type: "string", description: "CSS selector elemen untuk click / type" },
-          text: { type: "string", description: "Teks yang diketik untuk aksi type" },
+          query: { type: "string", description: "Kata kunci pencarian" },
+          max_results: { type: "integer", minimum: 1, maximum: 20, description: "Jumlah hasil (default dari pengaturan)" },
+          time_range: { type: "string", enum: ["day", "week", "month", "year"], description: "Batasi ke hasil terbaru" },
+          region: { type: "string", description: 'Wilayah-bahasa, mis. "id-id", "us-en", "wt-wt" (global)' },
         },
-        required: ["action"],
+        required: ["query"],
       },
     },
   },
 ];
+
+/** Built-in tools that only read, so several calls may run at the same time. */
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search"]);
+
+export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
+  if (CONCURRENCY_SAFE.has(name)) return true;
+  const ext = externalTools.get(name);
+  if (!ext?.isConcurrencySafe) return false;
+  try {
+    return ext.isConcurrencySafe(args) === true;
+  } catch {
+    return false;
+  }
+}
+
+export const BUILTIN_TOOL_NAMES = toolSchemas.map((t) => t.function.name);
+
+/** Built-in tools plus any tools registered by active plugins. */
+export function getToolSchemas(): ToolSchema[] {
+  return [...toolSchemas, ...externalTools.schemas()];
+}
 
 export async function runTool(
   name: string,
@@ -118,9 +132,18 @@ export async function runTool(
       return searchFilesTool(String(args.pattern ?? ""), String(args.path ?? ""), ctx);
     case "web_fetch":
       return webFetchTool(String(args.url ?? ""), ctx);
-    case "browser":
-      return browserTool(args, ctx);
-    default:
+    case "web_search":
+      return webSearchTool(args, ctx);
+    default: {
+      const ext = externalTools.get(name);
+      if (ext) {
+        try {
+          return await ext.run(args, { signal: ctx.signal, trusted: ctx.trusted, confirm: ctx.confirm });
+        } catch (e) {
+          return { output: `Plugin tool "${name}" (${ext.owner}) gagal: ${(e as Error)?.message ?? String(e)}` };
+        }
+      }
       return { output: `Unknown tool: ${name}` };
+    }
   }
 }

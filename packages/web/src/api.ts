@@ -1,13 +1,23 @@
 import { Capacitor } from "@capacitor/core";
 import type {
   Attachment,
+  BuiltinSettingsPatch,
+  BuiltinSettingsPublic,
   ChangedFile,
   ChatEvent,
   ChatMessage,
   Conversation,
   Folder,
   HealthStatus,
+  InstalledPlugin,
+  PluginSearchResult,
+  ProviderInfo,
+  ProviderInput,
+  ProviderTestRequest,
+  ProviderTestResult,
   PublicConfig,
+  WebSearchProvider,
+  WebSearchResponse,
   WorkspaceEntry,
   WorkspaceFileContent,
 } from "@rune/shared";
@@ -182,9 +192,51 @@ export const respondConfirmation = (id: string, approved: boolean) =>
     body: JSON.stringify({ approved }),
   }).then(json<{ ok: boolean }>);
 
+// ---------- Settings → Models ----------
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const listProviders = () => apiFetch("/api/providers").then(json<ProviderInfo[]>);
+export const createProvider = (input: ProviderInput) =>
+  apiFetch("/api/providers", jsonBody("POST", input)).then(json<ProviderInfo>);
+export const updateProvider = (id: string, input: ProviderInput) =>
+  apiFetch(`/api/providers/${encodeURIComponent(id)}`, jsonBody("PATCH", input)).then(json<ProviderInfo>);
+export const deleteProvider = (id: string) =>
+  apiFetch(`/api/providers/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+export const testProvider = (req: ProviderTestRequest) =>
+  apiFetch("/api/providers/test", jsonBody("POST", req)).then(json<ProviderTestResult>);
+
+// ---------- Settings → Plugins ----------
+const pluginPath = (name: string) => `/api/plugins/${name.split("/").map(encodeURIComponent).join("/")}`;
+export const listPlugins = () => apiFetch("/api/plugins").then(json<InstalledPlugin[]>);
+export const searchPlugins = (q: string, from = 0, source: "npm" | "github" = "npm") =>
+  apiFetch(`/api/plugins/search?q=${encodeURIComponent(q)}&from=${from}&source=${source}`).then(
+    json<PluginSearchResult>
+  );
+/** spec: npm name, GitHub repo/URL (owner/repo[/subdir][#ref]), or absolute local folder path */
+export const installPlugin = (spec: string) =>
+  apiFetch("/api/plugins", jsonBody("POST", { spec })).then(json<InstalledPlugin>);
+export const refreshPlugin = (name: string) =>
+  apiFetch(`${pluginPath(name)}/refresh`, jsonBody("POST", {})).then(json<InstalledPlugin>);
+export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: Record<string, unknown> }) =>
+  apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
+export const uninstallPlugin = (name: string) =>
+  apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+// Settings → Plugins → built-in plugin settings
+export const getBuiltinSettings = () => apiFetch("/api/settings/builtin").then(json<BuiltinSettingsPublic>);
+export const updateBuiltinSettings = (patch: BuiltinSettingsPatch) =>
+  apiFetch("/api/settings/builtin", jsonBody("PATCH", patch)).then(json<BuiltinSettingsPublic>);
+export const testWebSearch = (query: string, provider?: WebSearchProvider) =>
+  apiFetch("/api/settings/web-search/test", jsonBody("POST", { query, provider })).then(json<WebSearchResponse>);
+
 export interface ChatOptions {
   message: string;
   model: string;
+  providerId?: string;
   conversationId?: string;
   folderId?: string | null;
   trusted: boolean;

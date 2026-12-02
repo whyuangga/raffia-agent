@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import type { AccentTheme, PublicConfig } from "@rune/shared";
-import { testServerConnection } from "../api";
-import { IconCheck, IconMoon, IconSun, IconX } from "./icons";
+import type { AccentTheme, ProviderInfo, PublicConfig } from "@rune/shared";
+import { IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
+import GeneralPane from "./settings/GeneralPane";
+import ModelsPane from "./settings/ModelsPane";
+import PluginsPane from "./settings/PluginsPane";
 
-export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
-  { id: "primal", label: "Primal", hex: "#F42992" },
-  { id: "abyssal", label: "Abyssal", hex: "#E03A3E" },
-  { id: "chaos", label: "Chaos", hex: "#3B82F6" },
-];
+export { ACCENTS } from "./settings/GeneralPane";
+
+export type SettingsTab = "general" | "models" | "plugins";
 
 interface Props {
   theme: "light" | "dark";
@@ -18,132 +18,84 @@ interface Props {
   serverUrl: string;
   authToken: string;
   onSaveConnection: (serverUrl: string, authToken: string) => void;
+  initialTab?: SettingsTab;
+  providers: ProviderInfo[];
+  onProvidersChanged: () => Promise<void> | void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
   onClose: () => void;
 }
 
+const TABS: { id: SettingsTab; label: string; Icon: typeof IconSettings }[] = [
+  { id: "general", label: "General", Icon: IconSettings },
+  { id: "models", label: "Models", Icon: IconDatabase },
+  { id: "plugins", label: "Plugins", Icon: IconPuzzle },
+];
+
 export default function Settings(p: Props) {
-  const [urlDraft, setUrlDraft] = useState(p.serverUrl);
-  const [tokenDraft, setTokenDraft] = useState(p.authToken);
-  const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tab, setTab] = useState<SettingsTab>(p.initialTab ?? "general");
+  const { onClose } = p;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
+    const onKey = (e: KeyboardEvent) => {
+      // Let inner editors (e.g. provider form) handle Escape first.
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [p]);
-
-  const testAndSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTesting(true);
-    setStatus(null);
-    const res = await testServerConnection(urlDraft, tokenDraft);
-    setTesting(false);
-    if (res.ok) {
-      p.onSaveConnection(urlDraft, tokenDraft);
-      setStatus({ ok: true, text: `Terhubung · ${res.latencyMs ?? 0} ms` });
-    } else {
-      setStatus({ ok: false, text: res.error ?? "Gagal terhubung" });
-    }
-  };
+  }, [onClose]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={p.onClose}>
-      <div className="modal" role="dialog" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <span className="modal-title">Settings</span>
-          <button type="button" className="ghost-icon" onClick={p.onClose} aria-label="Tutup">
-            <IconX size={16} />
-          </button>
-        </div>
-
-        <section className="set-section">
-          <div className="set-label">Appearance</div>
-          <div className="seg">
-            <button type="button" className={`seg-btn ${p.theme === "light" ? "active" : ""}`} onClick={() => p.setTheme("light")}>
-              <IconSun size={14} /> Light
-            </button>
-            <button type="button" className={`seg-btn ${p.theme === "dark" ? "active" : ""}`} onClick={() => p.setTheme("dark")}>
-              <IconMoon size={14} /> Dark
-            </button>
-          </div>
-          <div className="swatches">
-            {ACCENTS.map((a) => (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        className="modal settings-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <nav className="settings-nav" aria-label="Kategori settings">
+          <div className="settings-title">Settings</div>
+          <div className="settings-tabs" role="tablist">
+            {TABS.map(({ id, label, Icon }) => (
               <button
-                key={a.id}
+                key={id}
                 type="button"
-                className={`swatch ${p.accent === a.id ? "selected" : ""}`}
-                onClick={() => p.setAccent(a.id)}
+                role="tab"
+                aria-selected={tab === id}
+                className={`settings-tab ${tab === id ? "active" : ""}`}
+                onClick={() => setTab(id)}
               >
-                <span className="swatch-dot" style={{ background: a.hex }}>
-                  {p.accent === a.id && <IconCheck size={12} color="#fff" />}
-                </span>
-                <span className="swatch-name">{a.label}</span>
-                <span className="swatch-hex mono-xs">{a.hex}</span>
+                <Icon size={17} />
+                <span>{label}</span>
               </button>
             ))}
           </div>
-        </section>
+        </nav>
 
-        <form className="set-section" onSubmit={testAndSave}>
-          <div className="set-label">Server agent (LAN / Tailscale)</div>
-          <input
-            type="url"
-            className="field"
-            value={urlDraft}
-            placeholder="Kosongkan = origin ini, atau http://192.168.x.x:3000"
-            onChange={(e) => setUrlDraft(e.target.value)}
-          />
-          <input
-            type="password"
-            className="field"
-            value={tokenDraft}
-            placeholder="Access token opsional (RUNE_AUTH_TOKEN)"
-            onChange={(e) => setTokenDraft(e.target.value)}
-          />
-          <div className="set-row">
-            <button type="submit" className="btn-primary" disabled={testing}>
-              {testing ? "Mengecek…" : "Simpan & tes koneksi"}
-            </button>
-            {status && <span className={`conn-status ${status.ok ? "ok" : "err"}`}>{status.text}</span>}
+        <div className="settings-body">
+          <button type="button" className="ghost-icon settings-close" onClick={onClose} aria-label="Tutup">
+            <IconX size={17} />
+          </button>
+          <div className="settings-scroll" role="tabpanel">
+            {tab === "general" && (
+              <GeneralPane
+                theme={p.theme}
+                setTheme={p.setTheme}
+                accent={p.accent}
+                setAccent={p.setAccent}
+                serverConfig={p.serverConfig}
+                serverUrl={p.serverUrl}
+                authToken={p.authToken}
+                onSaveConnection={p.onSaveConnection}
+                canInstallPwa={p.canInstallPwa}
+                onInstallPwa={p.onInstallPwa}
+              />
+            )}
+            {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
+            {tab === "plugins" && <PluginsPane enabled={p.serverConfig?.pluginsEnabled !== false} />}
           </div>
-        </form>
-
-        {p.serverConfig && (
-          <section className="set-section">
-            <div className="set-label">Provider</div>
-            <div className="kv">
-              <span>Host</span>
-              <span className="mono-xs">{p.serverConfig.hostName}</span>
-            </div>
-            <div className="kv">
-              <span>API key</span>
-              <span className={p.serverConfig.hasApiKey ? "ok-text" : "warn-text"}>
-                {p.serverConfig.hasApiKey ? "Terdeteksi (.env)" : "Belum diisi (.env)"}
-              </span>
-            </div>
-            <div className="kv">
-              <span>Endpoint</span>
-              <span className="mono-xs" title={p.serverConfig.baseUrl}>
-                {p.serverConfig.baseUrl.replace(/^https?:\/\//, "")}
-              </span>
-            </div>
-            <div className="kv">
-              <span>Browser CDP</span>
-              <span className="mono-xs">{p.serverConfig.cdpTarget.replace(/^https?:\/\//, "")}</span>
-            </div>
-          </section>
-        )}
-
-        {p.canInstallPwa && (
-          <section className="set-section">
-            <button type="button" className="btn-secondary full" onClick={p.onInstallPwa}>
-              Install aplikasi Rune (PWA)
-            </button>
-          </section>
-        )}
+        </div>
       </div>
     </div>
   );

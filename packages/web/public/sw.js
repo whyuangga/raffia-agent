@@ -1,5 +1,5 @@
 // Rune Service Worker — caches static app shell for PWA installability, never caches /api/*.
-const CACHE_NAME = "rune-shell-v2";
+const CACHE_NAME = "rune-shell-v3";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
@@ -8,6 +8,9 @@ const PRECACHE_URLS = [
   "/assets/logo_rune_favicon_traced.svg",
   "/assets/logo_rune_favicon_traced_krem.svg",
   "/assets/favicon-192.png",
+  "/assets/favicon_primal.svg",
+  "/assets/favicon_abyssal.svg",
+  "/assets/favicon_chaos.svg",
 ];
 
 self.addEventListener("install", (event) => {

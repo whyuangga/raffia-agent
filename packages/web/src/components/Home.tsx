@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Folder, PublicConfig } from "@rune/shared";
 import { isNativeApp, testServerConnection } from "../api";
-import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconSettings, IconShield, IconShieldCheck } from "./icons";
+import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconShield, IconShieldCheck } from "./icons";
 
 interface Props {
   composer: ReactNode;
@@ -17,11 +17,14 @@ interface Props {
   setTrusted: (v: boolean) => void;
   model: string;
   onOpenSettings: () => void;
+  onOpenModels: () => void;
+  hasProviders: boolean;
 }
 
 export default function Home(p: Props) {
   const needsServer = (isNativeApp() && !p.serverUrl) || Boolean(p.serverError);
-  const missingKey = !needsServer && p.serverConfig !== null && !p.serverConfig.hasApiKey;
+  // Only nag when neither .env nor Settings → Models has a provider.
+  const missingKey = !needsServer && p.serverConfig !== null && !p.serverConfig.hasApiKey && !p.hasProviders;
   const host = p.serverConfig?.hostName ?? safeHost(p.serverUrl);
   const folderName = p.folders.find((f) => f.id === p.selectedFolderId)?.name;
 
@@ -29,7 +32,7 @@ export default function Home(p: Props) {
     <div className="home">
       <div className="home-inner">
         <div className="hero">
-          <img src="/assets/logo_rune_favicon_traced.svg" alt="Rune" className="hero-logo" />
+          <span role="img" aria-label="Rune" className="rune-logo hero-logo" />
           <h1 className="hero-title">What should we do?</h1>
         </div>
 
@@ -137,12 +140,6 @@ export default function Home(p: Props) {
               </>
             )}
           </Chip>
-
-          <button type="button" className="chip" onClick={p.onOpenSettings}>
-            <IconSettings size={15} />
-            <span>Advanced</span>
-            <IconChevronDown size={13} className="chip-caret" />
-          </button>
         </div>
 
         {needsServer && (
@@ -156,8 +153,12 @@ export default function Home(p: Props) {
 
         {missingKey && (
           <div className="notice">
-            <strong>LLM_API_KEY</strong> belum terdeteksi. Salin <code>.env.example</code> ke{" "}
-            <code>.env</code>, isi <code>LLM_API_KEY</code> &amp; <code>LLM_BASE_URL</code>, lalu restart server.
+            Belum ada provider model.{" "}
+            <button type="button" className="text-link" onClick={p.onOpenModels}>
+              Tambahkan di Settings → Models
+            </button>{" "}
+            (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom), atau isi <code>LLM_API_KEY</code> di{" "}
+            <code>.env</code>.
           </div>
         )}
       </div>

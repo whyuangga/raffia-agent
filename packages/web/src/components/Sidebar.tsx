@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Conversation, Folder } from "@rune/shared";
 import { formatRelative } from "../format";
 import {
+  IconSettings,
   IconChevronRight,
   IconFolderPlus,
-  IconLaptop,
   IconMoreH,
   IconPanelLeft,
   IconPencil,
@@ -28,7 +28,7 @@ interface Props {
   onDeleteConversation: (id: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
-  onOpenServer: () => void;
+  onOpenSettings: () => void;
 }
 
 export default function Sidebar(props: Props) {
@@ -92,15 +92,6 @@ export default function Sidebar(props: Props) {
         <div className="sb-header">
           <span className="sb-brand">Rune</span>
           <div className="sb-header-actions">
-            <button
-              type="button"
-              className="ghost-icon"
-              onClick={props.onOpenServer}
-              title="Server & koneksi"
-              aria-label="Server & koneksi"
-            >
-              <IconLaptop size={17} />
-            </button>
             <button
               type="button"
               className="ghost-icon"
@@ -220,6 +211,12 @@ export default function Sidebar(props: Props) {
               </div>
             );
           })}
+        </div>
+        <div className="sb-foot">
+          <button type="button" className="sb-foot-btn" onClick={props.onOpenSettings}>
+            <IconSettings size={16} />
+            <span>Settings</span>
+          </button>
         </div>
       </aside>
     </>

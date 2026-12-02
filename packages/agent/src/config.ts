@@ -43,6 +43,16 @@ export const config = {
   get dbPath(): string {
     return process.env.RUNE_DB_PATH || path.join(repoRoot, "rune.db");
   },
+  /** Where DSH plugins are npm-installed (own package.json + node_modules). */
+  get pluginsDir(): string {
+    return process.env.RUNE_PLUGINS_DIR
+      ? path.resolve(process.env.RUNE_PLUGINS_DIR)
+      : path.join(repoRoot, ".rune", "plugins");
+  },
+  /** RUNE_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
+  get pluginsEnabled(): boolean {
+    return !/^(1|true|yes|on)$/i.test(process.env.RUNE_DISABLE_PLUGINS ?? "");
+  },
   get webDistDir(): string {
     return path.join(repoRoot, "packages/web/dist");
   },

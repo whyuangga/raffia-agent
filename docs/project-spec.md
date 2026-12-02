@@ -75,12 +75,15 @@ OpenRouter API (model pilihan)
 ```
 event: message_start
 event: token          data: {"text": "Halo"}
-event: tool_call      data: {"name": "browser", "args": {"action": "open_url", "url": "..."}}
-event: tool_result    data: {"output": "..."}
+event: tool_call      data: {"name": "browser", "args": {"action": "open_url", "url": "..."}, "callId": "..."}
+event: tool_result    data: {"name": "browser", "output": "...", "callId": "...", "images": 1}
 event: token          data: {"text": " ..."}
 event: message_end
 event: error          data: {"message": "..."}
 ```
+
+`callId` menghubungkan `tool_result` ke `tool_call`-nya — tool read-only bisa jalan paralel, jadi beberapa
+`tool_call` bisa datang sebelum hasilnya. `images` = jumlah gambar (screenshot) yang dikirim ke model vision.
 
 ## 4. Backend — `packages/agent/src`
 
@@ -93,8 +96,10 @@ event: error          data: {"message": "..."}
 | `tools.ts` | registry tool + dispatch |
 | `shell.ts` | tool: jalankan perintah |
 | `fs_tools.ts` | tool: read_file, search_files |
-| `web_fetch.ts` | tool: ambil isi URL |
-| `browser.ts` | tool: kendalikan Chrome/Edge desktop via CDP |
+| `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) |
+| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Brave / Tavily / SearXNG + cadangan, cache 5 menit |
+| `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop) di tabel `settings` + normalisasi + deteksi model vision |
+| `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@rune/dsh-browser` (`packages/plugin-browser`) |
 | `db.ts` | SQLite: tabel conversations + messages, CRUD |
 | `config.ts` | baca `.env` (API key, LLM_MODEL wajib, port, CDP port) |
 | `types.ts` | tipe (atau import dari `shared`) |
@@ -128,7 +133,8 @@ event: error          data: {"message": "..."}
 | `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + scope ke direktori kerja |
 | `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
 | `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
-| `web_fetch` | ambil isi URL jadi teks (markdown/plain) | batasi ukuran, strip HTML berlebih |
+| `web_search` | cari di web (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
+| `web_fetch` | ambil isi URL jadi teks (markdown/plain) | batasi ukuran, strip HTML berlebih, tolak domain diblokir & file biner |
 | `browser` | kendalikan Chrome/Edge desktop via CDP | lihat §6b |
 
 ### 6b. Browser tool (CDP ke browser desktop)
@@ -138,12 +144,21 @@ event: error          data: {"message": "..."}
   Chrome/Edge **yang sudah jalan** (tidak download Chromium).
 - **Setup satu kali:** jalankan browser dengan flag remote-debugging:
   `chrome --remote-debugging-port=9222` (disediakan `scripts/launch-chrome.sh` / `.ps1`).
-- **Aksi:** `open_url`, `list_tabs`, `navigate`, `click`, `type`, `get_text`, `screenshot`.
+- **Aksi:** `open_url`, `list_tabs`, `navigate`, `click`, `type`, `get_text`, `screenshot`, `snapshot`, `scroll`.
+- **Snapshot + ref:** `snapshot` menandai elemen interaktif yang terlihat dengan `data-rune-ref="N"` dan
+  mengembalikan daftar bernomor; `click`/`type`/`press`/`get_text`/`scroll` menerima `ref=N`. Ref hangus saat
+  snapshot berikutnya / halaman berubah (tool memberi tahu model untuk snapshot ulang).
+- **Vision:** `screenshot` melampirkan JPEG viewport sebagai blok konten DSH `{type:'image'}`; Rune meneruskannya
+  ke model yang mendukung gambar (Settings → Plugins → Agent loop → vision), model teks hanya menerima path file.
 - **Keamanan (penting):** karena ini browser asli dengan sesi login Anda, agent bisa melakukan
   apa pun yang Anda bisa. Maka:
   - Aksi berisiko (`open_url` ke URL baru, `click`, `type`/`submit`) **wajib konfirmasi** dulu.
   - Mode **read-only** (`list_tabs`, `get_text`, `screenshot`) diizinkan tanpa konfirmasi.
   - Bila browser tidak terhubung → tool mengembalikan pesan bantuan (bukan crash).
+- **Implementasi:** plugin DSH bawaan `packages/plugin-browser` (`@rune/dsh-browser`), sudah di-build dan
+  dimuat otomatis oleh host plugin Rune. Tambahan aksi: `status`, `launch` (buka browser dengan profil
+  `~/.rune-chrome-profile`), `press`, `close_tab`. Konfirmasi lewat hook DSH `tools/pre-execute` → `{ kind: 'ask' }`
+  yang dipetakan Rune ke kartu **Butuh izin**.
 
 ## 7. Shared Types — `packages/shared/src`
 
@@ -172,6 +187,9 @@ LLM_API_KEY=sk-or-...
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=                 # wajib diisi: mis. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, dst
 CDP_TARGET=http://127.0.0.1:9222
+BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
+TAVILY_API_KEY=            # opsional, web_search via Tavily
+SEARXNG_URL=               # opsional, instance SearXNG sendiri
 PORT=3000
 WEB_PORT=5173
 ```

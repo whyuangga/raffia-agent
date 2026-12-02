@@ -1,0 +1,21 @@
+# Bundle patch layer (DeepSeek Harness). Rune ships this plugin pre-built and
+# mounts the same row; in DSH: `dsh plugin --profile web add @rune/dsh-browser`.
+#
+# The row `name` MUST equal package.json "name" so Node can resolve it.
+- insert:
+    - id: rune-browser
+      name: '@rune/dsh-browser'
+      config:
+        # CDP endpoint of a Chromium browser started with --remote-debugging-port.
+        # Empty = CDP_TARGET env or http://127.0.0.1:9222
+        cdpUrl: ''
+        # Start the browser (dedicated profile) when nothing listens on cdpUrl.
+        autoLaunch: false
+        # Only status / list_tabs / snapshot / get_text / screenshot / scroll.
+        readOnly: false
+        # Restrict open_url / navigate to these hosts (empty = any).
+        allowHosts: []
+        # Max numbered elements returned by snapshot.
+        maxSnapshotElements: 150
+        # Let vision models see screenshots (Rune only; text models get the file path).
+        screenshotToModel: true

@@ -1,10 +1,8 @@
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { spawn } from "node:child_process";
 import type { ToolResult } from "@rune/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
-
-const execAsync = promisify(exec);
+import { getSettings } from "./settings.js";
 
 // Block destructive or system-wide dangerous shell commands.
 const DESTRUCTIVE = new RegExp(
@@ -23,11 +21,55 @@ const DESTRUCTIVE = new RegExp(
   "i"
 );
 
+/** User-added patterns: regex when valid, else case-insensitive plain text. */
+export function matchesExtraBlock(command: string, patterns: string[]): string | null {
+  for (const p of patterns) {
+    try {
+      if (new RegExp(p, "i").test(command)) return p;
+    } catch {
+      if (command.toLowerCase().includes(p.toLowerCase())) return p;
+    }
+  }
+  return null;
+}
+
+/** Keep the beginning and the end (errors usually sit at the end of a log). */
+export function headTail(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.floor(max * 0.4);
+  const tail = max - head;
+  return `${text.slice(0, head)}\n\n…[${text.length - max} karakter di tengah dipotong]…\n\n${text.slice(-tail)}`;
+}
+
+/** Collects a stream, keeping only head + tail once it grows large. */
+class Capture {
+  private head = "";
+  private tail = "";
+  private dropped = 0;
+  constructor(private readonly limit: number) {}
+  push(chunk: string) {
+    if (this.head.length < this.limit) {
+      const room = this.limit - this.head.length;
+      this.head += chunk.slice(0, room);
+      chunk = chunk.slice(room);
+    }
+    if (!chunk) return;
+    this.tail += chunk;
+    if (this.tail.length > this.limit) {
+      this.dropped += this.tail.length - this.limit;
+      this.tail = this.tail.slice(-this.limit);
+    }
+  }
+  toString() {
+    return this.dropped ? `${this.head}\n…[${this.dropped} karakter dibuang]…\n${this.tail}` : this.head + this.tail;
+  }
+}
+
 export async function runShell(command: string, ctx: ToolContext): Promise<ToolResult> {
+  const s = getSettings().shell;
   if (!ctx.trusted) {
     return {
-      output:
-        "Shell ditolak: workspace belum di-trust. Aktifkan tombol Workspace (shield) di composer.",
+      output: "Shell ditolak: workspace belum di-trust. Aktifkan tombol Workspace (shield) di composer.",
     };
   }
   if (!command.trim()) {
@@ -36,22 +78,81 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
   if (DESTRUCTIVE.test(command)) {
     return { output: `Perintah berisiko ditolak oleh guard keamanan: ${command}` };
   }
+  const extra = matchesExtraBlock(command, s.blockedPatterns);
+  if (extra) {
+    return { output: `Perintah ditolak: cocok dengan pola terblokir "${extra}" (Settings → Plugins → Shell).` };
+  }
+  if (s.confirmEach && ctx.confirm) {
+    const ok = await ctx.confirm("shell", "run", { command }, `Izinkan agent menjalankan perintah: ${command.slice(0, 300)}`);
+    if (!ok) return { output: `Perintah shell ditolak oleh pengguna: ${command}` };
+  }
 
   const cwd = ctx.workspaceDir ?? config.workspaceDir;
-  try {
-    const { stdout, stderr } = await execAsync(command, {
-      cwd,
-      timeout: 30_000,
-      maxBuffer: 1_048_576,
-      signal: ctx.signal,
-    });
-    const out = (stdout + (stderr ? "\n[stderr]\n" + stderr : "")).trim();
-    return { output: out.slice(0, 8000) || "(tidak ada output)" };
-  } catch (e: unknown) {
-    const err = e as { message?: string; stdout?: string; stderr?: string };
-    const extra = [err.stdout, err.stderr].filter(Boolean).join("\n").trim();
-    return {
-      output: `Error: ${err?.message ?? String(e)}${extra ? "\n" + extra : ""}`.slice(0, 8000),
+  const cap = Math.max(s.maxOutputChars * 2, 20_000);
+  const out = new Capture(cap);
+  const err = new Capture(cap);
+  const started = Date.now();
+
+  return new Promise<ToolResult>((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    const isWin = process.platform === "win32";
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, {
+        cwd,
+        shell: s.shellPath || true,
+        detached: !isWin, // own process group so the whole tree can be killed
+        windowsHide: true,
+        env: process.env,
+      });
+    } catch (e) {
+      resolve({ output: `Error: ${(e as Error).message}` });
+      return;
+    }
+    const kill = () => {
+      try {
+        if (!isWin && child.pid) process.kill(-child.pid, "SIGTERM");
+        else child.kill("SIGTERM");
+      } catch {
+        /* already gone */
+      }
+      setTimeout(() => {
+        try {
+          if (!isWin && child.pid) process.kill(-child.pid, "SIGKILL");
+          else child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+      }, 2000).unref();
     };
-  }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, s.timeoutMs);
+    const onAbort = () => kill();
+    ctx.signal?.addEventListener("abort", onAbort, { once: true });
+
+    child.stdout?.setEncoding("utf8").on("data", (d: string) => out.push(d));
+    child.stderr?.setEncoding("utf8").on("data", (d: string) => err.push(d));
+
+    const finish = (code: number | null, error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ctx.signal?.removeEventListener("abort", onAbort);
+      const stdout = out.toString().trimEnd();
+      const stderr = err.toString().trimEnd();
+      let text = stdout + (stderr ? `${stdout ? "\n" : ""}[stderr]\n${stderr}` : "");
+      text = headTail(text.trim(), s.maxOutputChars);
+      const secs = ((Date.now() - started) / 1000).toFixed(1);
+      if (error) text = `Error: ${error.message}${text ? `\n${text}` : ""}`;
+      else if (timedOut) text = `${text}\n[dihentikan: melewati batas waktu ${Math.round(s.timeoutMs / 1000)} detik]`.trim();
+      else if (ctx.signal?.aborted) text = `${text}\n[dibatalkan]`.trim();
+      else if (code !== 0) text = `${text}\n[exit ${code} · ${secs}s]`.trim();
+      resolve({ output: text || "(tidak ada output)" });
+    };
+    child.on("error", (e) => finish(null, e));
+    child.on("close", (code) => finish(code));
+  });
 }

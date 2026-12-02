@@ -11,7 +11,8 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
 ## Fitur
 - **Phase 1 — Engine & Web UI:**
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
-  - 5 tools: `shell`, `read_file`, `search_files`, `web_fetch`, `browser` (CDP ke Chrome/Edge/Brave desktop)
+  - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
+  - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
   - UI bergaya agent workspace: sidebar mengambang (New session · folder · search · Recent dengan waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · Trusted/Untrusted · Advanced)
   - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks, toggle **Chat / Terminal** (riwayat perintah shell)
@@ -27,6 +28,7 @@ packages/shared         tipe bersama (TS)
 packages/agent          backend Node + Express + SSE + agent loop + tools + SQLite
 packages/web            frontend React + Vite + PWA + Capacitor
 packages/web/android    project Android native (Capacitor APK)
+packages/plugin-browser plugin DSH bawaan @rune/dsh-browser (tool browser via CDP, sudah di-build di lib/)
 scripts                 launch-chrome.* (CDP)
 docs/project-spec.md
 ```
@@ -39,12 +41,63 @@ cp .env.example .env
 
 # 2. (opsional) nyalakan browser desktop dengan remote debugging untuk tool browser
 ./scripts/launch-chrome.sh        # atau launch-chrome.ps1 di Windows
+#    (atau biarkan agent membukanya: aksi browser "launch", atau aktifkan autoLaunch di Settings → Plugins)
 
 # 3. install & jalankan
 npm install
 npm run dev
 # buka http://localhost:5173
 ```
+
+## Settings: Models & Plugins
+
+Buka **Settings** (kiri bawah sidebar) → tiga tab:
+
+- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server.
+- **Models** — tambah provider tanpa edit `.env`:
+  - **Add provider** → pilih preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), isi API key.
+  - **Add a custom provider** → nama + base URL OpenAI-compatible (oMLX, vLLM, LiteLLM, omni-route, dll.).
+  - **Tes koneksi & ambil model** memanggil `/models`, lalu centang model yang mau muncul di pemilih model composer.
+  - API key disimpan di SQLite server agent dan **tidak pernah dikirim balik ke browser** (hanya hint `sk-…abcd`).
+  - Provider dari `.env` (`LLM_BASE_URL`/`LLM_API_KEY`) tetap muncul sebagai provider read-only.
+- **Plugins** — bagian atas: **Pengaturan plugin bawaan** (lihat di bawah). Bagian bawah: pasang plugin [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) dari tiga sumber:
+  - **npm** — tab *Jelajahi* → npm (keyword `dsh-plugin`, katalog: [dsh-plugin.org](https://dsh-plugin.org)), atau `nama-paket@versi`.
+  - **GitHub** — tab *Jelajahi* → GitHub ([topic `dsh-plugin`](https://github.com/topics/dsh-plugin)), atau tab *Custom*: `owner/repo`, `owner/repo#v1.2.0`, `owner/repo/packages/nama` (monorepo), `https://github.com/owner/repo/tree/main/packages/x`. Rune meng-clone ke `.rune/plugins/sources/`, memasang dependency, dan menjalankan `build` kalau repo belum menyertakan hasil build. **Perbarui** = ambil commit terbaru.
+  - **Folder lokal** — tab *Custom* → path di mesin agent (mis. `~/dev/dsh-plugin-saya`). Folder di-symlink (tidak disalin), jadi setelah edit/build cukup klik **Muat ulang**. Paket yang tidak ada di folder kamu (`@deepseek-ai/dsh-tools`, `schemastery`, `cordis`) diambil dari runtime Rune. Rune tidak pernah mengubah/menghapus folder kamu.
+  - Rune menjalankan plugin di runtime Cordis dan menyediakan service `tools`, jadi plugin yang mendaftarkan tool (`ctx.tools.register(defineTool(...))`) langsung bisa dipakai agent.
+  - Plugin yang butuh service DSH lain (UI, sesi, memori, `fs`, …) akan tampil sebagai **Butuh service DSH** dan tidak aktif.
+  - Plugin diinstal ke `.rune/plugins` (ubah via `RUNE_PLUGINS_DIR`); matikan total dengan `RUNE_DISABLE_PLUGINS=1` (termasuk plugin bawaan browser).
+  - ⚠️ Plugin menjalankan kode dengan akses penuh di mesin agent — pasang hanya dari sumber yang kamu percaya.
+
+### Pengaturan plugin bawaan
+
+*Settings → Plugins → Pengaturan plugin bawaan* berisi empat kartu. Semua disimpan di SQLite server (tabel `settings`) dan berlaku untuk pesan berikutnya tanpa restart.
+
+| Kartu | Isi |
+|---|---|
+| 🌐 **Pencarian & ambil web** | Provider `web_search`: **DuckDuckGo** (default, gratis, tanpa key), **Brave Search** (API key), **Tavily** (API key), **SearXNG** (URL instance sendiri). Cadangan otomatis kalau provider gagal (DDG → SearXNG → Brave → Tavily yang sudah dikonfigurasi), jumlah hasil, wilayah & bahasa (default Indonesia), SafeSearch, domain yang diblokir (dibuang dari hasil + ditolak `web_fetch`), batas waktu & panjang teks `web_fetch`, dan tombol **Tes pencarian**. API key tidak pernah dikirim balik ke browser; `BRAVE_API_KEY` / `TAVILY_API_KEY` / `SEARXNG_URL` di `.env` dipakai sebagai cadangan. |
+| `>_` **Shell** | Batas waktu per perintah (default 60 dtk; proses turunan ikut dihentikan), maks output ke model (awal + akhir disimpan), **tanya dulu sebelum setiap perintah**, pola tambahan yang diblokir (regex/teks; daftar bawaan tetap aktif), dan pilihan shell (`/bin/bash`, `zsh`, `powershell.exe`, …). |
+| ✦ **Agent loop** | Maks langkah tool per jawaban (default 20) + saat batas tercapai: **tulis jawaban akhir** (model merangkum tanpa tool) atau berhenti; **tool read-only paralel** (`read_file`, `search_files`, `web_search`, `web_fetch`, aksi baca plugin; maks 4 bersamaan) sementara shell & aksi browser tetap berurutan; batas waktu per tool (waktu menunggu izin tidak dihitung); **vision**: kirim screenshot browser ke model (Otomatis untuk model yang dikenali bisa melihat gambar — GPT-4o/4.1/5, Claude, Gemini, Qwen-VL, Llama 4, Gemma 3, Pixtral, … — atau Selalu/Jangan, plus pola nama model tambahan) dan maks gambar per permintaan; temperature & maks token jawaban. |
+| 🌐 **Browser** | Konfigurasi plugin `@rune/dsh-browser` dalam bentuk form: CDP URL, buka browser otomatis, path browser & folder profil, mode read-only, domain yang boleh dibuka, maks elemen per snapshot, screenshot ke model vision, toggle aktif & **Muat ulang**. |
+
+API: `GET`/`PATCH /api/settings/builtin`, `POST /api/settings/web-search/test`.
+
+### Plugin bawaan: `@rune/dsh-browser` (browser desktop via CDP)
+
+Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-browser/lib`) dan aktif otomatis — tampil di *Settings → Plugins* dengan badge **Bawaan Rune** (tidak bisa dicopot, bisa dimatikan lewat toggle). Plugin ini menambahkan tool `browser` supaya agent bisa memakai **browser kamu sendiri** (Chrome/Edge/Brave/Chromium, termasuk sesi login-nya):
+
+| Aksi | Izin | Keterangan |
+|---|---|---|
+| `status` · `list_tabs` · `get_text` · `screenshot` | bebas | baca daftar tab, isi halaman (opsi `selector`/`ref`, `include_links`), screenshot PNG ke `~/.rune/screenshots` (opsi `full_page`) — model vision ikut **melihat** gambarnya |
+| `snapshot` | bebas | daftar elemen interaktif yang terlihat, **bernomor** (`[3] button "Beli sekarang"`, `[4] textbox "Email" value="…"`, `[6] combobox dipilih="Jakarta" opsi: …`) + judul & posisi scroll — cara utama model teks "melihat" halaman |
+| `scroll` | bebas | `direction` down/up/top/bottom, atau ke `ref` |
+| `launch` · `open_url` · `navigate` · `click` · `type` · `press` · `close_tab` | **Butuh izin** | membuka browser/tab, pindah halaman, klik, ketik / pilih opsi dropdown (opsi `submit`), tombol keyboard, tutup tab — `click`/`type`/`press` menerima `ref` dari snapshot; kartu izin menyebut elemennya (mis. *button "Beli sekarang" [ref 4]*) |
+
+- Cara menyambung: jalankan `scripts/launch-chrome.sh` / `.ps1`, minta agent "buka browser" (aksi `launch`), atau set `autoLaunch: true`. Rune memakai profil khusus `~/.rune-chrome-profile` (Chrome 136+ menolak remote debugging di profil default) — login sekali, sesi tersimpan.
+- **Konfigurasi** (tombol *Konfigurasi*): `cdpUrl` (default `CDP_TARGET` / `http://127.0.0.1:9222`), `autoLaunch`, `readOnly`, `browserPath`, `userDataDir`, `screenshotDir`, `allowHosts` (batasi domain untuk `open_url`/`navigate`), `maxTextChars`, `timeoutMs`, `maxSnapshotElements` (150), `screenshotToModel` (true). Paling mudah lewat kartu **Browser** di *Pengaturan plugin bawaan*.
+- Izin memakai kontrak DSH asli: plugin mendengarkan `tools/pre-execute` dan mengembalikan `{ kind: 'ask' }` untuk aksi berisiko. Rune kini menjalankan waterfall itu untuk **semua** plugin tool dan menampilkan kartu **Butuh izin** — jadi plugin DSH lain yang memakai `ask`/`deny` juga ikut terlindungi.
+- Paket yang sama bisa dipakai di DeepSeek Harness: `dsh plugin --profile web add @rune/dsh-browser` (punya `dsh.bundle.patch` + `cordis.patch.yml`). Detail: [`packages/plugin-browser/README.md`](packages/plugin-browser/README.md).
+- Setelah mengubah `packages/plugin-browser/src`, jalankan `npm -w @rune/dsh-browser run build` (otomatis di `npm run dev` / `build`) lalu klik **Muat ulang**.
 
 ## Cara pakai di HP Android (Phase 2)
 
@@ -73,7 +126,7 @@ npm run dev
 
 ## Keamanan
 - Tool `shell`, `read_file`, dan `search_files` hanya jalan bila **Workspace** di-trust (toggle perisai di composer) dan memblokir pola perintah destruktif.
-- Tool `browser`: aksi read-only (`list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`open_url`, `navigate`, `click`, `type`) wajib konfirmasi pengguna di UI.
+- Tool `browser` (plugin bawaan): aksi read-only (`status`, `list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`launch`, `open_url`, `navigate`, `click`, `type`, `press`, `close_tab`) wajib konfirmasi pengguna di UI (tanpa kanal UI, hanya jalan bila Workspace di-trust). Mode `readOnly` mematikan aksi berisiko sepenuhnya; `allowHosts` membatasi domain.
 - Saat diakses lewat jaringan Wi-Fi bersama, set `RUNE_AUTH_TOKEN` di `.env` agar semua endpoint `/api/*` terlindungi Bearer token.
 - API key hanya lewat `.env` (di-ignore, tidak pernah di-commit).
 

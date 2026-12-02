@@ -1,39 +1,72 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ProviderInfo } from "@rune/shared";
 import { shortModelName } from "../format";
-import { IconCheck, IconChevronDown } from "./icons";
+import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
 
-// Examples only — Rune never selects a model by default.
-const EXAMPLE_MODELS = [
-  "deepseek/deepseek-chat",
-  "anthropic/claude-sonnet-4",
-  "openai/gpt-4o-mini",
-  "google/gemini-2.5-flash",
-  "qwen/qwen-2.5-coder-32b-instruct",
-];
-
-interface Props {
+export interface RecentModel {
+  providerId: string;
   model: string;
-  setModel: (m: string) => void;
-  recentModels: string[];
+}
+
+export interface ModelSelectorProps {
+  model: string;
+  /** "" = .env provider */
+  providerId: string;
+  providers: ProviderInfo[];
+  setModel: (model: string, providerId: string) => void;
+  recentModels: RecentModel[];
+  onManageProviders: () => void;
+}
+
+interface Props extends ModelSelectorProps {
   placement?: "up" | "down";
 }
 
-export default function ModelSelector({ model, setModel, recentModels, placement = "up" }: Props) {
+const sameProvider = (a: string, b: string) => (a || "env") === (b || "env");
+
+export default function ModelSelector(p: Props) {
+  const { model, providerId, providers, setModel, recentModels, placement = "up" } = p;
   const [open, setOpen] = useState(false);
-  const [customInput, setCustomInput] = useState("");
+  const [query, setQuery] = useState("");
+  const [targetProvider, setTargetProvider] = useState(providerId);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const usable = useMemo(() => providers.filter((x) => x.enabled), [providers]);
+  const current = providers.find((x) => sameProvider(x.id, providerId));
 
   useEffect(() => {
     if (!open) return;
-    setCustomInput(model);
+    setQuery("");
+    // Typed model ids go to the current provider, or the first usable one.
+    setTargetProvider(current ? current.id : usable[0]?.id ?? "");
     const onDocClick = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [open, model]);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  const suggestions = Array.from(new Set([...recentModels, ...EXAMPLE_MODELS]));
+  const q = query.trim().toLowerCase();
+  const groups = usable
+    .map((prov) => {
+      const recentHere = recentModels.filter((r) => sameProvider(r.providerId, prov.id)).map((r) => r.model);
+      const all = Array.from(new Set([...prov.models, ...recentHere]));
+      return { prov, models: q ? all.filter((m) => m.toLowerCase().includes(q)) : all };
+    })
+    .filter((g) => g.models.length > 0 || !q);
+
+  const pick = (m: string, pid: string) => {
+    setModel(m, pid === "env" ? "" : pid);
+    setOpen(false);
+  };
+
+  const label = model ? shortModelName(model) : "Pilih model";
 
   return (
     <div className="model-wrap" ref={wrapRef}>
@@ -41,52 +74,111 @@ export default function ModelSelector({ model, setModel, recentModels, placement
         type="button"
         className={`model-trigger ${model ? "" : "unset"}`}
         onClick={() => setOpen((o) => !o)}
-        title={model || "Pilih model"}
+        title={model ? `${current?.name ?? "Provider"} · ${model}` : "Pilih model"}
       >
-        <span className="model-trigger-label">{model ? shortModelName(model) : "Pilih model"}</span>
+        <span className="model-trigger-label">{label}</span>
         <IconChevronDown size={13} />
       </button>
 
       {open && (
         <div className={`menu-pop model-pop ${placement}`}>
-          <div className="menu-label">Model ID (OpenAI-compatible)</div>
-          <form
-            className="model-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (customInput.trim()) {
-                setModel(customInput.trim());
-                setOpen(false);
-              }
-            }}
-          >
-            <input
-              autoFocus
-              type="text"
-              value={customInput}
-              placeholder="cth: deepseek/deepseek-chat"
-              onChange={(e) => setCustomInput(e.target.value)}
-            />
-            <button type="submit">Pakai</button>
-          </form>
-          <div className="menu-sep" />
-          <div className="menu-label">Terakhir dipakai &amp; contoh</div>
-          <div className="model-list">
-            {suggestions.map((m) => (
+          {usable.length === 0 ? (
+            <div className="model-empty">
+              <strong>Belum ada provider</strong>
+              <span>Tambahkan provider (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom) untuk memilih model.</span>
               <button
-                key={m}
                 type="button"
-                className={`menu-item ${m === model ? "selected" : ""}`}
+                className="btn-primary"
                 onClick={() => {
-                  setModel(m);
                   setOpen(false);
+                  p.onManageProviders();
                 }}
               >
-                <span className="mono-sm">{m}</span>
-                {m === model && <IconCheck size={14} />}
+                Tambah provider
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <>
+              <form
+                className="model-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const typed = query.trim();
+                  if (!typed) return;
+                  const exact = groups.flatMap((g) => g.models.map((m) => ({ m, pid: g.prov.id }))).find((x) => x.m === typed);
+                  pick(typed, exact ? exact.pid : targetProvider);
+                }}
+              >
+                <div className="model-search">
+                  <IconSearch size={13} />
+                  <input
+                    autoFocus
+                    type="text"
+                    value={query}
+                    placeholder="Cari atau ketik model ID…"
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
+                {query.trim() && <button type="submit">Pakai</button>}
+              </form>
+              {query.trim() && usable.length > 1 && (
+                <label className="model-target">
+                  <span>Kirim ke</span>
+                  <select value={targetProvider} onChange={(e) => setTargetProvider(e.target.value)}>
+                    {usable.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="model-list">
+                {groups.map(({ prov, models }) => (
+                  <div key={prov.id} className="model-group">
+                    <div className="menu-label model-group-label">
+                      <span className={`status-dot ${prov.status}`} />
+                      {prov.name}
+                    </div>
+                    {models.length === 0 ? (
+                      <div className="model-none">Belum ada model — ketik ID di atas atau atur di Settings.</div>
+                    ) : (
+                      models.map((m) => {
+                        const selected = m === model && sameProvider(prov.id, providerId);
+                        return (
+                          <button
+                            key={`${prov.id}:${m}`}
+                            type="button"
+                            className={`menu-item ${selected ? "selected" : ""}`}
+                            onClick={() => pick(m, prov.id)}
+                          >
+                            <span className="mono-sm">{m}</span>
+                            {selected && <IconCheck size={14} />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                ))}
+                {q && groups.every((g) => g.models.length === 0) && (
+                  <div className="model-none">Tidak ada yang cocok. Tekan Enter untuk memakai “{query.trim()}”.</div>
+                )}
+              </div>
+            </>
+          )}
+          <div className="menu-sep" />
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              p.onManageProviders();
+            }}
+          >
+            <span className="menu-item-icon">
+              <IconSettings size={14} /> Kelola provider…
+            </span>
+          </button>
         </div>
       )}
     </div>

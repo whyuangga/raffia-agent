@@ -10,17 +10,26 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link
-      id="dynamic-favicon"
-      rel="icon"
-      type="image/png"
-      sizes="32x32"
-      href="/assets/favicon-32.png"
-    />
-    <link rel="icon" type="image/svg+xml" href="/assets/logo_rune_favicon_traced.svg" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png" />
-    <link rel="shortcut icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/assets/favicon-180.png" />
+    <!-- Favicon mengikuti accent (Primal default); diganti runtime oleh src/brand.ts -->
+    <link id="fav-svg" rel="icon" type="image/svg+xml" href="/assets/favicon_primal.svg" />
+    <link id="fav-32" rel="icon" type="image/png" sizes="32x32" href="/assets/favicon_primal-32.png" />
+    <link id="fav-16" rel="icon" type="image/png" sizes="16x16" href="/assets/favicon_primal-16.png" />
+    <link id="fav-ico" rel="shortcut icon" href="/assets/favicon_primal.ico" />
+    <link id="fav-apple" rel="apple-touch-icon" sizes="180x180" href="/assets/favicon_primal-180.png" />
+    <script>
+      // Terapkan accent tersimpan sebelum render agar favicon & logo tidak berkedip.
+      (function () {
+        try {
+          var a = localStorage.getItem("rune.accent.v2");
+          if (a !== "abyssal" && a !== "chaos") a = "primal";
+          document.documentElement.dataset.accent = a;
+          if (a === "primal") return;
+          var b = "/assets/favicon_" + a;
+          var m = { "fav-svg": ".svg", "fav-32": "-32.png", "fav-16": "-16.png", "fav-ico": ".ico", "fav-apple": "-180.png" };
+          for (var id in m) document.getElementById(id).setAttribute("href", b + m[id]);
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Rune</title>
   </head>
