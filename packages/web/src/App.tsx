@@ -34,6 +34,7 @@ import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import TerminalView from "./components/TerminalView";
 import Settings from "./components/Settings";
+import { applyAccentIcons } from "./brand";
 import {
   IconInfo,
   IconMessage,
@@ -134,13 +135,12 @@ export default function App() {
     localStorage.setItem(THEME_KEY, theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute("content", theme === "light" ? "#fcfbfc" : "#0c0e13");
-    const fav = document.getElementById("dynamic-favicon") as HTMLLinkElement | null;
-    if (fav) fav.href = theme === "light" ? "/assets/favicon_krem-32.png" : "/assets/favicon-32.png";
   }, [theme]);
 
   useEffect(() => {
     document.documentElement.dataset.accent = accent;
     localStorage.setItem(ACCENT_KEY, accent);
+    applyAccentIcons(accent);
   }, [accent]);
 
   useEffect(() => {

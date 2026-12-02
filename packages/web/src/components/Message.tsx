@@ -208,7 +208,7 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
 export function WorkingIndicator({ label = "Working…" }: { label?: string }) {
   return (
     <div className="working">
-      <img src="/assets/logo_rune_favicon_traced.svg" alt="" className="working-logo" />
+      <span aria-hidden="true" className="rune-logo working-logo" />
       <span className="working-text">{label}</span>
     </div>
   );

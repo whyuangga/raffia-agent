@@ -12,6 +12,7 @@
   --accent-dot: #e34a95;
   --accent-dot-soft: #f2a6cb;
   --stop: #ce3a54;
+  --rune-logo: url("/assets/favicon_primal.svg");
 }
 
 :root[data-accent="abyssal"] {
@@ -21,6 +22,7 @@
   --accent-dot: #e03a3e;
   --accent-dot-soft: #f2a3a5;
   --stop: #c92f33;
+  --rune-logo: url("/assets/favicon_abyssal.svg");
 }
 
 :root[data-accent="chaos"] {
@@ -30,6 +32,14 @@
   --accent-dot: #3b82f6;
   --accent-dot-soft: #a7c7fb;
   --stop: #2f6fe0;
+  --rune-logo: url("/assets/favicon_chaos.svg");
+}
+
+/* Rune glyph recolored per accent (favicon_<accent>.svg) */
+.rune-logo {
+  display: inline-block;
+  flex-shrink: 0;
+  background: var(--rune-logo) center / contain no-repeat;
 }
 
 /* ---------- Surfaces (default: light) ---------- */

@@ -29,7 +29,7 @@ export default function Home(p: Props) {
     <div className="home">
       <div className="home-inner">
         <div className="hero">
-          <img src="/assets/logo_rune_favicon_traced.svg" alt="Rune" className="hero-logo" />
+          <span role="img" aria-label="Rune" className="rune-logo hero-logo" />
           <h1 className="hero-title">What should we do?</h1>
         </div>
 

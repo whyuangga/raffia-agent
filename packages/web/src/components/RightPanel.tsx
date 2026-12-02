@@ -293,7 +293,7 @@ function AgentsTab({
     <div className="rp-body">
       <div className="agent-card">
         <div className="agent-head">
-          <img src="/assets/logo_rune_favicon_traced.svg" alt="" className="agent-logo" />
+          <span aria-hidden="true" className="rune-logo agent-logo" />
           <div className="agent-meta">
             <div className="agent-name">Rune</div>
             <div className="agent-sub mono-xs">{model ? shortModelName(model) : "model belum dipilih"}</div>
