@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { AccentTheme, ProviderInfo, PublicConfig } from "@rune/shared";
-import { IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconBook, IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
+import SkillsPane from "./settings/SkillsPane";
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "models" | "plugins";
+export type SettingsTab = "general" | "models" | "plugins" | "skills";
 
 interface Props {
   theme: "light" | "dark";
@@ -30,6 +31,7 @@ const TABS: { id: SettingsTab; label: string; Icon: typeof IconSettings }[] = [
   { id: "general", label: "General", Icon: IconSettings },
   { id: "models", label: "Models", Icon: IconDatabase },
   { id: "plugins", label: "Plugins", Icon: IconPuzzle },
+  { id: "skills", label: "Skills", Icon: IconBook },
 ];
 
 export default function Settings(p: Props) {
@@ -94,6 +96,7 @@ export default function Settings(p: Props) {
             )}
             {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
             {tab === "plugins" && <PluginsPane enabled={p.serverConfig?.pluginsEnabled !== false} />}
+            {tab === "skills" && <SkillsPane />}
           </div>
         </div>
       </div>

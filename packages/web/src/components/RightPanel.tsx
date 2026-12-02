@@ -290,6 +290,8 @@ const TOOLS: { id: string; label: string; limited?: (m: AccessMode) => boolean }
   { id: "web_search", label: "web_search" },
   { id: "web_fetch", label: "web_fetch" },
   { id: "browser", label: "browser" },
+  { id: "use_skill", label: "skills" },
+  { id: "install_plugin", label: "plugins" },
 ];
 
 function AgentsTab({

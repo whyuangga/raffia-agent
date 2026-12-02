@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import type {
   AccentTheme,
   AccessMode,
@@ -36,6 +37,7 @@ import Home from "./components/Home";
 import Thread from "./components/Thread";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
+import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
@@ -540,6 +542,9 @@ export default function App() {
   const usedPct = Math.min(100, Math.round((estimateTokens(messages) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
 
+  const panelVisible = inSession && rightOpen;
+  const layout = usePanelLayout({ sidebarOpen, panelOpen: panelVisible });
+
   const toggleRight = () => {
     setRightOpen((o) => {
       localStorage.setItem("rune.rightPanel", o ? "closed" : "open");
@@ -566,7 +571,10 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"}`}>
+    <div
+      className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"}`}
+      style={{ "--sb-w": `${layout.sidebar}px`, "--rp-w": `${layout.panel}px` } as CSSProperties}
+    >
       <Sidebar
         open={sidebarOpen}
         onToggle={() => setSidebarOpen((o) => !o)}
@@ -607,6 +615,18 @@ export default function App() {
         }}
         onOpenSettings={() => openSettings("general")}
       />
+
+      {sidebarOpen && (
+        <ResizeHandle
+          edge="right"
+          label="Lebar sidebar"
+          width={layout.sidebar}
+          min={SIDEBAR_MIN}
+          max={layout.sidebarMax}
+          defaultWidth={SIDEBAR_DEFAULT}
+          onResize={layout.setSidebar}
+        />
+      )}
 
       <main className="main">
         <header className="topbar">
@@ -736,9 +756,18 @@ export default function App() {
       </main>
 
       {/* Right panel: full-height card mirroring the sidebar; its own header holds the collapse button. */}
-      {inSession && rightOpen && (
+      {panelVisible && (
         <>
           <div className="rp-backdrop" onClick={toggleRight} />
+          <ResizeHandle
+            edge="left"
+            label="Lebar panel kanan"
+            width={layout.panel}
+            min={PANEL_MIN}
+            max={layout.panelMax}
+            defaultWidth={PANEL_DEFAULT}
+            onResize={layout.setPanel}
+          />
           <RightPanel
             workspaceName={workspaceName}
             refreshToken={refreshToken}

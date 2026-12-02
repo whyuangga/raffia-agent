@@ -12,11 +12,13 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
 - **Phase 1 — Engine & Web UI:**
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
   - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
+  - **Agent Skills** (`SKILL.md`, format [agentskills.io](https://agentskills.io) — sama dengan Claude Code/Codex/Hermes): pasang dari GitHub / awesome list / folder, tulis sendiri, atau minta agent memilihkan skill yang cocok untuk projekmu langsung dari chat
   - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
   - UI bergaya agent workspace: sidebar mengambang ala DeepSeek Harness (logo + **rune-agent** + tombol ciutkan; daftar **Workspaces** berbentuk pohon: *Default workspace* + workspace buatan sendiri berisi sesi, dengan cari · opsi tampilan (urutan, waktu, buka/ciutkan semua) · workspace baru; waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
   - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks (riwayat perintah shell ada di panel kanan → **Shells**)
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
+  - Di desktop, lebar **sidebar** dan **panel kanan** bisa diubah dengan menyeret tepinya (klik dua kali = reset, bisa juga ←/→ saat fokus); lebarnya diingat di `localStorage`
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
@@ -77,9 +79,9 @@ npm run dev
 # buka http://localhost:5173
 ```
 
-## Settings: Models & Plugins
+## Settings: Models, Plugins & Skills
 
-Buka **Settings** (kiri bawah sidebar) → tiga tab:
+Buka **Settings** (kiri bawah sidebar) → empat tab:
 
 - **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server.
 - **Models** — tambah provider tanpa edit `.env`:
@@ -95,7 +97,9 @@ Buka **Settings** (kiri bawah sidebar) → tiga tab:
   - Rune menjalankan plugin di runtime Cordis dan menyediakan service `tools`, jadi plugin yang mendaftarkan tool (`ctx.tools.register(defineTool(...))`) langsung bisa dipakai agent.
   - Plugin yang butuh service DSH lain (UI, sesi, memori, `fs`, …) akan tampil sebagai **Butuh service DSH** dan tidak aktif.
   - Plugin diinstal ke `.rune/plugins` (ubah via `RUNE_PLUGINS_DIR`); matikan total dengan `RUNE_DISABLE_PLUGINS=1` (termasuk plugin bawaan browser).
+  - **Lewat chat:** agent bisa mencari (`find_plugins`), memasang (`install_plugin`), menyalakan/mematikan, memuat ulang/memperbarui, dan mencopot plugin (`set_plugin`). Di **Full access** langsung dijalankan; di Read-only/Workspace muncul kartu **Butuh izin**. Tool baru dari plugin bisa langsung dipakai di langkah berikutnya.
   - ⚠️ Plugin menjalankan kode dengan akses penuh di mesin agent — pasang hanya dari sumber yang kamu percaya.
+- **Skills** — pasang/tulis/atur Agent Skills (`SKILL.md`). Lihat [Agent Skills](#agent-skills-settings--skills).
 
 ### Pengaturan plugin bawaan
 
@@ -126,6 +130,20 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 - Izin memakai kontrak DSH asli: plugin mendengarkan `tools/pre-execute` dan mengembalikan `{ kind: 'ask' }` untuk aksi berisiko. Rune kini menjalankan waterfall itu untuk **semua** plugin tool dan menampilkan kartu **Butuh izin** — jadi plugin DSH lain yang memakai `ask`/`deny` juga ikut terlindungi.
 - Paket yang sama bisa dipakai di DeepSeek Harness: `dsh plugin --profile web add @rune/dsh-browser` (punya `dsh.bundle.patch` + `cordis.patch.yml`). Detail: [`packages/plugin-browser/README.md`](packages/plugin-browser/README.md).
 - Setelah mengubah `packages/plugin-browser/src`, jalankan `npm -w @rune/dsh-browser run build` (otomatis di `npm run dev` / `build`) lalu klik **Muat ulang**.
+
+## Agent Skills (Settings → Skills)
+
+Skill = **instruksi siap pakai** dalam folder berisi `SKILL.md` (frontmatter `name` + `description`, lalu Markdown) plus file pendukung opsional (`reference.md`, `scripts/…`). Plugin menambah *kemampuan* (tool baru); skill mengajari agent *cara* memakai kemampuan yang sudah ada.
+
+- **Pemuatan bertahap:** agent hanya melihat `id: deskripsi` skill aktif di system prompt. Saat tugas cocok, agent memanggil `use_skill` untuk memuat isi lengkapnya (dan `use_skill file=…` untuk file pendukung) — jadi puluhan skill tidak memenuhi konteks.
+- **Prioritas:** aturan Rune & mode akses → instruksi pengguna → skill. Skill tidak bisa melewati kartu izin. Script di dalam skill **tidak pernah dijalankan saat dipasang**; agent hanya bisa menjalankannya lewat tool `shell` sesuai mode akses.
+- **Tab Pasang:** URL GitHub (`https://github.com/anthropics/skills/tree/main/skills/frontend-design`), `owner/repo`, `owner/repo/path#ref`, atau folder lokal → **Pratinjau** menampilkan semua `SKILL.md` yang ditemukan, jumlah file & script, dan isi SKILL.md → centang → **Pasang**. Repo katalog seperti [`heilcheng/awesome-agent-skills`](https://github.com/heilcheng/awesome-agent-skills) (tanpa SKILL.md) ditampilkan sebagai daftar link yang bisa disaring dan dipratinjau satu per satu.
+- **Tab Terpasang:** toggle aktif/nonaktif, lihat SKILL.md, **Perbarui** (GitHub: commit terbaru · lokal: salin ulang), **Copot**. Asal tiap skill ditandai: *Bawaan Rune*, *GitHub*, *Lokal*, *Buatan sendiri*. Skill dengan `requires: [nama_tool]` yang tool-nya tidak ada ditandai **Butuh tool** dan disembunyikan dari agent.
+- **Tab Buat skill:** tulis playbook sendiri (id `user/<nama>`), bisa diedit kapan saja.
+- **Dari chat:** minta *"Pilihkan skill yang cocok untuk projek ini dari heilcheng/awesome-agent-skills"*. Skill bawaan `rune/skill-finder` memandu agent: baca projek (`read_file`/`search_files`) → `list_skills` → `preview_skills` (dengan kata kunci) → usulkan 3–5 skill beserta alasannya → `install_skill` setelah kamu setuju. Skill juga bisa dinyalakan/dimatikan/dicopot dari chat (`set_skill`).
+- **Izin lewat chat** (sama untuk plugin, lihat *Settings → Plugins* di atas): mode **Full access** → langsung dijalankan tanpa kartu; mode **Read-only / Workspace** → kartu **Butuh izin** (untuk pemasangan berisi daftar skill & jumlah script).
+- Penyimpanan: `.rune/skills/<namespace>/<nama>/` (ubah via `RUNE_SKILLS_DIR`; aplikasi desktop: `%APPDATA%\Rune\skills`). Namespace = pemilik repo GitHub (`anthropics/pdf`), `local/…`, `user/…`, `rune/…`, jadi nama yang sama dari sumber berbeda tidak bentrok. Folder skill yang kamu salin manual ke sana juga terbaca.
+- GitHub diambil dengan `git` (shallow + sparse checkout: hanya folder skill yang dipilih yang diunduh), jadi butuh `git` di mesin agent.
 
 ## Cara pakai di HP Android (Phase 2)
 

@@ -309,6 +309,98 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: "lmstudio", name: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", keyRequired: false, hint: "Server lokal LM Studio" },
 ];
 
+// ---------- Settings → Skills (Agent Skills, SKILL.md format — agentskills.io) ----------
+
+/**
+ * Where a skill came from.
+ * builtin = shipped with Rune · user = written in Rune · github = fetched from a repo · local = copied from a folder
+ */
+export type SkillSource = "builtin" | "user" | "github" | "local";
+
+export interface SkillFileInfo {
+  /** Path relative to the skill folder, "/" separated */
+  path: string;
+  /** Bytes (unknown for files not downloaded yet in a preview) */
+  size?: number;
+  /** Executable helper (scripts/…, *.py, *.sh, *.js, …) — only ever run through the shell tool */
+  script?: boolean;
+}
+
+export interface InstalledSkill {
+  /** Unique id `<namespace>/<name>`, e.g. `anthropics/frontend-design` */
+  id: string;
+  name: string;
+  namespace: string;
+  description: string;
+  source: SkillSource;
+  /** GitHub: owner/repo/path[#ref] · local: absolute folder path */
+  sourceSpec?: string;
+  /** GitHub: short commit SHA */
+  sourceRef?: string;
+  enabled: boolean;
+  /** Tool names from the `requires` frontmatter that are not available right now */
+  missingTools: string[];
+  /** Agent sees it in its skill index (enabled and nothing missing) */
+  active: boolean;
+  license?: string;
+  files: SkillFileInfo[];
+  installedAt: number;
+  updatedAt: number;
+}
+
+export interface SkillDetail extends InstalledSkill {
+  /** Full SKILL.md (frontmatter + body) */
+  content: string;
+  /** Absolute folder on the agent machine */
+  dir: string;
+}
+
+/** One SKILL.md found in a source, before installing. */
+export interface SkillCandidate {
+  /** Folder inside the source, relative ("" = the source root itself) */
+  path: string;
+  name: string;
+  description: string;
+  /** Id it would get when installed */
+  id: string;
+  installed: boolean;
+  files: SkillFileInfo[];
+  /** SKILL.md text (truncated for very large files) */
+  content?: string;
+  license?: string;
+  warnings: string[];
+}
+
+export interface SkillPreview {
+  /** Canonical spec, e.g. `anthropics/skills/skills/pdf` */
+  spec: string;
+  source: Exclude<SkillSource, "builtin" | "user">;
+  sourceRef?: string;
+  candidates: SkillCandidate[];
+  /** No SKILL.md found: GitHub skill links listed in the README (awesome lists, catalogs) */
+  catalog?: { title: string; url: string; description: string }[];
+}
+
+export interface SkillInstallRequest {
+  /** GitHub URL / owner/repo[/path][#ref] / local folder */
+  spec: string;
+  /** Candidate paths to install (default: all found, max 30) */
+  paths?: string[];
+}
+
+export interface SkillInstallResult {
+  installed: InstalledSkill[];
+  /** Candidates that were not installed, with the reason */
+  skipped: { path: string; reason: string }[];
+}
+
+export interface SkillCreateRequest {
+  name: string;
+  description: string;
+  /** Markdown instructions (without frontmatter) */
+  body: string;
+}
+
 // ---------- Settings → Plugins → built-in plugin settings ----------
 
 export type WebSearchProvider = "duckduckgo" | "brave" | "tavily" | "searxng";

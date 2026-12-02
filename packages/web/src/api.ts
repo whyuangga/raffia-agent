@@ -14,7 +14,12 @@ import type {
   Folder,
   HealthStatus,
   InstalledPlugin,
+  InstalledSkill,
   PluginSearchResult,
+  SkillCreateRequest,
+  SkillDetail,
+  SkillInstallResult,
+  SkillPreview,
   ProviderInfo,
   ProviderInput,
   ProviderTestRequest,
@@ -235,6 +240,23 @@ export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: 
   apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
 export const uninstallPlugin = (name: string) =>
   apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+// ---------- Settings → Skills ----------
+const skillPath = (id: string) => `/api/skills/${id.split("/").map(encodeURIComponent).join("/")}`;
+export const listSkills = () => apiFetch("/api/skills").then(json<InstalledSkill[]>);
+export const getSkill = (id: string) => apiFetch(skillPath(id)).then(json<SkillDetail>);
+export const previewSkills = (spec: string) =>
+  apiFetch("/api/skills/preview", jsonBody("POST", { spec })).then(json<SkillPreview>);
+export const installSkills = (spec: string, paths?: string[]) =>
+  apiFetch("/api/skills", jsonBody("POST", { spec, paths })).then(json<SkillInstallResult>);
+export const createSkill = (req: SkillCreateRequest) =>
+  apiFetch("/api/skills/create", jsonBody("POST", req)).then(json<InstalledSkill>);
+export const updateSkill = (id: string, patch: { enabled?: boolean; content?: string }) =>
+  apiFetch(skillPath(id), jsonBody("PATCH", patch)).then(json<InstalledSkill>);
+export const refreshSkill = (id: string) =>
+  apiFetch(`${skillPath(id)}/refresh`, jsonBody("POST", {})).then(json<InstalledSkill>);
+export const uninstallSkill = (id: string) =>
+  apiFetch(skillPath(id), { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 // Settings → Plugins → built-in plugin settings
 export const getBuiltinSettings = () => apiFetch("/api/settings/builtin").then(json<BuiltinSettingsPublic>);

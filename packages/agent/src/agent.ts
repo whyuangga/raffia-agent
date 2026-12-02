@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult } from "@rune/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
-import { getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
+import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
+import { getSkills } from "./skills.js";
 import { getSettings, modelSupportsVision } from "./settings.js";
 import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
@@ -77,7 +78,10 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   const vision = modelSupportsVision(model, s);
   const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
   const mode = contextMode(opts);
-  const systemExtra = `${modePrompt(mode, workspaceDir ?? config.workspaceDir)}\n${shellPrompt(resolveShell(getSettings().shell))}`;
+  const skillsIndex = await getSkills().prompt(availableToolNames());
+  const systemExtra = `${modePrompt(mode, workspaceDir ?? config.workspaceDir)}\n${shellPrompt(resolveShell(getSettings().shell))}${
+    skillsIndex ? `\n${skillsIndex}` : ""
+  }`;
   const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
