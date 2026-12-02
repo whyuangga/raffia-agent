@@ -194,6 +194,8 @@ TAVILY_API_KEY=            # opsional, web_search via Tavily
 SEARXNG_URL=               # opsional, instance SearXNG sendiri
 PORT=3000
 WEB_PORT=5173
+RUNE_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
+RUNE_WEB_DIST=             # opsional, folder web UI hasil build (dipakai aplikasi desktop)
 ```
 
 > **Tidak ada default model.** `LLM_MODEL` wajib diisi — bisa model OpenRouter mana pun,
@@ -211,6 +213,20 @@ npm install
 npm run dev          # backend (:3000) + frontend (:5173)
 # buka http://localhost:5173
 ```
+
+## 9b. Desktop app — `packages/desktop`
+
+| File | Isi |
+|---|---|
+| `src/main.ts` | Electron main: single instance, jendela (posisi/ukuran diingat, link luar → browser), tray (buka, akses HP + token, folder kerja, jalan saat login, tutup ke tray, restart server, log, keluar), header `Authorization` otomatis untuk jendela saat token aktif |
+| `src/server.ts` | `RuneServer`: start agent (utility process Electron saat terpasang, `node` sistem saat dev), tunggu log `Rune agent listening`, log ke `logs/server.log`, stop dengan `taskkill /T` di Windows |
+| `src/config.ts` | `desktop.json` (port 8787, lan, token, workspace, closeToTray, window), `findFreePort`, `lanUrls` |
+| `src/server-entry.ts` | entry utility process → `import()` agent ESM |
+| `scripts/stage.mjs` | rakit `app/`: `npm pack` shared/dsh-browser/agent → install produksi (better-sqlite3 ^13 = prebuild N-API, tanpa rebuild) + web dist + ikon perunggu |
+| `electron-builder.yml` | NSIS x64, `asar: false`, `npmRebuild: false` |
+
+Env yang diberikan ke agent: `PORT`, `RUNE_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RUNE_AUTH_TOKEN`, `RUNE_WORKSPACE`, `RUNE_DB_PATH`, `RUNE_PLUGINS_DIR`, `RUNE_WEB_DIST`.
+CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Rune.exe` (`ELECTRON_RUN_AS_NODE`) → artifact / GitHub Release.
 
 ## 10. Testing
 

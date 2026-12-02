@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/**
+ * Assemble packages/desktop/app — the folder electron-builder turns into the installer:
+ *
+ *   app/package.json        app manifest (deps = packed workspace packages)
+ *   app/dist/               Electron main process (this package, compiled)
+ *   app/web/                built web UI
+ *   app/assets/             icons (bronze)
+ *   app/node_modules/       production install of @rune/agent (+ shared, dsh-browser)
+ *
+ * Native modules (better-sqlite3) are installed without scripts here; electron-builder rebuilds them
+ * for the bundled Electron version.
+ *
+ * Run after `npm run build` at the repo root.
+ */
+import { execSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const desk = path.resolve(here, "..");
+const root = path.resolve(desk, "../..");
+const out = path.join(desk, "app");
+const vendor = path.join(out, "vendor");
+
+// better-sqlite3 version used inside the desktop app (must support the bundled Electron).
+const BETTER_SQLITE3 = "^13.2.0";
+
+const need = [
+  ["packages/shared/dist/index.js", "@rune/shared"],
+  ["packages/plugin-browser/lib/index.js", "@rune/dsh-browser"],
+  ["packages/agent/dist/index.js", "@rune/agent"],
+  ["packages/web/dist/index.html", "@rune/web"],
+  ["packages/desktop/dist/main.js", "@rune/desktop"],
+];
+for (const [file, pkg] of need) {
+  if (!fs.existsSync(path.join(root, file))) {
+    console.error(`✗ ${file} belum ada — build ${pkg} dulu (npm run build di root repo).`);
+    process.exit(1);
+  }
+}
+
+const run = (cmd, cwd) => execSync(cmd, { cwd, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(vendor, { recursive: true });
+
+// 1) Pack the workspace packages exactly like they would be published.
+const packed = {};
+for (const dir of ["packages/shared", "packages/plugin-browser", "packages/agent"]) {
+  const info = JSON.parse(run(`npm pack --json --pack-destination "${vendor}"`, path.join(root, dir)))[0];
+  packed[info.name] = `file:vendor/${info.filename}`;
+  console.log(`• packed ${info.name}@${info.version} (${info.entryCount} files)`);
+}
+
+// 2) App manifest.
+const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const appPkg = {
+  name: "rune-desktop",
+  productName: "Rune",
+  version: rootPkg.version,
+  description: "Rune — personal AI agent",
+  author: { name: "whyuangga" },
+  homepage: "https://github.com/whyuangga/rune-agent",
+  private: true,
+  main: "dist/main.js",
+  dependencies: packed,
+  overrides: { "better-sqlite3": BETTER_SQLITE3 },
+};
+fs.writeFileSync(path.join(out, "package.json"), `${JSON.stringify(appPkg, null, 2)}\n`);
+
+// 3) Production install (copies, no symlinks; native builds happen in electron-builder).
+//    vendor/ stays so `npm ls` keeps resolving; electron-builder.yml leaves it out of the app.
+console.log("• npm install (production)…");
+run("npm install --omit=dev --install-links --ignore-scripts --no-audit --no-fund", out);
+
+// 4) Main process, web UI, icons.
+fs.cpSync(path.join(desk, "dist"), path.join(out, "dist"), { recursive: true });
+fs.cpSync(path.join(root, "packages/web/dist"), path.join(out, "web"), { recursive: true });
+fs.mkdirSync(path.join(out, "assets"), { recursive: true });
+for (const f of ["favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-256.png", "favicon-512.png"]) {
+  const src = path.join(root, "packages/web/public/assets", f);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(out, "assets", f));
+}
+
+const agent = path.join(out, "node_modules/@rune/agent/dist/index.js");
+const builtin = path.join(out, "node_modules/@rune/dsh-browser/cordis.patch.yml");
+for (const f of [agent, builtin]) {
+  if (!fs.existsSync(f)) {
+    console.error(`✗ hasil staging tidak lengkap: ${path.relative(desk, f)}`);
+    process.exit(1);
+  }
+}
+console.log(`✓ staged → ${path.relative(root, out)}`);

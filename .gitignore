@@ -18,3 +18,7 @@ coverage/
 # Scratch UI mockups
 docs/mockup-*.png
 .rune/
+
+# Desktop app staging / installers
+packages/desktop/app/
+packages/desktop/release/
