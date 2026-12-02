@@ -425,7 +425,7 @@ pre,
 
 /* ---------- Sidebar (floating card) ---------- */
 .sidebar {
-  width: 280px;
+  width: var(--sb-w, 280px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -440,7 +440,7 @@ pre,
 }
 
 .sidebar.is-closed {
-  margin-left: -294px;
+  margin-left: calc(-1 * var(--sb-w, 280px) - 14px);
   opacity: 0;
   pointer-events: none;
 }
@@ -827,6 +827,76 @@ pre,
 .sb-row-menu {
   top: 34px;
   right: 4px;
+}
+
+/* ---------- Resize handles (sidebar / right panel, desktop only) ---------- */
+.resize-handle {
+  position: relative;
+  width: 0;
+  flex-shrink: 0;
+  z-index: 45;
+  outline: none;
+}
+
+/* Generous invisible hit area centred on the gutter between card and thread. */
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: col-resize;
+}
+
+.resize-handle.edge-right::before {
+  left: -7px;
+}
+
+.resize-handle.edge-left::before {
+  left: -3px;
+}
+
+/* Visible line, shown on hover / drag / keyboard focus. */
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.resize-handle.edge-right::after {
+  left: -3px;
+}
+
+.resize-handle.edge-left::after {
+  left: 1px;
+}
+
+.resize-handle:hover::after {
+  opacity: 0.55;
+  transition-delay: 0.15s;
+}
+
+.resize-handle.dragging::after,
+.resize-handle:focus-visible::after {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+body.is-resizing,
+body.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing .sidebar {
+  transition: none;
 }
 
 /* ---------- Top bar ---------- */
@@ -1747,7 +1817,7 @@ pre,
 
 /* ---------- Right panel ---------- */
 .rpanel {
-  width: 356px;
+  width: var(--rp-w, 356px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -2265,6 +2335,10 @@ pre,
    Responsive
    ===================================================================== */
 @media (max-width: 1100px) {
+  .resize-handle.edge-left {
+    display: none;
+  }
+
   .rpanel {
     position: fixed;
     top: 9px;
@@ -2286,6 +2360,10 @@ pre,
 }
 
 @media (max-width: 860px) {
+  .resize-handle {
+    display: none;
+  }
+
   .app {
     padding: 0;
     padding-top: env(safe-area-inset-top);

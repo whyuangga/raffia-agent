@@ -17,6 +17,7 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
   - UI bergaya agent workspace: sidebar mengambang ala DeepSeek Harness (logo + **rune-agent** + tombol ciutkan; daftar **Workspaces** berbentuk pohon: *Default workspace* + workspace buatan sendiri berisi sesi, dengan cari · opsi tampilan (urutan, waktu, buka/ciutkan semua) · workspace baru; waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
   - Tampilan sesi: langkah tool ringkas (`See N steps`, durasi per langkah), tombol copy & **fork sesi**, indikator *Working…*, ring pemakaian konteks (riwayat perintah shell ada di panel kanan → **Shells**)
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
+  - Di desktop, lebar **sidebar** dan **panel kanan** bisa diubah dengan menyeret tepinya (klik dua kali = reset, bisa juga ←/→ saat fokus); lebarnya diingat di `localStorage`
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
