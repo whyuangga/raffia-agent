@@ -15,6 +15,7 @@ import {
   createFolder,
   deleteConversation,
   deleteFolder,
+  renameFolder,
   forkConversation,
   getAuthToken,
   getConversationMessages,
@@ -600,6 +601,10 @@ export default function App() {
         }}
         onCreateFolder={async (name) => {
           await createFolder(name);
+          refresh();
+        }}
+        onRenameFolder={async (id, name) => {
+          await renameFolder(id, name);
           refresh();
         }}
         onDeleteFolder={async (id) => {
