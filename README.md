@@ -21,6 +21,7 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
   - **Native Android APK (`packages/web/android`):** project Capacitor Android siap build dengan dukungan koneksi LAN / Tailscale (`http://<IP-PC>:3000`) + `RUNE_AUTH_TOKEN` opsional
+- **Aplikasi desktop Windows (`packages/desktop`, Electron):** installer `Rune-Setup.exe`, server jalan otomatis di belakang, ikon di system tray, akses dari HP dengan token, jalan otomatis saat Windows nyala
 
 ## Struktur
 ```
@@ -28,10 +29,35 @@ packages/shared         tipe bersama (TS)
 packages/agent          backend Node + Express + SSE + agent loop + tools + SQLite
 packages/web            frontend React + Vite + PWA + Capacitor
 packages/web/android    project Android native (Capacitor APK)
+packages/desktop        aplikasi desktop Electron (jendela + tray + server bawaan) & installer Windows
 packages/plugin-browser plugin DSH bawaan @rune/dsh-browser (tool browser via CDP, sudah di-build di lib/)
 scripts                 launch-chrome.* (CDP)
 docs/project-spec.md
 ```
+
+## Aplikasi desktop (Windows)
+
+Cara paling gampang: tanpa Node.js, git, atau terminal.
+
+1. Buka halaman **[Releases](https://github.com/whyuangga/rune-agent/releases)** → download **`Rune-Setup-<versi>.exe`** → jalankan.
+2. Kalau muncul **"Windows protected your PC"**, klik **More info → Run anyway**. Ini muncul karena installer belum ditandatangani sertifikat code-signing berbayar; cukup sekali.
+3. Rune terbuka seperti aplikasi biasa (ikon di Desktop & Start Menu). Masuk **Settings → Models** → tambahkan provider + API key.
+
+| | |
+|---|---|
+| Server | jalan otomatis di belakang saat Rune dibuka (port `8787`, atau port kosong berikutnya) dan ikut berhenti saat **Keluar** |
+| Tutup jendela | Rune tetap jalan di **system tray** (bisa dimatikan di menu tray) — klik kanan ikon → **Keluar** untuk benar-benar menutup |
+| Folder kerja | default `Documents\Rune` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** |
+| Data | `%APPDATA%\Rune` — `rune.db` (chat, provider, setelan), `plugins\`, `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
+| Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). Tray → **Akses dari HP (LAN/Tailscale)** membuka server ke jaringan dengan **Access Token** acak; **Info koneksi HP…** menampilkan alamat + token untuk APK. Windows akan minta izin Firewall → *Allow* untuk Private |
+| Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |
+| Plugin dari npm/GitHub | butuh [Node.js](https://nodejs.org) terpasang (plugin bawaan `@rune/dsh-browser` jalan tanpa Node) |
+| Update | belum otomatis: download installer versi baru lalu pasang di atasnya — data tetap aman |
+
+**Membuat installer sendiri**
+- Lewat GitHub: tab **Actions → Desktop (Windows) → Run workflow** → installer terbit di Releases sebagai `v<versi package.json>`. PR yang menyentuh `packages/**` juga membangun installer sebagai artifact (untuk dicek, tanpa rilis).
+- Di PC Windows: `npm install` lalu `npm run desktop:dist` → `packages/desktop/release/Rune-Setup-<versi>.exe`.
+- Coba versi dev tanpa installer: `npm run desktop` (server dijalankan dengan Node sistem; data di `%APPDATA%\Rune-dev`).
 
 ## Cara jalanin di Desktop (dev)
 ```bash

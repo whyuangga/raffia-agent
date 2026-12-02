@@ -351,6 +351,12 @@ export class PluginManager {
     if (res.code !== 0 && /ERESOLVE|peer dep/i.test(res.output)) {
       res = await this.runNpm([...base, "--legacy-peer-deps"]);
     }
+    if (res.code !== 0 && /ENOENT|is not recognized|tidak dikenali|command not found/i.test(res.output)) {
+      throw new PluginError(
+        "npm tidak ditemukan di PC ini. Pasang Node.js (https://nodejs.org) lalu buka ulang Rune agar bisa menambah plugin dari npm/GitHub. Plugin bawaan tetap jalan.",
+        502
+      );
+    }
     if (res.code !== 0) {
       const tail = res.output.trim().split("\n").slice(-6).join("\n");
       throw new PluginError(`npm install gagal:\n${tail}`, 502);

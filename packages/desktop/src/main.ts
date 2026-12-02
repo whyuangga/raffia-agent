@@ -1,0 +1,503 @@
+/**
+ * Rune desktop — Electron shell around the Rune agent.
+ *
+ * - Starts the agent server in the background (Electron utility process when packaged, system Node in dev)
+ * - Opens it in a normal app window; closing keeps Rune in the system tray
+ * - Tray: open, phone (LAN) access with token, work folder, start with Windows, restart server, logs, quit
+ *
+ * Everything the agent knows (providers, chats, plugins) lives in its own database under the user data folder.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  screen,
+  session,
+  shell,
+  Tray,
+  utilityProcess,
+  type MenuItemConstructorOptions,
+} from "electron";
+import { findFreePort, lanUrls, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { errorPage, splashPage } from "./pages.js";
+import { RuneServer } from "./server.js";
+
+const APP_ID = "com.whyuangga.rune";
+
+if (!app.isPackaged) {
+  // Keep dev data apart from the installed app.
+  app.setPath("userData", path.join(app.getPath("appData"), "Rune-dev"));
+}
+
+// ---------- paths ----------
+const APP_DIR = app.getAppPath();
+const STAGED_AGENT = path.join(APP_DIR, "node_modules", "@rune", "agent", "dist", "index.js");
+const STAGED = fs.existsSync(STAGED_AGENT);
+const AGENT_ENTRY = STAGED ? STAGED_AGENT : path.resolve(APP_DIR, "..", "agent", "dist", "index.js");
+const WEB_DIST = STAGED ? path.join(APP_DIR, "web") : path.resolve(APP_DIR, "..", "web", "dist");
+const ICONS = STAGED ? path.join(APP_DIR, "assets") : path.resolve(APP_DIR, "..", "web", "public", "assets");
+const SERVER_ENTRY = path.join(__dirname, "server-entry.js");
+
+const USER_DATA = app.getPath("userData");
+const CONFIG_FILE = path.join(USER_DATA, "desktop.json");
+const LOG_FILE = path.join(USER_DATA, "logs", "server.log");
+
+let cfg: DesktopConfig = loadConfig(CONFIG_FILE, app.getPath("documents"));
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+let origin = ""; // http://127.0.0.1:<port> once the server is up
+let activeToken = ""; // token the running server requires ("" = none)
+let activePort = 0;
+const server = new RuneServer();
+const startHidden = process.argv.includes("--hidden");
+
+function save(): void {
+  try {
+    saveConfig(CONFIG_FILE, cfg);
+  } catch (e) {
+    console.error("Gagal menyimpan desktop.json:", e);
+  }
+}
+
+function icon(kind: "window" | "tray"): Electron.NativeImage {
+  const name =
+    process.platform === "win32" ? "favicon.ico" : kind === "tray" ? "favicon-32.png" : "favicon-512.png";
+  const img = nativeImage.createFromPath(path.join(ICONS, name));
+  return img.isEmpty() ? nativeImage.createEmpty() : img;
+}
+
+const dark = () => nativeTheme.shouldUseDarkColors;
+
+// ---------- server ----------
+function ensureWorkspace(): string {
+  try {
+    fs.mkdirSync(cfg.workspace, { recursive: true });
+    return cfg.workspace;
+  } catch {
+    const fallback = path.join(app.getPath("documents"), "Rune");
+    fs.mkdirSync(fallback, { recursive: true });
+    cfg.workspace = fallback;
+    save();
+    return fallback;
+  }
+}
+
+async function startServer(settleMs = 0): Promise<void> {
+  const host = cfg.lan ? "0.0.0.0" : "127.0.0.1";
+  if (cfg.lan && !cfg.token) {
+    cfg.token = newToken();
+    save();
+  }
+  const port = await findFreePort(cfg.port, host, 30, settleMs);
+  const token = cfg.lan ? cfg.token : "";
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PORT: String(port),
+    RUNE_HOST: host,
+    RUNE_AUTH_TOKEN: token,
+    RUNE_WORKSPACE: ensureWorkspace(),
+    RUNE_DB_PATH: path.join(USER_DATA, "rune.db"),
+    RUNE_PLUGINS_DIR: path.join(USER_DATA, "plugins"),
+    RUNE_WEB_DIST: WEB_DIST,
+    RUNE_DESKTOP: "1",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  await server.start({
+    mode: STAGED && app.isPackaged ? "utility" : "node",
+    agentEntry: AGENT_ENTRY,
+    serverEntry: SERVER_ENTRY,
+    env,
+    // A .env placed in the data folder is picked up by the agent (dotenv reads the cwd).
+    cwd: USER_DATA,
+    logFile: LOG_FILE,
+    forkUtility: (modulePath, childEnv, cwd) =>
+      utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: "Rune server" }),
+  });
+  activePort = port;
+  activeToken = token;
+  origin = `http://127.0.0.1:${port}`;
+}
+
+/** Navigate without surfacing ERR_ABORTED when a newer navigation replaces this one. */
+function go(url: string): void {
+  win?.loadURL(url).catch(() => {});
+}
+
+async function bootServer(note?: string, settleMs = 0): Promise<void> {
+  go(splashPage(dark(), note));
+  try {
+    await startServer(settleMs);
+  } catch (e) {
+    showFailure((e as Error).message);
+    buildTray();
+    return;
+  }
+  go(`${origin}/`);
+  buildTray();
+}
+
+function showFailure(message: string): void {
+  if (!win) createWindow(false);
+  go(errorPage(dark(), message, server.tail()));
+  win?.show();
+}
+
+async function restartServer(note = "Memulai ulang server…"): Promise<void> {
+  await server.stop();
+  origin = "";
+  await bootServer(note, 3000);
+}
+
+server.onUnexpectedExit = (code) => {
+  origin = "";
+  buildTray();
+  if (quitting) return;
+  showFailure(`Server Rune berhenti tiba-tiba (kode ${code ?? "?"}).`);
+};
+
+// ---------- window ----------
+function visibleBounds(state: DesktopConfig["window"]): Electron.Rectangle | null {
+  if (!state || state.x === undefined || state.y === undefined) return null;
+  const rect = { x: state.x, y: state.y, width: state.width, height: state.height };
+  const area = screen.getDisplayMatching(rect).workArea;
+  const overlapX = Math.min(rect.x + rect.width, area.x + area.width) - Math.max(rect.x, area.x);
+  const overlapY = Math.min(rect.y + rect.height, area.y + area.height) - Math.max(rect.y, area.y);
+  return overlapX > 120 && overlapY > 80 ? rect : null;
+}
+
+function rememberBounds(): void {
+  if (!win || win.isDestroyed() || win.isMinimized()) return;
+  const maximized = win.isMaximized();
+  const b = maximized ? cfg.window ?? win.getNormalBounds() : win.getBounds();
+  cfg.window = { x: b.x, y: b.y, width: b.width, height: b.height, maximized };
+  save();
+}
+
+function isAppUrl(url: string): boolean {
+  return Boolean(origin) && (url === origin || url.startsWith(`${origin}/`));
+}
+
+function createWindow(hidden: boolean): BrowserWindow {
+  const pos = visibleBounds(cfg.window);
+  const w = new BrowserWindow({
+    width: cfg.window?.width ?? 1280,
+    height: cfg.window?.height ?? 820,
+    ...(pos ? { x: pos.x, y: pos.y } : {}),
+    minWidth: 380,
+    minHeight: 520,
+    show: false,
+    title: "Rune",
+    icon: icon("window"),
+    backgroundColor: dark() ? "#0C0E13" : "#FAF9F6",
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+    },
+  });
+  w.once("ready-to-show", () => {
+    if (cfg.window?.maximized) w.maximize();
+    if (!hidden) w.show();
+  });
+
+  // Links to other sites open in the normal browser; the app itself stays in this window.
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAppUrl(url)) return { action: "allow", overrideBrowserWindowOptions: { icon: icon("window"), autoHideMenuBar: true } };
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  w.webContents.on("will-navigate", (e, url) => {
+    if (isAppUrl(url) || url.startsWith("data:")) return;
+    e.preventDefault();
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
+  });
+
+  let saveTimer: NodeJS.Timeout | undefined;
+  const queueSave = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(rememberBounds, 600);
+  };
+  w.on("resize", queueSave);
+  w.on("move", queueSave);
+  w.on("close", (e) => {
+    rememberBounds();
+    if (!quitting && cfg.closeToTray && tray) {
+      e.preventDefault();
+      w.hide();
+      if (!cfg.trayHintShown && Notification.isSupported()) {
+        new Notification({
+          title: "Rune masih jalan",
+          body: "Rune tetap aktif di system tray. Klik kanan ikon Rune → Keluar untuk menutup sepenuhnya.",
+          icon: icon("window"),
+        }).show();
+        cfg.trayHintShown = true;
+        save();
+      }
+    }
+  });
+  w.on("closed", () => {
+    if (win === w) win = null;
+  });
+  win = w;
+  return w;
+}
+
+function showWindow(): void {
+  if (!win) {
+    createWindow(false);
+    go(origin ? `${origin}/` : splashPage(dark()));
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// ---------- phone / LAN ----------
+async function phoneInfo(): Promise<void> {
+  if (!cfg.lan) {
+    const r = await dialog.showMessageBox({
+      type: "info",
+      title: "Akses dari HP",
+      message: "Akses dari HP sedang mati",
+      detail: "Saat ini Rune hanya bisa dibuka dari PC ini. Nyalakan agar aplikasi Rune di HP bisa terhubung lewat Wi-Fi yang sama atau Tailscale.",
+      buttons: ["Nyalakan", "Tutup"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (r.response === 0) await setLan(true);
+    return;
+  }
+  const urls = activePort ? lanUrls(activePort) : [];
+  const list = urls.length ? urls.join("\n") : "(PC ini belum terhubung ke jaringan)";
+  const r = await dialog.showMessageBox({
+    type: "info",
+    title: "Akses dari HP",
+    message: "Hubungkan aplikasi Rune di HP",
+    detail:
+      `Di HP, buka Rune → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
+      `Access Token:\n${cfg.token}\n\nJangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
+    buttons: ["Salin alamat & token", "Tutup"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (r.response === 0) clipboard.writeText(`Server URL: ${urls[0] ?? ""}\nAccess Token: ${cfg.token}`);
+}
+
+async function setLan(on: boolean): Promise<void> {
+  if (on) {
+    const r = await dialog.showMessageBox({
+      type: "question",
+      title: "Akses dari HP",
+      message: "Izinkan HP terhubung ke Rune di PC ini?",
+      detail:
+        "Rune akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
+        "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private.",
+      buttons: ["Nyalakan", "Batal"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (r.response !== 0) {
+      buildTray();
+      return;
+    }
+  }
+  cfg.lan = on;
+  save();
+  await restartServer(on ? "Membuka akses dari HP…" : "Menutup akses dari HP…");
+  if (on && origin) await phoneInfo();
+}
+
+async function resetToken(): Promise<void> {
+  const r = await dialog.showMessageBox({
+    type: "warning",
+    title: "Ganti Access Token",
+    message: "Buat token baru?",
+    detail: "HP yang sudah terhubung harus memasukkan token baru.",
+    buttons: ["Ganti token", "Batal"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (r.response !== 0) return;
+  cfg.token = newToken();
+  save();
+  if (cfg.lan) {
+    await restartServer("Memasang token baru…");
+    if (origin) await phoneInfo();
+  }
+}
+
+// ---------- work folder ----------
+async function chooseWorkspace(): Promise<void> {
+  const r = await dialog.showOpenDialog({
+    title: "Pilih folder kerja Rune",
+    defaultPath: cfg.workspace,
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (r.canceled || !r.filePaths[0]) return;
+  cfg.workspace = r.filePaths[0];
+  save();
+  await restartServer("Pindah folder kerja…");
+}
+
+// ---------- start with Windows ----------
+const loginArgs = ["--hidden"];
+function startsWithSystem(): boolean {
+  return app.isPackaged && app.getLoginItemSettings({ args: loginArgs }).openAtLogin;
+}
+function setStartsWithSystem(on: boolean): void {
+  app.setLoginItemSettings({ openAtLogin: on, args: loginArgs });
+  buildTray();
+}
+
+// ---------- tray & menu ----------
+function buildTray(): void {
+  if (!tray) return;
+  const status = origin
+    ? cfg.lan
+      ? `Jalan · port ${activePort} · HP diizinkan`
+      : `Jalan · port ${activePort} · hanya PC ini`
+    : "Server tidak jalan";
+  const template: MenuItemConstructorOptions[] = [
+    { label: `Rune ${app.getVersion()}`, enabled: false },
+    { label: status, enabled: false },
+    { type: "separator" },
+    { label: "Buka Rune", click: showWindow },
+    { label: "Buka di browser", enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
+    { type: "separator" },
+    { label: "Akses dari HP (LAN/Tailscale)", type: "checkbox", checked: cfg.lan, click: (item) => void setLan(item.checked) },
+    { label: "Info koneksi HP…", click: () => void phoneInfo() },
+    { label: "Ganti Access Token…", enabled: Boolean(cfg.token), click: () => void resetToken() },
+    { type: "separator" },
+    {
+      label: "Folder kerja",
+      submenu: [
+        { label: cfg.workspace, enabled: false },
+        { label: "Buka di Explorer", click: () => void shell.openPath(ensureWorkspace()) },
+        { label: "Ganti folder…", click: () => void chooseWorkspace() },
+      ],
+    },
+    {
+      label: process.platform === "win32" ? "Jalan otomatis saat Windows nyala" : "Jalan otomatis saat login",
+      type: "checkbox",
+      enabled: app.isPackaged,
+      checked: startsWithSystem(),
+      click: (item) => setStartsWithSystem(item.checked),
+    },
+    {
+      label: "Tutup jendela = tetap jalan di tray",
+      type: "checkbox",
+      checked: cfg.closeToTray,
+      click: (item) => {
+        cfg.closeToTray = item.checked;
+        save();
+      },
+    },
+    { type: "separator" },
+    { label: "Mulai ulang server", click: () => void restartServer() },
+    { label: "Buka log server", click: () => void shell.openPath(LOG_FILE) },
+    { label: "Buka folder data", click: () => void shell.openPath(USER_DATA) },
+    { type: "separator" },
+    { label: "Keluar", click: () => quit() },
+  ];
+  tray.setToolTip(`Rune — ${status}`);
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function buildAppMenu(): void {
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: "Rune",
+      submenu: [
+        { label: "Info koneksi HP…", click: () => void phoneInfo() },
+        { label: "Ganti folder kerja…", click: () => void chooseWorkspace() },
+        { label: "Mulai ulang server", click: () => void restartServer() },
+        { label: "Buka log server", click: () => void shell.openPath(LOG_FILE) },
+        { type: "separator" },
+        { label: "Keluar", accelerator: "CmdOrCtrl+Q", click: () => quit() },
+      ],
+    },
+    { role: "editMenu", label: "Edit" },
+    {
+      label: "Tampilan",
+      submenu: [
+        { role: "reload", label: "Muat ulang" },
+        { role: "forceReload", label: "Muat ulang paksa" },
+        { role: "toggleDevTools", label: "Developer tools" },
+        { type: "separator" },
+        { role: "resetZoom", label: "Ukuran normal" },
+        { role: "zoomIn", label: "Perbesar" },
+        { role: "zoomOut", label: "Perkecil" },
+        { type: "separator" },
+        { role: "togglefullscreen", label: "Layar penuh" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function quit(): void {
+  quitting = true;
+  app.quit();
+}
+
+// ---------- lifecycle ----------
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => showWindow());
+  app.setAppUserModelId(APP_ID);
+
+  app.whenReady().then(async () => {
+    // The packaged app always runs the matching UI version; a cached PWA shell would mask updates.
+    await session.defaultSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }).catch(() => {});
+
+    // The window talks to our own server: attach the LAN token so the UI never has to ask for it.
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
+      if (activeToken && isAppUrl(details.url)) details.requestHeaders.Authorization = `Bearer ${activeToken}`;
+      cb({ requestHeaders: details.requestHeaders });
+    });
+    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+      const ok = ["media", "clipboard-read", "clipboard-sanitized-write", "notifications", "fullscreen"].includes(permission);
+      cb(ok && isAppUrl(wc.getURL()));
+    });
+
+    buildAppMenu();
+    tray = new Tray(icon("tray"));
+    tray.on("click", showWindow);
+    tray.on("double-click", showWindow);
+    buildTray();
+
+    createWindow(startHidden);
+    await bootServer();
+  });
+
+  app.on("activate", () => showWindow());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  app.on("window-all-closed", () => {
+    if (!cfg.closeToTray || !tray) quit();
+  });
+
+  let stopped = false;
+  app.on("will-quit", (e) => {
+    if (stopped) return;
+    e.preventDefault();
+    void server.stop().finally(() => {
+      stopped = true;
+      tray?.destroy();
+      app.quit();
+    });
+  });
+}

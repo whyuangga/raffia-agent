@@ -1,0 +1,43 @@
+# Rune desktop installer. Build with `npm run desktop:dist` at the repo root (or the GitHub workflow).
+# The app folder is assembled by scripts/stage.mjs.
+appId: com.whyuangga.rune
+productName: Rune
+copyright: Copyright © 2026 whyuangga
+
+directories:
+  app: app
+  output: release
+
+# better-sqlite3 ≥ 13 ships N-API prebuilds (win32-x64 included) that work in Electron as-is.
+npmRebuild: false
+# Plain folders instead of app.asar: the agent loads plugins/web files from disk with ESM import().
+asar: false
+
+files:
+  - "**/*"
+  - "!vendor{,/**/*}"
+  - "!**/node_modules/better-sqlite3/{src,deps,build}{,/**/*}"
+  - "!**/node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
+  - "!**/node_modules/@types{,/**/*}"
+  - "!**/*.{d.ts,map}"
+
+win:
+  icon: app/assets/favicon.ico
+  executableName: Rune
+  artifactName: Rune-Setup-${version}.${ext}
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Rune
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: app/assets/favicon.ico
+  uninstallerIcon: app/assets/favicon.ico
+  uninstallDisplayName: Rune

@@ -53,7 +53,12 @@ export const config = {
   get pluginsEnabled(): boolean {
     return !/^(1|true|yes|on)$/i.test(process.env.RUNE_DISABLE_PLUGINS ?? "");
   },
+  /** Built web UI served on the same port (RUNE_WEB_DIST overrides, used by the desktop app). */
   get webDistDir(): string {
-    return path.join(repoRoot, "packages/web/dist");
+    return process.env.RUNE_WEB_DIST ? path.resolve(process.env.RUNE_WEB_DIST) : path.join(repoRoot, "packages/web/dist");
+  },
+  /** Interface to bind. 0.0.0.0 (default) = reachable from LAN/Tailscale; 127.0.0.1 = this PC only. */
+  get host(): string {
+    return (process.env.RUNE_HOST ?? "").trim() || "0.0.0.0";
   },
 };
