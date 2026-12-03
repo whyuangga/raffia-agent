@@ -435,6 +435,17 @@ function setStartsWithSystem(on: boolean): void {
   buildTray();
 }
 
+/** Linux: keep the autostart entry pointing at the current AppImage (updates save it under a new name). */
+function refreshAutostart(file = APPIMAGE): void {
+  if (process.platform !== "linux" || !file || !fs.existsSync(AUTOSTART_FILE)) return;
+  try {
+    const entry = linuxAutostartEntry(file);
+    if (fs.readFileSync(AUTOSTART_FILE, "utf8") !== entry) fs.writeFileSync(AUTOSTART_FILE, entry);
+  } catch {
+    /* not fatal: the user can switch it off and on again in the tray */
+  }
+}
+
 // ---------- in-app updates ----------
 function updateLog(line: string): void {
   try {
@@ -490,6 +501,16 @@ const updater = new DesktopUpdater({
   load: () => (require("electron-updater") as { autoUpdater: UpdaterLike }).autoUpdater,
   feed: updateFeed,
   onState: onUpdateState,
+  ...(APPIMAGE
+    ? {
+        relaunch: (file: string | undefined) => {
+          const target = file && fs.existsSync(file) ? file : APPIMAGE!;
+          updateLog(`[update] relaunch ${target}`);
+          app.relaunch({ execPath: target, args: [] });
+        },
+        onAppImageRenamed: (file: string) => refreshAutostart(file),
+      }
+    : {}),
   beforeInstall: async () => {
     quitting = true;
     // The agent runs as a second Raffia process: stop it first so the installer can replace every file
@@ -624,6 +645,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     // The packaged app always runs the matching UI version; a cached PWA shell would mask updates.
     await session.defaultSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }).catch(() => {});
+    // AppImage moved or updated under a new name: start at login keeps working
+    refreshAutostart();
 
     // The window talks to our own server: attach the LAN token so the UI never has to ask for it.
     session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {

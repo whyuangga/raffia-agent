@@ -45,6 +45,14 @@ export interface DesktopUpdaterOptions {
   onState: (s: DesktopUpdateState) => void;
   /** Runs (and is awaited) before quitAndInstall: stop the server so no process holds the app's files */
   beforeInstall?: () => void | Promise<void>;
+  /**
+   * Linux AppImage: start the new file once this instance has exited (app.relaunch). Starting it right away
+   * (electron-updater's isForceRunAfter) races the single-instance lock: the new copy would see the old one
+   * still running, hand over and quit, leaving no Raffia at all.
+   */
+  relaunch?: (execPath: string | undefined) => void;
+  /** Linux AppImage: the update was saved under a new file name (it carries the version); the old file is gone */
+  onAppImageRenamed?: (file: string) => void;
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -84,7 +92,9 @@ export function feedOptions(feed: UpdateFeed): Record<string, unknown> {
 export function classifyError(e: unknown): { code: DesktopUpdateError; detail: string } {
   const detail = String((e as Error)?.message ?? e ?? "").slice(0, 400);
   const m = detail.toLowerCase();
-  if (/\b(401|403)\b|bad credentials|unauthori[sz]ed|forbidden|token/.test(m)) return { code: "auth", detail };
+  // GitHub answers 403 when the hourly limit is used up: not a token problem
+  if (/rate limit/.test(m)) return { code: "other", detail };
+  if (/\b(401|403)\b|bad credentials|unauthori[sz]ed|forbidden|requires authentication/.test(m)) return { code: "auth", detail };
   if (/\b404\b|not found|no published versions|cannot find latest|unable to find latest/.test(m)) return { code: "not-found", detail };
   if (/enotfound|econnrefused|econnreset|etimedout|eai_again|network|socket|timeout|err_internet|err_name_not_resolved/.test(m)) {
     return { code: "network", detail };
@@ -100,6 +110,8 @@ export class DesktopUpdater {
   private first: ReturnType<typeof setTimeout> | null = null;
   private checking: Promise<void> | null = null;
   private installing = false;
+  /** AppImage only: the file the update was written to (when its name changed) */
+  private renamedTo: string | undefined;
   private readonly now: () => number;
 
   constructor(private readonly o: DesktopUpdaterOptions) {
@@ -159,6 +171,12 @@ export class DesktopUpdater {
     u.on("update-downloaded", (info: { version?: string }) => {
       this.log(`ready ${info?.version ?? "?"}`);
       this.set({ stage: "ready", version: info?.version ?? this.state.version, percent: 100, checkedAt: this.now(), error: null, errorDetail: null });
+    });
+    u.on("appimage-filename-updated", (file: unknown) => {
+      if (typeof file !== "string" || !file) return;
+      this.renamedTo = file;
+      this.log(`appimage renamed → ${file}`);
+      this.o.onAppImageRenamed?.(file);
     });
     u.on("error", (e: unknown) => {
       // A downloaded update stays installable even if a later check fails
@@ -251,8 +269,16 @@ export class DesktopUpdater {
     } catch (e) {
       this.log(`beforeInstall failed: ${String((e as Error)?.message ?? e)}`);
     }
-    // Silent install keeps the folder chosen at the first install; the new version starts right after.
-    this.updater.quitAndInstall(true, true);
+    if (this.o.relaunch) {
+      // AppImage: replace the file without starting it, then relaunch after this instance is gone
+      this.renamedTo = undefined;
+      this.updater.quitAndInstall(true, false);
+      this.o.relaunch(this.renamedTo);
+    } else {
+      // Windows: silent install keeps the folder chosen at the first install; the installer starts the new
+      // version once this one has exited.
+      this.updater.quitAndInstall(true, true);
+    }
     return true;
   }
 }

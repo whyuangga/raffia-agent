@@ -92,6 +92,9 @@ describe("updater: support + feed", () => {
     expect(classifyError(new Error("net::ERR_INTERNET_DISCONNECTED")).code).toBe("network");
     expect(classifyError(new Error("getaddrinfo ENOTFOUND api.github.com")).code).toBe("network");
     expect(classifyError(new Error("sha512 checksum mismatch")).code).toBe("other");
+    // Not auth problems
+    expect(classifyError(new Error("Unexpected token < in JSON at position 0")).code).toBe("other");
+    expect(classifyError(new Error("HttpError: 403 Forbidden: API rate limit exceeded for 1.2.3.4")).code).toBe("other");
   });
 });
 
@@ -214,6 +217,47 @@ describe("updater: lifecycle", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("updater: AppImage restart", () => {
+  function appImageSetup() {
+    const fake = new FakeUpdater();
+    const calls: string[] = [];
+    const renamed: string[] = [];
+    const u = new DesktopUpdater({
+      current: "0.1.40",
+      unsupported: null,
+      load: () => fake,
+      feed: async () => ({ repo: "whyuangga/raffia-agent", token: "", autoInstall: true }),
+      onState: () => undefined,
+      relaunch: (file) => calls.push(`relaunch:${file ?? "same"}`),
+      onAppImageRenamed: (f) => renamed.push(f),
+    });
+    fake.quitAndInstall = (a, b) => {
+      calls.push(`install:${a}:${b}`);
+      // electron-updater renames a versioned AppImage while installing
+      fake.emit("appimage-filename-updated", "/home/a/Apps/Raffia-Agent-0.1.45.AppImage");
+    };
+    return { u, fake, calls, renamed };
+  }
+
+  it("installs without starting the new copy, then relaunches the renamed file after exit", async () => {
+    const { u, fake, calls, renamed } = appImageSetup();
+    await u.check();
+    fake.emit("update-downloaded", { version: "0.1.45" });
+    expect(await u.restart()).toBe(true);
+    // isForceRunAfter=false: starting it right away would race the single-instance lock
+    expect(calls).toEqual(["install:true:false", "relaunch:/home/a/Apps/Raffia-Agent-0.1.45.AppImage"]);
+    expect(renamed).toEqual(["/home/a/Apps/Raffia-Agent-0.1.45.AppImage"]);
+  });
+
+  it("a rename on quit (Later) is reported too, so autostart can follow", async () => {
+    const { u, fake, renamed } = appImageSetup();
+    await u.check();
+    fake.emit("appimage-filename-updated", "/x/Raffia-Agent-0.1.46.AppImage");
+    fake.emit("appimage-filename-updated", 42);
+    expect(renamed).toEqual(["/x/Raffia-Agent-0.1.46.AppImage"]);
   });
 });
 
