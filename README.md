@@ -11,8 +11,11 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
 ## Fitur
 - **Phase 1 — Engine & Web UI:**
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
-  - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
+  - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
   - **Agent Skills** (`SKILL.md`, format [agentskills.io](https://agentskills.io) — sama dengan Claude Code/Codex/Hermes): pasang dari GitHub / awesome list / folder, tulis sendiri, atau minta agent memilihkan skill yang cocok untuk projekmu langsung dari chat
+  - **Memori antar-chat** (Settings → Memori): Rune mengingat fakta & preferensi penting (tool `memory`), disisipkan ke chat berikutnya; bisa dilihat, diubah, dihapus, atau dimatikan. Password/token/API key otomatis ditolak
+  - **Tugas terjadwal** (Settings → Tugas terjadwal, atau dari chat: *"tiap pagi jam 7 ringkas berita teknologi"*): harian/mingguan, interval, atau sekali jalan; hasil tiap run jadi chat baru "⏰ …" + notifikasi
+  - `web_fetch` dengan cadangan **Parallel gratis** untuk halaman yang menolak bot, butuh JavaScript, atau berupa PDF
   - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
   - UI bergaya agent workspace: sidebar mengambang ala DeepSeek Harness (logo + **rune-agent** + tombol ciutkan; daftar **Workspaces** berbentuk pohon: *Default workspace* + workspace buatan sendiri berisi sesi, dengan cari · opsi tampilan (urutan, waktu, buka/ciutkan semua) · workspace baru; waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
@@ -50,11 +53,11 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Server | jalan otomatis di belakang saat Rune dibuka (port `8787`, atau port kosong berikutnya) dan ikut berhenti saat **Keluar** |
 | Tutup jendela | Rune tetap jalan di **system tray** (bisa dimatikan di menu tray) — klik kanan ikon → **Keluar** untuk benar-benar menutup |
 | Folder kerja | default `Documents\Rune` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** |
-| Data | `%APPDATA%\Rune` — `rune.db` (chat, provider, setelan), `plugins\`, `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
+| Data | `%APPDATA%\Rune` — `rune.db` (chat, provider, setelan, memori, tugas terjadwal), `plugins\`, `skills\`, `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
 | Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). Tray → **Akses dari HP (LAN/Tailscale)** membuka server ke jaringan dengan **Access Token** acak; **Info koneksi HP…** menampilkan alamat + token untuk APK. Windows akan minta izin Firewall → *Allow* untuk Private |
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |
 | Plugin dari npm/GitHub | butuh [Node.js](https://nodejs.org) terpasang (plugin bawaan `@rune/dsh-browser` jalan tanpa Node) |
-| Update | belum otomatis: download installer versi baru lalu pasang di atasnya — data tetap aman |
+| Update | Rune mengecek GitHub Releases tiap 6 jam dan menampilkan banner **"Versi x tersedia · Unduh"** (Settings → General → **Pembaruan**: cek sekarang, cek otomatis, token untuk repo privat). Pasangnya manual: jalankan installer baru di atas versi lama, data tetap aman |
 
 **Membuat installer sendiri**
 - **Otomatis:** setiap merge/push ke `main` yang mengubah `packages/**`, `package.json`, atau `package-lock.json` membangun installer dan menerbitkan **Release baru** (ditandai *Latest*). Versinya `<major>.<minor>` dari `package.json` + nomor run workflow, mis. `0.1.12` → `Rune-Setup-0.1.12.exe`. Naikkan `version` di `package.json` (mis. `0.2.0`) untuk lompat ke seri berikutnya.
@@ -79,11 +82,11 @@ npm run dev
 # buka http://localhost:5173
 ```
 
-## Settings: Models, Plugins & Skills
+## Settings
 
-Buka **Settings** (kiri bawah sidebar) → empat tab:
+Buka **Settings** (kiri bawah sidebar) → enam tab:
 
-- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server.
+- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
 - **Models** — tambah provider tanpa edit `.env`:
   - **Add provider** → pilih preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), isi API key.
   - **Add a custom provider** → nama + base URL OpenAI-compatible (oMLX, vLLM, LiteLLM, omni-route, dll.).
@@ -100,6 +103,8 @@ Buka **Settings** (kiri bawah sidebar) → empat tab:
   - **Lewat chat:** agent bisa mencari (`find_plugins`), memasang (`install_plugin`), menyalakan/mematikan, memuat ulang/memperbarui, dan mencopot plugin (`set_plugin`). Di **Full access** langsung dijalankan; di Read-only/Workspace muncul kartu **Butuh izin**. Tool baru dari plugin bisa langsung dipakai di langkah berikutnya.
   - ⚠️ Plugin menjalankan kode dengan akses penuh di mesin agent — pasang hanya dari sumber yang kamu percaya.
 - **Skills** — pasang/tulis/atur Agent Skills (`SKILL.md`). Lihat [Agent Skills](#agent-skills-settings--skills).
+- **Memori** — fakta & preferensi yang diingat di semua chat: tambah, ubah, hapus, matikan. Lihat [Memori & tugas terjadwal](#memori--tugas-terjadwal).
+- **Tugas terjadwal** — perintah yang dijalankan Rune sendiri sesuai jadwal; hasil tiap run jadi chat baru.
 
 ### Pengaturan plugin bawaan
 
@@ -107,7 +112,7 @@ Buka **Settings** (kiri bawah sidebar) → empat tab:
 
 | Kartu | Isi |
 |---|---|
-| 🌐 **Pencarian & ambil web** | Provider `web_search`: **DuckDuckGo** (default, gratis, tanpa key), **Brave Search** (API key), **Tavily** (API key), **SearXNG** (URL instance sendiri). Cadangan otomatis kalau provider gagal (DDG → SearXNG → Brave → Tavily yang sudah dikonfigurasi), jumlah hasil, wilayah & bahasa (default Indonesia), SafeSearch, domain yang diblokir (dibuang dari hasil + ditolak `web_fetch`), batas waktu & panjang teks `web_fetch`, dan tombol **Tes pencarian**. API key tidak pernah dikirim balik ke browser; `BRAVE_API_KEY` / `TAVILY_API_KEY` / `SEARXNG_URL` di `.env` dipakai sebagai cadangan. |
+| 🌐 **Pencarian & ambil web** | Provider `web_search`: **DuckDuckGo** (default, gratis, tanpa key), **Parallel** (gratis tanpa key lewat Search MCP-nya, batas lebih rendah; dengan API key memakai Search API mode *fast*, $1/1.000 pencarian: paket Build tanpa kartu dapat kredit pendaftaran dan berhenti saat habis, menambah kartu membuka kredit gratis $5/bulan; kalau kredit habis atau key bermasalah Rune otomatis kembali ke mode gratis tanpa key), **Tavily** (API key, paket gratis), **Brave Search** (API key, kredit gratis butuh kartu kredit), **SearXNG** (URL instance sendiri). Cadangan otomatis kalau provider gagal (DDG → Parallel → SearXNG → Tavily → Brave yang sudah dikonfigurasi); provider yang kena limit/captcha **dijeda** (10 menit; key salah 30 menit; error lain 1 menit) dan dicoba paling akhir sampai jedanya habis; kartu **Status provider** menampilkan siap/dijeda (+ tombol *Coba lagi*), jumlah pemakaian bulan ini, sisa kuota (**Tavily** dari `GET /usage`, **Brave** dari header), dan untuk Parallel jumlah pencarian lewat key + perkiraan biaya; jumlah hasil, wilayah & bahasa (default Indonesia), SafeSearch, domain yang diblokir (dibuang dari hasil + ditolak `web_fetch`), batas waktu & panjang teks `web_fetch`, **cadangan `web_fetch` lewat Parallel** (gratis, untuk halaman yang menolak bot / butuh JavaScript / PDF; alamat lokal & LAN tidak pernah dikirim), dan tombol **Tes pencarian**. API key tidak pernah dikirim balik ke browser; `PARALLEL_API_KEY` / `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SEARXNG_URL` di `.env` dipakai sebagai cadangan. |
 | `>_` **Shell** | Batas waktu per perintah (default 60 dtk; proses turunan ikut dihentikan), maks output ke model (awal + akhir disimpan), **tanya dulu sebelum setiap perintah**, pola tambahan yang diblokir (regex/teks; daftar bawaan tetap aktif), dan pilihan shell (`/bin/bash`, `zsh`, `powershell.exe`, …). |
 | ✦ **Agent loop** | Maks langkah tool per jawaban (default 20) + saat batas tercapai: **tulis jawaban akhir** (model merangkum tanpa tool) atau berhenti; **tool read-only paralel** (`read_file`, `search_files`, `web_search`, `web_fetch`, aksi baca plugin; maks 4 bersamaan) sementara shell & aksi browser tetap berurutan; batas waktu per tool (waktu menunggu izin tidak dihitung); **vision**: kirim screenshot browser ke model (Otomatis untuk model yang dikenali bisa melihat gambar — GPT-4o/4.1/5, Claude, Gemini, Qwen-VL, Llama 4, Gemma 3, Pixtral, … — atau Selalu/Jangan, plus pola nama model tambahan) dan maks gambar per permintaan; temperature & maks token jawaban. |
 | 🌐 **Browser** | Konfigurasi plugin `@rune/dsh-browser` dalam bentuk form: CDP URL, buka browser otomatis, path browser & folder profil, mode read-only, domain yang boleh dibuka, maks elemen per snapshot, screenshot ke model vision, toggle aktif & **Muat ulang**. |
@@ -130,6 +135,12 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 - Izin memakai kontrak DSH asli: plugin mendengarkan `tools/pre-execute` dan mengembalikan `{ kind: 'ask' }` untuk aksi berisiko. Rune kini menjalankan waterfall itu untuk **semua** plugin tool dan menampilkan kartu **Butuh izin** — jadi plugin DSH lain yang memakai `ask`/`deny` juga ikut terlindungi.
 - Paket yang sama bisa dipakai di DeepSeek Harness: `dsh plugin --profile web add @rune/dsh-browser` (punya `dsh.bundle.patch` + `cordis.patch.yml`). Detail: [`packages/plugin-browser/README.md`](packages/plugin-browser/README.md).
 - Setelah mengubah `packages/plugin-browser/src`, jalankan `npm -w @rune/dsh-browser run build` (otomatis di `npm run dev` / `build`) lalu klik **Muat ulang**.
+
+## Memori & tugas terjadwal
+
+- **Memori:** daftar fakta singkat (maks 200, ±4.000 karakter terbaru dikirim ke model). Agent menyimpan lewat tool `memory` (add/update/delete/list) saat kamu menyebut hal yang tahan lama atau bilang *"ingat …"*; matikan *Agent boleh menyimpan sendiri* kalau hanya mau menyimpan atas perintah. Tersimpan di SQLite (`settings.memory`).
+- **Tugas terjadwal:** jam lokal PC; hanya jalan saat Rune menyala, run yang terlewat < 12 jam dikejar sekali saat Rune dibuka. Satu run sekaligus, maks 15 menit per run. Tiap run = chat baru dengan model, provider, dan mode akses tugas itu; kartu izin otomatis ditolak (tidak ada yang menjawab), jadi pilih mode yang cukup untuk tugasnya. Dari chat: `schedule_task` / `list_tasks` / `cancel_task` (Full access langsung; mode lain lewat kartu izin). Tugas terjadwal tidak bisa membuat tugas terjadwal.
+- **Pemberitahuan versi baru (desktop):** server mengecek GitHub Releases `whyuangga/rune-agent` tiap 6 jam dan menampilkan *"Versi x tersedia · Unduh"*. Selama repo privat, isi token fine-grained (Contents: Read-only) di Settings → General → Pembaruan, atau set `GITHUB_TOKEN`, atau login `gh auth login` di PC itu. Repo bisa diganti (`RUNE_UPDATE_REPO`).
 
 ## Agent Skills (Settings → Skills)
 
@@ -188,6 +199,9 @@ Skill = **instruksi siap pakai** dalam folder berisi `SKILL.md` (frontmatter `na
 - ⚠️ Mode akses adalah **aturan Rune** yang membaca teks perintah (`packages/agent/src/access.ts`), **bukan sandbox OS**. Script yang dijalankan (`python x.py`, `npm run …`) tetap bisa melakukan apa pun yang bisa dilakukan user-mu. Untuk isolasi sungguhan jalankan Rune di VM/container.
 - Tool `browser` (plugin bawaan): aksi read-only (`status`, `list_tabs`, `get_text`, `screenshot`) langsung diizinkan; aksi berisiko (`launch`, `open_url`, `navigate`, `click`, `type`, `press`, `close_tab`) wajib konfirmasi pengguna di UI (tanpa kanal UI, hanya jalan di mode Workspace/Full access). Mode `readOnly` mematikan aksi berisiko sepenuhnya; `allowHosts` membatasi domain.
 - Saat diakses lewat jaringan Wi-Fi bersama, set `RUNE_AUTH_TOKEN` di `.env` agar semua endpoint `/api/*` terlindungi Bearer token.
-- API key hanya lewat `.env` (di-ignore, tidak pernah di-commit).
+- API key & token (provider, pencarian web, GitHub untuk pembaruan) disimpan di `.env` (di-ignore, tidak pernah di-commit) atau di SQLite server lewat Settings; tidak pernah dikirim balik ke browser, hanya hint.
+- **Peringatan Full access**: pertama kali memilih Full access muncul konfirmasi singkat, setelah itu tidak lagi. Perilaku mode tidak berubah.
+- **Memori** ikut dikirim ke model di setiap pesan; teks yang terlihat seperti password/token/API key ditolak. **Tugas terjadwal** jalan tanpa pengawasan: kartu izin otomatis ditolak, jadi tugas hanya bisa melakukan apa yang diizinkan mode aksesnya.
+- **Cadangan `web_fetch` Parallel** mengirim URL publik yang gagal dibaca ke server Parallel; matikan di Settings → Plugins → Pencarian & ambil web bila tidak diinginkan.
 
 Lihat spesifikasi lengkap di [`docs/project-spec.md`](docs/project-spec.md).

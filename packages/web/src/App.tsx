@@ -10,6 +10,7 @@ import type {
   ProviderInfo,
   PublicConfig,
   ToolActivity,
+  UpdateInfo,
 } from "@rune/shared";
 import {
   createConversation,
@@ -22,6 +23,7 @@ import {
   getConversationMessages,
   getPublicConfig,
   getServerUrl,
+  getUpdateInfo,
   isNativeApp,
   listConversations,
   listFolders,
@@ -41,9 +43,19 @@ import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, u
 import Settings, { type SettingsTab } from "./components/Settings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
-import { ACCESS_MODE_INFO, isAccessMode, loadAccessMode, saveAccessMode } from "./components/AccessMode";
 import {
+  ACCESS_MODE_INFO,
+  acknowledgeFullAccess,
+  fullAccessAcknowledged,
+  FullAccessNotice,
+  isAccessMode,
+  loadAccessMode,
+  saveAccessMode,
+} from "./components/AccessMode";
+import {
+  IconDownload,
   IconInfo,
+  IconX,
   IconPanelLeftOpen,
   IconPanelRight,
   IconShare,
@@ -115,6 +127,9 @@ export default function App() {
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
   const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
   const [refreshToken, setRefreshToken] = useState(0);
+  const knownIdsRef = useRef<Set<string> | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("rune.updateDismissed") ?? "");
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
   const [model, setModel] = useState<string>(() => localStorage.getItem("rune.model") ?? "");
@@ -159,7 +174,12 @@ export default function App() {
     applyAccentIcons(accent);
   }, [accent]);
 
+  const [fullAccessAsk, setFullAccessAsk] = useState(false);
   const changeAccessMode = useCallback((m: AccessMode) => {
+    if (m === "danger-full-access" && !fullAccessAcknowledged()) {
+      setFullAccessAsk(true);
+      return;
+    }
     setAccessMode(m);
     saveAccessMode(m);
   }, []);
@@ -226,6 +246,26 @@ export default function App() {
       setFolders(f);
       setConversations(c);
       setServerError(null);
+      // Results of scheduled tasks ("⏰ …") that appeared since the last refresh
+      const known = knownIdsRef.current;
+      if (known) {
+        for (const conv of c) {
+          if (known.has(conv.id) || !conv.title.startsWith("⏰")) continue;
+          setToast(`Hasil tugas terjadwal: ${conv.title.replace(/^⏰\s*/, "")}`);
+          if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
+            try {
+              const n = new Notification("Rune · tugas terjadwal selesai", { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
+              n.onclick = () => {
+                window.focus();
+                window.location.hash = `#/s/${conv.id}`;
+              };
+            } catch {
+              /* notifications unavailable */
+            }
+          }
+        }
+      }
+      knownIdsRef.current = new Set(c.map((conv) => conv.id));
       // First run: baseline every session as "seen" so nothing shows as unread
       setLastSeen((prev) => {
         if (prev) return prev;
@@ -272,8 +312,38 @@ export default function App() {
     loadProviders();
   }, [refresh, loadRuntimeConfig, loadProviders, serverUrl, authToken]);
 
+  // Pick up chats created in the background (scheduled tasks, other devices)
+  useEffect(() => {
+    const t = setInterval(() => refresh(), 45_000);
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh]);
+
+  // Desktop app: "new version available" (the server checks GitHub Releases every 6 h)
+  useEffect(() => {
+    if (isNativeApp() && !getServerUrl()) return;
+    let alive = true;
+    const load = () =>
+      getUpdateInfo()
+        .then((u) => alive && setUpdate(u))
+        .catch(() => undefined);
+    load();
+    const first = setTimeout(load, 20_000); // the first check runs in the background
+    const t = setInterval(load, 60 * 60 * 1000);
+    return () => {
+      alive = false;
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [serverUrl, authToken]);
+
   const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
     saveConnectionSettings(nextUrl, nextToken);
+    knownIdsRef.current = null; // another server: its existing chats are not "new"
     setServerUrl(getServerUrl());
     setAuthToken(getAuthToken());
     setActiveId(null);
@@ -527,6 +597,8 @@ export default function App() {
       if (c.id === activeId) continue;
       const seen = lastSeen[c.id];
       if (seen !== undefined && c.updatedAt > seen + 1500) set.add(c.id);
+      // Never opened and created in the background (scheduled task result)
+      else if (seen === undefined && c.title.startsWith("⏰")) set.add(c.id);
     }
     return set;
   }, [conversations, lastSeen, activeId]);
@@ -709,6 +781,35 @@ export default function App() {
           )}
         </header>
 
+        {update?.available && update.latest && updateDismissed !== update.latest && (
+          <div className="update-banner" role="status">
+            <IconDownload size={14} />
+            <span>
+              Versi <strong>{update.latest}</strong> tersedia <span className="faint-text">(sekarang {update.current})</span>
+            </span>
+            <a className="update-link" href={update.downloadUrl ?? update.url ?? "#"} target="_blank" rel="noreferrer">
+              Unduh
+            </a>
+            {update.url && update.downloadUrl && (
+              <a className="update-link subtle" href={update.url} target="_blank" rel="noreferrer">
+                Catatan rilis
+              </a>
+            )}
+            <button
+              type="button"
+              className="ghost-icon"
+              aria-label="Tutup"
+              title="Sembunyikan sampai versi berikutnya"
+              onClick={() => {
+                localStorage.setItem("rune.updateDismissed", update.latest!);
+                setUpdateDismissed(update.latest!);
+              }}
+            >
+              <IconX size={13} />
+            </button>
+          </div>
+        )}
+
         {!inSession ? (
           <Home
             composer={<Composer variant="hero" {...composerProps} />}
@@ -795,7 +896,27 @@ export default function App() {
           onProvidersChanged={loadProviders}
           canInstallPwa={Boolean(installPrompt)}
           onInstallPwa={triggerPwaInstall}
+          currentModel={{ providerId, model }}
+          recentModels={recentModels}
+          folders={folders}
+          onOpenConversation={(id) => {
+            setSettingsOpen(false);
+            refresh().then(() => selectConversation(id));
+          }}
+          onUpdateInfo={setUpdate}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {fullAccessAsk && (
+        <FullAccessNotice
+          onCancel={() => setFullAccessAsk(false)}
+          onConfirm={() => {
+            acknowledgeFullAccess();
+            setFullAccessAsk(false);
+            setAccessMode("danger-full-access");
+            saveAccessMode("danger-full-access");
+          }}
         />
       )}
 

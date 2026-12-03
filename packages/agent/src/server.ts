@@ -34,8 +34,11 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
-import { webSearch } from "./web_search.js";
+import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
+import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
+import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunner } from "./scheduler.js";
+import { checkForUpdate, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 
@@ -47,6 +50,8 @@ export interface ServerDeps {
   /** Agent Skills manager (tests); omitted = <config.skillsDir> */
   skills?: SkillManager;
   fetchImpl?: typeof fetch;
+  /** Pass null to disable scheduled tasks (tests); omitted = started with the server */
+  scheduler?: Scheduler | null;
 }
 
 function tokenMatches(provided: string, expected: string): boolean {
@@ -65,6 +70,9 @@ export function createServer(deps: ServerDeps = {}) {
         ? new PluginManager({ store, dir: config.pluginsDir })
         : null;
   loadSettings(store);
+  setSearchStatusStore(store);
+  setMemoryStore(store);
+  setUpdateStore(store);
   setChatPluginManager(plugins);
   const app = express();
   app.use(
@@ -213,6 +221,8 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: "body harus objek { web?, shell?, agent? }" });
       return;
     }
+    // New keys / URL: give every provider a fresh chance.
+    if (body.web) clearCooldowns();
     res.json(updateSettings(store, body));
   });
 
@@ -235,6 +245,17 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       res.status(500).json({ error: (e as Error).message });
     }
+  });
+
+  app.get("/api/settings/web-search/status", async (req: Request, res: Response) => {
+    await refreshQuotas({ force: req.query.refresh === "1" });
+    res.json(searchStatus());
+  });
+
+  app.delete("/api/settings/web-search/cooldown", (req: Request, res: Response) => {
+    const p = typeof req.query.provider === "string" ? req.query.provider : "";
+    clearCooldowns(WEB_SEARCH_PROVIDERS.includes(p as WebSearchProvider) ? (p as WebSearchProvider) : undefined);
+    res.json(searchStatus());
   });
 
   app.get("/api/plugins", async (_req: Request, res: Response) => {
@@ -543,6 +564,182 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // ---------- Chat (SSE) ----------
+  /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
+  const persistStep =
+    (convId: string) =>
+    (step: { role: string; content: string; toolName?: string; toolArgs?: Record<string, unknown>; toolCallId?: string; toolResult?: string }) => {
+      if (step.role === "assistant" && step.toolName) {
+        store.addMessage(convId, "assistant", step.content, step.toolName, JSON.stringify(step.toolArgs ?? {}), null, step.toolCallId ?? null);
+      } else if (step.role === "tool") {
+        store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null);
+      } else {
+        store.addMessage(convId, "assistant", step.content);
+      }
+    };
+
+  // ---------- Memory (Settings → Memori) ----------
+  const memoryError = (res: Response, e: unknown) => {
+    res.status(e instanceof MemoryError ? 400 : 500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  app.get("/api/memory", (_req: Request, res: Response) => {
+    res.json(memoryState());
+  });
+  app.patch("/api/memory", (req: Request, res: Response) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    res.json(
+      setMemoryConfig({
+        ...(typeof b.enabled === "boolean" ? { enabled: b.enabled } : {}),
+        ...(typeof b.autoSave === "boolean" ? { autoSave: b.autoSave } : {}),
+      })
+    );
+  });
+  app.post("/api/memory", (req: Request, res: Response) => {
+    try {
+      const { item, duplicate } = addMemory((req.body ?? {}).text, "user");
+      res.status(duplicate ? 200 : 201).json(item);
+    } catch (e) {
+      memoryError(res, e);
+    }
+  });
+  app.patch("/api/memory/:id", (req: Request, res: Response) => {
+    try {
+      res.json(updateMemory(req.params.id, (req.body ?? {}).text));
+    } catch (e) {
+      memoryError(res, e);
+    }
+  });
+  app.delete("/api/memory/:id", (req: Request, res: Response) => {
+    try {
+      deleteMemory(req.params.id);
+      res.status(204).end();
+    } catch (e) {
+      memoryError(res, e);
+    }
+  });
+  app.delete("/api/memory", (_req: Request, res: Response) => {
+    clearMemories();
+    res.status(204).end();
+  });
+
+  // ---------- Scheduled tasks (Settings → Tugas terjadwal) ----------
+  const runScheduled: ScheduleRunner = async (task, signal) => {
+    let endpoint: { baseUrl: string; apiKey: string } | undefined;
+    if (!deps.streamFn || task.providerId) {
+      try {
+        const r = resolveProvider(store, task.providerId);
+        endpoint = { baseUrl: r.baseUrl, apiKey: r.apiKey };
+      } catch (e) {
+        if (!deps.streamFn) throw e;
+      }
+    }
+    const stamp = new Date().toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const folderId = task.folderId && store.listFolders().some((f) => f.id === task.folderId) ? task.folderId : null;
+    const conv = store.createConversation(folderId, `⏰ ${task.name} · ${stamp}`.slice(0, 90), task.accessMode);
+    store.addMessage(conv.id, "user", task.prompt);
+    let failure: string | null = null;
+    await runAgent({
+      messages: store.getAgentMessages(conv.id),
+      model: task.model,
+      endpoint,
+      mode: task.accessMode,
+      workspaceDir: config.workspaceDir,
+      signal,
+      // Nobody is watching: anything that needs approval is refused, and the model is told so.
+      confirm: async () => false,
+      systemNote:
+        `This is an unattended scheduled task ("${task.name}"), not a live chat: nobody can answer questions or approve actions right now ` +
+        "(approval requests are refused automatically). Do the task with the tools you may use, then write the result as a clear, self-contained report. " +
+        "Do not ask follow-up questions.",
+      chat: { model: task.model, providerId: task.providerId, folderId, conversationId: conv.id, scheduled: true },
+      streamFn: deps.streamFn,
+      onEvent: (e) => {
+        if (e.type === "error") failure = e.message;
+      },
+      onStep: persistStep(conv.id),
+    });
+    if (failure) {
+      store.addMessage(conv.id, "assistant", `⚠️ Tugas terjadwal gagal: ${failure}`);
+      throw new Error(failure);
+    }
+    return { conversationId: conv.id };
+  };
+  if (deps.scheduler !== undefined) {
+    setScheduler(deps.scheduler);
+  } else {
+    const sched = new Scheduler({ store, run: runScheduled });
+    setScheduler(sched);
+    sched.start();
+  }
+  const scheduleError = (res: Response, e: unknown) => {
+    res.status(e instanceof ScheduleError ? e.status : 500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  const scheduler = () => {
+    const s = getScheduler();
+    if (!s) throw new ScheduleError("Penjadwal tidak aktif.", 503);
+    return s;
+  };
+  app.get("/api/schedules", (_req: Request, res: Response) => {
+    try {
+      const s = scheduler();
+      res.json(s.list().map((t) => ({ ...t, ...(s.isRunning(t.id) ? { lastStatus: "running" } : {}) })));
+    } catch (e) {
+      scheduleError(res, e);
+    }
+  });
+  app.post("/api/schedules", (req: Request, res: Response) => {
+    try {
+      res.status(201).json(scheduler().create(req.body ?? {}));
+    } catch (e) {
+      scheduleError(res, e);
+    }
+  });
+  app.patch("/api/schedules/:id", (req: Request, res: Response) => {
+    try {
+      res.json(scheduler().update(req.params.id, req.body ?? {}));
+    } catch (e) {
+      scheduleError(res, e);
+    }
+  });
+  app.delete("/api/schedules/:id", (req: Request, res: Response) => {
+    try {
+      scheduler().remove(req.params.id);
+      res.status(204).end();
+    } catch (e) {
+      scheduleError(res, e);
+    }
+  });
+  app.post("/api/schedules/:id/run", (req: Request, res: Response) => {
+    try {
+      const s = scheduler();
+      void s.runNow(req.params.id);
+      res.status(202).json(s.get(req.params.id));
+    } catch (e) {
+      scheduleError(res, e);
+    }
+  });
+
+  // ---------- App updates (desktop: GitHub Releases) ----------
+  app.get("/api/update", async (req: Request, res: Response) => {
+    try {
+      res.json(req.query.check === "1" ? await checkForUpdate({ force: true, fetchImpl: deps.fetchImpl }) : updateInfo());
+    } catch (e) {
+      res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  app.patch("/api/update", async (req: Request, res: Response) => {
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      setUpdateConfig({
+        ...(typeof b.autoCheck === "boolean" ? { autoCheck: b.autoCheck } : {}),
+        ...(typeof b.repo === "string" ? { repo: b.repo } : {}),
+        ...(b.token === null || typeof b.token === "string" ? { token: b.token as string | null } : {}),
+      });
+      res.json(await checkForUpdate({ force: true, fetchImpl: deps.fetchImpl }));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+
   app.post("/api/chat", async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as ChatRequest;
     const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
@@ -665,31 +862,8 @@ export function createServer(deps: ServerDeps = {}) {
         confirm,
         streamFn: deps.streamFn,
         onEvent: send,
-        onStep: (step) => {
-          if (step.role === "assistant" && step.toolName) {
-            store.addMessage(
-              convId,
-              "assistant",
-              step.content,
-              step.toolName,
-              JSON.stringify(step.toolArgs ?? {}),
-              null,
-              step.toolCallId ?? null
-            );
-          } else if (step.role === "tool") {
-            store.addMessage(
-              convId,
-              "tool",
-              "",
-              null,
-              null,
-              step.toolResult ?? "",
-              step.toolCallId ?? null
-            );
-          } else {
-            store.addMessage(convId, "assistant", step.content);
-          }
-        },
+        chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
+        onStep: persistStep(convId),
       });
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {

@@ -50,6 +50,66 @@ export function saveAccessMode(mode: AccessMode) {
   localStorage.setItem(STORAGE_KEY, mode);
 }
 
+const FULL_ACK_KEY = "rune.fullAccessAck";
+
+/** The one-time Full access notice was already shown (or Full access was already in use before it existed). */
+export function fullAccessAcknowledged(): boolean {
+  if (localStorage.getItem(FULL_ACK_KEY)) return true;
+  if (localStorage.getItem(STORAGE_KEY) === "danger-full-access") {
+    localStorage.setItem(FULL_ACK_KEY, "1");
+    return true;
+  }
+  return false;
+}
+
+export function acknowledgeFullAccess() {
+  localStorage.setItem(FULL_ACK_KEY, "1");
+}
+
+/** Shown once, the first time Full access is picked. It changes nothing about how the mode works. */
+export function FullAccessNotice({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    okRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return (
+    <div className="modal-backdrop" onMouseDown={onCancel}>
+      <div className="modal full-access-modal" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="full-access-head">
+          <span className="full-access-icon">
+            <IconShieldAlert size={18} />
+          </span>
+          <div id="fa-title" className="modal-title">
+            Aktifkan Full access?
+          </div>
+        </div>
+        <ul className="full-access-list">
+          <li>Shell bisa membaca dan mengubah file di mana saja di PC ini, tidak hanya di folder workspace.</li>
+          <li>Pasang/atur skill, plugin, dan tugas terjadwal dari chat langsung jalan tanpa kartu izin.</li>
+          <li>Perintah destruktif (mis. hapus seluruh disk) tetap diblokir.</li>
+        </ul>
+        <p className="full-access-foot">Pesan ini hanya muncul sekali. Mode bisa diganti kapan saja dari pemilih mode akses.</p>
+        <div className="set-row end">
+          <button type="button" className="btn-secondary" onClick={onCancel}>
+            Batal
+          </button>
+          <button type="button" className="btn-primary" ref={okRef} onClick={onConfirm}>
+            Ya, pakai Full access
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Menu body shared by the Home chip and the thread composer. */
 export function AccessModeItems({
   mode,

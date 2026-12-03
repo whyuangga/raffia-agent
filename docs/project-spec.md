@@ -90,7 +90,7 @@ event: error          data: {"message": "..."}
 | File | Tugas |
 |---|---|
 | `index.ts` | entry point, menjalankan server |
-| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `GET/POST/DELETE /api/conversations`, CORS, proxy |
+| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `/api/conversations`, `/api/folders`, `/api/providers`, `/api/plugins`, `/api/skills`, `/api/settings/*`, `/api/memory`, `/api/schedules`, `/api/update`, CORS, auth token, hosting web build |
 | `agent.ts` | **loop agent**: prompt → LLM → tool → ulang |
 | `llm.ts` | client OpenRouter + streaming |
 | `tools.ts` | registry tool + dispatch |
@@ -98,11 +98,17 @@ event: error          data: {"message": "..."}
 | `shells.ts` | template shell (Auto / pwsh / PowerShell / cmd / Git Bash / bash / zsh / sh / custom): deteksi, resolusi Auto, cara spawn, tes |
 | `access.ts` | mode akses `read-only` / `workspace-write` / `danger-full-access`: parser perintah + kebijakan (izin sekali pakai di luar mode) |
 | `fs_tools.ts` | tool: read_file, search_files |
-| `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) |
-| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Brave / Tavily / SearXNG + cadangan, cache 5 menit |
+| `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) + cadangan `web_fetch` MCP gratis Parallel untuk halaman yang diblokir / butuh JS / PDF (bukan untuk alamat lokal/LAN) |
+| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Tavily / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
 | `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop) di tabel `settings` + normalisasi + deteksi model vision |
+| `memory.ts` | memori antar-chat (`settings.memory`): tool `memory`, blok system prompt, tolak rahasia, maks 200 item |
+| `scheduler.ts` | tugas terjadwal (`settings.schedules`): hitung jadwal harian/mingguan/interval/sekali, tick 30 dtk, antrean satu run, catch-up < 12 jam, tool `schedule_task` / `list_tasks` / `cancel_task` |
+| `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RUNE_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
+| `skills.ts` | Agent Skills (`SKILL.md`): pasang dari GitHub/folder, indeks di system prompt, tool skill |
+| `plugin_tools.ts` / `plugin_sources.ts` | tool chat untuk plugin + pemasangan dari npm/GitHub/folder |
+| `providers.ts` | Settings → Models: provider OpenAI-compatible, tes koneksi, daftar model |
 | `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@rune/dsh-browser` (`packages/plugin-browser`) |
-| `db.ts` | SQLite: tabel conversations + messages, CRUD |
+| `db.ts` | SQLite: folders, conversations, messages, providers, plugins, settings (key-value: setelan, memori, jadwal, status pencarian, pembaruan) |
 | `config.ts` | baca `.env` (API key, LLM_MODEL wajib, port, CDP port) |
 | `types.ts` | tipe (atau import dari `shared`) |
 
@@ -118,6 +124,8 @@ event: error          data: {"message": "..."}
 | `components/Chat.tsx` | daftar pesan |
 | `components/Message.tsx` | bubble (user/assistant), render markdown + code |
 | `components/Composer.tsx` | input + ikon upload file, pemilih mode akses (sesi), pemilih model, tombol send |
+| `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`rune.fullAccessAck`) |
+| `components/Settings.tsx` + `settings/*` | modal Settings: General (+ Pembaruan), Models, Plugins (+ plugin bawaan), Skills, Memori, Tugas terjadwal |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 
 ### Tampilan ala DeepSeek
@@ -135,8 +143,10 @@ event: error          data: {"message": "..."}
 | `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + mode akses (Read-only / Workspace / Full access, lihat README → Keamanan) |
 | `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
 | `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
-| `web_search` | cari di web (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
-| `web_fetch` | ambil isi URL jadi teks (markdown/plain) | batasi ukuran, strip HTML berlebih, tolak domain diblokir & file biner |
+| `web_search` | cari di web (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
+| `web_fetch` | ambil isi URL jadi teks (markdown/plain), cadangan Parallel gratis | batasi ukuran, strip HTML berlebih, tolak domain diblokir & file biner, alamat lokal/LAN tidak dikirim ke Parallel |
+| `memory` | simpan/ubah/hapus fakta tentang pengguna lintas chat | rahasia ditolak, bisa dimatikan |
+| `schedule_task` / `list_tasks` / `cancel_task` | tugas otomatis, hasil jadi chat baru | Full access langsung, mode lain kartu izin; run terjadwal tidak bisa membuat jadwal & kartu izinnya otomatis ditolak |
 | `browser` | kendalikan Chrome/Edge desktop via CDP | lihat §6b |
 
 ### 6b. Browser tool (CDP ke browser desktop)
@@ -189,6 +199,7 @@ LLM_API_KEY=sk-or-...
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=                 # wajib diisi: mis. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, dst
 CDP_TARGET=http://127.0.0.1:9222
+PARALLEL_API_KEY=          # opsional, Parallel Search API (kredit pendaftaran tanpa kartu, +$5/bln dgn kartu; tanpa key = MCP gratis)
 BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
 TAVILY_API_KEY=            # opsional, web_search via Tavily
 SEARXNG_URL=               # opsional, instance SearXNG sendiri
@@ -196,6 +207,8 @@ PORT=3000
 WEB_PORT=5173
 RUNE_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
 RUNE_WEB_DIST=             # opsional, folder web UI hasil build (dipakai aplikasi desktop)
+GITHUB_TOKEN=              # opsional, pencarian plugin GitHub + cek versi baru selama repo privat
+RUNE_UPDATE_REPO=          # opsional, repo sumber rilis (default whyuangga/rune-agent)
 ```
 
 > **Tidak ada default model.** `LLM_MODEL` wajib diisi — bisa model OpenRouter mana pun,
@@ -225,16 +238,19 @@ npm run dev          # backend (:3000) + frontend (:5173)
 | `scripts/stage.mjs` | rakit `app/`: `npm pack` shared/dsh-browser/agent → install produksi (better-sqlite3 ^13 = prebuild N-API, tanpa rebuild) + web dist + ikon perunggu |
 | `electron-builder.yml` | NSIS x64, `asar: false`, `npmRebuild: false` |
 
-Env yang diberikan ke agent: `PORT`, `RUNE_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RUNE_AUTH_TOKEN`, `RUNE_WORKSPACE`, `RUNE_DB_PATH`, `RUNE_PLUGINS_DIR`, `RUNE_WEB_DIST`.
+Env yang diberikan ke agent: `PORT`, `RUNE_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RUNE_AUTH_TOKEN`, `RUNE_WORKSPACE`, `RUNE_DB_PATH`, `RUNE_PLUGINS_DIR`, `RUNE_SKILLS_DIR`, `RUNE_WEB_DIST`, `RUNE_DESKTOP=1`, `RUNE_APP_VERSION` (versi terpasang, untuk pemberitahuan versi baru).
 CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Rune.exe` (`ELECTRON_RUN_AS_NODE`). Push ke `main` → Release otomatis `v<major>.<minor>.<run number>` (versi disuntik lewat `RUNE_APP_VERSION` di `stage.mjs`); PR → artifact; tag `v*` → versi persis.
 
 ## 10. Testing
 
-- `packages/agent/tests/`: unit test tool (`shell`, `fs_tools`, `web_fetch`, `browser` mock CDP),
-  test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory).
+- `packages/agent/tests/`: unit test tool (`shell`, `fs_tools`, `web_fetch` + cadangan Parallel, `browser` mock CDP),
+  test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory), pencarian web (provider, jeda, kuota),
+  skills, plugin, akses, shell, serta `automation.test.ts` (memori, jadwal, scheduler, run terjadwal end-to-end, cek versi).
 - Pakai **vitest** / `node:test`.
 
 ## 11. Phase 1 vs Phase 2
+
+**Sudah ditambahkan setelah Phase 1:** Agent Skills, plugin DSH dari npm/GitHub/folder, pencarian web multi-provider (+ Parallel), memori antar-chat, tugas terjadwal, aplikasi desktop Windows + pemberitahuan versi baru.
 
 **Phase 1 (di-scaffold pertama):**
 - Streaming chat + selector model
@@ -256,7 +272,7 @@ rune-agent/
 ├── pnpm-workspace.yaml       # daftar packages (bila pakai pnpm)
 ├── tsconfig.base.json        # config TS bersama
 ├── .gitignore                # abaikan node_modules, dist, .env
-├── .env.example              # OPENROUTER_API_KEY=, DEFAULT_MODEL=, CDP_TARGET=
+├── .env.example              # LLM_*, CDP_TARGET, PORT, RUNE_*, GITHUB_TOKEN, key pencarian web
 ├── README.md                 # cara jalanin & struktur
 ├── scripts/
 │   ├── launch-chrome.sh      # jalankan Chrome dgn --remote-debugging-port=9222

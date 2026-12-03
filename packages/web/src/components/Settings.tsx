@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import type { AccentTheme, ProviderInfo, PublicConfig } from "@rune/shared";
-import { IconBook, IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
+import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@rune/shared";
+import { IconBook, IconBrain, IconClock, IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
 import SkillsPane from "./settings/SkillsPane";
+import MemoryPane from "./settings/MemoryPane";
+import SchedulesPane from "./settings/SchedulesPane";
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "models" | "plugins" | "skills";
+export type SettingsTab = "general" | "models" | "plugins" | "skills" | "memory" | "schedules";
 
 interface Props {
   theme: "light" | "dark";
@@ -24,6 +26,12 @@ interface Props {
   onProvidersChanged: () => Promise<void> | void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  /** Composer model + recent picks (defaults for scheduled tasks) */
+  currentModel: { providerId: string; model: string };
+  recentModels: { providerId: string; model: string }[];
+  folders: Folder[];
+  onOpenConversation: (id: string) => void;
+  onUpdateInfo: (u: UpdateInfo) => void;
   onClose: () => void;
 }
 
@@ -32,6 +40,8 @@ const TABS: { id: SettingsTab; label: string; Icon: typeof IconSettings }[] = [
   { id: "models", label: "Models", Icon: IconDatabase },
   { id: "plugins", label: "Plugins", Icon: IconPuzzle },
   { id: "skills", label: "Skills", Icon: IconBook },
+  { id: "memory", label: "Memori", Icon: IconBrain },
+  { id: "schedules", label: "Tugas terjadwal", Icon: IconClock },
 ];
 
 export default function Settings(p: Props) {
@@ -92,11 +102,22 @@ export default function Settings(p: Props) {
                 onSaveConnection={p.onSaveConnection}
                 canInstallPwa={p.canInstallPwa}
                 onInstallPwa={p.onInstallPwa}
+                onUpdateInfo={p.onUpdateInfo}
               />
             )}
             {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
             {tab === "plugins" && <PluginsPane enabled={p.serverConfig?.pluginsEnabled !== false} />}
             {tab === "skills" && <SkillsPane />}
+            {tab === "memory" && <MemoryPane />}
+            {tab === "schedules" && (
+              <SchedulesPane
+                providers={p.providers}
+                current={p.currentModel}
+                recent={p.recentModels}
+                folders={p.folders}
+                onOpenConversation={p.onOpenConversation}
+              />
+            )}
           </div>
         </div>
       </div>

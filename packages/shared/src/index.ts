@@ -403,7 +403,7 @@ export interface SkillCreateRequest {
 
 // ---------- Settings → Plugins → built-in plugin settings ----------
 
-export type WebSearchProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
+export type WebSearchProvider = "duckduckgo" | "parallel" | "brave" | "tavily" | "searxng";
 
 export interface WebSettings {
   /** Preferred search provider */
@@ -420,6 +420,8 @@ export interface WebSettings {
   searxngUrl: string;
   fetchTimeoutMs: number;
   fetchMaxChars: number;
+  /** web_fetch: when the direct request fails (blocked, JS-only page, PDF), read the page through Parallel's free MCP */
+  fetchFallback: boolean;
 }
 
 export interface WebSettingsPublic extends WebSettings {
@@ -427,12 +429,16 @@ export interface WebSettingsPublic extends WebSettings {
   braveKeyHint: string;
   hasTavilyKey: boolean;
   tavilyKeyHint: string;
+  /** Parallel works without a key (free MCP); a key switches to the paid Search API */
+  hasParallelKey: boolean;
+  parallelKeyHint: string;
 }
 
 export interface WebSettingsPatch extends Partial<WebSettings> {
   /** New key; null or "" clears it; omitted keeps the stored one */
   braveApiKey?: string | null;
   tavilyApiKey?: string | null;
+  parallelApiKey?: string | null;
 }
 
 export interface ShellSettings {
@@ -552,4 +558,141 @@ export interface WebSearchResponse {
   results: WebSearchResult[];
   /** Providers tried in order, with the error when one failed */
   tried: { provider: WebSearchProvider; error?: string; ms: number }[];
+  /** Providers moved to the back of the line because they failed recently */
+  coolingDown?: WebSearchCooldown[];
+}
+
+export interface WebSearchCooldown {
+  provider: WebSearchProvider;
+  /** Epoch ms */
+  until: number;
+  reason: string;
+}
+
+/** Per-provider health, shown in Settings → Pencarian & ambil web. */
+export interface WebSearchProviderStatus {
+  provider: WebSearchProvider;
+  /** Has the key / URL it needs (DuckDuckGo and Parallel always do) */
+  configured: boolean;
+  cooldown: WebSearchCooldown | null;
+  /** Requests this calendar month (UTC), counted by Rune. `keyed`: Parallel searches that went through the paid API key */
+  usage: { month: string; ok: number; failed: number; keyed?: number };
+  /** Quota left / total, when the provider reports it (Brave: response headers, Tavily: GET /usage) */
+  remaining: number | null;
+  limit: number | null;
+  /** When the quota figure was last read (ms epoch) */
+  quotaAt: number | null;
+  lastError: string | null;
+  /** Parallel: the API key is paused (credit used up, limit, bad key) and the free keyless route is used meanwhile */
+  keyPaused?: { until: number; reason: string } | null;
+}
+
+export interface WebSearchStatus {
+  providers: WebSearchProviderStatus[];
+}
+
+// ---------- Memory (cross-chat) ----------
+
+export interface MemoryItem {
+  id: string;
+  text: string;
+  /** "chat" = saved by the agent, "user" = typed in Settings */
+  source: "chat" | "user";
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemoryState {
+  /** Memories are sent to the model and the memory tool is available */
+  enabled: boolean;
+  /** The agent may save durable facts on its own (off = only when the user asks "ingat …") */
+  autoSave: boolean;
+  items: MemoryItem[];
+}
+
+export interface MemoryConfigPatch {
+  enabled?: boolean;
+  autoSave?: boolean;
+}
+
+// ---------- Scheduled tasks ----------
+
+export type ScheduleWhen =
+  /** Every day (or only on `days`, 0 = Sunday … 6 = Saturday) at HH:MM local time */
+  | { kind: "daily"; time: string; days: number[] }
+  /** Every N minutes (min 15) */
+  | { kind: "interval"; minutes: number }
+  /** Once, at a local date-time "YYYY-MM-DDTHH:MM" */
+  | { kind: "once"; at: string };
+
+export const DAY_NAMES_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+/** "tiap hari jam 07:00", "tiap Jumat jam 16:00", "tiap 2 jam", "sekali, 2026-12-03 09:00" */
+export function describeWhen(w: ScheduleWhen): string {
+  if (w.kind === "interval") return w.minutes % 60 === 0 ? `tiap ${w.minutes / 60} jam` : `tiap ${w.minutes} menit`;
+  if (w.kind === "once") return `sekali, ${w.at.replace("T", " ")}`;
+  const days = [...w.days].sort();
+  const which =
+    days.length === 0 || days.length === 7
+      ? "tiap hari"
+      : days.join() === "1,2,3,4,5"
+        ? "tiap Senin–Jumat"
+        : `tiap ${days.map((d) => DAY_NAMES_ID[d]).join(", ")}`;
+  return `${which} jam ${w.time}`;
+}
+
+export interface ScheduledTask {
+  id: string;
+  name: string;
+  /** Message sent to the agent on every run */
+  prompt: string;
+  when: ScheduleWhen;
+  model: string;
+  /** Settings → Models provider id ("" = .env) */
+  providerId: string;
+  accessMode: AccessMode;
+  /** Workspace folder for the result chats (null = default) */
+  folderId: string | null;
+  enabled: boolean;
+  createdAt: number;
+  /** Epoch ms of the next run (null = finished / disabled) */
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastStatus: "ok" | "error" | "running" | null;
+  lastError: string | null;
+  /** Chat created by the last run */
+  lastConversationId: string | null;
+  runCount: number;
+}
+
+export interface ScheduledTaskInput {
+  name: string;
+  prompt: string;
+  when: ScheduleWhen;
+  model: string;
+  providerId?: string;
+  accessMode?: AccessMode;
+  folderId?: string | null;
+  enabled?: boolean;
+}
+
+// ---------- App updates ----------
+
+export interface UpdateInfo {
+  /** Installed desktop version; null when not running the desktop app (web / dev) */
+  current: string | null;
+  latest: string | null;
+  available: boolean;
+  /** Release page */
+  url: string | null;
+  /** Installer asset download link */
+  downloadUrl: string | null;
+  notes: string | null;
+  publishedAt: string | null;
+  checkedAt: number | null;
+  error: string | null;
+  /** A GitHub token is stored (needed while the repo is private) */
+  hasToken: boolean;
+  autoCheck: boolean;
+  repo: string;
 }

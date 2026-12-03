@@ -19,12 +19,25 @@ import {
 import { headTail, matchesExtraBlock } from "../src/shell.js";
 import { runTool } from "../src/tools.js";
 import {
+  activeCooldown,
+  applyCooldowns,
+  clearCooldowns,
   clearSearchCache,
+  coolDown,
   formatSearch,
   hostBlocked,
+  PARALLEL_MCP,
+  parallelKeyPaused,
+  parallelLocation,
   parseDdgHtml,
   parseDdgLite,
+  parseParallelMarkdown,
+  parseParallelToolResult,
   providerOrder,
+  readJsonRpc,
+  refreshQuotas,
+  searchStatus,
+  setSearchStatusStore,
   unwrapDdgHref,
   webSearch,
 } from "../src/web_search.js";
@@ -177,7 +190,250 @@ describe("web_search", () => {
     expect(providerOrder(web({ searchProvider: "searxng" }), { braveApiKey: "b", tavilyApiKey: "" }, "http://s")).toEqual([
       "searxng",
       "duckduckgo",
+      "parallel",
       "brave",
+    ]);
+    // Free ones first, Tavily (free plan) before Brave (needs a card)
+    expect(providerOrder(web({ searchProvider: "brave" }), { braveApiKey: "b", tavilyApiKey: "t" }, "")).toEqual([
+      "brave",
+      "duckduckgo",
+      "parallel",
+      "tavily",
+    ]);
+  });
+
+  it("cools a failing provider down, skips it next time and clears it on success", async () => {
+    let ddgCalls = 0;
+    let captcha = true;
+    const fetchImpl = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("duckduckgo.com")) {
+        ddgCalls++;
+        return captcha
+          ? new Response("<form id=challenge-form>bots use DuckDuckGo</form>", { status: 202 })
+          : new Response(DDG_HTML, { headers: { "content-type": "text/html" } });
+      }
+      if (u.includes("api.tavily.com")) return Response.json({ results: [{ title: "T", url: "https://t.id/", content: "isi" }] });
+      throw new Error("unexpected " + u);
+    }) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "t" }, searxngUrl: "" };
+    // Parallel is configured without a key, so keep it out of this test.
+    coolDown("parallel", "other", "test");
+
+    const r1 = await webSearch("satu", {}, deps);
+    expect(r1.provider).toBe("tavily");
+    expect(r1.tried.map((t) => t.provider)).toEqual(["duckduckgo", "tavily"]);
+    const c = activeCooldown("duckduckgo");
+    expect(c?.reason).toMatch(/captcha/);
+    expect(c!.until - Date.now()).toBeGreaterThan(9 * 60_000); // captcha → 10 min
+
+    const r2 = await webSearch("dua", {}, deps);
+    expect(r2.tried.map((t) => t.provider)).toEqual(["tavily"]);
+    expect(ddgCalls).toBe(1);
+    expect(formatSearch(r2)).toContain("(DuckDuckGo, Parallel sedang dijeda)");
+
+    // Explicit provider (Settings → Tes) ignores the cooldown; success clears it.
+    captcha = false;
+    const r3 = await webSearch("tiga", { provider: "duckduckgo" }, deps);
+    expect(r3.provider).toBe("duckduckgo");
+    expect(activeCooldown("duckduckgo")).toBeNull();
+
+    // Everything cooling down: still tried, in the planned order.
+    expect(applyCooldowns(["duckduckgo", "tavily"], Date.now()).order).toEqual(["duckduckgo", "tavily"]);
+  });
+
+  it("counts monthly usage per provider and keeps Brave's remaining quota", async () => {
+    const db = createRuneDb(":memory:");
+    setSearchStatusStore(db);
+    const fetchImpl = (async () =>
+      Response.json(
+        { web: { results: [{ title: "B", url: "https://b.id/", description: "d" }] } },
+        { headers: { "x-ratelimit-remaining": "1, 1499" } }
+      )) as typeof fetch;
+    await webSearch("q", { provider: "brave" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "k", tavilyApiKey: "" } });
+    const brave = searchStatus().providers.find((p) => p.provider === "brave")!;
+    expect(brave.usage.ok).toBe(1);
+    expect(brave.remaining).toBe(1499);
+    setSearchStatusStore(db); // reload from the store
+    expect(searchStatus().providers.find((p) => p.provider === "brave")!.usage.ok).toBe(1);
+    setSearchStatusStore(null);
+  });
+
+  it("reads Tavily's real quota from GET /usage (cached), and counts Parallel searches made with the key", async () => {
+    const db = createRuneDb(":memory:");
+    setSearchStatusStore(db);
+    let usageCalls = 0;
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u === "https://api.tavily.com/usage") {
+        usageCalls++;
+        expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tk");
+        return Response.json({ key: { usage: 150, limit: null }, account: { current_plan: "Researcher", plan_usage: 150, plan_limit: 1000 } });
+      }
+      if (u.includes("api.tavily.com/search")) return Response.json({ results: [{ title: "T", url: "https://t.id/", content: "isi" }] });
+      if (u.includes("api.parallel.ai")) return Response.json({ results: [{ url: "https://p.id/", title: "P", excerpts: ["x"] }] });
+      throw new Error("unexpected " + u);
+    }) as typeof fetch;
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk" });
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk" }); // cached
+    expect(usageCalls).toBe(1);
+    let tav = searchStatus().providers.find((p) => p.provider === "tavily")!;
+    expect(tav.remaining).toBe(850);
+    expect(tav.limit).toBe(1000);
+    expect(tav.quotaAt).toBeGreaterThan(0);
+
+    const secrets = { braveApiKey: "", tavilyApiKey: "tk", parallelApiKey: "pk" };
+    await webSearch("q1", { provider: "tavily" }, { fetchImpl, settings: web(), secrets });
+    tav = searchStatus().providers.find((p) => p.provider === "tavily")!;
+    expect(tav.remaining).toBe(849); // 1 credit per basic search until the next refresh
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk", force: true });
+    expect(usageCalls).toBe(2);
+
+    await webSearch("q2", { provider: "parallel" }, { fetchImpl, settings: web(), secrets });
+    await webSearch("q3", { provider: "parallel" }, { fetchImpl, settings: web(), secrets });
+    const par = searchStatus().providers.find((p) => p.provider === "parallel")!;
+    expect(par.usage.ok).toBe(2);
+    expect(par.usage.keyed).toBe(2);
+    setSearchStatusStore(null);
+  });
+
+  it("Parallel with a key calls the Search API (fast mode, location, time range)", async () => {
+    let body: Record<string, any> = {};
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      expect(String(url)).toBe("https://api.parallel.ai/v1/search");
+      expect((init?.headers as Record<string, string>)["x-api-key"]).toBe("pk");
+      body = JSON.parse(String(init?.body));
+      return Response.json({
+        search_id: "s1",
+        results: [{ url: "https://p.id/a", title: "Judul <b>A</b>", publish_date: null, excerpts: ["Section Title: X\nContent:\n**isi** satu", "dua"] }],
+      });
+    }) as typeof fetch;
+    const r = await webSearch("harga beras", { provider: "parallel", timeRange: "week" }, {
+      fetchImpl,
+      settings: web({ region: "id-id" }),
+      secrets: { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "pk" },
+    });
+    expect(body.mode).toBe("fast");
+    expect(body.search_queries).toEqual(["harga beras"]);
+    expect(body.objective).toContain("harga beras");
+    expect(body.objective).not.toBe("harga beras");
+    expect(body.advanced_settings.location).toBe("id");
+    expect(body.advanced_settings.source_policy.after_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(r.results).toEqual([{ title: "Judul A", url: "https://p.id/a", snippet: "X isi satu … dua" }]);
+    expect(parallelLocation("uk-en")).toBe("gb");
+    expect(parallelLocation("wt-wt")).toBeUndefined();
+  });
+
+  it("Parallel falls back to the free MCP when the API key's credit is used up, and pauses the key", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push(u.includes("api.parallel.ai") ? "api" : "mcp");
+      if (u.includes("api.parallel.ai")) return new Response('{"error":"insufficient credits"}', { status: 402 });
+      const msg = JSON.parse(String(init?.body));
+      const payload = { results: [{ url: "https://gratis.id/", title: "Gratis", excerpts: ["mcp"] }] };
+      return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } });
+    }) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "pk" } };
+    const r1 = await webSearch("satu", { provider: "parallel" }, deps);
+    expect(r1.provider).toBe("parallel");
+    expect(r1.results[0].url).toBe("https://gratis.id/");
+    expect(activeCooldown("parallel")).toBeNull();
+    const paused = parallelKeyPaused();
+    expect(paused?.reason).toMatch(/Kredit/);
+    expect(paused!.until - Date.now()).toBeGreaterThan(5 * 60 * 60_000);
+    await webSearch("dua", { provider: "parallel" }, deps);
+    expect(calls).toEqual(["api", "mcp", "mcp"]); // key skipped while paused
+    clearCooldowns("parallel");
+    expect(parallelKeyPaused()).toBeNull();
+  });
+
+  it("Parallel without a key calls the free Search MCP statelessly", async () => {
+    const ids: string[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(PARALLEL_MCP);
+      const h = init?.headers as Record<string, string>;
+      expect(h.Accept).toContain("text/event-stream");
+      expect(h.Authorization).toBeUndefined();
+      expect(h["Mcp-Session-Id"]).toBeUndefined();
+      const msg = JSON.parse(String(init?.body));
+      expect(msg.method).toBe("tools/call");
+      expect(msg.params.name).toBe("web_search");
+      ids.push(msg.params.arguments.session_id);
+      const payload = { search_id: "x", results: [{ url: "https://r.dev/", title: "Rune", publish_date: null, excerpts: ["Agent AI pribadi"] }] };
+      return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } });
+    }) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } };
+    const r = await webSearch("rune agent", { provider: "parallel" }, deps);
+    await webSearch("rune lagi", { provider: "parallel" }, deps);
+    expect(r.provider).toBe("parallel");
+    expect(r.results).toEqual([{ title: "Rune", url: "https://r.dev/", snippet: "Agent AI pribadi" }]);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("Parallel MCP falls back to a full session (SSE, re-init on expiry) when the server asks", async () => {
+    const seen: { method: string; session: string | null }[] = [];
+    let expireOnce = true;
+    const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+      const h = init?.headers as Record<string, string>;
+      const msg = JSON.parse(String(init?.body));
+      const session = h["Mcp-Session-Id"] ?? null;
+      seen.push({ method: msg.method, session });
+      if (msg.method === "initialize") {
+        return Response.json(
+          { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "parallel" } } },
+          { headers: { "mcp-session-id": `sess-${seen.length}` } }
+        );
+      }
+      if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (!session) return new Response("Bad Request: No valid session ID provided", { status: 400 });
+      if (expireOnce) {
+        expireOnce = false;
+        return new Response("session not found", { status: 404 });
+      }
+      const payload = { results: [{ url: "https://r.dev/", title: "Rune", excerpts: ["ok"] }] };
+      const sse = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } })}\n\n`;
+      return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    const r = await webSearch("rune agent", { provider: "parallel" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
+    expect(r.provider).toBe("parallel");
+    expect(r.results[0].url).toBe("https://r.dev/");
+    expect(seen.map((x) => x.method)).toEqual([
+      "tools/call",
+      "initialize",
+      "notifications/initialized",
+      "tools/call",
+      "initialize",
+      "notifications/initialized",
+      "tools/call",
+    ]);
+    expect(seen[3].session).toBe("sess-2");
+    expect(seen[6].session).toBe("sess-5");
+  });
+
+  it("Parallel MCP: rate limit cools down, tool errors surface, text listings still parse", async () => {
+    const fetchImpl = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+    const r = await webSearch("x", { provider: "parallel" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
+    expect(r.provider).toBeNull();
+    expect(r.tried[0].error).toMatch(/membatasi/);
+    expect(activeCooldown("parallel")).not.toBeNull();
+
+    expect(readJsonRpc('data: {"jsonrpc":"2.0","id":7,"result":{"ok":1}}\n\n', "text/event-stream", 7)).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { ok: 1 },
+    });
+    expect(parseParallelToolResult({ structuredContent: { results: [{ url: "https://s.id/", title: "S", excerpts: ["e"] }] } })).toEqual([
+      { title: "S", url: "https://s.id/", snippet: "e" },
+    ]);
+    const md = parseParallelMarkdown(
+      "## Results\n1. [Berita Satu](https://satu.id/a)\n   Isi **berita** satu.\n\nTitle: Dua\nURL: https://dua.id/\nPublished: 2026-12-01\nExcerpt dua."
+    );
+    expect(md).toEqual([
+      { title: "Berita Satu", url: "https://satu.id/a", snippet: "Isi berita satu." },
+      { title: "Dua", url: "https://dua.id/", snippet: "Excerpt dua." },
     ]);
   });
 

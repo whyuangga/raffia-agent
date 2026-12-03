@@ -1,11 +1,24 @@
 /**
  * web_search: keyword → titles, URLs and snippets.
- * Providers: DuckDuckGo (free, no key, default), Brave Search API, Tavily, SearXNG.
+ * Providers: DuckDuckGo (free, no key, default), Parallel (free without a key via its MCP server,
+ * paid Search API with a key), Brave Search API, Tavily, SearXNG.
  * The preferred provider runs first; with `fallback` the other configured ones follow.
+ * A provider that just failed (captcha, quota, rejected key…) cools down and moves to the back of
+ * the line, so the next searches don't waste time on it.
  */
-import type { ToolResult, WebSearchProvider, WebSearchResponse, WebSearchResult, WebSettings } from "@rune/shared";
+import { randomUUID } from "node:crypto";
+import type {
+  ToolResult,
+  WebSearchCooldown,
+  WebSearchProvider,
+  WebSearchResponse,
+  WebSearchResult,
+  WebSearchStatus,
+  WebSettings,
+} from "@rune/shared";
+import type { RuneStore } from "./db.js";
 import type { ToolContext } from "./tools.js";
-import { getSearxngUrl, getSecrets, getSettings } from "./settings.js";
+import { getSearxngUrl, getSecrets, getSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 
 export type TimeRange = "day" | "week" | "month" | "year";
 
@@ -20,12 +33,19 @@ export interface SearchOptions {
 export interface SearchDeps {
   fetchImpl?: typeof fetch;
   settings?: WebSettings;
-  secrets?: { braveApiKey: string; tavilyApiKey: string };
+  secrets?: SearchSecrets;
   searxngUrl?: string;
+}
+
+export interface SearchSecrets {
+  braveApiKey: string;
+  tavilyApiKey: string;
+  parallelApiKey?: string;
 }
 
 export const PROVIDER_LABEL: Record<WebSearchProvider, string> = {
   duckduckgo: "DuckDuckGo",
+  parallel: "Parallel",
   brave: "Brave Search",
   tavily: "Tavily",
   searxng: "SearXNG",
@@ -34,7 +54,17 @@ export const PROVIDER_LABEL: Record<WebSearchProvider, string> = {
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
-class ProviderError extends Error {}
+/** limit = captcha / rate limit / quota; auth = key rejected; other = anything else. */
+type FailKind = "limit" | "auth" | "other";
+
+class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly kind: FailKind = "other"
+  ) {
+    super(message);
+  }
+}
 
 // ---------- helpers ----------
 
@@ -134,7 +164,10 @@ async function searchDuckDuckGo(q: string, o: SearchOptions, f: typeof fetch): P
     const res = await f(url, { method: "POST", headers, body: params.toString(), signal: withTimeout(o.signal, 12_000) });
     const html = await res.text();
     if (res.status === 202 || /anomaly-modal|challenge-form|bots use DuckDuckGo/i.test(html)) {
-      throw new ProviderError("DuckDuckGo membatasi permintaan (captcha/rate limit). Coba lagi sebentar lagi atau pakai provider lain.");
+      throw new ProviderError(
+        "DuckDuckGo membatasi permintaan (captcha/rate limit). Coba lagi sebentar lagi atau pakai provider lain.",
+        "limit"
+      );
     }
     if (!res.ok) throw new ProviderError(`DuckDuckGo HTTP ${res.status}`);
     return { results: parse(html), noResults: /No\s+(more\s+)?results|Tidak ada hasil|no-results/i.test(html) };
@@ -161,8 +194,9 @@ async function searchBrave(q: string, o: SearchOptions, f: typeof fetch, key: st
   const headers = { Accept: "application/json", "X-Subscription-Token": key };
   let res = await f(build(true), { headers, signal: withTimeout(o.signal, 12_000) });
   if (res.status === 422) res = await f(build(false), { headers, signal: withTimeout(o.signal, 12_000) });
-  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Brave ditolak.");
-  if (res.status === 429) throw new ProviderError("Kuota Brave habis / rate limit.");
+  noteQuotaHeaders("brave", res.headers);
+  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Brave ditolak.", "auth");
+  if (res.status === 429) throw new ProviderError("Kuota Brave habis / rate limit.", "limit");
   if (!res.ok) throw new ProviderError(`Brave HTTP ${res.status}`);
   const j = (await res.json()) as { web?: { results?: { title?: string; url?: string; description?: string }[] } };
   return (j.web?.results ?? [])
@@ -186,8 +220,10 @@ async function searchTavily(q: string, o: SearchOptions, f: typeof fetch, key: s
     }),
     signal: withTimeout(o.signal, 20_000),
   });
-  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Tavily ditolak.");
-  if (res.status === 429 || res.status === 432) throw new ProviderError("Kuota Tavily habis / rate limit.");
+  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Tavily ditolak.", "auth");
+  if (res.status === 429 || res.status === 432 || res.status === 433) {
+    throw new ProviderError("Kuota Tavily habis / rate limit.", "limit");
+  }
   if (!res.ok) throw new ProviderError(`Tavily HTTP ${res.status}`);
   const j = (await res.json()) as { results?: { title?: string; url?: string; content?: string }[] };
   return (j.results ?? [])
@@ -210,7 +246,7 @@ async function searchSearxng(q: string, o: SearchOptions, f: typeof fetch, base:
     signal: withTimeout(o.signal, 15_000),
   });
   if (res.status === 403) throw new ProviderError("SearXNG menolak format=json — aktifkan `json` di search.formats (settings.yml).");
-  if (res.status === 429) throw new ProviderError("SearXNG rate limit.");
+  if (res.status === 429) throw new ProviderError("SearXNG rate limit.", "limit");
   if (!res.ok) throw new ProviderError(`SearXNG HTTP ${res.status}`);
   const j = (await res.json()) as { results?: { title?: string; url?: string; content?: string }[] };
   return (j.results ?? [])
@@ -218,28 +254,495 @@ async function searchSearxng(q: string, o: SearchOptions, f: typeof fetch, base:
     .map((r) => ({ title: stripTags(r.title ?? ""), url: String(r.url), snippet: stripTags(r.content ?? "") }));
 }
 
-// ---------- orchestration ----------
+// ---------- Parallel ----------
+// With a key: the Search API (POST /v1/search, mode "fast", $1 per 1,000 requests; prepaid credits — signup credit without a card, +$5/month with one).
+// Without a key: Parallel's public MCP server, whose web_search tool is free at lower rate limits.
 
-/** Providers to try, preferred first; fallback adds the other configured ones (free ones first). */
-export function providerOrder(
-  s: WebSettings,
-  secrets: { braveApiKey: string; tavilyApiKey: string },
-  searxngUrl: string,
-  only?: WebSearchProvider
-): WebSearchProvider[] {
-  if (only) return [only];
-  const configured = (p: WebSearchProvider) =>
+const PARALLEL_API = "https://api.parallel.ai/v1/search";
+/** Parallel's free, keyless Search MCP (Streamable HTTP; accepts a stateless tools/call). */
+export const PARALLEL_MCP = "https://search.parallel.ai/mcp";
+/** Random per-process id Parallel uses only to rate-limit the free tier fairly. Never persisted. */
+const PARALLEL_SESSION_ID = randomUUID().replace(/-/g, "");
+const PARALLEL_LOCATIONS = new Set(
+  "ar au at be br ca cl cn dk fi fr de gr hk in id it jp my mx nl nz no ph pl pt ru sa za kr es se ch tw tr gb us".split(" ")
+);
+const RANGE_DAYS: Record<TimeRange, number> = { day: 1, week: 7, month: 31, year: 366 };
+const RANGE_WORDS: Record<TimeRange, string> = { day: "the past day", week: "the past week", month: "the past month", year: "the past year" };
+
+/** Parallel wants a goal-style objective next to short keyword queries. */
+export function parallelObjective(q: string, timeRange?: TimeRange): string {
+  return `Find current, relevant web pages about: ${q}` + (timeRange ? `. Prefer pages published in ${RANGE_WORDS[timeRange]}.` : "");
+}
+
+/** Rune regions are DuckDuckGo style ("id-id", "uk-en"); Parallel takes an ISO country code. */
+export function parallelLocation(region: string): string | undefined {
+  const c = region.split("-")[0]?.toLowerCase();
+  const code = c === "uk" ? "gb" : c;
+  return code && PARALLEL_LOCATIONS.has(code) ? code : undefined;
+}
+
+interface ParallelHit {
+  url?: string;
+  title?: string | null;
+  excerpts?: string[] | string | null;
+  excerpt?: string | null;
+  content?: string | null;
+  snippet?: string | null;
+}
+
+function parallelSnippet(r: ParallelHit): string {
+  const ex = Array.isArray(r.excerpts) ? r.excerpts.join(" … ") : r.excerpts || r.excerpt || r.snippet || r.content || "";
+  return stripMarkdown(String(ex)).slice(0, 600);
+}
+
+function stripMarkdown(s: string): string {
+  return s
+    .replace(/^(Section Title|Content):\s*/gim, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[#*_`>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function mapParallelHits(list: unknown): WebSearchResult[] {
+  if (!Array.isArray(list)) return [];
+  return (list as ParallelHit[])
+    .filter((r) => r && typeof r.url === "string")
+    .map((r) => ({ title: stripTags(String(r.title ?? "")), url: String(r.url), snippet: parallelSnippet(r) }));
+}
+
+/** Pull search hits out of an MCP tool result: structuredContent, JSON text, or a markdown listing. */
+export function parseParallelToolResult(result: unknown): WebSearchResult[] {
+  const r = (result ?? {}) as { structuredContent?: { results?: unknown }; content?: { type?: string; text?: string }[] };
+  const structured = mapParallelHits(r.structuredContent?.results);
+  if (structured.length) return structured;
+  const texts = (r.content ?? []).filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text as string);
+  for (const t of texts) {
+    try {
+      const j = JSON.parse(t) as { results?: unknown } | unknown[];
+      const hits = mapParallelHits(Array.isArray(j) ? j : (j as { results?: unknown }).results);
+      if (hits.length) return hits;
+    } catch {
+      /* not JSON */
+    }
+  }
+  return parseParallelMarkdown(texts.join("\n\n"));
+}
+
+/** Fallback for a plain-text listing: "[Title](url)" or "Title: …" / "URL: …" blocks, excerpt lines after. */
+export function parseParallelMarkdown(text: string): WebSearchResult[] {
+  const out: WebSearchResult[] = [];
+  let cur: WebSearchResult | null = null;
+  let pendingTitle = "";
+  const push = () => {
+    if (cur) out.push({ ...cur, snippet: stripMarkdown(cur.snippet).slice(0, 600) });
+    cur = null;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const link = line.match(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/);
+    const urlLine = line.match(/^(?:[-*\d.\s]*)(?:\*\*)?(?:url|link|source)(?:\*\*)?\s*:\s*(?:\*\*)?\s*<?(https?:\/\/\S+?)>?$/i);
+    const titleLine = line.match(/^(?:[-*\d.\s]*)(?:\*\*)?title(?:\*\*)?\s*:\s*(.+)$/i);
+    if (link && !/^(?:excerpt|content)/i.test(line)) {
+      push();
+      cur = { title: stripMarkdown(link[1]), url: link[2], snippet: "" };
+    } else if (urlLine) {
+      push();
+      cur = { title: pendingTitle, url: urlLine[1], snippet: "" };
+      pendingTitle = "";
+    } else if (titleLine) {
+      if (cur && !cur.title) cur.title = stripMarkdown(titleLine[1]);
+      else {
+        push();
+        pendingTitle = stripMarkdown(titleLine[1]);
+      }
+    } else if (cur) {
+      if (!/^(?:published|publish_date|date)\s*:/i.test(line)) cur.snippet += ` ${line}`;
+    }
+  }
+  push();
+  return out;
+}
+
+/** Read a JSON-RPC response from a JSON body or an SSE stream (Streamable HTTP transport). */
+export function readJsonRpc(body: string, contentType: string, id: number): { result?: unknown; error?: { message?: string } } | null {
+  if (!contentType.includes("text/event-stream")) return body.trim() ? (JSON.parse(body) as { result?: unknown }) : null;
+  let found: { id?: number; result?: unknown; error?: { message?: string } } | null = null;
+  for (const event of body.split(/\r?\n\r?\n/)) {
+    const data = event
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).replace(/^ /, ""))
+      .join("\n");
+    if (!data) continue;
+    try {
+      const msg = JSON.parse(data) as { id?: number; result?: unknown; error?: { message?: string } };
+      if (msg.id === id) found = msg;
+    } catch {
+      /* keep-alive or partial */
+    }
+  }
+  return found;
+}
+
+let mcpSession: { id: string | null; version: string; at: number } | null = null;
+/** The server answers plain tools/call without a handshake; switch to a full MCP session only if it asks for one. */
+let mcpStateful = false;
+const MCP_SESSION_MS = 10 * 60_000;
+const MCP_VERSION = "2025-06-18";
+
+async function mcpPost(
+  f: typeof fetch,
+  body: Record<string, unknown>,
+  session: { id: string | null; version: string } | null,
+  signal: AbortSignal
+): Promise<{ msg: { result?: unknown; error?: { message?: string } } | null; sessionId: string | null; status: number }> {
+  const res = await f(PARALLEL_MCP, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "User-Agent": "RuneAgent/0.1",
+      ...(session ? { "MCP-Protocol-Version": session.version } : {}),
+      ...(session?.id ? { "Mcp-Session-Id": session.id } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  const sessionId = res.headers.get("mcp-session-id") ?? session?.id ?? null;
+  if (res.status === 429) throw new ProviderError("Parallel (gratis) sedang membatasi permintaan. Isi API key untuk batas lebih tinggi.", "limit");
+  if (res.status === 202) return { msg: null, sessionId, status: 202 };
+  const text = await res.text();
+  if (!res.ok) return { msg: null, sessionId, status: res.status };
+  const id = typeof body.id === "number" ? body.id : -1;
+  return { msg: id < 0 ? null : readJsonRpc(text, res.headers.get("content-type") ?? "", id), sessionId, status: res.status };
+}
+
+async function mcpSessionFor(f: typeof fetch, signal: AbortSignal): Promise<{ id: string | null; version: string }> {
+  if (mcpSession && Date.now() - mcpSession.at < MCP_SESSION_MS) return mcpSession;
+  const init = await mcpPost(
+    f,
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "rune-agent", version: "0.1" } },
+    },
+    null,
+    signal
+  );
+  if (init.status >= 400) throw new ProviderError(`Parallel MCP HTTP ${init.status}`);
+  if (init.msg?.error) throw new ProviderError(`Parallel MCP: ${init.msg.error.message ?? "initialize gagal"}`);
+  const version = String((init.msg?.result as { protocolVersion?: string } | undefined)?.protocolVersion ?? MCP_VERSION);
+  const session = { id: init.sessionId, version };
+  await mcpPost(f, { jsonrpc: "2.0", method: "notifications/initialized" }, session, signal);
+  mcpSession = { ...session, at: Date.now() };
+  return session;
+}
+
+type McpToolResult = { isError?: boolean; content?: { type?: string; text?: string }[]; structuredContent?: unknown };
+
+/** Call one tool on Parallel's free Search MCP (stateless first, full MCP session if the server asks for one). */
+export async function callParallelMcp(
+  tool: string,
+  args: Record<string, unknown>,
+  f: typeof fetch,
+  signal: AbortSignal
+): Promise<McpToolResult> {
+  const call = { ...args, session_id: PARALLEL_SESSION_ID };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const session = mcpStateful ? await mcpSessionFor(f, signal) : null;
+    const r = await mcpPost(f, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: call } }, session, signal);
+    if ((r.status === 404 || r.status === 400) && attempt < 2) {
+      if (!mcpStateful) mcpStateful = true; // server wants a handshake
+      else if (session?.id) mcpSession = null; // session expired: start a new one
+      else break;
+      continue;
+    }
+    if (r.status === 401 || r.status === 403) throw new ProviderError(`Parallel MCP menolak akses (HTTP ${r.status}).`, "auth");
+    if (r.status >= 400) throw new ProviderError(`Parallel MCP HTTP ${r.status}`, "other");
+    if (r.msg?.error) {
+      const m = r.msg.error.message ?? "error";
+      throw new ProviderError(`Parallel: ${m}`, /rate|limit|quota|too many/i.test(m) ? "limit" : "other");
+    }
+    if (session) mcpSession = { ...session, at: Date.now() };
+    const result = r.msg?.result as McpToolResult | undefined;
+    if (!result) throw new ProviderError("Parallel tidak mengirim hasil.");
+    if (result.isError) {
+      const msg = (result.content ?? []).map((c) => c.text ?? "").join(" ").trim().slice(0, 300) || "tool error";
+      throw new ProviderError(`Parallel: ${msg}`, /rate|limit|quota|too many/i.test(msg) ? "limit" : "other");
+    }
+    return result;
+  }
+  throw new ProviderError("Parallel MCP tidak bisa dihubungi (HTTP 400/404).");
+}
+
+async function searchParallelMcp(q: string, o: SearchOptions, f: typeof fetch): Promise<WebSearchResult[]> {
+  const signal = withTimeout(o.signal, 25_000);
+  const result = await callParallelMcp("web_search", { objective: parallelObjective(q, o.timeRange), search_queries: [q] }, f, signal);
+  return parseParallelToolResult(result);
+}
+
+export interface ParallelPage {
+  url: string;
+  title: string;
+  content: string;
+}
+
+/** Read one page through Parallel's free MCP `web_fetch` (handles JS-heavy sites, bot walls and PDFs). */
+export async function fetchViaParallel(url: string, f: typeof fetch, signal?: AbortSignal, timeoutMs = 45_000): Promise<ParallelPage> {
+  const result = await callParallelMcp(
+    "web_fetch",
+    { urls: [url], objective: "Full page content" },
+    f,
+    withTimeout(signal, timeoutMs)
+  );
+  type Row = { url?: string; title?: string | null; full_content?: string | null; content?: string | null; excerpts?: string[] | null };
+  type Err = { url?: string; error_type?: string; http_status_code?: number; content?: string };
+  type Payload = { results?: Row[]; errors?: Err[] };
+  let data: Payload | null = null;
+  if (result.structuredContent && typeof result.structuredContent === "object") data = result.structuredContent as Payload;
+  if (!data) {
+    const text = (result.content ?? []).map((c) => c.text ?? "").join("\n").trim();
+    try {
+      data = JSON.parse(text) as Payload;
+    } catch {
+      if (text) return { url, title: "", content: text }; // plain text / markdown answer
+    }
+  }
+  const row = data?.results?.find((r) => r.url === url) ?? data?.results?.[0];
+  const body = row ? (row.full_content || row.content || (row.excerpts ?? []).join("\n\n") || "").trim() : "";
+  if (row && body) return { url: row.url || url, title: (row.title ?? "").trim(), content: body };
+  const err = data?.errors?.[0];
+  throw new ProviderError(
+    err ? `Parallel tidak bisa membaca halaman (${err.error_type ?? "error"}${err.http_status_code ? ` ${err.http_status_code}` : ""}).` : "Parallel tidak mengembalikan isi halaman."
+  );
+}
+
+async function searchParallelApi(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {
+  const advanced: Record<string, unknown> = { max_results: Math.min(20, o.maxResults) };
+  const loc = parallelLocation(o.region);
+  if (loc) advanced.location = loc;
+  if (o.timeRange) {
+    const d = new Date(Date.now() - RANGE_DAYS[o.timeRange] * 86_400_000);
+    advanced.source_policy = { after_date: d.toISOString().slice(0, 10) };
+  }
+  const res = await f(PARALLEL_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": key },
+    body: JSON.stringify({ mode: "fast", objective: parallelObjective(q, o.timeRange), search_queries: [q], advanced_settings: advanced }),
+    signal: withTimeout(o.signal, 20_000),
+  });
+  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Parallel ditolak.", "auth");
+  if (res.status === 402) throw new ProviderError("Kredit Parallel API habis.", "limit");
+  if (res.status === 429) throw new ProviderError("Parallel rate limit.", "limit");
+  if (!res.ok) throw new ProviderError(`Parallel HTTP ${res.status}`);
+  const j = (await res.json()) as { results?: unknown };
+  return mapParallelHits(j.results);
+}
+
+/** When the API key can't be used (credit used up, rate limit, bad key) Parallel keeps working on the free keyless route. */
+let parallelKeyPause: { until: number; reason: string } | null = null;
+/** Which route the last successful Parallel search used (for the "via key" usage count). */
+let parallelLastRoute: "api" | "mcp" = "mcp";
+const KEY_PAUSE_MS = { credit: 6 * 60 * 60_000, limit: 10 * 60_000, auth: 30 * 60_000 };
+
+export function parallelKeyPaused(now = Date.now()): { until: number; reason: string } | null {
+  if (parallelKeyPause && parallelKeyPause.until <= now) parallelKeyPause = null;
+  return parallelKeyPause;
+}
+
+async function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {
+  if (key && !parallelKeyPaused()) {
+    try {
+      const hits = await searchParallelApi(q, o, f, key);
+      parallelKeyPause = null;
+      parallelLastRoute = "api";
+      return hits;
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.kind === "other") throw e;
+      const credit = /saldo|kredit/i.test(e.message);
+      parallelKeyPause = { until: Date.now() + KEY_PAUSE_MS[credit ? "credit" : e.kind], reason: e.message };
+      // fall through to the free keyless route
+    }
+  }
+  const hits = await searchParallelMcp(q, o, f);
+  parallelLastRoute = "mcp";
+  return hits;
+}
+
+// ---------- cooldown + usage ----------
+
+const COOLDOWN_MS: Record<FailKind, number> = { limit: 10 * 60_000, auth: 30 * 60_000, other: 60_000 };
+
+const cooldowns = new Map<WebSearchProvider, WebSearchCooldown>();
+const lastErrors = new Map<WebSearchProvider, string>();
+type Usage = { month: string; ok: number; failed: number; keyed?: number };
+type Quota = { remaining: number; limit: number | null; at: number; source: "header" | "api" };
+let usage: Partial<Record<WebSearchProvider, Usage>> = {};
+let quota: Partial<Record<WebSearchProvider, Quota>> = {};
+let statusStore: RuneStore | null = null;
+const STATUS_KEY = "web_search_status";
+
+const monthNow = () => new Date().toISOString().slice(0, 7);
+
+/** Load / persist monthly usage counters (call once with the server store). */
+export function setSearchStatusStore(store: RuneStore | null): void {
+  statusStore = store;
+  usage = {};
+  quota = {};
+  if (!store) return;
+  try {
+    const raw = JSON.parse(store.getSetting(STATUS_KEY) ?? "{}") as { usage?: typeof usage; quota?: typeof quota };
+    usage = raw.usage ?? {};
+    quota = raw.quota ?? {};
+  } catch {
+    /* corrupt: start fresh */
+  }
+}
+
+function saveStatus(): void {
+  statusStore?.setSetting(STATUS_KEY, JSON.stringify({ usage, quota }));
+}
+
+function countUse(p: WebSearchProvider, ok: boolean, keyed = false): void {
+  const m = monthNow();
+  const u: Usage = usage[p]?.month === m ? usage[p]! : { month: m, ok: 0, failed: 0 };
+  if (ok) u.ok++;
+  else u.failed++;
+  if (ok && keyed) u.keyed = (u.keyed ?? 0) + 1;
+  const q = quota[p];
+  if (ok && q && q.source === "api") q.remaining = Math.max(0, q.remaining - 1); // Tavily basic search = 1 credit
+  usage[p] = u;
+  saveStatus();
+}
+
+/** Brave sends "X-RateLimit-Remaining: <per second>, <per month>" (and the same shape for -Limit). */
+function noteQuotaHeaders(p: WebSearchProvider, h: Headers): void {
+  const last = (v: string | null) => (v ? Number(v.split(",").pop()?.trim()) : NaN);
+  const rem = last(h.get("x-ratelimit-remaining"));
+  if (!Number.isFinite(rem)) return;
+  const lim = last(h.get("x-ratelimit-limit"));
+  quota[p] = { remaining: rem, limit: Number.isFinite(lim) ? lim : null, at: Date.now(), source: "header" };
+}
+
+const QUOTA_TTL_MS = 5 * 60_000;
+
+/**
+ * Ask providers that have a usage endpoint for the real quota (Tavily: GET /usage).
+ * Cached for 5 minutes unless forced; failures keep the previous figure.
+ */
+export async function refreshQuotas(opts: { force?: boolean; fetchImpl?: typeof fetch; tavilyApiKey?: string } = {}): Promise<void> {
+  const key = opts.tavilyApiKey ?? getSecrets().tavilyApiKey;
+  if (!key) return;
+  const q = quota.tavily;
+  if (!opts.force && q?.source === "api" && Date.now() - q.at < QUOTA_TTL_MS) return;
+  try {
+    const res = await (opts.fetchImpl ?? fetch)("https://api.tavily.com/usage", {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return;
+    const j = (await res.json()) as {
+      key?: { usage?: number | null; limit?: number | null };
+      account?: { plan_usage?: number | null; plan_limit?: number | null };
+    };
+    const pick =
+      typeof j.key?.limit === "number" && typeof j.key.usage === "number"
+        ? { used: j.key.usage, limit: j.key.limit }
+        : typeof j.account?.plan_limit === "number" && typeof j.account.plan_usage === "number"
+          ? { used: j.account.plan_usage, limit: j.account.plan_limit }
+          : null;
+    if (!pick) return;
+    quota.tavily = { remaining: Math.max(0, pick.limit - pick.used), limit: pick.limit, at: Date.now(), source: "api" };
+    saveStatus();
+  } catch {
+    /* offline / blocked: keep the last figure */
+  }
+}
+
+export function coolDown(p: WebSearchProvider, kind: FailKind, reason: string, now = Date.now()): WebSearchCooldown {
+  const c = { provider: p, until: now + COOLDOWN_MS[kind], reason };
+  cooldowns.set(p, c);
+  return c;
+}
+
+export function activeCooldown(p: WebSearchProvider, now = Date.now()): WebSearchCooldown | null {
+  const c = cooldowns.get(p);
+  if (!c) return null;
+  if (c.until <= now) {
+    cooldowns.delete(p);
+    return null;
+  }
+  return c;
+}
+
+/** Forget cooldowns (all, or one provider) — e.g. after the user changed a key. */
+export function clearCooldowns(p?: WebSearchProvider): void {
+  if (!p || p === "parallel") parallelKeyPause = null;
+  if (p) {
+    cooldowns.delete(p);
+    lastErrors.delete(p);
+  } else {
+    cooldowns.clear();
+    lastErrors.clear();
+  }
+}
+
+function isConfigured(p: WebSearchProvider, secrets: SearchSecrets, searxngUrl: string): boolean {
+  return (
     p === "duckduckgo" ||
+    p === "parallel" ||
     (p === "brave" && Boolean(secrets.braveApiKey)) ||
     (p === "tavily" && Boolean(secrets.tavilyApiKey)) ||
-    (p === "searxng" && Boolean(searxngUrl));
+    (p === "searxng" && Boolean(searxngUrl))
+  );
+}
+
+export function searchStatus(): WebSearchStatus {
+  const secrets = getSecrets();
+  const searx = getSearxngUrl();
+  const m = monthNow();
+  return {
+    providers: WEB_SEARCH_PROVIDERS.map((p) => ({
+      provider: p,
+      configured: isConfigured(p, secrets, searx),
+      cooldown: activeCooldown(p),
+      usage: usage[p]?.month === m ? { ...usage[p]! } : { month: m, ok: 0, failed: 0 },
+      remaining: quota[p]?.remaining ?? null,
+      limit: quota[p]?.limit ?? null,
+      quotaAt: quota[p]?.at ?? null,
+      lastError: lastErrors.get(p) ?? null,
+      ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? parallelKeyPaused() : null } : {}),
+    })),
+  };
+}
+
+// ---------- orchestration ----------
+
+/** Fallback order: free ones first, then the ones with a monthly quota. */
+export const FALLBACK_ORDER: WebSearchProvider[] = ["duckduckgo", "parallel", "searxng", "tavily", "brave"];
+
+/** Providers to try, preferred first; fallback adds the other configured ones (free ones first). */
+export function providerOrder(s: WebSettings, secrets: SearchSecrets, searxngUrl: string, only?: WebSearchProvider): WebSearchProvider[] {
+  if (only) return [only];
   const order: WebSearchProvider[] = [s.searchProvider];
   if (s.fallback) {
-    for (const p of ["duckduckgo", "searxng", "brave", "tavily"] as WebSearchProvider[]) {
-      if (!order.includes(p) && configured(p)) order.push(p);
+    for (const p of FALLBACK_ORDER) {
+      if (!order.includes(p) && isConfigured(p, secrets, searxngUrl)) order.push(p);
     }
   }
   return order;
+}
+
+/** Providers that failed recently go to the back of the line (still tried as a last resort). */
+export function applyCooldowns(order: WebSearchProvider[], now = Date.now()): { order: WebSearchProvider[]; cooling: WebSearchCooldown[] } {
+  const cooling = order.map((p) => activeCooldown(p, now)).filter((c): c is WebSearchCooldown => Boolean(c));
+  if (!cooling.length || order.length < 2) return { order, cooling };
+  const hot = new Set(cooling.map((c) => c.provider));
+  return { order: [...order.filter((p) => !hot.has(p)), ...order.filter((p) => hot.has(p))], cooling };
 }
 
 const cache = new Map<string, { at: number; value: WebSearchResponse }>();
@@ -247,6 +750,9 @@ const CACHE_MS = 5 * 60_000;
 
 export function clearSearchCache(): void {
   cache.clear();
+  clearCooldowns();
+  mcpSession = null;
+  mcpStateful = false;
 }
 
 export async function webSearch(
@@ -266,8 +772,10 @@ export async function webSearch(
     timeRange: opts.timeRange,
     signal: opts.signal,
   };
-  const order = providerOrder(s, secrets, searx, opts.provider);
-  const key = JSON.stringify([q, o.maxResults, o.region, o.safeSearch, o.timeRange, order, s.blockedDomains]);
+  const planned = providerOrder(s, secrets, searx, opts.provider);
+  // An explicit provider (Settings → Tes) ignores cooldowns.
+  const { order, cooling } = opts.provider ? { order: planned, cooling: [] } : applyCooldowns(planned);
+  const key = JSON.stringify([q, o.maxResults, o.region, o.safeSearch, o.timeRange, planned, s.blockedDomains]);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS && !deps.fetchImpl) return hit.value;
 
@@ -277,6 +785,7 @@ export async function webSearch(
     try {
       let results: WebSearchResult[];
       if (provider === "duckduckgo") results = await searchDuckDuckGo(q, o, f);
+      else if (provider === "parallel") results = await searchParallel(q, o, f, secrets.parallelApiKey ?? "");
       else if (provider === "brave") results = await searchBrave(q, o, f, secrets.braveApiKey);
       else if (provider === "tavily") results = await searchTavily(q, o, f, secrets.tavilyApiKey);
       else results = await searchSearxng(q, o, f, searx);
@@ -292,7 +801,11 @@ export async function webSearch(
         .slice(0, o.maxResults)
         .map((r) => ({ ...r, title: r.title || r.url, snippet: r.snippet.slice(0, 400) }));
       tried.push({ provider, ms: Date.now() - t0 });
-      const value: WebSearchResponse = { query: q, provider, results: clean, tried };
+      cooldowns.delete(provider); // success: drop the provider's pause (a paused Parallel key stays paused)
+      lastErrors.delete(provider);
+      countUse(provider, true, provider === "parallel" && parallelLastRoute === "api");
+      const still = cooling.filter((c) => c.provider !== provider);
+      const value: WebSearchResponse = { query: q, provider, results: clean, tried, ...(still.length ? { coolingDown: still } : {}) };
       cache.set(key, { at: Date.now(), value });
       if (cache.size > 100) cache.delete(cache.keys().next().value as string);
       return value;
@@ -307,6 +820,11 @@ export async function webSearch(
               ? `tidak bisa terhubung${(e as { cause?: { code?: string } }).cause?.code ? ` (${(e as { cause?: { code?: string } }).cause!.code})` : ""}`
               : ((e as Error)?.message ?? String(e));
       tried.push({ provider, error: msg, ms: Date.now() - t0 });
+      const kind: FailKind = e instanceof ProviderError ? e.kind : "other";
+      // A missing key / URL is a setting, not an outage: no cooldown for it.
+      if (!/belum diisi/.test(msg)) coolDown(provider, kind, msg);
+      lastErrors.set(provider, msg);
+      countUse(provider, false);
     }
   }
   return { query: q, provider: null, results: [], tried };
@@ -322,7 +840,12 @@ export function formatSearch(r: WebSearchResponse): string {
   }
   const via = PROVIDER_LABEL[r.provider];
   const failed = r.tried.filter((t) => t.error);
-  const note = failed.length ? ` (setelah ${failed.map((t) => PROVIDER_LABEL[t.provider]).join(", ")} gagal)` : "";
+  const skipped = (r.coolingDown ?? []).filter((c) => !r.tried.some((t) => t.provider === c.provider));
+  const parts = [
+    failed.length ? `setelah ${failed.map((t) => PROVIDER_LABEL[t.provider]).join(", ")} gagal` : "",
+    skipped.length ? `${skipped.map((c) => PROVIDER_LABEL[c.provider]).join(", ")} sedang dijeda` : "",
+  ].filter(Boolean);
+  const note = parts.length ? ` (${parts.join("; ")})` : "";
   if (!r.results.length) return `Tidak ada hasil untuk "${r.query}" (${via}${note}).`;
   const lines = r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}${x.snippet ? `\n   ${x.snippet}` : ""}`);
   return `Hasil pencarian "${r.query}" via ${via}${note}:\n\n${lines.join("\n\n")}\n\nGunakan web_fetch (atau browser) untuk membaca halaman yang relevan.`;

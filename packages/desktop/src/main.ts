@@ -109,6 +109,8 @@ async function startServer(settleMs = 0): Promise<void> {
     RUNE_SKILLS_DIR: path.join(USER_DATA, "skills"),
     RUNE_WEB_DIST: WEB_DIST,
     RUNE_DESKTOP: "1",
+    // Installed version, for the "new version available" check (GitHub Releases)
+    RUNE_APP_VERSION: app.getVersion(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
   await server.start({

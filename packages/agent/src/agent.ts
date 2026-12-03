@@ -7,6 +7,7 @@ import { getSettings, modelSupportsVision } from "./settings.js";
 import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
+import { memoryPrompt } from "./memory.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -30,6 +31,10 @@ export interface RunOptions {
   signal?: AbortSignal;
   confirm?: ToolContext["confirm"];
   streamFn?: StreamChatFn;
+  /** Extra system context for this run (e.g. "this is an unattended scheduled task") */
+  systemNote?: string;
+  /** Chat details tools may need (e.g. schedule_task copies the model) */
+  chat?: ToolContext["chat"];
   /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
   settings?: AgentLoopSettings;
   onEvent: (e: ChatEvent) => void;
@@ -62,6 +67,15 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
   await Promise.all(workers);
 }
 
+/** Local date/time line, so "besok jam 7" and scheduled tasks resolve correctly. */
+export function nowPrompt(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][now.getDay()];
+  const off = -now.getTimezoneOffset();
+  const tz = `UTC${off >= 0 ? "+" : "-"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+  return `Current local time (user's machine): ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}, ${day} (${tz}).`;
+}
+
 export async function runAgent(opts: RunOptions): Promise<string> {
   const {
     messages,
@@ -79,9 +93,17 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
   const mode = contextMode(opts);
   const skillsIndex = await getSkills().prompt(availableToolNames());
-  const systemExtra = `${modePrompt(mode, workspaceDir ?? config.workspaceDir)}\n${shellPrompt(resolveShell(getSettings().shell))}${
-    skillsIndex ? `\n${skillsIndex}` : ""
-  }`;
+  const memory = memoryPrompt();
+  const systemExtra = [
+    modePrompt(mode, workspaceDir ?? config.workspaceDir),
+    shellPrompt(resolveShell(getSettings().shell)),
+    skillsIndex,
+    memory,
+    nowPrompt(),
+    opts.systemNote ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
@@ -90,7 +112,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,7 +137,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat }),
         timeout,
       ]);
     } finally {
