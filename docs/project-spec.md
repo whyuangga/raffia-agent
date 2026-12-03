@@ -128,6 +128,7 @@ event: error          data: {"message": "..."}
 | `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`rune.fullAccessAck`) |
 | `components/Settings.tsx` + `settings/*` | modal Settings: General (+ Pembaruan), Models, Plugins (+ plugin bawaan), Skills, Memori, Tugas terjadwal |
 | `i18n/index.ts` + `i18n/en.ts` | terjemahan UI gaya gettext: teks Indonesia = kunci (`t("Simpan")`), `en.ts` = English; `TKey` membuat teks tanpa terjemahan jadi error TypeScript. Bahasa: `rune.lang` (kosong = Otomatis dari `navigator.languages`, selain Indonesia → English); `Accept-Language` dikirim ke server |
+| Tipografi | **Pliant** (`@fontsource-variable/pliant`, OFL, sumbu berat + lebar, dibundel). Teks UI diberi `letter-spacing: 0.012em` + `word-spacing: 0.14em` (Pliant sengaja rapat); judul (`.hero-title`, `.sb-brand-text`, `.settings-title`, `.pane-head h2`) memakai lebar Expanded (`font-stretch: 125%`). Kode/monospace tetap jarak normal. Variabel `--font-sans` di `styles.css` |
 | `motion.ts` + `motion.css` | lapisan animasi: `rune.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap), `scrambleFrame` + `components/ScrambleText.tsx` (judul Home teracak jadi huruf rune lalu "terdekode", font Noto Sans Runic dibundel ~7 KB; diputar ulang saat hover/tap) |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 

@@ -60,6 +60,8 @@ function startLevelMeter(stream: MediaStream, getBars: () => HTMLElement | null)
   } catch {
     return () => {};
   }
+  // may start suspended when created after an await (autoplay policy); the click that started recording allows resuming
+  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 256;
   analyser.smoothingTimeConstant = 0.55;

@@ -84,31 +84,27 @@ export function useMotionEnabled(): boolean {
  * (`closing` is true meanwhile). With minimal motion it unmounts right away.
  */
 export function usePresence(open: boolean, exitMs: number): { mounted: boolean; closing: boolean } {
+  const enabled = useMotionEnabled();
+  const animate = enabled && exitMs > 0;
   const [mounted, setMounted] = useState(open);
-  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     if (open) {
       setMounted(true);
-      setClosing(false);
       return;
     }
-    if (!mounted) return;
-    if (!motionEnabled() || exitMs <= 0) {
+    if (!animate) {
       setMounted(false);
-      setClosing(false);
       return;
     }
-    setClosing(true);
-    const id = window.setTimeout(() => {
-      setMounted(false);
-      setClosing(false);
-    }, exitMs);
+    const id = window.setTimeout(() => setMounted(false), exitMs);
     return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, exitMs]);
+  }, [open, animate, exitMs]);
 
-  return { mounted: open || mounted, closing: !open && closing };
+  // Derived during render, so the very first frame after closing already has `closing` (and with minimal motion
+  // the element disappears in that same frame instead of lingering until the effect runs).
+  const lingering = !open && animate && mounted;
+  return { mounted: open || lingering, closing: lingering };
 }
 
 /**
