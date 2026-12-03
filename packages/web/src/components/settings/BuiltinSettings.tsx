@@ -139,7 +139,7 @@ function Head({ title, desc, onBack }: { title: string; desc: string; onBack: ()
   );
 }
 
-function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="form-field">
       <span>{label}</span>
@@ -149,7 +149,7 @@ function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; 
   );
 }
 
-function Toggle({
+export function Toggle({
   label,
   hint,
   checked,
@@ -174,7 +174,7 @@ function Toggle({
   );
 }
 
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="seg">
       {options.map(([v, label]) => (
@@ -187,7 +187,7 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 }
 
 /** Number input kept as text so it can be empty while typing. */
-function NumberField({
+export function NumberField({
   value,
   onChange,
   min,

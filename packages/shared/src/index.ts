@@ -625,6 +625,22 @@ export type ScheduleWhen =
   /** Once, at a local date-time "YYYY-MM-DDTHH:MM" */
   | { kind: "once"; at: string };
 
+export const DAY_NAMES_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+/** "tiap hari jam 07:00", "tiap Jumat jam 16:00", "tiap 2 jam", "sekali, 2026-12-03 09:00" */
+export function describeWhen(w: ScheduleWhen): string {
+  if (w.kind === "interval") return w.minutes % 60 === 0 ? `tiap ${w.minutes / 60} jam` : `tiap ${w.minutes} menit`;
+  if (w.kind === "once") return `sekali, ${w.at.replace("T", " ")}`;
+  const days = [...w.days].sort();
+  const which =
+    days.length === 0 || days.length === 7
+      ? "tiap hari"
+      : days.join() === "1,2,3,4,5"
+        ? "tiap Senin–Jumat"
+        : `tiap ${days.map((d) => DAY_NAMES_ID[d]).join(", ")}`;
+  return `${which} jam ${w.time}`;
+}
+
 export interface ScheduledTask {
   id: string;
   name: string;

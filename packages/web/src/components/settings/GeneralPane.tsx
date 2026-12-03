@@ -1,7 +1,8 @@
-import { useState } from "react";
-import type { AccentTheme, PublicConfig } from "@rune/shared";
-import { testServerConnection } from "../../api";
-import { IconCheck, IconMoon, IconSun } from "../icons";
+import { useEffect, useState } from "react";
+import type { AccentTheme, PublicConfig, UpdateInfo } from "@rune/shared";
+import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
+import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
+import { Field, Toggle } from "./BuiltinSettings";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
   { id: "primal", label: "Primal", hex: "#F42992" },
@@ -20,6 +21,7 @@ interface Props {
   onSaveConnection: (serverUrl: string, authToken: string) => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  onUpdateInfo?: (u: UpdateInfo) => void;
 }
 
 export default function GeneralPane(p: Props) {
@@ -140,6 +142,8 @@ export default function GeneralPane(p: Props) {
         </section>
       )}
 
+      <UpdateCard onUpdateInfo={p.onUpdateInfo} />
+
       {p.canInstallPwa && (
         <section className="pane-card">
           <div className="pane-card-head">
@@ -154,5 +158,137 @@ export default function GeneralPane(p: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }) {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [showAdv, setShowAdv] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [token, setToken] = useState("");
+
+  const apply = (u: UpdateInfo) => {
+    setInfo(u);
+    setRepo(u.repo);
+    onUpdateInfo?.(u);
+  };
+
+  useEffect(() => {
+    getUpdateInfo()
+      .then(apply)
+      .catch((e) => setErr((e as Error).message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const run = async (fn: () => Promise<UpdateInfo>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      apply(await fn());
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  if (!info) return err ? <div className="pane-notice err">{err}</div> : null;
+  const checked = info.checkedAt ? new Date(info.checkedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : null;
+
+  return (
+    <section className="pane-card">
+      <div className="pane-card-head">
+        <div>
+          <div className="pane-card-title">Pembaruan</div>
+          <div className="pane-card-sub">
+            {info.current ? (
+              <>
+                Rune desktop <span className="mono-xs">{info.current}</span>. Rune mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan
+                saat ada versi baru.
+              </>
+            ) : (
+              "Pengecekan versi hanya berlaku untuk aplikasi desktop; halaman ini disajikan server web/dev."
+            )}
+          </div>
+        </div>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => run(() => getUpdateInfo(true))}>
+          {busy ? <span className="spinner" /> : <IconRefresh size={14} />} Cek sekarang
+        </button>
+      </div>
+
+      {info.available && info.latest ? (
+        <div className="pane-notice ok update-row">
+          <span>
+            Versi <strong>{info.latest}</strong> tersedia.
+          </span>
+          <a className="update-link" href={info.downloadUrl ?? info.url ?? "#"} target="_blank" rel="noreferrer">
+            <IconDownload size={13} /> Unduh installer
+          </a>
+          {info.url && (
+            <a className="update-link subtle" href={info.url} target="_blank" rel="noreferrer">
+              Catatan rilis
+            </a>
+          )}
+        </div>
+      ) : info.error ? (
+        <div className="pane-notice warn">{info.error}</div>
+      ) : info.latest ? (
+        <div className="pane-card-sub">
+          Rilis terbaru: <span className="mono-xs">{info.latest}</span>
+          {info.current ? " · sudah versi terbaru" : ""}
+        </div>
+      ) : null}
+      {checked && <div className="pane-card-sub faint-text">Terakhir dicek {checked}</div>}
+      {err && <div className="pane-notice err">{err}</div>}
+
+      <Toggle
+        label="Cek otomatis"
+        hint="Cek GitHub Releases di latar belakang (hanya aplikasi desktop)."
+        checked={info.autoCheck}
+        onChange={(v) => run(() => setUpdateConfig({ autoCheck: v }))}
+      />
+
+      <button type="button" className="text-btn accent update-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
+        {showAdv ? "Sembunyikan" : "Sumber rilis & token GitHub"}
+      </button>
+      {showAdv && (
+        <form
+          className="update-adv"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(() => setUpdateConfig({ repo, ...(token.trim() ? { token: token.trim() } : {}) }));
+            setToken("");
+          }}
+        >
+          <Field label="Repo GitHub" hint="Tempat rilis installer, format pemilik/nama.">
+            <input className="field mono-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="whyuangga/rune-agent" />
+          </Field>
+          <Field
+            label={`GitHub token${info.hasToken ? " (tersimpan)" : ""}`}
+            hint="Perlu selama repo masih privat. Pakai fine-grained token khusus repo ini dengan izin Contents: Read-only. Tanpa token, Rune memakai GITHUB_TOKEN atau login gh auth di PC ini bila ada."
+          >
+            <input
+              className="field mono-input"
+              type="password"
+              autoComplete="off"
+              value={token}
+              placeholder={info.hasToken ? "•••••••• (biarkan kosong untuk tetap)" : "github_pat_…"}
+              onChange={(e) => setToken(e.target.value)}
+            />
+          </Field>
+          <div className="set-row">
+            <button type="submit" className="btn-primary" disabled={busy}>
+              Simpan & cek
+            </button>
+            {info.hasToken && (
+              <button type="button" className="text-btn danger" disabled={busy} onClick={() => run(() => setUpdateConfig({ token: null }))}>
+                Hapus token
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

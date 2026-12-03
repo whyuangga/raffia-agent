@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { AccessMode, ScheduledTask, ScheduledTaskInput, ScheduleWhen, ToolResult } from "@rune/shared";
+import { describeWhen, type AccessMode, type ScheduledTask, type ScheduledTaskInput, type ScheduleWhen, type ToolResult } from "@rune/shared";
 import { contextMode, MODE_LABEL, normalizeAccessMode } from "./access.js";
 import type { RuneStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
@@ -70,20 +70,7 @@ export function nextRun(when: ScheduleWhen, after: number): number | null {
   return null;
 }
 
-const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-
-export function describeWhen(w: ScheduleWhen): string {
-  if (w.kind === "interval") return w.minutes % 60 === 0 ? `tiap ${w.minutes / 60} jam` : `tiap ${w.minutes} menit`;
-  if (w.kind === "once") return `sekali, ${w.at.replace("T", " ")}`;
-  const days = [...w.days].sort();
-  const which =
-    days.length === 0 || days.length === 7
-      ? "tiap hari"
-      : days.join() === "1,2,3,4,5"
-        ? "tiap Senin–Jumat"
-        : `tiap ${days.map((d) => DAY_NAMES[d]).join(", ")}`;
-  return `${which} jam ${w.time}`;
-}
+export { describeWhen };
 
 export function normalizeWhen(v: unknown): ScheduleWhen {
   const x = (v ?? {}) as Record<string, unknown>;

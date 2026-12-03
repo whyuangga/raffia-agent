@@ -1,5 +1,11 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  MemoryConfigPatch,
+  MemoryItem,
+  MemoryState,
+  ScheduledTask,
+  ScheduledTaskInput,
+  UpdateInfo,
   AccessMode,
   ShellChoice,
   ShellsInfo,
@@ -339,3 +345,33 @@ export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> 
     }
   }
 }
+
+async function noContent(res: Response): Promise<void> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  }
+}
+
+// ---------- Settings → Memori ----------
+export const getMemory = () => apiFetch("/api/memory").then(json<MemoryState>);
+export const setMemoryConfig = (patch: MemoryConfigPatch) => apiFetch("/api/memory", jsonBody("PATCH", patch)).then(json<MemoryState>);
+export const addMemory = (text: string) => apiFetch("/api/memory", jsonBody("POST", { text })).then(json<MemoryItem>);
+export const updateMemory = (id: string, text: string) =>
+  apiFetch(`/api/memory/${encodeURIComponent(id)}`, jsonBody("PATCH", { text })).then(json<MemoryItem>);
+export const deleteMemory = (id: string) => apiFetch(`/api/memory/${encodeURIComponent(id)}`, { method: "DELETE" }).then(noContent);
+export const clearMemory = () => apiFetch("/api/memory", { method: "DELETE" }).then(noContent);
+
+// ---------- Settings → Tugas terjadwal ----------
+export const listSchedules = () => apiFetch("/api/schedules").then(json<ScheduledTask[]>);
+export const createSchedule = (input: ScheduledTaskInput) => apiFetch("/api/schedules", jsonBody("POST", input)).then(json<ScheduledTask>);
+export const updateSchedule = (id: string, patch: Partial<ScheduledTaskInput>) =>
+  apiFetch(`/api/schedules/${encodeURIComponent(id)}`, jsonBody("PATCH", patch)).then(json<ScheduledTask>);
+export const deleteSchedule = (id: string) => apiFetch(`/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" }).then(noContent);
+export const runSchedule = (id: string) =>
+  apiFetch(`/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }).then(json<ScheduledTask>);
+
+// ---------- App updates ----------
+export const getUpdateInfo = (check = false) => apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
+export const setUpdateConfig = (patch: { autoCheck?: boolean; repo?: string; token?: string | null }) =>
+  apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);
