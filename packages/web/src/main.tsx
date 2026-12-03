@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import "@fontsource-variable/inter";
 import App from "./App";
 import "./styles.css";
+import "./motion.css";
 
 // Register PWA Service Worker in production browser builds (skipped in Capacitor APK & Vite dev HMR)
 if (import.meta.env.PROD && !Capacitor.isNativePlatform() && "serviceWorker" in navigator) {

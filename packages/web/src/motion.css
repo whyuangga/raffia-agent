@@ -1,0 +1,662 @@
+/* =====================================================================
+   Rune — motion layer
+   Everything that moves lives under :root[data-motion="full"], so "Minimal" (Settings → General → Animations,
+   or the OS "reduce motion" setting) is exactly the original, plain UI. Only transform / opacity / colors are
+   animated (GPU-friendly, cheap on slow PCs); entrance animations use `backwards` fill so nothing lingers
+   afterwards (no stray stacking contexts breaking popovers).
+   ===================================================================== */
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ease-soft-spring: cubic-bezier(0.34, 1.2, 0.64, 1);
+}
+
+/* Elements that only exist for the motion layer: plain fallbacks for Minimal */
+.working-mark {
+  position: relative;
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.working-halo {
+  display: none;
+}
+
+.voice-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.voice-wave i {
+  display: block;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.18);
+  transform-origin: center;
+  transition: transform 0.07s linear;
+}
+
+/* ---------- Shared keyframes ---------- */
+@keyframes m-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes m-rise-sm {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes m-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes m-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes m-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+/* The page never scrolls sideways while the right panel slides in from the edge */
+:root[data-motion="full"] .app {
+  overflow: hidden;
+}
+
+/* =====================================================================
+   1. Messages
+   ===================================================================== */
+:root[data-motion="full"] .thread-col {
+  animation: m-rise-sm 0.32s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .msg-assistant.enter {
+  animation: m-msg-in 0.42s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .msg-user.enter .user-bubble {
+  transform-origin: bottom right;
+  animation: m-bubble-in 0.4s var(--ease-soft-spring) backwards;
+}
+
+@keyframes m-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes m-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+}
+
+/* Live typing dot at the end of the text being streamed */
+:root[data-motion="full"] .md.streaming > :last-child:not(ul, ol, table, hr, .code-block)::after,
+:root[data-motion="full"] .md.streaming > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.08em;
+  animation: m-typing-dot 1.1s var(--ease-in-out) infinite;
+}
+
+@keyframes m-typing-dot {
+  0%,
+  100% {
+    transform: scale(0.7);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Actions (copy / fork) appear once the answer is done */
+:root[data-motion="full"] .msg-actions {
+  animation: m-fade-in 0.35s ease-out backwards;
+}
+
+:root[data-motion="full"] .msg-actions .ghost-icon svg {
+  transition: transform 0.25s var(--ease-spring);
+}
+
+:root[data-motion="full"] .msg-actions .ghost-icon:hover svg {
+  transform: scale(1.12);
+}
+
+:root[data-motion="full"] .code-block {
+  transition: border-color 0.2s ease;
+}
+
+/* Confirmation card */
+:root[data-motion="full"] .confirm-card {
+  animation: m-confirm-in 0.42s var(--ease-soft-spring) backwards;
+}
+
+@keyframes m-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+:root[data-motion="full"] .confirm-badge {
+  animation: m-badge-glow 2s ease-in-out infinite;
+}
+
+@keyframes m-badge-glow {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+}
+
+/* Scroll buttons */
+:root[data-motion="full"] .scroll-btns .round-btn {
+  transition: opacity 0.2s ease, transform 0.25s var(--ease-out), background 0.15s;
+}
+
+:root[data-motion="full"] .scroll-btns .round-btn:disabled {
+  transform: scale(0.9);
+}
+
+/* =====================================================================
+   2. "Rune is thinking" — the logo breathes and sends out accent rings
+   ===================================================================== */
+:root[data-motion="full"] .working {
+  animation: m-rise-sm 0.3s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .working-logo {
+  animation: m-logo-breathe 2.4s var(--ease-in-out) infinite;
+}
+
+:root[data-motion="full"] .working-halo {
+  display: block;
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 70%);
+  opacity: 0;
+  animation: m-halo 2.4s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+:root[data-motion="full"] .working-halo.delay {
+  animation-delay: 1.2s;
+}
+
+:root[data-motion="full"] .working-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--faint) 0%,
+    var(--faint) 35%,
+    var(--accent) 50%,
+    var(--faint) 65%,
+    var(--faint) 100%
+  );
+}
+
+@keyframes m-logo-breathe {
+  0% {
+    transform: scale(0.88) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(180deg);
+  }
+  100% {
+    transform: scale(0.88) rotate(360deg);
+  }
+}
+
+@keyframes m-halo {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* =====================================================================
+   3. Tool steps — rows slide in, the running one shimmers, done pops a check
+   ===================================================================== */
+:root[data-motion="full"] .steps.live .step,
+:root[data-motion="full"] .steps.expanded .step {
+  animation: m-step-in 0.34s var(--ease-out) backwards;
+}
+
+@keyframes m-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+:root[data-motion="full"] .steps.live .step.running .step-label {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 0%,
+    var(--muted) 35%,
+    var(--accent) 50%,
+    var(--muted) 65%,
+    var(--muted) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+
+:root[data-motion="full"] .steps.live .step.done .step-done-icon {
+  animation: m-done-pop 0.55s var(--ease-spring) backwards;
+}
+
+:root[data-motion="full"] .steps.live .step.done.single .step-done-icon path {
+  stroke-dasharray: 12;
+  animation: m-draw 0.45s 0.12s var(--ease-out) backwards;
+}
+
+@keyframes m-done-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-30deg);
+    color: var(--accent);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.2) rotate(0deg);
+    color: var(--accent);
+  }
+}
+
+@keyframes m-draw {
+  from {
+    stroke-dashoffset: 12;
+  }
+}
+
+:root[data-motion="full"] .step-head {
+  transition: color 0.18s ease;
+}
+
+:root[data-motion="full"] .caret,
+:root[data-motion="full"] .step-caret,
+:root[data-motion="full"] .tree-caret,
+:root[data-motion="full"] .sb-caret {
+  transition: transform 0.26s var(--ease-out);
+}
+
+:root[data-motion="full"] .step.open .step-detail {
+  transform-origin: top;
+  animation: m-detail-in 0.28s var(--ease-out) backwards;
+}
+
+@keyframes m-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scaleY(0.96);
+  }
+}
+
+/* =====================================================================
+   4. Home — staggered entrance, glowing composer, bouncy send button
+   ===================================================================== */
+:root[data-motion="full"] .home .hero-logo {
+  animation: m-hero-logo 0.8s var(--ease-spring) backwards;
+}
+
+:root[data-motion="full"] .home .hero-title {
+  animation: m-rise 0.6s 0.08s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .home .composer-hero {
+  animation: m-rise 0.6s 0.16s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .home .chips {
+  animation: m-rise 0.6s 0.24s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .home .notice,
+:root[data-motion="full"] .home .connect-card {
+  animation: m-rise 0.6s 0.32s var(--ease-out) backwards;
+}
+
+@keyframes m-hero-logo {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(-35deg);
+  }
+}
+
+:root[data-motion="full"] .chip {
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.25s var(--ease-out);
+}
+
+:root[data-motion="full"] .chip:active {
+  transform: scale(0.97);
+}
+
+/* Composer: soft accent glow while typing */
+:root[data-motion="full"] .composer {
+  transition: border-color 0.25s ease, box-shadow 0.35s var(--ease-out);
+}
+
+:root[data-motion="full"] .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--composer-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent),
+    0 8px 28px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+:root[data-motion="full"] .att-chip {
+  animation: m-pop 0.3s var(--ease-spring) backwards;
+}
+
+/* Send button */
+:root[data-motion="full"] .send-btn {
+  transition: background 0.2s ease, transform 0.28s var(--ease-spring), box-shadow 0.25s ease;
+}
+
+:root[data-motion="full"] .send-btn.ready {
+  animation: m-send-ready 0.5s var(--ease-spring);
+}
+
+:root[data-motion="full"] .send-btn.ready:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--send-ready) 28%, transparent);
+}
+
+:root[data-motion="full"] .send-btn.ready:hover svg {
+  animation: m-arrow-nudge 0.7s var(--ease-out);
+}
+
+:root[data-motion="full"] .send-btn.ready:active {
+  transform: scale(0.86);
+  transition-duration: 0.08s;
+}
+
+:root[data-motion="full"] .send-btn.stop {
+  animation: m-pop 0.35s var(--ease-spring);
+}
+
+:root[data-motion="full"] .send-btn.stop .stop-square {
+  animation: m-stop-breathe 1.6s var(--ease-in-out) infinite;
+}
+
+@keyframes m-send-ready {
+  0% {
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes m-arrow-nudge {
+  40% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes m-stop-breathe {
+  50% {
+    transform: scale(0.78);
+    border-radius: 3px;
+  }
+}
+
+/* =====================================================================
+   5. Panels — sidebar, right panel, Settings, menus, hovers
+   ===================================================================== */
+:root[data-motion="full"] .sidebar {
+  transition: margin 0.36s var(--ease-out), opacity 0.28s ease;
+}
+
+:root[data-motion="full"] .sb-row,
+:root[data-motion="full"] .sb-ws-toggle,
+:root[data-motion="full"] .sb-foot-btn,
+:root[data-motion="full"] .sb-brand,
+:root[data-motion="full"] .menu-item,
+:root[data-motion="full"] .settings-tab,
+:root[data-motion="full"] .seg-btn,
+:root[data-motion="full"] .rp-tab,
+:root[data-motion="full"] .swatch {
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.2s ease, border-color 0.18s ease;
+}
+
+:root[data-motion="full"] .sb-row {
+  animation: m-rise-sm 0.3s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .sb-ws-items {
+  animation: m-rise-sm 0.28s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .sb-row-main:active,
+:root[data-motion="full"] .sb-foot-btn:active {
+  transform: scale(0.985);
+}
+
+/* Right panel: slides in from the edge, out again on close */
+:root[data-motion="full"] .rpanel {
+  animation: m-rp-in 0.38s var(--ease-out) backwards;
+}
+
+:root[data-motion="full"] .rpanel.closing {
+  animation: m-rp-out 0.24s var(--ease-in-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes m-rp-in {
+  from {
+    margin-right: calc(-1 * var(--rp-w, 356px) - 4px);
+    opacity: 0;
+  }
+}
+
+@keyframes m-rp-out {
+  to {
+    margin-right: calc(-1 * var(--rp-w, 356px) - 4px);
+    opacity: 0;
+  }
+}
+
+:root[data-motion="full"] .rp-body {
+  animation: m-fade-in 0.25s ease-out backwards;
+}
+
+/* Settings and other dialogs */
+:root[data-motion="full"] .modal-backdrop {
+  animation: m-fade-in 0.22s ease-out backwards;
+}
+
+:root[data-motion="full"] .modal-backdrop.closing {
+  animation: m-fade-out 0.18s ease-in forwards;
+  pointer-events: none;
+}
+
+:root[data-motion="full"] .modal {
+  animation: m-modal-in 0.36s var(--ease-soft-spring) backwards;
+}
+
+:root[data-motion="full"] .modal.closing {
+  animation: m-modal-out 0.18s ease-in forwards;
+}
+
+:root[data-motion="full"] .settings-scroll > * {
+  animation: m-rise-sm 0.3s var(--ease-out) backwards;
+}
+
+@keyframes m-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+@keyframes m-modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Popover menus */
+:root[data-motion="full"] .menu-pop {
+  animation: m-menu-in 0.2s var(--ease-out);
+}
+
+@keyframes m-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+/* Toast */
+:root[data-motion="full"] .toast {
+  animation: m-toast-in 0.4s var(--ease-soft-spring) backwards;
+}
+
+@keyframes m-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.95);
+  }
+}
+
+/* Generic icon buttons: a touch of press feedback */
+:root[data-motion="full"] .ghost-icon {
+  transition: background 0.15s ease, color 0.15s ease, transform 0.2s var(--ease-out);
+}
+
+:root[data-motion="full"] .ghost-icon:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+/* =====================================================================
+   6. Voice input — live waveform while recording, pulsing mic
+   ===================================================================== */
+:root[data-motion="full"] .composer-tools-left .ghost-icon.recording {
+  animation: m-mic-ring 1.6s var(--ease-out) infinite;
+}
+
+:root[data-motion="full"] .composer-tools-left .ghost-icon.listening:not(.recording) {
+  animation: m-mic-ring-accent 1.6s var(--ease-out) infinite;
+}
+
+@keyframes m-mic-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--red) 0%, transparent);
+  }
+}
+
+@keyframes m-mic-ring-accent {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
+.voice-status.listening {
+  color: var(--accent);
+}
+
+.voice-wave.idle i {
+  animation: m-wave-idle 1s var(--ease-in-out) infinite;
+}
+
+@keyframes m-wave-idle {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(0.95);
+  }
+}
+
+:root[data-motion="full"] .voice-status {
+  animation: m-rise-sm 0.25s var(--ease-out) backwards;
+}
+
+/* Mobile layouts: slide with transforms instead of margins */
+@media (max-width: 1100px) {
+  :root[data-motion="full"] .rpanel {
+    animation-name: m-rp-in-m;
+  }
+
+  :root[data-motion="full"] .rpanel.closing {
+    animation-name: m-rp-out-m;
+  }
+
+  :root[data-motion="full"] .rp-backdrop {
+    animation: m-fade-in 0.28s ease-out backwards;
+  }
+
+  :root[data-motion="full"] .rp-backdrop.closing {
+    animation: m-fade-out 0.24s ease-in forwards;
+  }
+
+  @keyframes m-rp-in-m {
+    from {
+      transform: translateX(calc(100% + 16px));
+    }
+  }
+
+  @keyframes m-rp-out-m {
+    to {
+      transform: translateX(calc(100% + 16px));
+    }
+  }
+}
+
+@media (max-width: 860px) {
+  :root[data-motion="full"] .sidebar {
+    transition: transform 0.34s var(--ease-out), opacity 0.26s ease;
+  }
+
+  :root[data-motion="full"] .sb-backdrop {
+    animation: m-fade-in 0.28s ease-out backwards;
+  }
+}

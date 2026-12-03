@@ -128,6 +128,7 @@ event: error          data: {"message": "..."}
 | `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`rune.fullAccessAck`) |
 | `components/Settings.tsx` + `settings/*` | modal Settings: General (+ Pembaruan), Models, Plugins (+ plugin bawaan), Skills, Memori, Tugas terjadwal |
 | `i18n/index.ts` + `i18n/en.ts` | terjemahan UI gaya gettext: teks Indonesia = kunci (`t("Simpan")`), `en.ts` = English; `TKey` membuat teks tanpa terjemahan jadi error TypeScript. Bahasa: `rune.lang` (kosong = Otomatis dari `navigator.languages`, selain Indonesia → English); `Accept-Language` dikirim ke server |
+| `motion.ts` + `motion.css` | lapisan animasi: `rune.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap) |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 
 ### Tampilan ala DeepSeek
@@ -252,6 +253,7 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
 - `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`, hasil tool (shell, file, web, memori, skill, plugin, jadwal) ikut bahasa chat.
 - `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, kamus istilah → `prompt`, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
+- `packages/web/tests/motion.test.ts`: level animasi (default Penuh, tersimpan di `rune.motion`, "kurangi animasi" OS memaksa Minimal) dan jaminan semua aturan animasi di `motion.css` ada di bawah `:root[data-motion="full"]` (Minimal = UI asli).
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
 - Pakai **vitest** / `node:test`.
 

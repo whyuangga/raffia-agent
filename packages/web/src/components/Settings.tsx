@@ -37,6 +37,8 @@ interface Props {
   onOpenConversation: (id: string) => void;
   onUpdateInfo: (u: UpdateInfo) => void;
   onClose: () => void;
+  /** Playing the exit animation (still mounted for a moment after closing) */
+  closing?: boolean;
 }
 
 const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
@@ -62,9 +64,9 @@ export default function Settings(p: Props) {
   }, [onClose]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className={`modal-backdrop ${p.closing ? "closing" : ""}`} onMouseDown={p.closing ? undefined : onClose}>
       <div
-        className="modal settings-modal"
+        className={`modal settings-modal ${p.closing ? "closing" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label="Settings"

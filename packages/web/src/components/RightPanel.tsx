@@ -29,13 +29,15 @@ interface Props {
   model: string;
   accessMode: AccessMode;
   onClose: () => void;
+  /** Playing the exit animation */
+  closing?: boolean;
 }
 
 export default function RightPanel(props: Props) {
   const [tab, setTab] = useState<Tab>("files");
 
   return (
-    <aside className="rpanel">
+    <aside className={`rpanel ${props.closing ? "closing" : ""}`} aria-hidden={props.closing || undefined}>
       <div className="rp-tabs">
         <button type="button" className={`rp-tab ${tab === "files" ? "active" : ""}`} onClick={() => setTab("files")}>
           <IconFile size={15} />

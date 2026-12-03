@@ -12,35 +12,44 @@ import {
   IconWrench,
 } from "./icons";
 import { t, useLang } from "../i18n";
+import { useSmoothText } from "../motion";
 
 interface Props {
   message: ChatMessage;
   streaming?: boolean;
   liveActivities?: ToolActivity[];
   onFork?: () => void;
+  /** Newly added in this session (not loaded history) → plays the entrance animation */
+  enter?: boolean;
 }
 
-function Message({ message, streaming, liveActivities, onFork }: Props) {
+function Message(props: Props) {
   useLang(); // memo: re-render when the UI language changes
+  const { message, enter } = props;
   if (message.role === "user") {
     return (
-      <div className="msg msg-user">
+      <div className={`msg msg-user ${enter ? "enter" : ""}`}>
         <div className="user-bubble">{message.content}</div>
       </div>
     );
   }
   if (message.role === "tool") return null;
+  return <AssistantMessage {...props} />;
+}
 
-  const activities =
-    liveActivities && liveActivities.length > 0 ? liveActivities : message.activities ?? [];
-  const hasText = message.content.trim().length > 0;
+function AssistantMessage({ message, streaming, liveActivities, onFork, enter }: Props) {
+  const live = Boolean(liveActivities && liveActivities.length > 0);
+  const activities = live ? liveActivities! : message.activities ?? [];
+  // Streamed text is revealed smoothly instead of in network-sized jumps
+  const content = useSmoothText(message.content, Boolean(streaming));
+  const hasText = content.trim().length > 0;
 
   return (
-    <div className="msg msg-assistant">
-      {activities.length > 0 && <ToolSteps activities={activities} />}
+    <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
+      {activities.length > 0 && <ToolSteps activities={activities} live={live || Boolean(streaming)} />}
 
       {hasText && (
-        <div className="md">
+        <div className={`md ${streaming ? "streaming" : ""}`}>
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={{
@@ -69,7 +78,7 @@ function Message({ message, streaming, liveActivities, onFork }: Props) {
               },
             }}
           >
-            {message.content}
+            {content}
           </ReactMarkdown>
         </div>
       )}
@@ -143,12 +152,12 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 
 const VISIBLE_STEPS = 3;
 
-export function ToolSteps({ activities }: { activities: ToolActivity[] }) {
+export function ToolSteps({ activities, live }: { activities: ToolActivity[]; live?: boolean }) {
   const [expandedAll, setExpandedAll] = useState(false);
 
   if (activities.length === 1) {
     return (
-      <div className="steps">
+      <div className={`steps ${live ? "live" : ""}`}>
         <StepRow activity={activities[0]} single />
       </div>
     );
@@ -158,14 +167,14 @@ export function ToolSteps({ activities }: { activities: ToolActivity[] }) {
   const visible = expandedAll || hidden <= 0 ? activities : activities.slice(-VISIBLE_STEPS);
 
   return (
-    <div className="steps">
+    <div className={`steps ${live ? "live" : ""} ${expandedAll ? "expanded" : ""}`}>
       <button type="button" className="steps-toggle" onClick={() => setExpandedAll((v) => !v)}>
         <IconChevronRight size={12} className={`caret ${expandedAll ? "down" : ""}`} />
         <span>{expandedAll ? "Hide steps" : `See ${activities.length} steps`}</span>
       </button>
       <div className="steps-list">
         {visible.map((a, idx) => (
-          <StepRow key={idx} activity={a} />
+          <StepRow key={activities.length - visible.length + idx} activity={a} />
         ))}
       </div>
     </div>
@@ -176,15 +185,15 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
   const [open, setOpen] = useState(false);
   const running = activity.status === "running";
   return (
-    <div className={`step ${single ? "single" : ""}`}>
-      <button type="button" className="step-head" onClick={() => setOpen((o) => !o)}>
+    <div className={`step ${single ? "single" : ""} ${running ? "running" : "done"} ${open ? "open" : ""}`}>
+      <button type="button" className="step-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="step-icon">
           {running ? (
             <span className="spinner" />
           ) : single ? (
-            <IconCheckCircle size={14} />
+            <IconCheckCircle size={14} className="step-done-icon" />
           ) : (
-            <IconWrench size={13} />
+            <IconWrench size={13} className="step-done-icon" />
           )}
         </span>
         <span className="step-label">{toolLabel(activity)}</span>
@@ -209,8 +218,12 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
 
 export function WorkingIndicator({ label = "Working…" }: { label?: string }) {
   return (
-    <div className="working">
-      <span aria-hidden="true" className="rune-logo working-logo" />
+    <div className="working" role="status">
+      <span aria-hidden="true" className="working-mark">
+        <span className="working-halo" />
+        <span className="working-halo delay" />
+        <span className="rune-logo working-logo" />
+      </span>
       <span className="working-text">{label}</span>
     </div>
   );

@@ -37,6 +37,7 @@ The app speaks **Indonesian and English**. **Settings → General → Language**
   - Right panel: **Files** (read-only workspace browser + a `Changed` filter via `git status` + file preview), **Agents**, **Shells**; the **Share** button copies the session link (`#/s/<id>`)
   - On desktop, the **sidebar** and **right panel** can be resized by dragging their edge (double-click = reset, ←/→ also work when focused); widths are remembered in `localStorage`
   - Light (default) / Dark theme and 3 accents (**Primal** pink default, **Abyssal** red, **Chaos** blue) in Settings
+  - **Smooth animations**: messages slide in, streamed text flows in with a typing dot, the Rune logo "breathes" while thinking, tool steps move and turn into a check, Home appears in sequence, the sidebar/right panel/Settings slide in and out, a live waveform while recording. CSS only (lightweight); **Settings → General → Animations: Full / Minimal** (Minimal = the plain look), and automatically Minimal when the device asks for reduced motion
   - **Indonesian / English UI** (see [Language](#language))
   - **Voice input → text**: click the mic button in the chat box, speak, click again — the text lands in the chat box (it is not sent right away). It uses **Groq Whisper** (`whisper-large-v3-turbo`, cloud, free plan), so it works in the desktop app, the APK and the browser; Indonesian/English are detected automatically. Without a Groq key Rune uses the browser's built-in speech recognition (Chrome/Edge only)
 - **Phase 2 — Android mobile (PWA + Capacitor APK):**
@@ -103,7 +104,7 @@ npm run dev
 
 Open **Settings** (bottom left of the sidebar) → six tabs:
 
-- **General** — theme, accent (Primal / Abyssal / Chaos; the favicon & logo follow), **Language** (Automatic / Bahasa Indonesia / English), server URL + token, server info, **Updates** (installed version, check GitHub Releases, GitHub token for private repos).
+- **General** — theme, accent (Primal / Abyssal / Chaos; the favicon & logo follow), **Language** (Automatic / Bahasa Indonesia / English), **Animations** (Full / Minimal), server URL + token, server info, **Updates** (installed version, check GitHub Releases, GitHub token for private repos).
 - **Models** — add providers without editing `.env`:
   - **Add provider** → pick a preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), enter the API key.
   - **Add a custom provider** → name + OpenAI-compatible base URL (oMLX, vLLM, LiteLLM, omni-route, etc.).

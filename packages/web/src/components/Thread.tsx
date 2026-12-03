@@ -13,6 +13,8 @@ interface Props {
   onConfirm: (id: string, approved: boolean) => void;
   onFork: (upToTurn: number) => void;
   canFork: boolean;
+  /** Bumped by the app whenever a conversation's history is (re)loaded: loaded messages don't animate in */
+  loadSeq: number;
 }
 
 export default function Thread({
@@ -23,8 +25,25 @@ export default function Thread({
   onConfirm,
   onFork,
   canFork,
+  loadSeq,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
+  // Mounted mid-send (new chat from Home): animate from the latest user message; opened history: nothing.
+  const enterRef = useRef<{ seq: number; from: number } | null>(null);
+  if (!enterRef.current) {
+    let from = messages.length;
+    if (streaming) {
+      const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+      if (lastUser >= 0) from = lastUser;
+    }
+    enterRef.current = { seq: loadSeq, from };
+  } else if (enterRef.current.seq !== loadSeq) {
+    enterRef.current = { seq: loadSeq, from: messages.length };
+  } else if (messages.length < enterRef.current.from) {
+    enterRef.current.from = messages.length;
+  }
+  const enterFrom = enterRef.current.from;
   const stickRef = useRef(true);
   const [canUp, setCanUp] = useState(false);
   const [canDown, setCanDown] = useState(false);
@@ -46,6 +65,19 @@ export default function Thread({
     }
     updateScrollState();
   }, [messages, liveActivities, streaming, confirmPrompt, updateScrollState]);
+
+  // Content also grows between renders (smooth text reveal, images, expanding steps): keep following the bottom
+  useEffect(() => {
+    const el = scrollRef.current;
+    const col = el?.firstElementChild;
+    if (!el || !col || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      updateScrollState();
+    });
+    ro.observe(col);
+    return () => ro.disconnect();
+  }, [loadSeq, updateScrollState]);
 
   useEffect(() => {
     const onResize = () => updateScrollState();
@@ -79,7 +111,7 @@ export default function Thread({
   return (
     <div className="thread-wrap">
       <div className="thread-scroll" ref={scrollRef} onScroll={updateScrollState}>
-        <div className="thread-col">
+        <div className="thread-col" key={loadSeq}>
           {messages.map((m, idx) => {
             if (m.role === "user") turn += 1;
             const isLive = streaming && idx === lastIdx && m.role === "assistant";
@@ -91,16 +123,17 @@ export default function Thread({
                 streaming={isLive}
                 liveActivities={isLive ? liveActivities : undefined}
                 onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn) : undefined}
+                enter={idx >= enterFrom}
               />
             );
           })}
 
           {streaming && !lastIsEmptyAssistant && liveActivities.length > 0 && (
-            <ToolSteps activities={liveActivities} />
+            <ToolSteps activities={liveActivities} live />
           )}
 
           {confirmPrompt && (
-            <div className="confirm-card">
+            <div className="confirm-card" key={confirmPrompt.id}>
               <div className="confirm-text">
                 <span className="confirm-badge">{t("Butuh izin")}</span>
                 {confirmPrompt.reason ? (
