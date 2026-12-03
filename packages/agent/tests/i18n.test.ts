@@ -10,6 +10,10 @@ import { addMemory, MemoryError, setMemoryStore } from "../src/memory.js";
 import { resolveShell } from "../src/shells.js";
 import { createRuneDb, type RuneStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
+import { runShell } from "../src/shell.js";
+import { readFileTool } from "../src/fs_tools.js";
+import { runMemoryTool } from "../src/memory.js";
+import { formatSearch } from "../src/web_search.js";
 
 const errorOf = (fn: () => unknown): string => {
   try {
@@ -142,10 +146,46 @@ describe("HTTP responses follow Accept-Language", () => {
       const plugins = await fetch(`${base}/api/plugins`, { headers: { "Accept-Language": "en", Authorization: "Bearer tok" } });
       expect(plugins.status).toBe(503);
       expect((await plugins.json()).error).toBe("The plugin system is turned off on the server (RUNE_DISABLE_PLUGINS).");
+
+      const post = (p: string, lang: string) =>
+        fetch(`${base}${p}`, { method: "POST", headers: { "Accept-Language": lang, Authorization: "Bearer tok", "Content-Type": "application/json" }, body: "{}" });
+      expect((await (await post("/api/folders", "en")).json()).name).toBe("New folder");
+      expect((await (await post("/api/folders", "id")).json()).name).toBe("Folder baru");
+      expect((await (await post("/api/conversations", "en")).json()).title).toBe("New conversation");
     } finally {
       server.close();
       if (prevToken === undefined) delete process.env.RUNE_AUTH_TOKEN;
       else process.env.RUNE_AUTH_TOKEN = prevToken;
     }
+  });
+});
+
+describe("tool results follow the chat language", () => {
+  it("writes Rune's own tool messages in English for English chats", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "rune-i18n-tools-"));
+    expect((await runShell("   ", { mode: "workspace-write", workspaceDir: ws, lang: "en" })).output).toBe("Empty shell command.");
+    expect((await runShell("   ", { mode: "workspace-write", workspaceDir: ws })).output).toBe("Perintah shell kosong.");
+    expect((await readFileTool("nope.txt", { mode: "workspace-write", workspaceDir: ws, lang: "en" })).output).toBe("File not found: nope.txt");
+    const outside = await readFileTool("../x", { mode: "workspace-write", workspaceDir: ws, lang: "en" });
+    expect(outside.output).toBe("Error: Path outside the workspace refused: ../x");
+
+    // Read-only refusal without an approval UI: Rune's text and the policy reason are both English.
+    const ro = await runShell("echo hi > out.txt", { mode: "read-only", workspaceDir: ws, lang: "en" });
+    expect(ro.output).toMatch(/^Command refused by Read-only mode: /);
+    expect(ro.output).not.toMatch(/ditolak|menulis|Minta pengguna/);
+  });
+
+  it("formats memory and search results in English", () => {
+    setMemoryStore(null);
+    expect(runMemoryTool({ action: "bogus" }, "en").output).toBe("Unknown action: bogus. Use add, update, delete or list.");
+    expect(runMemoryTool({ action: "add", text: "" }, "en").output).toBe("The memory text is empty.");
+    const r = {
+      query: "q",
+      provider: "duckduckgo" as const,
+      results: [],
+      tried: [{ provider: "brave" as const, error: "tidak bisa terhubung", ms: 1 }, { provider: "duckduckgo" as const, ms: 1 }],
+    };
+    expect(formatSearch(r as never, "en")).toBe("No results for \"q\" (DuckDuckGo (after Brave Search failed)).");
+    expect(formatSearch(r as never)).toContain("setelah Brave Search gagal");
   });
 });

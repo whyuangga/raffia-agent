@@ -8,6 +8,7 @@ import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
+import { pick } from "./i18n.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -123,7 +124,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     const arm = () => {
       timer = setTimeout(() => {
         ac.abort();
-        fire({ output: `Tool ${call.name} dihentikan: melewati batas waktu ${Math.round(s.toolTimeoutMs / 1000)} detik.` });
+        const secs = Math.round(s.toolTimeoutMs / 1000);
+        fire({ output: pick(opts.lang, `Tool ${call.name} dihentikan: melewati batas waktu ${secs} detik.`, `Tool ${call.name} stopped: exceeded the ${secs} s time limit.`) });
       }, s.toolTimeoutMs);
     };
     const pausingConfirm: ToolContext["confirm"] = confirm

@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult } from "@rune/shared";
+import type { AccessMode, ToolResult, UiLang } from "@rune/shared";
 import type { ToolSchema } from "./llm.js";
 
 export interface ExternalToolContext {
@@ -9,6 +9,8 @@ export interface ExternalToolContext {
   trusted: boolean;
   /** Ask the user to approve a step (Rune's "Butuh izin" card) */
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
+  /** UI language of the chat, for Rune's own messages */
+  lang?: UiLang;
 }
 
 /** A model-facing tool contributed at runtime (e.g. by a DSH plugin). */

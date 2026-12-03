@@ -261,4 +261,11 @@ export const EN: Record<string, string> = {
   "Kredit Parallel API habis.": "Parallel API credit used up.",
   "tidak bisa terhubung": "could not connect",
   "tidak bisa terhubung ({code})": "could not connect ({code})",
+  // added with the tool-output pass
+  'Bukan plugin DSH: package.json perlu "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }.':
+    'Not a DSH plugin: package.json needs "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }.',
+  "{file} bukan file.": "{file} is not a file.",
+  "Path adalah direktori": "The path is a directory",
+  "Parallel tidak bisa membaca halaman ({detail}).": "Parallel could not read the page ({detail}).",
+  "Parallel tidak mengembalikan isi halaman.": "Parallel returned no page content.",
 };

@@ -247,7 +247,8 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
 - `packages/agent/tests/`: unit test tool (`shell`, `fs_tools`, `web_fetch` + cadangan Parallel, `browser` mock CDP),
   test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory), pencarian web (provider, jeda, kuota),
   skills, plugin, akses, shell, serta `automation.test.ts` (memori, jadwal, scheduler, run terjadwal end-to-end, cek versi).
-- `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`.
+- `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`, hasil tool (shell, file, web, memori, skill, plugin, jadwal) ikut bahasa chat.
+- `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
 - Pakai **vitest** / `node:test`.
 

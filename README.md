@@ -20,7 +20,7 @@ Aplikasi tersedia dalam **Bahasa Indonesia dan English**. **Settings → General
 - Menu tray dan dialog aplikasi desktop ikut bahasa yang dipilih di aplikasi (kalau Otomatis: bahasa Windows).
 - Model menjawab dalam bahasa yang kamu pakai saat menulis, apa pun setelan ini.
 - Installer Windows mengikuti bahasa Windows (tidak ada Bahasa Indonesia; Windows berbahasa Indonesia mendapat English).
-- Menambah teks UI: tulis teks Indonesia langsung di kode, `t("Simpan")`, lalu tambahkan terjemahannya di `packages/web/src/i18n/en.ts` (TypeScript menolak teks yang belum diterjemahkan; `npm -w @rune/web run test` mengecek placeholder & plural). Pesan server: `packages/agent/src/i18n_en.ts`.
+- Menambah teks UI: tulis teks Indonesia langsung di kode, `t("Simpan")`, lalu tambahkan terjemahannya di `packages/web/src/i18n/en.ts` (TypeScript menolak teks yang belum diterjemahkan; `npm -w @rune/web run test` mengecek placeholder & plural). Pesan server: error & alasan izin di katalog `packages/agent/src/i18n_en.ts`; hasil tool ditulis dua bahasa dengan `pick(lang, "…", "…")`. Tes `i18n_scan` menolak teks Indonesia baru di server yang belum diterjemahkan.
 
 ## Fitur
 - **Phase 1 — Engine & Web UI:**
@@ -66,8 +66,8 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | | |
 |---|---|
 | Server | jalan otomatis di belakang saat Rune dibuka (port `8787`, atau port kosong berikutnya) dan ikut berhenti saat **Keluar** |
-| Tutup jendela | Rune tetap jalan di **system tray** (bisa dimatikan di menu tray) — klik kanan ikon → **Keluar** untuk benar-benar menutup |
-| Folder kerja | default `Documents\Rune` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** |
+| Tutup jendela | Rune tetap jalan di **system tray** (matikan opsi **Tutup jendela = tetap jalan di tray** di menu tray untuk mengubahnya) — klik kanan ikon → **Keluar** untuk benar-benar menutup |
+| Folder kerja | default `Documents\Rune` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** → **Ganti folder…** |
 | Data | `%APPDATA%\Rune` — `rune.db` (chat, provider, setelan, memori, tugas terjadwal), `plugins\`, `skills\`, `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
 | Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). Tray → **Akses dari HP (LAN/Tailscale)** membuka server ke jaringan dengan **Access Token** acak; **Info koneksi HP…** menampilkan alamat + token untuk APK. Windows akan minta izin Firewall → *Allow* untuk Private |
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |

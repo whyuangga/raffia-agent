@@ -20,7 +20,7 @@ The app speaks **Indonesian and English**. **Settings → General → Language**
 - The desktop tray menu and dialogs follow the language chosen in the app (with Automatic: the Windows language).
 - The model answers in whatever language you write to it, regardless of this setting.
 - The Windows installer follows the Windows language (it has no Indonesian; Indonesian Windows gets English).
-- Adding UI text: write the Indonesian text right in the code, `t("Simpan")`, then add its translation to `packages/web/src/i18n/en.ts` (TypeScript rejects text that has no translation yet; `npm -w @rune/web run test` checks placeholders & plurals). Server messages: `packages/agent/src/i18n_en.ts`.
+- Adding UI text: write the Indonesian text right in the code, `t("Simpan")`, then add its translation to `packages/web/src/i18n/en.ts` (TypeScript rejects text that has no translation yet; `npm -w @rune/web run test` checks placeholders & plurals). Server messages: errors & approval reasons go in the `packages/agent/src/i18n_en.ts` catalog; tool results are written in both languages with `pick(lang, "…", "…")`. The `i18n_scan` test rejects new Indonesian server text that has no translation.
 
 ## Features
 - **Phase 1 — Engine & Web UI:**
@@ -66,8 +66,8 @@ The easiest way: no Node.js, git, or terminal needed.
 | | |
 |---|---|
 | Server | starts automatically in the background when Rune opens (port `8787`, or the next free port) and stops on **Quit** |
-| Closing the window | Rune keeps running in the **system tray** (can be turned off in the tray menu) — right-click the icon → **Quit** to really close it |
-| Work folder | `Documents\Rune` by default (the shell's working folder & the Workspace-mode boundary) — change it via the tray → **Work folder** |
+| Closing the window | Rune keeps running in the **system tray** (turn off **Closing the window keeps it in the tray** in the tray menu to change this) — right-click the icon → **Quit** to really close it |
+| Work folder | `Documents\Rune` by default (the shell's working folder & the Workspace-mode boundary) — change it via the tray → **Work folder** → **Change folder…** |
 | Data | `%APPDATA%\Rune` — `rune.db` (chats, providers, settings, memory, scheduled tasks), `plugins\`, `skills\`, `logs\server.log`, `desktop.json`. A `.env` in this folder is read too |
 | Phone access | **off** by default (this PC only, `127.0.0.1`). Tray → **Phone access (LAN/Tailscale)** opens the server to the network with a random **Access Token**; **Phone connection info…** shows the address + token for the APK. Windows will ask for Firewall permission → *Allow* for Private networks |
 | Start automatically | tray → **Start automatically with Windows** (starts hidden in the tray) |

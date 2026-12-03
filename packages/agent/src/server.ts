@@ -17,7 +17,7 @@ import type {
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
-import { localize, localizeBody, reqLang } from "./i18n.js";
+import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
@@ -490,7 +490,7 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.listFolders());
   });
   app.post("/api/folders", (req: Request, res: Response) => {
-    const name = String(req.body?.name ?? "").trim() || "Folder baru";
+    const name = String(req.body?.name ?? "").trim() || pick(reqLang(req), "Folder baru", "New folder");
     res.json(store.createFolder(name));
   });
   app.patch("/api/folders/:id", (req: Request, res: Response) => {
@@ -514,7 +514,7 @@ export function createServer(deps: ServerDeps = {}) {
   });
   app.post("/api/conversations", (req: Request, res: Response) => {
     const folderId = req.body?.folderId ?? null;
-    const title = String(req.body?.title ?? "").trim() || "Percakapan baru";
+    const title = String(req.body?.title ?? "").trim() || pick(reqLang(req), "Percakapan baru", "New conversation");
     res.json(store.createConversation(folderId, title));
   });
   app.patch("/api/conversations/:id", (req: Request, res: Response) => {
@@ -822,8 +822,8 @@ export function createServer(deps: ServerDeps = {}) {
             .join("\n\n")
         : "";
       const composedUserMessage =
-        (rawMessage || `Lampiran: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
-      const titleSeed = (rawMessage || attachments[0]?.name || "Percakapan baru").slice(0, 48);
+        (rawMessage || `${pick(lang, "Lampiran", "Attachments")}: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
+      const titleSeed = (rawMessage || attachments[0]?.name || pick(lang, "Percakapan baru", "New conversation")).slice(0, 48);
 
       const accessMode = normalizeAccessMode(body.accessMode, body.trusted);
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;

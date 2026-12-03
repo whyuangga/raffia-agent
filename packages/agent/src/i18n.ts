@@ -122,6 +122,12 @@ export function localizeBody<T>(body: T, lang: UiLang): T {
   return walk(body, null) as T;
 }
 
+/** Message of a caught error, translated to `lang` when the catalog knows it. */
+export function errMsg(e: unknown, lang: UiLang | undefined): string {
+  const msg = (e as Error)?.message ?? String(e);
+  return lang && lang !== "id" ? localize(msg, lang) : msg;
+}
+
 /** Pick the Indonesian or English variant of a message written inline. */
 export function pick(lang: UiLang | undefined, id: string, en: string): string {
   return lang === "en" ? en : id;

@@ -26,12 +26,14 @@ import type {
   SkillPreview,
   SkillSource,
   ToolResult,
+  UiLang,
 } from "@rune/shared";
 import { config } from "./config.js";
 import { parseInstallSpec, SpecError, type InstallSpec } from "./plugin_sources.js";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
 import { contextMode } from "./access.js";
+import { errMsg, pick as pickLang } from "./i18n.js";
 
 type GithubSpec = Extract<InstallSpec, { kind: "github" }>;
 type SkillSpec = Exclude<InstallSpec, { kind: "npm" }>;
@@ -361,7 +363,7 @@ export class SkillManager {
   }
 
   /** Read a helper file inside a skill folder (path-safe). */
-  async readSkillFile(id: string, rel: string): Promise<string> {
+  async readSkillFile(id: string, rel: string, lang?: UiLang): Promise<string> {
     const s = await this.get(id);
     if (!s) throw new SkillError(`Skill ${id} tidak ditemukan`, 404);
     if (s.source === "builtin") throw new SkillError("Skill bawaan tidak punya file tambahan.");
@@ -374,9 +376,12 @@ export class SkillManager {
     const st = await stat(real);
     if (!st.isFile()) throw new SkillError(`${clean} bukan file.`);
     const buf = await readFile(real);
-    if (buf.subarray(0, 8000).includes(0)) return `[file biner ${clean}, ${buf.length} byte — tidak ditampilkan]`;
+    if (buf.subarray(0, 8000).includes(0))
+      return pickLang(lang, `[file biner ${clean}, ${buf.length} byte — tidak ditampilkan]`, `[binary file ${clean}, ${buf.length} bytes — not shown]`);
     const text = buf.toString("utf8");
-    return text.length > 60_000 ? `${text.slice(0, 60_000)}\n…[dipotong, ${text.length} karakter total]` : text;
+    return text.length > 60_000
+      ? `${text.slice(0, 60_000)}\n…[${pickLang(lang, `dipotong, ${text.length} karakter total`, `cut, ${text.length} characters in total`)}]`
+      : text;
   }
 
   /** Short index for the system prompt (progressive loading: names + descriptions only). */
@@ -910,13 +915,20 @@ export async function approveManage(
   action: string,
   args: Record<string, unknown>,
   reason: string
-): Promise<{ ok: true; auto: boolean } | { ok: false; output: string }> {
+): Promise<{ ok: true; auto: boolean } | { ok: false; output: string; denied?: boolean }> {
   if (contextMode(ctx) === "danger-full-access") return { ok: true, auto: true };
   if (!ctx.confirm) {
-    return { ok: false, output: "Aksi ini butuh persetujuan pengguna, tapi tidak ada UI persetujuan. Minta pengguna melakukannya lewat Settings." };
+    return {
+      ok: false,
+      output: pickLang(
+        ctx.lang,
+        "Aksi ini butuh persetujuan pengguna, tapi tidak ada UI persetujuan. Minta pengguna melakukannya lewat Settings.",
+        "This action needs the user's approval, but there is no approval UI. Ask the user to do it in Settings."
+      ),
+    };
   }
   const ok = await ctx.confirm(tool, action, args, reason);
-  return ok ? { ok: true, auto: false } : { ok: false, output: "Pengguna menolak." };
+  return ok ? { ok: true, auto: false } : { ok: false, output: pickLang(ctx.lang, "Pengguna menolak.", "The user declined."), denied: true };
 }
 
 export const skillToolSchemas: ToolSchema[] = [
@@ -1001,6 +1013,7 @@ export const skillToolSchemas: ToolSchema[] = [
 export const SKILL_TOOLS_CONCURRENCY_SAFE = ["use_skill", "list_skills", "preview_skills"];
 
 const SOURCE_LABEL: Record<SkillSource, string> = { builtin: "bawaan", user: "buatan sendiri", github: "GitHub", local: "lokal" };
+const SOURCE_LABEL_EN: Record<SkillSource, string> = { builtin: "built-in", user: "made by you", github: "GitHub", local: "local" };
 
 export async function runSkillTool(
   name: string,
@@ -1009,37 +1022,44 @@ export async function runSkillTool(
   availableTools: string[] = []
 ): Promise<ToolResult> {
   const skills = getSkills();
+  const L = (id: string, en: string) => pickLang(ctx.lang, id, en);
+  const srcLabel = (src: SkillSource) => (ctx.lang === "en" ? SOURCE_LABEL_EN : SOURCE_LABEL)[src];
+  const notFound = (q: string) =>
+    L(`Skill "${q}" tidak ditemukan. Panggil list_skills untuk melihat id yang ada.`, `Skill "${q}" not found. Call list_skills to see the available ids.`);
   try {
     switch (name) {
       case "use_skill": {
         const s = await skills.resolve(String(args.name ?? ""));
-        if (!s) return { output: `Skill "${String(args.name ?? "")}" tidak ditemukan. Panggil list_skills untuk melihat id yang ada.` };
+        if (!s) return { output: notFound(String(args.name ?? "")) };
         if (typeof args.file === "string" && args.file.trim()) {
-          return { output: await skills.readSkillFile(s.id, args.file) };
+          return { output: await skills.readSkillFile(s.id, args.file, ctx.lang) };
         }
         const notes: string[] = [];
-        if (!s.enabled) notes.push("Catatan: skill ini sedang dinonaktifkan pengguna; pakai hanya bila pengguna memintanya.");
+        if (!s.enabled) notes.push(L("Catatan: skill ini sedang dinonaktifkan pengguna; pakai hanya bila pengguna memintanya.", "Note: the user has turned this skill off; use it only if the user asks for it."));
         const missing = availableTools.length ? ((await skills.get(s.id, availableTools))?.missingTools ?? []) : [];
-        if (missing.length) notes.push(`Peringatan: tool yang dibutuhkan tidak tersedia: ${missing.join(", ")}.`);
+        if (missing.length) notes.push(L(`Peringatan: tool yang dibutuhkan tidak tersedia: ${missing.join(", ")}.`, `Warning: required tools are not available: ${missing.join(", ")}.`));
         const files = s.files.filter((f) => f.path !== SKILL_FILE);
         const filesLine = files.length
-          ? `\nFile pendukung (baca dengan use_skill name=${s.id} file=<path>; script dijalankan via shell dengan path absolut):\n${files
+          ? `\n${L(
+              `File pendukung (baca dengan use_skill name=${s.id} file=<path>; script dijalankan via shell dengan path absolut):`,
+              `Supporting files (read with use_skill name=${s.id} file=<path>; run scripts through the shell with their absolute path):`
+            )}\n${files
               .slice(0, 80)
               .map((f) => `- ${f.path}${f.script ? " (script)" : ""}`)
-              .join("\n")}\nFolder skill: ${s.dir}`
+              .join("\n")}\n${L("Folder skill", "Skill folder")}: ${s.dir}`
           : "";
         return {
-          output: `# Skill ${s.id} (${SOURCE_LABEL[s.source]})\n${notes.join("\n")}${notes.length ? "\n" : ""}${s.content}${filesLine}`,
+          output: `# Skill ${s.id} (${srcLabel(s.source)})\n${notes.join("\n")}${notes.length ? "\n" : ""}${s.content}${filesLine}`,
         };
       }
       case "list_skills": {
         const all = await skills.list(availableTools);
-        if (!all.length) return { output: "Belum ada skill." };
+        if (!all.length) return { output: L("Belum ada skill.", "No skills yet.") };
         return {
           output: all
             .map(
               (s) =>
-                `- ${s.id} [${s.active ? "aktif" : s.enabled ? `butuh tool: ${s.missingTools.join(", ")}` : "nonaktif"} · ${SOURCE_LABEL[s.source]}${
+                `- ${s.id} [${s.active ? L("aktif", "active") : s.enabled ? `${L("butuh tool", "needs tools")}: ${s.missingTools.join(", ")}` : L("nonaktif", "off")} · ${srcLabel(s.source)}${
                   s.sourceSpec ? ` · ${s.sourceSpec}` : ""
                 }]: ${oneLine(s.description, 200)}`
             )
@@ -1054,27 +1074,35 @@ export async function runSkillTool(
           .filter((w) => w.length > 1);
         const match = (text: string) => !words.length || words.some((w) => text.toLowerCase().includes(w));
         const p = await skills.preview(source, { withContent: false });
-        const lines: string[] = [`Sumber: ${p.spec}${p.sourceRef ? ` @${p.sourceRef}` : ""}`];
+        const lines: string[] = [`${L("Sumber", "Source")}: ${p.spec}${p.sourceRef ? ` @${p.sourceRef}` : ""}`];
         if (p.candidates.length) {
           const hits = p.candidates.filter((c) => match(`${c.name} ${c.path} ${c.description}`));
           const list = (hits.length ? hits : p.candidates).slice(0, 60);
           lines.push(
-            `${p.candidates.length} skill ditemukan${words.length ? `, ${hits.length} cocok dengan "${words.join(" ")}"${hits.length ? "" : " (menampilkan semua)"}` : ""}:`
+            L(
+              `${p.candidates.length} skill ditemukan${words.length ? `, ${hits.length} cocok dengan "${words.join(" ")}"${hits.length ? "" : " (menampilkan semua)"}` : ""}:`,
+              `${p.candidates.length} skill(s) found${words.length ? `, ${hits.length} match "${words.join(" ")}"${hits.length ? "" : " (showing all)"}` : ""}:`
+            )
           );
           for (const c of list) {
             const scripts = c.files.filter((f) => f.script).length;
             lines.push(
-              `- path="${c.path}" → ${c.id}${c.installed ? " (sudah terpasang)" : ""}${scripts ? ` · ${scripts} script` : ""}: ${oneLine(c.description, 260)}`
+              `- path="${c.path}" → ${c.id}${c.installed ? L(" (sudah terpasang)", " (already installed)") : ""}${scripts ? ` · ${scripts} script` : ""}: ${oneLine(c.description, 260)}`
             );
           }
-          if (list.length < (hits.length || p.candidates.length)) lines.push(`(+${(hits.length || p.candidates.length) - list.length} lagi — persempit query)`);
-          lines.push("Pasang dengan install_skill(source, skills=[path…]) setelah pengguna setuju.");
+          if (list.length < (hits.length || p.candidates.length))
+            lines.push(L(`(+${(hits.length || p.candidates.length) - list.length} lagi — persempit query)`, `(+${(hits.length || p.candidates.length) - list.length} more — narrow the query)`));
+          lines.push(L("Pasang dengan install_skill(source, skills=[path…]) setelah pengguna setuju.", "Install with install_skill(source, skills=[path…]) after the user agrees."));
         } else if (p.catalog?.length) {
           const hits = p.catalog.filter((c) => match(`${c.title} ${c.url} ${c.description}`));
           const list = (hits.length ? hits : p.catalog).slice(0, 80);
           lines.push(
-            `Tidak ada SKILL.md — ini katalog dengan ${p.catalog.length} link GitHub${words.length ? `, ${hits.length} cocok${hits.length ? "" : " (menampilkan awal daftar)"}` : ""}. ` +
-              "Panggil preview_skills pada link yang menjanjikan untuk membaca SKILL.md aslinya:"
+            L(
+              `Tidak ada SKILL.md — ini katalog dengan ${p.catalog.length} link GitHub${words.length ? `, ${hits.length} cocok${hits.length ? "" : " (menampilkan awal daftar)"}` : ""}. ` +
+                "Panggil preview_skills pada link yang menjanjikan untuk membaca SKILL.md aslinya:",
+              `No SKILL.md — this is a catalog with ${p.catalog.length} GitHub link(s)${words.length ? `, ${hits.length} match${hits.length ? "" : " (showing the start of the list)"}` : ""}. ` +
+                "Call preview_skills on promising links to read their actual SKILL.md:"
+            )
           );
           for (const c of list) lines.push(`- ${c.title} — ${c.url}${c.description ? ` — ${c.description}` : ""}`);
         }
@@ -1082,55 +1110,69 @@ export async function runSkillTool(
       }
       case "set_skill": {
         const action = String(args.action ?? "");
-        if (!["enable", "disable", "uninstall"].includes(action)) return { output: "action harus enable, disable, atau uninstall." };
+        if (!["enable", "disable", "uninstall"].includes(action)) return { output: L("action harus enable, disable, atau uninstall.", "action must be enable, disable or uninstall.") };
         const s = await skills.resolve(String(args.name ?? ""));
-        if (!s) return { output: `Skill "${String(args.name ?? "")}" tidak ditemukan. Panggil list_skills untuk melihat id yang ada.` };
-        if (action === "uninstall" && s.source === "builtin") return { output: `${s.id} adalah skill bawaan — tidak bisa dicopot, hanya bisa dinonaktifkan.` };
-        if (action === "enable" && s.enabled) return { output: `${s.id} sudah aktif.` };
-        if (action === "disable" && !s.enabled) return { output: `${s.id} sudah nonaktif.` };
+        if (!s) return { output: notFound(String(args.name ?? "")) };
+        if (action === "uninstall" && s.source === "builtin") return { output: L(`${s.id} adalah skill bawaan — tidak bisa dicopot, hanya bisa dinonaktifkan.`, `${s.id} is a built-in skill — it cannot be uninstalled, only turned off.`) };
+        if (action === "enable" && s.enabled) return { output: L(`${s.id} sudah aktif.`, `${s.id} is already on.`) };
+        if (action === "disable" && !s.enabled) return { output: L(`${s.id} sudah nonaktif.`, `${s.id} is already off.`) };
         const label = action === "enable" ? "Aktifkan" : action === "disable" ? "Nonaktifkan" : "Copot";
         const ok = await approveManage(ctx, "set_skill", action, { name: s.id }, `${label} skill ${s.id}?`);
         if (!ok.ok) return { output: ok.output };
         if (action === "uninstall") {
           await skills.uninstall(s.id);
-          return { output: `${s.id} dicopot.` };
+          return { output: L(`${s.id} dicopot.`, `${s.id} uninstalled.`) };
         }
         await skills.update(s.id, { enabled: action === "enable" });
-        return { output: `${s.id} ${action === "enable" ? "diaktifkan" : "dinonaktifkan"} (berlaku mulai pesan berikutnya).` };
+        return {
+          output:
+            action === "enable"
+              ? L(`${s.id} diaktifkan (berlaku mulai pesan berikutnya).`, `${s.id} turned on (takes effect from the next message).`)
+              : L(`${s.id} dinonaktifkan (berlaku mulai pesan berikutnya).`, `${s.id} turned off (takes effect from the next message).`),
+        };
       }
       case "install_skill": {
         const source = String(args.source ?? "").trim();
         const wanted = Array.isArray(args.skills) ? args.skills.map(String).filter(Boolean) : [];
-        if (!source) return { output: "source wajib diisi." };
+        if (!source) return { output: L("source wajib diisi.", "source is required.") };
         // Look first so the approval card can show exactly what will be installed.
         const p = await skills.preview(source, { withContent: false });
-        if (!p.candidates.length) return { output: `Tidak ada SKILL.md di ${p.spec} (mungkin katalog — pakai preview_skills untuk memilih link skill).` };
+        if (!p.candidates.length)
+          return { output: L(`Tidak ada SKILL.md di ${p.spec} (mungkin katalog — pakai preview_skills untuk memilih link skill).`, `No SKILL.md in ${p.spec} (maybe a catalog — use preview_skills to pick skill links).`) };
         const pick = wanted.length
           ? p.candidates.filter((c) => wanted.some((w) => {
               const n = w.replace(/^\/+|\/+$/g, "");
               return c.path === n || c.path.endsWith(`/${n}`) || c.name === n || c.id === n;
             }))
           : p.candidates;
-        if (!pick.length) return { output: `Skill ${wanted.join(", ")} tidak ada di ${p.spec}. Pilihan: ${p.candidates.slice(0, 20).map((c) => c.path || c.name).join(", ")}` };
+        if (!pick.length) {
+          const opts = p.candidates.slice(0, 20).map((c) => c.path || c.name).join(", ");
+          return { output: L(`Skill ${wanted.join(", ")} tidak ada di ${p.spec}. Pilihan: ${opts}`, `Skill ${wanted.join(", ")} is not in ${p.spec}. Options: ${opts}`) };
+        }
         const scripts = pick.reduce((n, c) => n + c.files.filter((f) => f.script).length, 0);
         const reason =
           `Pasang ${pick.length} skill dari ${p.spec}${p.sourceRef ? ` @${p.sourceRef}` : ""}: ${pick.map((c) => c.id).join(", ")}?` +
           (scripts ? ` Berisi ${scripts} script (hanya dijalankan lewat shell sesuai mode akses).` : "") +
           " Skill = instruksi yang dibaca agent; bisa dimatikan/dicopot di Settings → Skills.";
         const ok = await approveManage(ctx, "install_skill", "install", { source: p.spec, skills: pick.map((c) => c.path || c.name) }, reason);
-        if (!ok.ok) return { output: ok.output === "Pengguna menolak." ? "Pengguna menolak pemasangan skill." : ok.output };
+        if (!ok.ok) return { output: "denied" in ok && ok.denied ? L("Pengguna menolak pemasangan skill.", "The user declined installing the skill.") : ok.output };
         const r = await skills.install(source, pick.map((c) => c.path));
         const lines = r.installed.map((s) => `- ${s.id}: ${oneLine(s.description, 160)}`);
-        const skippedLines = r.skipped.map((s) => `- ${s.path || "(root)"}: ${s.reason}`);
+        const skippedLines = r.skipped.map((s) => `- ${s.path || "(root)"}: ${errMsg(new Error(s.reason), ctx.lang)}`);
         return {
           output:
-            (lines.length ? `Terpasang ${lines.length} skill (aktif mulai pesan berikutnya; pakai use_skill sekarang bila perlu):\n${lines.join("\n")}` : "Tidak ada skill yang terpasang.") +
-            (skippedLines.length ? `\nDilewati:\n${skippedLines.join("\n")}` : ""),
+            (lines.length
+              ? L(
+                  `Terpasang ${lines.length} skill (aktif mulai pesan berikutnya; pakai use_skill sekarang bila perlu):`,
+                  `Installed ${lines.length} skill(s) (active from the next message; use use_skill now if needed):`
+                ) + `\n${lines.join("\n")}`
+              : L("Tidak ada skill yang terpasang.", "No skills were installed.")) +
+            (skippedLines.length ? `\n${L("Dilewati", "Skipped")}:\n${skippedLines.join("\n")}` : ""),
         };
       }
     }
   } catch (e) {
-    return { output: `${name} gagal: ${(e as Error)?.message ?? String(e)}` };
+    return { output: L(`${name} gagal: ${errMsg(e, ctx.lang)}`, `${name} failed: ${errMsg(e, ctx.lang)}`) };
   }
   return { output: `Unknown tool: ${name}` };
 }

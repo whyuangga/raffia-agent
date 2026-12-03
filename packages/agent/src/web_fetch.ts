@@ -1,6 +1,7 @@
 import type { ToolResult } from "@rune/shared";
 import type { ToolContext } from "./tools.js";
 import { getSettings } from "./settings.js";
+import { errMsg, pick } from "./i18n.js";
 import { decodeEntities, fetchViaParallel, hostBlocked } from "./web_search.js";
 
 const UA = "Mozilla/5.0 (compatible; RuneAgent/0.1; +https://github.com/whyuangga/rune-agent)";
@@ -49,21 +50,31 @@ export async function webFetchTool(
   fetchImpl: typeof fetch = fetch
 ): Promise<ToolResult> {
   const s = getSettings().web;
+  const L = (id: string, en: string) => pick(ctx.lang, id, en);
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return { output: `URL tidak valid: ${url}` };
+    return { output: L(`URL tidak valid: ${url}`, `Invalid URL: ${url}`) };
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { output: `Protokol tidak didukung (${parsed.protocol}): hanya http/https.` };
+    return { output: L(`Protokol tidak didukung (${parsed.protocol}): hanya http/https.`, `Unsupported protocol (${parsed.protocol}): only http/https.`) };
   }
   if (hostBlocked(parsed.href, s.blockedDomains)) {
-    return { output: `Domain ${parsed.hostname} diblokir di Settings → Plugins → Pencarian & ambil web.` };
+    return {
+      output: L(
+        `Domain ${parsed.hostname} diblokir di Settings → Plugins → Pencarian & ambil web.`,
+        `The domain ${parsed.hostname} is blocked in Settings → Plugins → Web search & fetch.`
+      ),
+    };
   }
 
   const max = s.fetchMaxChars;
-  const clip = (text: string) => (text.length > max ? `${text.slice(0, max)}\n…[dipotong, ${text.length - max} karakter lagi]` : text);
+  const clip = (text: string) =>
+    text.length > max ? `${text.slice(0, max)}\n…[${L(`dipotong, ${text.length - max} karakter lagi`, `cut, ${text.length - max} more characters`)}]` : text;
+
+  const unreadable = (status: number, type: string, where: string) =>
+    `Status ${status}\n${L(`Konten ${type} tidak bisa dibaca sebagai teks (${where}).`, `${type} content cannot be read as text (${where}).`)}`;
 
   /** Direct request; `fallback` says why Parallel may do better (null = the direct answer is good). */
   const direct = async (): Promise<{ output: string; fallback: string | null }> => {
@@ -77,10 +88,10 @@ export async function webFetchTool(
       });
       const type = (res.headers.get("content-type") ?? "").toLowerCase();
       if (/application\/(pdf|msword|vnd\.openxmlformats|vnd\.ms-)/.test(type)) {
-        return { output: `Status ${res.status}\nKonten ${type} tidak bisa dibaca sebagai teks (${res.url || parsed.href}).`, fallback: "dokumen PDF/Office" };
+        return { output: unreadable(res.status, type, res.url || parsed.href), fallback: L("dokumen PDF/Office", "a PDF/Office document") };
       }
       if (/^(image|audio|video)\/|application\/(zip|octet-stream)/.test(type)) {
-        return { output: `Status ${res.status}\nKonten ${type} tidak bisa dibaca sebagai teks (${res.url || parsed.href}).`, fallback: null };
+        return { output: unreadable(res.status, type, res.url || parsed.href), fallback: null };
       }
       const raw = await res.text();
       let title = "";
@@ -91,19 +102,19 @@ export async function webFetchTool(
       } else {
         ({ title, text } = htmlToText(raw));
       }
-      const finalUrl = res.url && res.url !== parsed.href ? `\nURL akhir: ${res.url}` : "";
-      const output = `Status ${res.status}${title ? ` · ${title}` : ""}${finalUrl}\n\n${clip(text) || "(halaman kosong)"}`;
+      const finalUrl = res.url && res.url !== parsed.href ? `\n${L("URL akhir", "Final URL")}: ${res.url}` : "";
+      const output = `Status ${res.status}${title ? ` · ${title}` : ""}${finalUrl}\n\n${clip(text) || L("(halaman kosong)", "(empty page)")}`;
       let fallback: string | null = null;
       if ([401, 403, 407, 429, 451, 999].includes(res.status) || res.status >= 500) fallback = `HTTP ${res.status}`;
       else if (looksHtml && text.length < 1500 && /captcha|enable javascript|aktifkan javascript|just a moment|are you a robot|access denied/i.test(raw))
-        fallback = "diblokir / butuh JavaScript";
-      else if (looksHtml && text.length < 250 && /<script\b/i.test(raw)) fallback = "halaman hampir kosong (butuh JavaScript)";
+        fallback = L("diblokir / butuh JavaScript", "blocked / needs JavaScript");
+      else if (looksHtml && text.length < 250 && /<script\b/i.test(raw)) fallback = L("halaman hampir kosong (butuh JavaScript)", "the page is nearly empty (needs JavaScript)");
       return { output, fallback };
     } catch (e: unknown) {
       const err = e as Error;
       if (err?.name === "TimeoutError")
-        return { output: `Gagal mengambil URL: timeout ${Math.round(s.fetchTimeoutMs / 1000)} detik.`, fallback: "timeout" };
-      return { output: `Gagal mengambil URL: ${err?.message ?? String(e)}`, fallback: ctx.signal?.aborted ? null : "gagal terhubung" };
+        return { output: L(`Gagal mengambil URL: timeout ${Math.round(s.fetchTimeoutMs / 1000)} detik.`, `Failed to fetch the URL: timed out after ${Math.round(s.fetchTimeoutMs / 1000)} s.`), fallback: "timeout" };
+      return { output: L(`Gagal mengambil URL: ${err?.message ?? String(e)}`, `Failed to fetch the URL: ${err?.message ?? String(e)}`), fallback: ctx.signal?.aborted ? null : L("gagal terhubung", "could not connect") };
     }
   };
 
@@ -111,11 +122,11 @@ export async function webFetchTool(
   if (!first.fallback || !s.fetchFallback || ctx.signal?.aborted || isPrivateHost(parsed.hostname)) return { output: first.output };
   try {
     const page = await fetchViaParallel(parsed.href, fetchImpl, ctx.signal);
-    const finalUrl = page.url && page.url !== parsed.href ? `\nURL akhir: ${page.url}` : "";
+    const finalUrl = page.url && page.url !== parsed.href ? `\n${L("URL akhir", "Final URL")}: ${page.url}` : "";
     return {
-      output: `Dibaca lewat Parallel (gratis) karena akses langsung ${first.fallback}${page.title ? ` · ${page.title}` : ""}${finalUrl}\n\n${clip(page.content)}`,
+      output: `${L(`Dibaca lewat Parallel (gratis) karena akses langsung ${first.fallback}`, `Read through Parallel (free) because direct access hit: ${first.fallback}`)}${page.title ? ` · ${page.title}` : ""}${finalUrl}\n\n${clip(page.content)}`,
     };
   } catch (e) {
-    return { output: `${first.output}\n\n(Cadangan Parallel juga gagal: ${(e as Error)?.message ?? String(e)})` };
+    return { output: `${first.output}\n\n(${L("Cadangan Parallel juga gagal", "The Parallel fallback failed too")}: ${errMsg(e, ctx.lang)})` };
   }
 }

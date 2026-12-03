@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { describeWhen, type AccessMode, type ScheduledTask, type ScheduledTaskInput, type ScheduleWhen, type ToolResult } from "@rune/shared";
+import { describeWhen, type AccessMode, type ScheduledTask, type ScheduledTaskInput, type ScheduleWhen, type ToolResult, type UiLang } from "@rune/shared";
 import { contextMode, MODE_LABEL, normalizeAccessMode } from "./access.js";
 import type { RuneStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
+import { errMsg, pick } from "./i18n.js";
 
 /**
  * Scheduled tasks: a prompt the agent runs on its own ("tiap pagi jam 7 ringkas berita teknologi").
@@ -389,10 +390,11 @@ function whenFromArgs(a: Record<string, unknown>): ScheduleWhen {
   throw new ScheduleError("Isi `time`, `every_minutes`, atau `at`.");
 }
 
-export function formatTask(t: ScheduledTask): string {
+export function formatTask(t: ScheduledTask, lang?: UiLang): string {
+  const L = (id: string, en: string) => pick(lang, id, en);
   const next = t.nextRunAt ? localDateTime(t.nextRunAt).replace("T", " ") : "—";
-  const last = t.lastStatus ? ` · terakhir: ${t.lastStatus}${t.lastError ? ` (${t.lastError})` : ""}` : "";
-  return `[${t.id}] ${t.name} — ${describeWhen(t.when)}${t.enabled ? "" : " (dijeda)"} · berikutnya: ${next} · ${MODE_LABEL[t.accessMode]}${last}`;
+  const last = t.lastStatus ? ` · ${L("terakhir", "last")}: ${t.lastStatus}${t.lastError ? ` (${errMsg(new Error(t.lastError), lang)})` : ""}` : "";
+  return `[${t.id}] ${t.name} — ${describeWhen(t.when, lang)}${t.enabled ? "" : L(" (dijeda)", " (paused)")} · ${L("berikutnya", "next")}: ${next} · ${MODE_LABEL[t.accessMode]}${last}`;
 }
 
 export async function runScheduleTool(
@@ -402,18 +404,20 @@ export async function runScheduleTool(
   approve: (ctx: ToolContext, tool: string, action: string, args: Record<string, unknown>, reason: string) => Promise<{ ok: true; auto: boolean } | { ok: false; output: string }>
 ): Promise<ToolResult> {
   const s = getScheduler();
-  if (!s) return { output: "Penjadwal tidak aktif di server ini." };
+  const L = (id: string, en: string) => pick(ctx.lang, id, en);
+  const fmt = (t: ScheduledTask) => formatTask(t, ctx.lang);
+  if (!s) return { output: L("Penjadwal tidak aktif di server ini.", "The scheduler is not running on this server.") };
   if (ctx.chat?.scheduled && name !== "list_tasks") {
-    return { output: "Tugas terjadwal tidak bisa membuat atau mengubah tugas terjadwal." };
+    return { output: L("Tugas terjadwal tidak bisa membuat atau mengubah tugas terjadwal.", "A scheduled task cannot create or change scheduled tasks.") };
   }
   try {
     if (name === "list_tasks") {
       const all = s.list();
-      return { output: all.length ? all.map(formatTask).join("\n") : "Belum ada tugas terjadwal." };
+      return { output: all.length ? all.map(fmt).join("\n") : L("Belum ada tugas terjadwal.", "No scheduled tasks yet.") };
     }
     if (name === "schedule_task") {
       const model = ctx.chat?.model?.trim();
-      if (!model) return { output: "Model chat ini tidak diketahui; buat tugas lewat Settings → Tugas terjadwal." };
+      if (!model) return { output: L("Model chat ini tidak diketahui; buat tugas lewat Settings → Tugas terjadwal.", "This chat's model is unknown; create the task in Settings → Scheduled tasks.") };
       const when = whenFromArgs(args);
       const mode: AccessMode = contextMode(ctx);
       const prompt = String(args.prompt ?? "").trim();
@@ -435,31 +439,36 @@ export async function runScheduleTool(
         accessMode: mode,
         folderId: ctx.chat?.folderId ?? null,
       });
-      return { output: `Tugas dibuat. ${formatTask(t)}\nHasil tiap run muncul sebagai chat baru berjudul "⏰ ${t.name}". Kelola di Settings → Tugas terjadwal.` };
+      return {
+        output: L(
+          `Tugas dibuat. ${fmt(t)}\nHasil tiap run muncul sebagai chat baru berjudul "⏰ ${t.name}". Kelola di Settings → Tugas terjadwal.`,
+          `Task created. ${fmt(t)}\nEach run's result shows up as a new chat titled "⏰ ${t.name}". Manage it in Settings → Scheduled tasks.`
+        ),
+      };
     }
     if (name === "cancel_task") {
       const id = String(args.id ?? "");
       const action = String(args.action ?? "");
       const t = s.get(id);
-      if (!t) return { output: `Tugas ${id} tidak ada.` };
+      if (!t) return { output: L(`Tugas ${id} tidak ada.`, `Task ${id} does not exist.`) };
       const ok = await approve(ctx, "cancel_task", action, { id, name: t.name }, `${action} tugas terjadwal "${t.name}"?`);
       if (!ok.ok) return { output: ok.output };
       if (action === "delete") {
         s.remove(id);
-        return { output: `Tugas "${t.name}" dihapus.` };
+        return { output: L(`Tugas "${t.name}" dihapus.`, `Task "${t.name}" deleted.`) };
       }
       if (action === "pause" || action === "resume") {
         const u = s.update(id, { enabled: action === "resume" });
-        return { output: formatTask(u) };
+        return { output: fmt(u) };
       }
       if (action === "run") {
         void s.runNow(id);
-        return { output: `Tugas "${t.name}" dijalankan sekarang; hasilnya muncul sebagai chat baru.` };
+        return { output: L(`Tugas "${t.name}" dijalankan sekarang; hasilnya muncul sebagai chat baru.`, `Task "${t.name}" is running now; the result shows up as a new chat.`) };
       }
-      return { output: `Aksi tidak dikenal: ${action}.` };
+      return { output: L(`Aksi tidak dikenal: ${action}.`, `Unknown action: ${action}.`) };
     }
     return { output: `Unknown tool: ${name}` };
   } catch (e) {
-    return { output: (e as Error).message };
+    return { output: errMsg(e, ctx.lang) };
   }
 }

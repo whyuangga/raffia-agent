@@ -26,12 +26,13 @@ import type {
   PluginToolInfo,
   ToolImage,
   ToolResult,
+  UiLang,
 } from "@rune/shared";
 import type { PluginRow, RuneStore } from "./db.js";
 import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
 import { externalTools, type ExternalToolContext } from "./external_tools.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
-import { learn } from "./i18n.js";
+import { errMsg, learn, pick } from "./i18n.js";
 
 /** Services Rune offers to DSH plugins (Cordis itself provides the rest of this list). */
 export const PROVIDED_SERVICES = ["tools", "events", "logger", "reflect", "registry"];
@@ -177,7 +178,7 @@ const MAX_IMAGE_BASE64 = 6_000_000; // ~4.5 MB of bytes
  * Image blocks carrying base64 bytes (`{ type: 'image', data, mimeType }`, MCP-style) become
  * ToolImage entries for vision models; attachment-only images stay as an "[image]" placeholder.
  */
-export function renderToolResult(def: DshToolDefinition, args: unknown, value: unknown): ToolResult {
+export function renderToolResult(def: DshToolDefinition, args: unknown, value: unknown, lang?: UiLang): ToolResult {
   let blocks: unknown;
   try {
     blocks = def.output?.render ? def.output.render(args, value) : undefined;
@@ -206,7 +207,7 @@ export function renderToolResult(def: DshToolDefinition, args: unknown, value: u
   } else {
     text = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
   }
-  const output = text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}\n…[dipotong]` : text;
+  const output = text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}\n…[${pick(lang, "dipotong", "cut")}]` : text;
   return images.length ? { output, images } : { output };
 }
 
@@ -464,7 +465,7 @@ export class PluginManager {
             const gate = await this.preExecute(exec, name, args, rctx);
             if (gate) return { output: gate };
             const value = await def.execute(args, exec);
-            return renderToolResult(def, args, value);
+            return renderToolResult(def, args, value, rctx.lang);
           },
         });
         const dispose = () => {
@@ -505,19 +506,23 @@ export class PluginManager {
               { kind: "allow" };
           }
         } catch (e) {
-          return `Error: pemeriksaan izin tool gagal: ${(e as Error)?.message ?? String(e)}`;
+          return pick(rctx.lang, `Error: pemeriksaan izin tool gagal: ${errMsg(e, rctx.lang)}`, `Error: the tool permission check failed: ${errMsg(e, rctx.lang)}`);
         }
-        if (gate.kind === "deny") return `Error: ${gate.reason ?? "ditolak oleh kebijakan plugin"}`;
-        if (gate.kind === "cancel") return "Dibatalkan.";
+        if (gate.kind === "deny") return `Error: ${gate.reason ?? pick(rctx.lang, "ditolak oleh kebijakan plugin", "refused by the plugin policy")}`;
+        if (gate.kind === "cancel") return pick(rctx.lang, "Dibatalkan.", "Cancelled.");
         if (gate.kind === "ask") {
           const action = typeof args.action === "string" ? args.action : toolName;
           const prompt = gate.displayReason?.id ?? gate.displayReason?.en ?? gate.reason;
           learn(gate.displayReason?.id, gate.displayReason?.en);
           if (rctx.confirm) {
             const ok = await rctx.confirm(toolName, action, args, prompt);
-            if (!ok) return `Aksi ${toolName} "${action}" ditolak oleh pengguna.`;
+            if (!ok) return pick(rctx.lang, `Aksi ${toolName} "${action}" ditolak oleh pengguna.`, `Action ${toolName} "${action}" was refused by the user.`);
           } else if (!rctx.trusted) {
-            return `Aksi ${toolName} "${action}" butuh persetujuan pengguna (atau mode akses Workspace/Full access).`;
+            return pick(
+              rctx.lang,
+              `Aksi ${toolName} "${action}" butuh persetujuan pengguna (atau mode akses Workspace/Full access).`,
+              `Action ${toolName} "${action}" needs the user's approval (or the Workspace/Full access mode).`
+            );
           }
         }
         return null;
