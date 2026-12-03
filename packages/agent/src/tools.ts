@@ -8,7 +8,9 @@ import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
 import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
-import { runSkillTool, SKILL_TOOLS_CONCURRENCY_SAFE, skillToolSchemas } from "./skills.js";
+import { approveManage, runSkillTool, SKILL_TOOLS_CONCURRENCY_SAFE, skillToolSchemas } from "./skills.js";
+import { runScheduleTool, SCHEDULE_TOOLS_CONCURRENCY_SAFE, scheduleToolSchemas, getScheduler } from "./scheduler.js";
+import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.js";
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 
 export interface ToolContext {
@@ -20,6 +22,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt. */
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
+  /** The chat this tool call belongs to */
+  chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -107,7 +111,7 @@ export const toolSchemas: ToolSchema[] = [
 ];
 
 /** Built-in tools that only read, so several calls may run at the same time. */
-const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE]);
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE, ...SCHEDULE_TOOLS_CONCURRENCY_SAFE]);
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
@@ -120,11 +124,18 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas, ...pluginToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin-management tools (when plugins are on), plus tools from active plugins. */
 export function getToolSchemas(): ToolSchema[] {
-  return [...toolSchemas, ...skillToolSchemas, ...(chatPluginManager() ? pluginToolSchemas : []), ...externalTools.schemas()];
+  return [
+    ...toolSchemas,
+    ...skillToolSchemas,
+    ...(chatPluginManager() ? pluginToolSchemas : []),
+    ...(memoryToolsEnabled() ? memoryToolSchemas : []),
+    ...(getScheduler() ? scheduleToolSchemas : []),
+    ...externalTools.schemas(),
+  ];
 }
 
 /** Names of every tool the model can call right now (for skills' `requires`). */
@@ -154,6 +165,12 @@ export async function runTool(
     case "install_skill":
     case "set_skill":
       return runSkillTool(name, args, ctx, availableToolNames());
+    case "memory":
+      return runMemoryTool(args);
+    case "schedule_task":
+    case "list_tasks":
+    case "cancel_task":
+      return runScheduleTool(name, args, ctx, approveManage);
     case "find_plugins":
     case "install_plugin":
     case "set_plugin":

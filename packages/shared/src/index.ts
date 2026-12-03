@@ -590,3 +590,93 @@ export interface WebSearchProviderStatus {
 export interface WebSearchStatus {
   providers: WebSearchProviderStatus[];
 }
+
+// ---------- Memory (cross-chat) ----------
+
+export interface MemoryItem {
+  id: string;
+  text: string;
+  /** "chat" = saved by the agent, "user" = typed in Settings */
+  source: "chat" | "user";
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemoryState {
+  /** Memories are sent to the model and the memory tool is available */
+  enabled: boolean;
+  /** The agent may save durable facts on its own (off = only when the user asks "ingat …") */
+  autoSave: boolean;
+  items: MemoryItem[];
+}
+
+export interface MemoryConfigPatch {
+  enabled?: boolean;
+  autoSave?: boolean;
+}
+
+// ---------- Scheduled tasks ----------
+
+export type ScheduleWhen =
+  /** Every day (or only on `days`, 0 = Sunday … 6 = Saturday) at HH:MM local time */
+  | { kind: "daily"; time: string; days: number[] }
+  /** Every N minutes (min 15) */
+  | { kind: "interval"; minutes: number }
+  /** Once, at a local date-time "YYYY-MM-DDTHH:MM" */
+  | { kind: "once"; at: string };
+
+export interface ScheduledTask {
+  id: string;
+  name: string;
+  /** Message sent to the agent on every run */
+  prompt: string;
+  when: ScheduleWhen;
+  model: string;
+  /** Settings → Models provider id ("" = .env) */
+  providerId: string;
+  accessMode: AccessMode;
+  /** Workspace folder for the result chats (null = default) */
+  folderId: string | null;
+  enabled: boolean;
+  createdAt: number;
+  /** Epoch ms of the next run (null = finished / disabled) */
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastStatus: "ok" | "error" | "running" | null;
+  lastError: string | null;
+  /** Chat created by the last run */
+  lastConversationId: string | null;
+  runCount: number;
+}
+
+export interface ScheduledTaskInput {
+  name: string;
+  prompt: string;
+  when: ScheduleWhen;
+  model: string;
+  providerId?: string;
+  accessMode?: AccessMode;
+  folderId?: string | null;
+  enabled?: boolean;
+}
+
+// ---------- App updates ----------
+
+export interface UpdateInfo {
+  /** Installed desktop version; null when not running the desktop app (web / dev) */
+  current: string | null;
+  latest: string | null;
+  available: boolean;
+  /** Release page */
+  url: string | null;
+  /** Installer asset download link */
+  downloadUrl: string | null;
+  notes: string | null;
+  publishedAt: string | null;
+  checkedAt: number | null;
+  error: string | null;
+  /** A GitHub token is stored (needed while the repo is private) */
+  hasToken: boolean;
+  autoCheck: boolean;
+  repo: string;
+}
