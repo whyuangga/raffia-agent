@@ -708,7 +708,11 @@ export class McpManager {
 
   // ----- connections -----
 
-  /** Connect every enabled server in the background (server start). */
+  /**
+   * Server start. Remote servers connect in the background (cheap, and it shows who needs to sign in).
+   * Local (stdio) servers whose tool list is already known stay idle and start on first use, so
+   * Rune doesn't spawn every process (and npx downloads) at boot. New ones connect once to learn their tools.
+   */
   start(): void {
     if (!this.exitHook) {
       this.exitHook = true;
@@ -716,7 +720,11 @@ export class McpManager {
         for (const c of this.conns.values()) void c.transport?.close().catch(() => undefined);
       });
     }
-    for (const s of this.data.servers) if (s.enabled) void this.connect(s.id).catch(() => undefined);
+    for (const s of this.data.servers) {
+      if (!s.enabled) continue;
+      if (s.transport === "stdio" && s.toolCache?.length) continue;
+      void this.connect(s.id).catch(() => undefined);
+    }
   }
 
   async closeAll(): Promise<void> {

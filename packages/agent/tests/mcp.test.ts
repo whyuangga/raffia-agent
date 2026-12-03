@@ -451,6 +451,19 @@ describe("McpManager with real MCP servers", () => {
     expect((await runTool("mcp__local__add", { a: 2, b: 40 }, { mode: "read-only" })).output).toBe("42");
     expect((await runTool("mcp__local__env", {}, { mode: "danger-full-access" })).output).toBe("from-env");
 
+    // Restart: a local server with a known tool list is not spawned at boot, only on first use.
+    await mgr.closeAll();
+    const boot = new McpManager({ store, workspaceDir: here });
+    setMcp(boot);
+    boot.start();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(boot.info("local").status).toBe("idle");
+    expect(getToolSchemas().map((t) => t.function.name)).toContain("mcp__local__add");
+    expect((await runTool("mcp__local__add", { a: 1, b: 1 }, { mode: "read-only" })).output).toBe("2");
+    expect(boot.info("local").status).toBe("connected");
+    await boot.closeAll();
+    setMcp(mgr);
+
     const bad = await mgr.add({ name: "missing", transport: "stdio", command: "definitely-not-a-command-rune" });
     expect(bad.server.status).toBe("error");
     expect(bad.server.error).toMatch(/tidak ditemukan/);
