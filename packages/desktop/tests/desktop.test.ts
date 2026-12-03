@@ -3,7 +3,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultConfig, findFreePort, loadConfig, migrateLegacyUserData, migrateLegacyWorkspace, newToken, normalizeConfig, saveConfig } from "../src/config";
+import { defaultConfig, findFreePort, loadConfig, newToken, normalizeConfig, saveConfig } from "../src/config";
 import { RaffiaServer } from "../src/server";
 import { getLang, L, langFromLocale, resolveLang, setLang } from "../src/i18n";
 import { errorPage, splashPage } from "../src/pages";
@@ -16,52 +16,6 @@ function fakeAgent(name: string, body: string): string {
   fs.writeFileSync(file, body);
   return file;
 }
-
-describe("rename Rune → Raffia Agent: user data", () => {
-  it("moves the whole old folder and renames rune.db", () => {
-    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
-    const oldDir = path.join(base, "Rune");
-    const newDir = path.join(base, "Raffia Agent");
-    fs.mkdirSync(path.join(oldDir, "plugins"), { recursive: true });
-    fs.writeFileSync(path.join(oldDir, "desktop.json"), "{}");
-    fs.writeFileSync(path.join(oldDir, "rune.db"), "db");
-    fs.writeFileSync(path.join(oldDir, "rune.db-wal"), "wal");
-    const moved = migrateLegacyUserData(oldDir, newDir);
-    expect(moved).toContain("Raffia Agent");
-    expect(fs.existsSync(oldDir)).toBe(false);
-    expect(fs.readFileSync(path.join(newDir, "raffia.db"), "utf8")).toBe("db");
-    expect(fs.readFileSync(path.join(newDir, "raffia.db-wal"), "utf8")).toBe("wal");
-    expect(fs.existsSync(path.join(newDir, "plugins"))).toBe(true);
-    expect(migrateLegacyUserData(oldDir, newDir)).toEqual([]);
-  });
-
-  it("merges into a folder Electron already created, without overwriting", () => {
-    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
-    const oldDir = path.join(base, "Rune");
-    const newDir = path.join(base, "Raffia Agent");
-    fs.mkdirSync(oldDir);
-    fs.mkdirSync(path.join(newDir, "Crashpad"), { recursive: true });
-    fs.mkdirSync(path.join(oldDir, "Crashpad"));
-    fs.writeFileSync(path.join(oldDir, "desktop.json"), '{"port":9000}');
-    fs.writeFileSync(path.join(oldDir, "rune.db"), "db");
-    migrateLegacyUserData(oldDir, newDir);
-    expect(fs.readFileSync(path.join(newDir, "desktop.json"), "utf8")).toBe('{"port":9000}');
-    expect(fs.existsSync(path.join(newDir, "raffia.db"))).toBe(true);
-    expect(fs.existsSync(path.join(oldDir, "Crashpad"))).toBe(true); // kept, the new one already had it
-  });
-
-  it("does nothing once the new folder has its own desktop.json", () => {
-    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
-    const oldDir = path.join(base, "Rune");
-    const newDir = path.join(base, "Raffia Agent");
-    fs.mkdirSync(oldDir);
-    fs.mkdirSync(newDir);
-    fs.writeFileSync(path.join(oldDir, "desktop.json"), "old");
-    fs.writeFileSync(path.join(newDir, "desktop.json"), "new");
-    expect(migrateLegacyUserData(oldDir, newDir)).toEqual([]);
-    expect(fs.readFileSync(path.join(newDir, "desktop.json"), "utf8")).toBe("new");
-  });
-});
 
 describe("desktop config", () => {
   it("defaults: this PC only, workspace in Documents/Raffia, close to tray", () => {
@@ -187,45 +141,5 @@ describe("RaffiaServer (node mode)", () => {
   it("times out when the agent never becomes ready", async () => {
     const entry = fakeAgent("hang.mjs", `setInterval(() => {}, 1000);`);
     await expect(server.start({ ...base, agentEntry: entry, env: process.env, readyTimeoutMs: 300 })).rejects.toThrow(/tidak siap/);
-  });
-});
-
-describe("rename Rune → Raffia Agent: work folder", () => {
-  const mk = () => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), "raffia-ws-"));
-    return { d, old: path.join(d, "Rune"), neu: path.join(d, "Raffia") };
-  };
-  it("renames the old default Documents\\Rune and points the setting at Documents\\Raffia", () => {
-    const { d, old, neu } = mk();
-    fs.mkdirSync(old);
-    fs.writeFileSync(path.join(old, "notes.md"), "hi");
-    const cfg = { ...defaultConfig(d), workspace: old };
-    expect(migrateLegacyWorkspace(cfg, d)).toBe(true);
-    expect(cfg.workspace).toBe(neu);
-    expect(fs.readFileSync(path.join(neu, "notes.md"), "utf8")).toBe("hi");
-    expect(fs.existsSync(old)).toBe(false);
-  });
-  it("leaves a custom folder alone", () => {
-    const { d } = mk();
-    const custom = path.join(d, "Projects");
-    fs.mkdirSync(custom);
-    const cfg = { ...defaultConfig(d), workspace: custom };
-    expect(migrateLegacyWorkspace(cfg, d)).toBe(false);
-    expect(cfg.workspace).toBe(custom);
-  });
-  it("does not merge when Documents\\Raffia already exists", () => {
-    const { d, old, neu } = mk();
-    fs.mkdirSync(old);
-    fs.mkdirSync(neu);
-    const cfg = { ...defaultConfig(d), workspace: old };
-    expect(migrateLegacyWorkspace(cfg, d)).toBe(false);
-    expect(cfg.workspace).toBe(old);
-    expect(fs.existsSync(old)).toBe(true);
-  });
-  it("switches to the new default when the old folder is already gone", () => {
-    const { d, old, neu } = mk();
-    const cfg = { ...defaultConfig(d), workspace: old };
-    expect(migrateLegacyWorkspace(cfg, d)).toBe(true);
-    expect(cfg.workspace).toBe(neu);
   });
 });

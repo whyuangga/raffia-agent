@@ -648,15 +648,6 @@ export class PluginManager {
   /** Make sure every bundled plugin has a row (enabled by default, config seeded from its patch). */
   private async ensureBuiltinRows(): Promise<void> {
     for (const b of this.builtins) {
-      // Bundled plugins were "@rune/<name>" before the rename; carry over on/off + config.
-      const legacyName = b.name.replace(/^@raffia\//, "@rune/");
-      const legacy = legacyName !== b.name ? this.store.getPluginRow(legacyName) : undefined;
-      if (legacy && legacy.source === "builtin") {
-        if (!this.store.getPluginRow(b.name)) {
-          this.store.upsertPluginRow({ ...legacy, name: b.name, spec: b.name });
-        }
-        this.store.deletePluginRow(legacyName);
-      }
       const existing = this.store.getPluginRow(b.name);
       if (existing && existing.source === "builtin") continue;
       if (existing) continue; // the user installed a package with the same name from elsewhere

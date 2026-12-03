@@ -806,9 +806,6 @@ export class McpManager {
       },
       clientInformation: () => {
         const a = auth();
-        // A client registered before the rename shows up as "Rune" on the provider's consent screen. Without tokens
-        // there is nothing to keep, so register again as Raffia; with tokens keep it (refresh is bound to it).
-        if ((a.client as { client_name?: string } | undefined)?.client_name === "Rune" && !a.tokens) return undefined;
         return a.client && a.clientRedirect === redirect ? a.client : undefined;
       },
       saveClientInformation: (info) => {

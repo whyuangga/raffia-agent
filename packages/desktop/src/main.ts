@@ -25,7 +25,7 @@ import {
   utilityProcess,
   type MenuItemConstructorOptions,
 } from "electron";
-import { findFreePort, lanUrls, loadConfig, migrateLegacyUserData, migrateLegacyWorkspace, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { findFreePort, lanUrls, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
 import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
@@ -35,17 +35,6 @@ const APP_ID = "com.whyuangga.raffia";
 if (!app.isPackaged) {
   // Keep dev data apart from the installed app.
   app.setPath("userData", path.join(app.getPath("appData"), "Raffia-dev"));
-}
-
-// Data from the old "Rune" app (%APPDATA%\Rune, or Rune-dev) moves to the new folder once.
-try {
-  const moved = migrateLegacyUserData(
-    path.join(app.getPath("appData"), app.isPackaged ? "Rune" : "Rune-dev"),
-    app.getPath("userData")
-  );
-  if (moved.length) console.log(`Data Rune lama dipindah: ${moved.join(", ")}`);
-} catch (e) {
-  console.error("Gagal memindah data Rune lama:", e);
 }
 
 // ---------- paths ----------
@@ -62,12 +51,6 @@ const CONFIG_FILE = path.join(USER_DATA, "desktop.json");
 const LOG_FILE = path.join(USER_DATA, "logs", "server.log");
 
 let cfg: DesktopConfig = loadConfig(CONFIG_FILE, app.getPath("documents"));
-// The old default work folder Documents\Rune becomes Documents\Raffia (only when it is still the default).
-try {
-  if (migrateLegacyWorkspace(cfg, app.getPath("documents"))) saveConfig(CONFIG_FILE, cfg);
-} catch (e) {
-  console.error("Gagal memindah folder kerja Rune lama:", e);
-}
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;

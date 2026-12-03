@@ -11,11 +11,7 @@
 set -euo pipefail
 
 CHROME_BIN="${CHROME_BIN:-google-chrome}"
-PROFILE_DIR="${RAFFIA_CHROME_PROFILE:-${RUNE_CHROME_PROFILE:-$HOME/.raffia-chrome-profile}}"
-# Profil dari sebelum ganti nama (Rune) dipindah sekali, supaya login situs tetap ada.
-if [ "$PROFILE_DIR" = "$HOME/.raffia-chrome-profile" ] && [ ! -e "$PROFILE_DIR" ] && [ -d "$HOME/.rune-chrome-profile" ]; then
-  mv "$HOME/.rune-chrome-profile" "$PROFILE_DIR"
-fi
+PROFILE_DIR="${RAFFIA_CHROME_PROFILE:-$HOME/.raffia-chrome-profile}"
 
 mkdir -p "$PROFILE_DIR"
 

@@ -1,7 +1,6 @@
 import os from "node:os";
 import { createServer } from "./server.js";
-import { config, REPO_ROOT } from "./config.js";
-import { migrateLegacyData } from "./legacy.js";
+import { config } from "./config.js";
 
 function getLanUrls(port: number): string[] {
   const urls: string[] = [];
@@ -15,11 +14,6 @@ function getLanUrls(port: number): string[] {
   }
   return urls;
 }
-
-// Data from before the rename (rune.db, .rune/) is moved to the new names once.
-const migration = migrateLegacyData(REPO_ROOT);
-for (const m of migration.moved) console.log(`Migrasi nama lama: ${m}`);
-for (const e of migration.errors) console.warn(`Migrasi nama lama gagal — ${e}`);
 
 const app = createServer();
 const host = config.host;

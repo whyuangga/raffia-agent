@@ -1,7 +1,6 @@
 import dotenv from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aliasLegacyEnv } from "./legacy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -9,11 +8,6 @@ const repoRoot = path.resolve(__dirname, "../../..");
 // Load .env from repo root first, then current working directory if different.
 dotenv.config({ path: path.join(repoRoot, ".env") });
 dotenv.config();
-// Old RUNE_* names (from before the rename to Raffia Agent) keep working.
-aliasLegacyEnv();
-
-/** Repo root of a source install (where raffia.db and .raffia/ live by default). */
-export const REPO_ROOT = repoRoot;
 
 export const config = {
   get llmApiKey(): string {

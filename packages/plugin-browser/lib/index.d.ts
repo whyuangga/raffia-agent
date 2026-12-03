@@ -14,7 +14,7 @@
 import { BrowserController, type BrowserConfig, type BrowserResult, type ConnectFn } from "./controller.js";
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
 export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn } from "./controller.js";
-export { findBrowser, launchBrowser, probeCdp, migrateLegacyProfile } from "./launcher.js";
+export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
 export declare const name = "raffia-browser";
 export declare const inject: string[];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */

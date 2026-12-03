@@ -10,9 +10,6 @@ raffia.db
 raffia.db-journal
 raffia.db-wal
 raffia.db-shm
-# names from before the rename (migrated automatically on start)
-rune.db
-rune.db-*
 
 coverage/
 .idea/
@@ -21,7 +18,6 @@ coverage/
 # Scratch UI mockups
 docs/mockup-*.png
 .raffia/
-.rune/
 
 # Desktop app staging / installers
 packages/desktop/app/

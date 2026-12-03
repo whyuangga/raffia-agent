@@ -11,8 +11,6 @@ import type { RaffiaStore } from "./db.js";
 
 const STORE_KEY = "update";
 export const DEFAULT_REPO = "whyuangga/raffia-agent";
-/** Repo name before the rename to Raffia Agent. */
-const LEGACY_REPO = "whyuangga/rune-agent";
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 interface UpdateConfig {
@@ -42,14 +40,10 @@ export function setUpdateStore(s: RaffiaStore | null): void {
   cache = { latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
   try {
     const raw = JSON.parse(s?.getSetting(STORE_KEY) ?? "{}") as Partial<UpdateConfig & { cache: Cache }>;
-    // Before the rename the repo was whyuangga/rune-agent (saved with every check); point it at the new name
-    // and drop the cached result, which still links to the old Rune release.
-    const legacy = typeof raw.repo === "string" && raw.repo.toLowerCase() === LEGACY_REPO;
-    if (typeof raw.repo === "string" && validRepo(raw.repo) && !legacy) cfg.repo = raw.repo;
+    if (typeof raw.repo === "string" && validRepo(raw.repo)) cfg.repo = raw.repo;
     if (typeof raw.token === "string") cfg.token = raw.token;
     if (typeof raw.autoCheck === "boolean") cfg.autoCheck = raw.autoCheck;
-    if (raw.cache && typeof raw.cache === "object" && !legacy) cache = { ...cache, ...raw.cache };
-    if (legacy) save();
+    if (raw.cache && typeof raw.cache === "object") cache = { ...cache, ...raw.cache };
   } catch {
     /* ignore */
   }

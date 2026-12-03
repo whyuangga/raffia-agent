@@ -193,24 +193,6 @@ describe("@raffia/dsh-browser as a pre-built Raffia plugin", () => {
     expect(getToolSchemas().map((s) => s.function.name)).toContain("browser");
   });
 
-  it("carries over the old @rune/dsh-browser row (on/off + config) after the rename", async () => {
-    store.upsertPluginRow({
-      name: "@rune/dsh-browser",
-      version: "0.1.0",
-      enabled: 0,
-      config: JSON.stringify({ cdpUrl: "http://127.0.0.1:9333" }),
-      installed_at: 1,
-      source: "builtin",
-      spec: "@rune/dsh-browser",
-      ref: null,
-    });
-    await pm.loadAll();
-    expect(store.getPluginRow("@rune/dsh-browser")).toBeUndefined();
-    const [p] = await pm.list();
-    expect(p).toMatchObject({ name: "@raffia/dsh-browser", source: "builtin", enabled: false });
-    expect(p.config).toMatchObject({ cdpUrl: "http://127.0.0.1:9333" });
-  });
-
   it("routes risky actions through the confirm card (ask → confirm) and skips it for read-only ones", async () => {
     // Point at a closed port: the tool then answers with the setup hint, which is enough to see it ran.
     store.upsertPluginRow({

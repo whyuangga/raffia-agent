@@ -240,15 +240,7 @@ export class SkillManager {
     try {
       const raw = JSON.parse(await readFile(path.join(this.dir, STATE_FILE), "utf8"));
       if (raw && typeof raw === "object" && raw.skills && typeof raw.skills === "object") {
-        const skills = raw.skills as Record<string, SkillRecord>;
-        // Built-ins were "rune/<name>" before the rename; keep their on/off state.
-        for (const b of BUILTIN_SKILLS) {
-          const old = `rune/${b.name}`;
-          const id = `${BUILTIN_NS}/${b.name}`;
-          if (skills[old] && !skills[id]) skills[id] = skills[old];
-          delete skills[old];
-        }
-        return { version: 1, skills };
+        return { version: 1, skills: raw.skills as Record<string, SkillRecord> };
       }
     } catch {
       /* missing or corrupt → empty */

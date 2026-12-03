@@ -79,14 +79,6 @@ describe("SkillManager", () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("keeps the on/off state of built-ins saved under the old rune/ namespace", async () => {
-    mkdirSync(path.join(tmp, "skills"), { recursive: true });
-    writeFileSync(path.join(tmp, "skills", "skills.json"), JSON.stringify({ version: 1, skills: { "rune/skill-finder": { enabled: false } } }));
-    const list = await m.list(["shell"]);
-    expect(list.map((s) => s.id)).toEqual(["raffia/skill-finder"]);
-    expect(list[0].enabled).toBe(false);
-  });
-
   it("lists the built-in skill and builds the prompt index", async () => {
     const list = await m.list(["shell"]);
     expect(list.map((s) => s.id)).toEqual(["raffia/skill-finder"]);

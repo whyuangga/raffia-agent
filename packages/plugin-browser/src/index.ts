@@ -24,7 +24,7 @@ import {
 
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
 export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn } from "./controller.js";
-export { findBrowser, launchBrowser, probeCdp, migrateLegacyProfile } from "./launcher.js";
+export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
 
 export const name = "raffia-browser";
 export const inject = ["tools"];
