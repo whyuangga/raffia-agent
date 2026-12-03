@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@rune/shared";
 import { tk, t, type TKey } from "../i18n";
 import { IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
@@ -7,9 +7,11 @@ import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
 import type { BuiltinId } from "./settings/BuiltinSettings";
 import SkillsPane from "./settings/SkillsPane";
-import McpPane from "./settings/McpPane";
 import MemoryPane from "./settings/MemoryPane";
 import SchedulesPane from "./settings/SchedulesPane";
+
+// Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
+const McpPane = lazy(() => import("./settings/McpPane"));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
@@ -120,7 +122,11 @@ export default function Settings(p: Props) {
                 initialDetail={p.initialTab === "plugins" ? p.initialBuiltin : undefined}
               />
             )}
-            {tab === "mcp" && <McpPane enabled={p.serverConfig?.mcpEnabled !== false} />}
+            {tab === "mcp" && (
+              <Suspense fallback={null}>
+                <McpPane enabled={p.serverConfig?.mcpEnabled !== false} />
+              </Suspense>
+            )}
             {tab === "skills" && <SkillsPane />}
             {tab === "memory" && <MemoryPane />}
             {tab === "schedules" && (

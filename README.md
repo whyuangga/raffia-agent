@@ -184,6 +184,7 @@ Rune adalah **klien MCP** ([Model Context Protocol](https://modelcontextprotocol
 - **Lewat chat:** *"tambahkan MCP Framer"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (aktif, nonaktif, sambung ulang, logout, hapus). Full access langsung; mode lain lewat kartu izin. Server yang butuh login mengembalikan link login.
 - Matikan seluruh fitur dengan `RUNE_DISABLE_MCP=1`.
 - ⚠️ Server lokal (stdio) menjalankan perintah di PC tempat Rune berjalan — tambahkan hanya dari sumber yang kamu percaya.
+- Ikon layanan diambil dari [Simple Icons](https://simpleicons.org) (CC0) dan dipakai apa adanya hanya untuk menandai layanan yang disambungkan; semua merek milik pemiliknya masing-masing dan tidak berarti didukung oleh mereka. Layanan tanpa ikon (atau server yang tidak dikenali) memakai huruf awal.
 
 ## Agent Skills (Settings → Skills)
 

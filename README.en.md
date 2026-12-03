@@ -184,6 +184,7 @@ Rune is an **MCP client** ([Model Context Protocol](https://modelcontextprotocol
 - **From chat:** *"add the Framer MCP"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (enable, disable, reconnect, logout, remove). Full access runs directly; other modes go through an approval card. Servers that need sign-in return a sign-in link.
 - Turn the whole feature off with `RUNE_DISABLE_MCP=1`.
 - ⚠️ Local (stdio) servers run a command on the PC where Rune runs — only add ones from sources you trust.
+- Service icons come from [Simple Icons](https://simpleicons.org) (CC0) and are used unmodified only to identify the connected service; all trademarks belong to their respective owners and do not imply endorsement. Services without an icon (or unrecognised servers) use their initial.
 
 ## Agent Skills (Settings → Skills)
 

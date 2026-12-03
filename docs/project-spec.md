@@ -262,6 +262,8 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
 - `packages/agent/tests/mcp.test.ts`: klien MCP — nama tool, aturan izin, rahasia, konversi hasil, import Claude/VS Code/OpenCode, katalog & MCP Registry, server HTTP (Streamable HTTP + OAuth palsu: DCR, PKCE, callback) dan stdio sungguhan, route REST.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
 - `packages/web/tests/motion.test.ts`: level animasi (default Penuh, tersimpan di `rune.motion`, "kurangi animasi" OS memaksa Minimal) dan jaminan semua aturan animasi di `motion.css` ada di bawah `:root[data-motion="full"]` (Minimal = UI asli).
+- `packages/web/tests/format.test.ts`: label tool MCP (`mcp__<server>__<tool>` → `server·tool`).
+- `packages/web/tests/mcpBrand.test.ts`: ikon layanan MCP (Simple Icons, CC0) — preset katalog, pengenalan dari domain / namespace registry / scope npm, tidak menebak dari subdomain atau kata lepas, warna glyph terbaca.
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
 - Pakai **vitest** / `node:test`.
 

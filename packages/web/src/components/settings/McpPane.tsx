@@ -44,6 +44,8 @@ import {
   IconUpload,
 } from "../icons";
 import { getLang, locale, t, tk, tx, type TKey } from "../../i18n";
+import type { BrandIcon } from "../../brandIcons";
+import { brandIconFor, glyphColor } from "../../mcpBrand";
 
 interface Props {
   /** false when the server runs with RUNE_DISABLE_MCP */
@@ -105,18 +107,26 @@ const RUNTIME_LABEL: Record<NonNullable<McpRegistryItem["runtime"]>, string> = {
 const en = () => getLang() === "en";
 const fmt = (n: number) => n.toLocaleString(locale());
 
-function badgeColor(name: string, catalog: McpCatalogItem[] | null, catalogId?: string): string {
+function badgeColor(name: string, catalog: McpCatalogItem[] | null, catalogId?: string, icon?: BrandIcon | null): string {
   const c = catalogId && catalog?.find((x) => x.id === catalogId);
   if (c) return c.color;
+  if (icon) return `#${icon.hex}`;
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return `hsl(${h} 45% 45%)`;
 }
 
-function Badge({ name, color }: { name: string; color: string }) {
+/** Brand glyph (Simple Icons, see brandIcons.ts) when the service is recognised, otherwise the first letter. */
+function Badge({ name, color, icon }: { name: string; color: string; icon?: BrandIcon | null }) {
   return (
-    <span className="mcp-badge" style={{ background: color }} aria-hidden>
-      {(name.trim()[0] ?? "?").toUpperCase()}
+    <span className={`mcp-badge${icon ? " has-icon" : ""}`} style={{ background: color }} aria-hidden title={icon?.title}>
+      {icon ? (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill={glyphColor(color)} focusable="false">
+          <path d={icon.path} />
+        </svg>
+      ) : (
+        (name.trim()[0] ?? "?").toUpperCase()
+      )}
     </span>
   );
 }
@@ -363,39 +373,43 @@ export default function McpPane({ enabled }: Props) {
       )}
 
       <div className="plugin-list">
-        {servers.map((s) => (
-          <ServerCard
-            key={s.id}
-            s={s}
-            color={badgeColor(s.name, catalog, s.catalogId)}
-            busy={busy[s.id]}
-            authUrl={authUrls[s.id]}
-            expanded={Boolean(expanded[s.id])}
-            onExpand={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))}
-            onToggle={() => patch(s, { enabled: !s.enabled }, s.enabled ? t("Menonaktifkan…") : t("Mengaktifkan…"))}
-            onConnect={() => connect(s)}
-            onLogout={() =>
-              run(s, t("Logout…"), async () => {
-                replaceServer(await logoutMcpServer(s.id));
-                setNotice({ ok: true, text: t("Logout dari {name}. Token login dihapus dari Rune.", { name: s.name }) });
-              })
-            }
-            onEdit={() => setView({ kind: "edit", server: s })}
-            onRemove={() =>
-              run(s, t("Menghapus…"), async () => {
-                if (!window.confirm(t("Hapus server MCP {name}?", { name: s.name }))) return;
-                await removeMcpServer(s.id);
-                setState((prev) =>
-                  prev ? { ...prev, servers: prev.servers.filter((x) => x.id !== s.id), tokens: prev.tokens - (s.enabled ? s.tokens : 0) } : prev
-                );
-                setNotice({ ok: true, text: t("{name} dihapus.", { name: s.name }) });
-                void loadCatalog();
-              })
-            }
-            onApproval={(approval) => patch(s, { approval })}
-            onTools={(tools) => patch(s, { tools })}
-          />
-        ))}
+        {servers.map((s) => {
+          const icon = brandIconFor({ catalogId: s.catalogId, registryId: s.registryName, url: s.url, args: s.args, name: s.name });
+          return (
+            <ServerCard
+              key={s.id}
+              s={s}
+              color={badgeColor(s.name, catalog, s.catalogId, icon)}
+              icon={icon}
+              busy={busy[s.id]}
+              authUrl={authUrls[s.id]}
+              expanded={Boolean(expanded[s.id])}
+              onExpand={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))}
+              onToggle={() => patch(s, { enabled: !s.enabled }, s.enabled ? t("Menonaktifkan…") : t("Mengaktifkan…"))}
+              onConnect={() => connect(s)}
+              onLogout={() =>
+                run(s, t("Logout…"), async () => {
+                  replaceServer(await logoutMcpServer(s.id));
+                  setNotice({ ok: true, text: t("Logout dari {name}. Token login dihapus dari Rune.", { name: s.name }) });
+                })
+              }
+              onEdit={() => setView({ kind: "edit", server: s })}
+              onRemove={() =>
+                run(s, t("Menghapus…"), async () => {
+                  if (!window.confirm(t("Hapus server MCP {name}?", { name: s.name }))) return;
+                  await removeMcpServer(s.id);
+                  setState((prev) =>
+                    prev ? { ...prev, servers: prev.servers.filter((x) => x.id !== s.id), tokens: prev.tokens - (s.enabled ? s.tokens : 0) } : prev
+                  );
+                  setNotice({ ok: true, text: t("{name} dihapus.", { name: s.name }) });
+                  void loadCatalog();
+                })
+              }
+              onApproval={(approval) => patch(s, { approval })}
+              onTools={(tools) => patch(s, { tools })}
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -423,6 +437,7 @@ function PaneHead() {
 interface CardProps {
   s: McpServerInfo;
   color: string;
+  icon: BrandIcon | null;
   busy?: string;
   authUrl?: string;
   expanded: boolean;
@@ -436,7 +451,7 @@ interface CardProps {
   onTools: (tools: NonNullable<McpServerInput["tools"]>) => void;
 }
 
-function ServerCard({ s, color, busy, authUrl, expanded, onExpand, onToggle, onConnect, onLogout, onEdit, onRemove, onApproval, onTools }: CardProps) {
+function ServerCard({ s, color, icon, busy, authUrl, expanded, onExpand, onToggle, onConnect, onLogout, onEdit, onRemove, onApproval, onTools }: CardProps) {
   const st = STATUS[s.enabled ? s.status : "disabled"];
   const enabledTools = s.tools.filter((x) => x.enabled).length;
   const where = s.transport === "stdio" ? [s.command, ...s.args].join(" ") : s.url;
@@ -444,7 +459,7 @@ function ServerCard({ s, color, busy, authUrl, expanded, onExpand, onToggle, onC
     <div className={`plugin-card mcp-card ${s.enabled ? "" : "off"}`}>
       <div className="plugin-top">
         <div className="plugin-title">
-          <Badge name={s.name} color={color} />
+          <Badge name={s.name} color={color} icon={icon} />
           <span className="plugin-name">{s.name}</span>
           <span className="state-chip">{t(TRANSPORT_LABEL[s.transport])}</span>
           <span className={`state-chip ${st.cls}`}>{t(st.label)}</span>
@@ -792,6 +807,7 @@ function CatalogList({
                 key={c.id}
                 title={c.name}
                 color={c.color}
+                icon={brandIconFor({ catalogId: c.id })}
                 description={en() ? c.descriptionEn : c.description}
                 note={en() ? c.noteEn ?? c.note : c.note}
                 chips={[AUTH_LABEL[c.auth] ? t(AUTH_LABEL[c.auth]!) : null, c.transport === "stdio" ? t("Lokal") : null]}
@@ -812,6 +828,9 @@ function CatalogList({
     </div>
   );
 }
+
+const regIcon = (it: McpRegistryItem) =>
+  brandIconFor({ registryId: it.id, url: it.template?.url, args: it.template?.args, name: it.title });
 
 function RegistrySearch({ onAdded }: { onAdded: (r: McpConnectResult) => void }) {
   const [query, setQuery] = useState("");
@@ -872,7 +891,8 @@ function RegistrySearch({ onAdded }: { onAdded: (r: McpConnectResult) => void })
             title={it.title}
             subtitle={it.id}
             version={it.version}
-            color={badgeColor(it.title, null)}
+            color={badgeColor(it.title, null, undefined, regIcon(it))}
+            icon={regIcon(it)}
             description={it.description}
             chips={[it.runtime ? RUNTIME_LABEL[it.runtime] : it.template ? t("Remote") : null]}
             homepage={it.websiteUrl ?? it.repositoryUrl}
@@ -900,6 +920,7 @@ function TemplateCard(p: {
   subtitle?: string;
   version?: string;
   color: string;
+  icon?: BrandIcon | null;
   description: string;
   note?: string;
   chips: (string | null)[];
@@ -932,7 +953,7 @@ function TemplateCard(p: {
     <div className="plugin-card result mcp-template">
       <div className="plugin-top">
         <div className="plugin-title">
-          <Badge name={p.title} color={p.color} />
+          <Badge name={p.title} color={p.color} icon={p.icon} />
           {p.homepage ? (
             <a className="plugin-name link" href={p.homepage} target="_blank" rel="noreferrer">
               {p.title}

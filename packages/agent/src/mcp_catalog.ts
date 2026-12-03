@@ -139,7 +139,7 @@ export const MCP_CATALOG: CatalogEntry[] = [
     transport: "http",
     url: "https://huggingface.co/mcp",
     auth: "optional",
-    color: "#FFB000",
+    color: "#FFD21E",
     description: "Cari model, dataset, Spaces, dan paper di Hugging Face Hub.",
     descriptionEn: "Search models, datasets, Spaces and papers on the Hugging Face Hub.",
     fields: [

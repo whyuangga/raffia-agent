@@ -5015,6 +5015,15 @@ a.source-spec:hover {
   font-stretch: 112%;
 }
 
+/* Brand glyph badge (Simple Icons): thin ring so black marks (Notion, GitHub, MCP) stay visible on dark surfaces. */
+.mcp-badge.has-icon {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.mcp-badge svg {
+  display: block;
+}
+
 .mcp-card.off .mcp-badge,
 .mcp-card.off .plugin-name {
   opacity: 0.55;
