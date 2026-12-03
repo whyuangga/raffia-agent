@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runShell } from "../src/shell.js";
 import { readFileTool, searchFilesTool } from "../src/fs_tools.js";
-import { webFetchTool } from "../src/web_fetch.js";
+import { isPrivateHost, webFetchTool } from "../src/web_fetch.js";
 import { runTool } from "../src/tools.js";
 import { clearSearchCache, PARALLEL_MCP } from "../src/web_search.js";
 import { resetSettings, updateSettings } from "../src/settings.js";
@@ -159,6 +159,21 @@ describe("web_fetch Parallel fallback", () => {
     const off = await webFetchTool("https://x.id/doc.pdf", {}, counting);
     expect(off.output).toContain("tidak bisa dibaca sebagai teks");
     expect(mcpCalls).toBe(0);
+  });
+
+  it("never sends local / LAN addresses to Parallel", async () => {
+    let mcpCalls = 0;
+    const fakeFetch = (async (url: string | URL) => {
+      if (String(url) === PARALLEL_MCP) mcpCalls++;
+      throw new Error("ECONNREFUSED");
+    }) as typeof fetch;
+    for (const u of ["http://localhost:3000/", "http://192.168.1.10/", "http://nas.local/x", "http://100.101.1.2/", "http://router/"]) {
+      const r = await webFetchTool(u, {}, fakeFetch);
+      expect(r.output).toContain("ECONNREFUSED");
+    }
+    expect(mcpCalls).toBe(0);
+    expect(isPrivateHost("example.com")).toBe(false);
+    expect(isPrivateHost("8.8.8.8")).toBe(false);
   });
 
   it("keeps the original error and adds the Parallel error when both fail", async () => {

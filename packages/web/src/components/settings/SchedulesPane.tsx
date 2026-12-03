@@ -197,6 +197,8 @@ export default function SchedulesPane(p: Props) {
     setNotice(null);
     try {
       const t = draft.id ? await updateSchedule(draft.id, input) : await createSchedule(input);
+      // Ask once (inside this click) so finished runs can show a desktop notification
+      if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => undefined);
       setDraft(null);
       setNotice({ ok: true, text: `“${t.name}” ${draft.id ? "disimpan" : "dibuat"}. Berikutnya: ${fmt(t.nextRunAt)}.` });
       await reload();

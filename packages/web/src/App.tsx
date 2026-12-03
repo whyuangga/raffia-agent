@@ -343,6 +343,7 @@ export default function App() {
 
   const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
     saveConnectionSettings(nextUrl, nextToken);
+    knownIdsRef.current = null; // another server: its existing chats are not "new"
     setServerUrl(getServerUrl());
     setAuthToken(getAuthToken());
     setActiveId(null);

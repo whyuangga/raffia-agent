@@ -30,6 +30,19 @@ export function htmlToText(html: string): { title: string; text: string } {
   return { title, text };
 }
 
+/** Hosts only reachable from this machine / LAN: never handed to an outside reader. */
+export function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".internal") || h.endsWith(".ts.net")) return true;
+  if (!h.includes(".") && !h.includes(":")) return true; // single-label intranet name
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80");
+}
+
 export async function webFetchTool(
   url: string,
   ctx: ToolContext,
@@ -95,7 +108,7 @@ export async function webFetchTool(
   };
 
   const first = await direct();
-  if (!first.fallback || !s.fetchFallback || ctx.signal?.aborted) return { output: first.output };
+  if (!first.fallback || !s.fetchFallback || ctx.signal?.aborted || isPrivateHost(parsed.hostname)) return { output: first.output };
   try {
     const page = await fetchViaParallel(parsed.href, fetchImpl, ctx.signal);
     const finalUrl = page.url && page.url !== parsed.href ? `\nURL akhir: ${page.url}` : "";
