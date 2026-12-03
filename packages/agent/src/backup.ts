@@ -29,7 +29,7 @@ import type {
   BackupState,
   BackupSummary,
 } from "@raffia/shared";
-import { BACKUP_FREQUENCIES } from "@raffia/shared";
+import { BACKUP_FREQUENCIES, DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import type { BackupRow, BackupTable, RaffiaStore } from "./db.js";
 import { BACKUP_TABLES } from "./db.js";
 
@@ -106,6 +106,19 @@ function scrypt(password: string, salt: Buffer, o: { N: number; r: number; p: nu
   return new Promise((resolve, reject) => scryptCb(password.normalize("NFC"), salt, 32, opts, (e, k) => (e ? reject(e) : resolve(k))));
 }
 
+/** scrypt cost read from a file: bounded, so a crafted backup can't make the server allocate gigabytes. */
+function sane(k: { name?: unknown; salt?: unknown; N?: unknown; r?: unknown; p?: unknown }): boolean {
+  const int = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+  return (
+    k.name === "scrypt" &&
+    typeof k.salt === "string" &&
+    int(k.N, 2, 1 << 20) &&
+    ((k.N as number) & ((k.N as number) - 1)) === 0 &&
+    int(k.r, 1, 16) &&
+    int(k.p, 1, 4)
+  );
+}
+
 const aad = (m: Pick<EnvelopeMeta, "format" | "version" | "createdAt">) => Buffer.from(`${m.format}:${m.version}:${m.createdAt}`);
 
 export async function encodeBackup(meta: Omit<EnvelopeMeta, "format" | "version">, data: BackupData, password?: string): Promise<Buffer> {
@@ -166,7 +179,9 @@ export async function decodeBackup(buf: Buffer, password?: string): Promise<{ me
   let data: unknown = env.data;
   if (env.encrypted) {
     if (!password) throw new BackupError("Backup ini dikunci password. Masukkan password-nya.");
-    if (!env.kdf || !env.iv || !env.tag || typeof env.data !== "string") throw new BackupError("Ini bukan file backup Raffia (atau filenya rusak).");
+    if (!env.kdf || !env.iv || !env.tag || typeof env.data !== "string" || !sane(env.kdf)) {
+      throw new BackupError("Ini bukan file backup Raffia (atau filenya rusak).");
+    }
     try {
       const key = await scrypt(password, Buffer.from(env.kdf.salt, "base64"), env.kdf);
       const d = createDecipheriv("aes-256-gcm", key, Buffer.from(env.iv, "base64"));
@@ -191,13 +206,13 @@ export async function decodeBackup(buf: Buffer, password?: string): Promise<{ me
   };
 }
 
-/** raffia.* browser preferences; the server connection (URL / access token) belongs to each device. */
+/** raffia.* browser preferences; the server connection (URL / access token) and per-device switches stay put. */
 export function cleanUi(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== "object" || Array.isArray(v)) return out;
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
     if (!/^raffia\.[\w.-]{1,80}$/.test(k) || typeof val !== "string" || val.length > 100_000) continue;
-    if (k === "raffia.serverUrl" || k === "raffia.authToken") continue;
+    if (DEVICE_ONLY_UI_KEYS.includes(k)) continue;
     out[k] = val;
   }
   return out;
@@ -627,8 +642,20 @@ export class BackupManager {
       } catch (e) {
         throw new BackupError(`Restore gagal, data lama tidak berubah: ${(e as Error)?.message ?? String(e)}`, 500);
       }
-      await writeSkillFiles(this.opts.skillsDir(), data.skills);
+      let skillsError: unknown = null;
+      try {
+        await writeSkillFiles(this.opts.skillsDir(), data.skills);
+      } catch (e) {
+        skillsError = e;
+      }
+      // The database is restored either way: everything that caches it reloads.
       const after = (await this.opts.onRestored?.()) || {};
+      if (skillsError) {
+        throw new BackupError(
+          `Data dipulihkan, tapi folder skill gagal ditulis: ${(skillsError as Error)?.message ?? String(skillsError)}`,
+          500
+        );
+      }
       return {
         ok: true,
         summary: summarize(data),

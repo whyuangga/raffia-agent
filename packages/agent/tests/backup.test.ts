@@ -220,6 +220,52 @@ describe("backup & restore", () => {
     expect(b.getProviderRow("p1")?.api_key).toBe("sk-BBB");
   });
 
+  it("refuses a crafted file asking for a huge scrypt cost", async () => {
+    seed(a, "A", "AAA");
+    const ma = manager(a, skillsA, path.join(tmp, "a-backups"));
+    const { data } = await ma.download({ includeSecrets: true, password: "rahasia-anyam" });
+    const env = JSON.parse(gunzipSync(data).toString("utf8"));
+    const { gzipSync } = await import("node:zlib");
+    for (const kdf of [
+      { ...env.kdf, N: 1 << 30 },
+      { ...env.kdf, N: 3000 },
+      { ...env.kdf, r: 1000 },
+      { ...env.kdf, p: 64 },
+      { ...env.kdf, name: "argon2" },
+    ]) {
+      const crafted = gzipSync(JSON.stringify({ ...env, kdf }));
+      await expect(decodeBackup(crafted, "rahasia-anyam")).rejects.toThrow(/bukan file backup/);
+    }
+    await expect(decodeBackup(data, "rahasia-anyam")).resolves.toBeTruthy();
+  });
+
+  it("keeps per-device browser switches out of a backup", async () => {
+    seed(a, "A", "AAA");
+    const ma = manager(a, skillsA, path.join(tmp, "a-backups"));
+    const ui = { "raffia.lang": "en", "raffia.serverUrl": "http://10.0.0.2:3000", "raffia.authToken": "t", "raffia.voice.pttSend": "0", other: "x" };
+    const { data } = await ma.download({ ui });
+    const decoded = await decodeBackup(data);
+    expect(decoded.data.ui).toEqual({ "raffia.lang": "en" });
+  });
+
+  it("still reloads when the skills folder can't be written after the data was restored", async () => {
+    seed(a, "A", "AAA");
+    seed(b, "B", "BBB");
+    const { data } = await manager(a, skillsA, path.join(tmp, "a-backups")).download({});
+    // A file where the skills folder's parent should be: writing the folder fails
+    const blocker = path.join(tmp, "blocker");
+    writeFileSync(blocker, "x");
+    let reloaded = 0;
+    const mb = manager(b, path.join(blocker, "skills"), path.join(tmp, "b-backups"), {
+      onRestored: async () => {
+        reloaded++;
+      },
+    });
+    await expect(mb.restore(data)).rejects.toThrow(/Data dipulihkan, tapi folder skill gagal ditulis/);
+    expect(reloaded).toBe(1);
+    expect(b.listConversations().map((c) => c.title)).toEqual(["Chat A"]);
+  });
+
   it("makes scheduled local backups when due, keeps the newest ones and skips an empty install", async () => {
     const dir = path.join(tmp, "auto");
     const m = manager(a, skillsA, dir);

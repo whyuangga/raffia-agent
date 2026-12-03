@@ -323,14 +323,19 @@ export default function Composer(p: Props) {
     rec.interimResults = false;
     // Runs until the mic is tapped again / released (push-to-talk), like Groq recording
     rec.continuous = true;
+    // e.results holds every phrase so far (continuous mode): keep the latest, insert once when it ends
+    let heard = "";
     rec.onresult = (e) => {
-      const transcript = Array.from(e.results)
+      heard = Array.from(e.results)
         .map((r) => r[0]?.transcript ?? "")
         .join(" ")
         .trim();
-      if (transcript) insertTranscript(transcript);
     };
-    rec.onend = () => setVoiceState("idle");
+    rec.onend = () => {
+      setVoiceState("idle");
+      if (heard) insertTranscript(heard);
+      else sendAfterRef.current = false;
+    };
     rec.onerror = (e) => {
       setVoiceState("idle");
       if (e?.error === "no-speech" || e?.error === "aborted") return;
@@ -468,8 +473,8 @@ export default function Composer(p: Props) {
   const placeholder = !p.modelSelector.model.trim()
     ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
     : p.variant === "hero"
-      ? "Describe a task to start a new session..."
-      : "Ask the agent anything...";
+      ? t("Jelaskan tugas untuk memulai sesi baru…")
+      : t("Tanya apa saja ke agent…");
 
   return (
     <div className={`composer composer-${p.variant}`}>

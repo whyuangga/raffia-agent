@@ -975,6 +975,8 @@ export interface BackupSummary {
 export type BackupKind = "auto" | "manual" | "pre-restore";
 export type BackupFrequency = "daily" | "weekly";
 export const BACKUP_FREQUENCIES: BackupFrequency[] = ["daily", "weekly"];
+/** Browser preferences that belong to one device: never put in a backup, never overwritten by a restore. */
+export const DEVICE_ONLY_UI_KEYS: readonly string[] = ["raffia.serverUrl", "raffia.authToken", "raffia.voice.pttSend"];
 
 /** A backup file in the local backup folder */
 export interface BackupFileInfo {

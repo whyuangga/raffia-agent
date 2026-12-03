@@ -781,6 +781,9 @@ export const en = {
   "Kalau server butuh login, tombol Login muncul setelah disimpan. Token login disimpan di server Raffia.": "If the server needs sign-in, a Login button appears after saving. Sign-in tokens are stored on the Raffia server.",
   "Header (opsional)": "Headers (optional)",
   "Edit": "Edit",
+  // Composer placeholders
+  "Jelaskan tugas untuk memulai sesi baru…": "Describe a task to start a new session…",
+  "Tanya apa saja ke agent…": "Ask the agent anything…",
   // Settings → Data (backup & restore)
   "Sebelum restore": "Before restore",
   "Unduhan": "Download",

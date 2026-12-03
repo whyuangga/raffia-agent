@@ -343,6 +343,8 @@ export const EN: Record<string, string> = {
   "Backup yang berisi API key wajib dikunci password (minimal 8 karakter).":
     "A backup that contains API keys must be locked with a password (at least 8 characters).",
   "Restore gagal, data lama tidak berubah: {error}": "Restore failed, your current data was not changed: {error}",
+  "Data dipulihkan, tapi folder skill gagal ditulis: {error}":
+    "Your data was restored, but the skills folder could not be written: {error}",
   "Backup tidak aktif.": "Backups are not available.",
   "File backup kosong.": "The backup file is empty.",
 };

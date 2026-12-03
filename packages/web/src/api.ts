@@ -51,6 +51,7 @@ import type {
   WorkspaceEntry,
   WorkspaceFileContent,
 } from "@raffia/shared";
+import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
 
 const SERVER_URL_KEY = "raffia.serverUrl";
@@ -404,13 +405,13 @@ async function noContent(res: Response): Promise<void> {
 
 // ---------- Settings → Memori ----------
 // Settings → Data (backup & restore)
-/** raffia.* preferences of this browser (the server connection stays per device). */
+/** raffia.* preferences of this browser (the server connection and per-device switches stay put). */
 export function uiPrefs(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (!k || !k.startsWith("raffia.") || k === SERVER_URL_KEY || k === AUTH_TOKEN_KEY) continue;
+      if (!k || !k.startsWith("raffia.") || DEVICE_ONLY_UI_KEYS.includes(k)) continue;
       const v = localStorage.getItem(k);
       if (v !== null && v.length <= 100_000) out[k] = v;
     }
@@ -422,7 +423,7 @@ export function uiPrefs(): Record<string, string> {
 
 export function applyUiPrefs(prefs: Record<string, string>): void {
   for (const [k, v] of Object.entries(prefs)) {
-    if (!k.startsWith("raffia.") || k === SERVER_URL_KEY || k === AUTH_TOKEN_KEY) continue;
+    if (!k.startsWith("raffia.") || DEVICE_ONLY_UI_KEYS.includes(k)) continue;
     try {
       localStorage.setItem(k, v);
     } catch {
