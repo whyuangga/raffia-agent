@@ -761,7 +761,33 @@ export interface UpdateInfo {
   /** A GitHub token is stored (needed while the repo is private) */
   hasToken: boolean;
   autoCheck: boolean;
+  /** Desktop: download new versions in the background and offer "Restart now" (default on) */
+  autoInstall: boolean;
   repo: string;
+}
+
+/**
+ * In-app updates of the desktop app (Electron main process, electron-updater), exposed to the
+ * desktop window as `window.raffiaDesktop.update`. Not available in a browser / the phone app.
+ */
+export type DesktopUpdateStage = "unsupported" | "off" | "idle" | "checking" | "latest" | "downloading" | "ready" | "error";
+/** Why in-app updates are not available: dev build, a .deb install (needs root: update with the new .deb), other OS */
+export type DesktopUpdateUnsupported = "dev" | "deb" | "platform";
+export type DesktopUpdateError = "auth" | "not-found" | "network" | "other";
+
+export interface DesktopUpdateState {
+  stage: DesktopUpdateStage;
+  unsupported?: DesktopUpdateUnsupported;
+  /** Installed version */
+  current: string;
+  /** Version being downloaded / ready to install */
+  version: string | null;
+  /** Download progress 0–100 while downloading */
+  percent: number | null;
+  error: DesktopUpdateError | null;
+  /** Technical detail of the error (English, from electron-updater) */
+  errorDetail: string | null;
+  checkedAt: number | null;
 }
 
 // ---------- MCP (Model Context Protocol) servers ----------

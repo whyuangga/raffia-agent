@@ -63,6 +63,7 @@ import {
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
+import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 
 export interface ConfirmPrompt {
   id: string;
@@ -138,6 +139,10 @@ export default function App() {
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("raffia.updateDismissed") ?? "");
+  // Desktop app: in-app updates (download in the background → "Restart now / Later")
+  const deskUpdate = useDesktopUpdate();
+  const [updateLater, setUpdateLater] = useState(() => sessionStorage.getItem("raffia.updateLater") ?? "");
+  const [installing, setInstalling] = useState(false);
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
   const [model, setModel] = useState<string>(() => localStorage.getItem("raffia.model") ?? "");
@@ -798,7 +803,57 @@ export default function App() {
           )}
         </header>
 
-        {update?.available && update.latest && updateDismissed !== update.latest && (
+        {deskUpdate?.stage === "ready" && deskUpdate.version && updateLater !== deskUpdate.version ? (
+          <div className="update-banner" role="status">
+            <IconDownload size={14} />
+            <span>{tx("Versi baru {version} siap", { version: <strong>{deskUpdate.version}</strong> })}</span>
+            <button
+              type="button"
+              className="update-link"
+              disabled={installing}
+              onClick={async () => {
+                setInstalling(true);
+                if (!(await desktopUpdate.restart())) setInstalling(false);
+              }}
+            >
+              {installing ? <span className="spinner" /> : null}
+              {installing ? t("Memasang…") : t("Restart sekarang")}
+            </button>
+            <button
+              type="button"
+              className="update-link subtle"
+              disabled={installing}
+              title={t("Dipasang otomatis saat Raffia ditutup")}
+              onClick={() => {
+                sessionStorage.setItem("raffia.updateLater", deskUpdate.version!);
+                setUpdateLater(deskUpdate.version!);
+              }}
+            >
+              {t("Nanti")}
+            </button>
+          </div>
+        ) : deskUpdate?.stage === "downloading" && deskUpdate.version && updateDismissed !== deskUpdate.version ? (
+          <div className="update-banner" role="status">
+            <IconDownload size={14} />
+            <span>{tx("Mengunduh versi {version}…", { version: <strong>{deskUpdate.version}</strong> })}</span>
+            <span className="update-progress" aria-hidden="true">
+              <span style={{ width: `${deskUpdate.percent ?? 0}%` }} />
+            </span>
+            <span className="faint-text mono-xs">{deskUpdate.percent ?? 0}%</span>
+            <button
+              type="button"
+              className="ghost-icon"
+              aria-label={t("Tutup")}
+              title={t("Sembunyikan — tetap diunduh di latar belakang")}
+              onClick={() => {
+                localStorage.setItem("raffia.updateDismissed", deskUpdate.version!);
+                setUpdateDismissed(deskUpdate.version!);
+              }}
+            >
+              <IconX size={13} />
+            </button>
+          </div>
+        ) : !selfUpdating(deskUpdate) && update?.available && update.latest && updateDismissed !== update.latest ? (
           <div className="update-banner" role="status">
             <IconDownload size={14} />
             <span>
@@ -828,7 +883,7 @@ export default function App() {
               <IconX size={13} />
             </button>
           </div>
-        )}
+        ) : null}
 
         {!inSession ? (
           <Home

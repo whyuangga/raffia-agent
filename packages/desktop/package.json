@@ -2,7 +2,7 @@
   "name": "@raffia/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Raffia desktop app (Electron): window + tray + bundled agent server, Windows installer",
+  "description": "Raffia desktop app (Electron): window + tray + bundled agent server, Windows and Linux installers, in-app updates",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -11,6 +11,8 @@
     "start": "electron .",
     "stage": "node scripts/stage.mjs",
     "pack": "electron-builder --win --x64 --publish never",
+    "pack:linux": "electron-builder --linux --x64 --publish never",
+    "verify-release": "node scripts/verify-release.mjs",
     "dist": "npm run build && npm run stage && npm run pack"
   },
   "devDependencies": {
@@ -18,5 +20,8 @@
     "electron": "45.6.0",
     "electron-builder": "^26.18.0",
     "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

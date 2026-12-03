@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import type { AccentTheme, PublicConfig, UpdateInfo } from "@raffia/shared";
+import type { AccentTheme, DesktopUpdateState, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
 import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
 import { Field, Toggle } from "./BuiltinSettings";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
+import { desktopUpdate, useDesktopUpdate } from "../../desktop";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
   { id: "primal", label: "Primal", hex: "#F42992" },
@@ -246,6 +247,10 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
   const [showAdv, setShowAdv] = useState(false);
   const [repo, setRepo] = useState("");
   const [token, setToken] = useState("");
+  const desk = useDesktopUpdate();
+  const [installing, setInstalling] = useState(false);
+  /** The desktop app installs updates itself here (Windows installer, Linux AppImage) */
+  const canSelfUpdate = Boolean(desk && desk.stage !== "unsupported");
 
   const apply = (u: UpdateInfo) => {
     setInfo(u);
@@ -291,7 +296,15 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
             )}
           </div>
         </div>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => run(() => getUpdateInfo(true))}>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy}
+          onClick={() => {
+            void run(() => getUpdateInfo(true));
+            if (canSelfUpdate) void desktopUpdate.check();
+          }}
+        >
           {busy ? <span className="spinner" /> : <IconRefresh size={14} />} {t("Cek sekarang")}
         </button>
       </div>
@@ -320,6 +333,16 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
       ) : null}
       {checked && <div className="pane-card-sub faint-text">{t("Terakhir dicek {time}", { time: checked })}</div>}
       {err && <div className="pane-notice err">{err}</div>}
+      {desk && (
+        <DesktopUpdateStatus
+          s={desk}
+          installing={installing}
+          onRestart={async () => {
+            setInstalling(true);
+            if (!(await desktopUpdate.restart())) setInstalling(false);
+          }}
+        />
+      )}
 
       <Toggle
         label={t("Cek otomatis")}
@@ -327,6 +350,14 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         checked={info.autoCheck}
         onChange={(v) => run(() => setUpdateConfig({ autoCheck: v }))}
       />
+      {canSelfUpdate && (
+        <Toggle
+          label={t("Pasang pembaruan otomatis")}
+          hint={t("Unduh versi baru di latar belakang, lalu tawarkan Restart sekarang / Nanti. Kalau dibiarkan, versi baru dipasang saat Raffia ditutup.")}
+          checked={info.autoInstall}
+          onChange={(v) => void run(() => setUpdateConfig({ autoInstall: v })).then(() => desktopUpdate.refresh())}
+        />
+      )}
 
       <button type="button" className="text-btn accent update-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
         {showAdv ? t("Sembunyikan") : t("Sumber rilis & token GitHub")}
@@ -336,7 +367,7 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
           className="update-adv"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => setUpdateConfig({ repo, ...(token.trim() ? { token: token.trim() } : {}) }));
+            void run(() => setUpdateConfig({ repo, ...(token.trim() ? { token: token.trim() } : {}) })).then(() => desktopUpdate.refresh());
             setToken("");
           }}
         >
@@ -361,7 +392,7 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
               {t("Simpan & cek")}
             </button>
             {info.hasToken && (
-              <button type="button" className="text-btn danger" disabled={busy} onClick={() => run(() => setUpdateConfig({ token: null }))}>
+              <button type="button" className="text-btn danger" disabled={busy} onClick={() => void run(() => setUpdateConfig({ token: null })).then(() => desktopUpdate.refresh())}>
                 {t("Hapus token")}
               </button>
             )}
@@ -370,4 +401,57 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
       )}
     </section>
   );
+}
+
+/** What the desktop app's own updater is doing (Windows installer / Linux AppImage). */
+function DesktopUpdateStatus({ s, installing, onRestart }: { s: DesktopUpdateState; installing: boolean; onRestart: () => void }) {
+  if (s.stage === "unsupported") {
+    if (s.unsupported !== "deb") return null;
+    return (
+      <div className="pane-notice">
+        {tx("Versi .deb tidak bisa memperbarui dirinya sendiri. Unduh .deb terbaru lalu pasang dengan {cmd}, atau pakai versi AppImage yang bisa memperbarui otomatis.", {
+          cmd: <span className="mono-xs">sudo apt install ./Raffia-Agent-….deb</span>,
+        })}
+      </div>
+    );
+  }
+  if (s.stage === "ready") {
+    return (
+      <div className="pane-notice ok update-row">
+        <span>{tx("Versi {version} sudah diunduh dan siap dipasang.", { version: <strong>{s.version ?? ""}</strong> })}</span>
+        <button type="button" className="btn-primary" disabled={installing} onClick={onRestart}>
+          {installing ? <span className="spinner" /> : null} {installing ? t("Memasang…") : t("Restart sekarang")}
+        </button>
+      </div>
+    );
+  }
+  if (s.stage === "downloading") {
+    return (
+      <div className="pane-notice update-row">
+        <span>{tx("Mengunduh versi {version}…", { version: <strong>{s.version ?? ""}</strong> })}</span>
+        <span className="update-progress" aria-hidden="true">
+          <span style={{ width: `${s.percent ?? 0}%` }} />
+        </span>
+        <span className="faint-text mono-xs">{s.percent ?? 0}%</span>
+      </div>
+    );
+  }
+  if (s.stage === "checking") return <div className="pane-card-sub faint-text">{t("Mengecek pembaruan…")}</div>;
+  if (s.stage === "error") {
+    const text =
+      s.error === "auth"
+        ? t("GitHub menolak akses. Repo privat butuh GitHub token yang valid — isi di Sumber rilis & token GitHub.")
+        : s.error === "not-found"
+          ? t("Rilis atau file pembaruan (latest.yml) tidak ditemukan di repo ini.")
+          : s.error === "network"
+            ? t("Tidak bisa menghubungi GitHub. Cek koneksi internet; Raffia mencoba lagi nanti.")
+            : t("Pembaruan otomatis gagal.");
+    return (
+      <div className="pane-notice warn" title={s.errorDetail ?? undefined}>
+        {text}
+        {s.error === "other" && s.errorDetail ? <div className="mono-xs faint-text">{s.errorDetail}</div> : null}
+      </div>
+    );
+  }
+  return null;
 }

@@ -1,13 +1,17 @@
-# Builds the Raffia Windows installer (Raffia-Agent-Setup-<version>.exe).
+# Builds the Raffia desktop installers and publishes them in one GitHub Release:
+#   Windows  Raffia-Agent-Setup-<version>.exe (+ .blockmap, latest.yml)
+#   Linux    Raffia-Agent-<version>.AppImage, Raffia-Agent-<version>.deb (+ latest-linux.yml)
+# latest*.yml are the feeds of the in-app updater (electron-updater): installed apps download new versions
+# from the latest release by themselves.
 #
 # - Push/merge to main touching the app: build + publish a new GitHub Release automatically.
-# - Pull requests touching the app: build only, installer attached to the run as an artifact.
-# - Actions → "Desktop (Windows)" → Run workflow: build (+ publish unless unticked).
+# - Pull requests touching the app: build only, installers attached to the run as artifacts.
+# - Actions → "Desktop" → Run workflow: build (+ publish unless unticked).
 # - Pushing a tag v1.2.3: build + publish that exact version.
 #
 # Version: <major>.<minor> from the root package.json + the workflow run number as patch
 # (0.1.0 in package.json → 0.1.12, 0.1.13, …). Bump major/minor in package.json for bigger releases.
-name: Desktop (Windows)
+name: Desktop
 
 on:
   pull_request:
@@ -85,6 +89,9 @@ jobs:
       - name: Build installer
         run: npm -w @raffia/desktop run pack
 
+      - name: Check update feed (latest.yml)
+        run: npm -w @raffia/desktop run verify-release -- win
+
       - name: Smoke test (packaged server)
         shell: pwsh
         run: |
@@ -95,6 +102,7 @@ jobs:
           $env:RAFFIA_PLUGINS_DIR = "$env:RUNNER_TEMP\raffia-plugins"
           $env:RAFFIA_WEB_DIST = "$app\web"
           $env:RAFFIA_AGENT_ENTRY = (Resolve-Path "$app\node_modules\@raffia\agent\dist\index.js").Path
+          $env:RAFFIA_DESKTOP_KEY = "smoke-test-desktop-key-0123456789"
           $env:ELECTRON_RUN_AS_NODE = "1"
           $p = Start-Process -FilePath "packages/desktop/release/win-unpacked/Raffia.exe" -ArgumentList "$app\dist\server-entry.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke.err"
           $ok = $false
@@ -106,6 +114,8 @@ jobs:
             Invoke-RestMethod "http://127.0.0.1:8799/api/conversations" | Out-Null
             $html = (Invoke-WebRequest "http://127.0.0.1:8799/" -UseBasicParsing).Content
             if ($html -notmatch "<div id=`"root`"") { $ok = $false; Write-Host "web UI not served" }
+            $feed = Invoke-RestMethod "http://127.0.0.1:8799/api/desktop/update-feed" -Headers @{ "X-Raffia-Desktop-Key" = "smoke-test-desktop-key-0123456789" }
+            if ($feed.repo -ne "whyuangga/raffia-agent") { $ok = $false; Write-Host "update feed not served" }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP\smoke.log", "$env:RUNNER_TEMP\smoke.err" -ErrorAction SilentlyContinue
@@ -115,29 +125,153 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Raffia-Windows
-          path: packages/desktop/release/*.exe
+          path: |
+            packages/desktop/release/*.exe
+            packages/desktop/release/*.exe.blockmap
+            packages/desktop/release/latest.yml
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        run: |
+          BASE=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(echo "$BASE" | cut -d. -f1-2).${GITHUB_RUN_NUMBER}"
+          fi
+          echo "RAFFIA_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Raffia $VERSION"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      # The agent tests need better-sqlite3 for the CI's Node (the app itself uses its own prebuild)
+      - name: Agent tests
+        run: |
+          npm rebuild better-sqlite3
+          npm -w @raffia/agent run test
+
+      - name: Desktop tests
+        run: npm -w @raffia/desktop run test
+
+      - name: Stage app
+        run: npm -w @raffia/desktop run stage
+
+      - name: Build AppImage + deb
+        run: npm -w @raffia/desktop run pack:linux
+
+      - name: Check packages + update feed (latest-linux.yml)
+        run: |
+          npm -w @raffia/desktop run verify-release -- linux
+          cd packages/desktop/release
+          dpkg-deb --info Raffia-Agent-*.deb
+          dpkg-deb --contents Raffia-Agent-*.deb > deb-contents.txt
+          grep -q "usr/share/applications/raffia\.desktop$" deb-contents.txt || { echo "raffia.desktop missing in .deb"; exit 1; }
+          grep -q "opt/Raffia Agent/raffia$" deb-contents.txt || { echo "/opt/Raffia Agent/raffia missing in .deb"; exit 1; }
+          rm deb-contents.txt
+          ls -la
+
+      - name: Smoke test (packaged server)
+        run: |
+          app="packages/desktop/release/linux-unpacked/resources/app"
+          export PORT=8799 RAFFIA_HOST=127.0.0.1
+          export RAFFIA_DB_PATH="$RUNNER_TEMP/raffia-smoke.db"
+          export RAFFIA_WORKSPACE="$RUNNER_TEMP/raffia-ws"; mkdir -p "$RAFFIA_WORKSPACE"
+          export RAFFIA_PLUGINS_DIR="$RUNNER_TEMP/raffia-plugins"
+          export RAFFIA_WEB_DIST="$app/web"
+          export RAFFIA_AGENT_ENTRY="$(realpath "$app/node_modules/@raffia/agent/dist/index.js")"
+          export RAFFIA_DESKTOP_KEY="smoke-test-desktop-key-0123456789"
+          export ELECTRON_RUN_AS_NODE=1
+          packages/desktop/release/linux-unpacked/raffia "$app/dist/server-entry.js" > "$RUNNER_TEMP/smoke.log" 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 40); do
+            sleep 0.5
+            if curl -fsS http://127.0.0.1:8799/api/health | grep -q '"ok":true'; then ok=1; break; fi
+          done
+          if [ $ok = 1 ]; then
+            curl -fsS http://127.0.0.1:8799/api/conversations > /dev/null || ok=0
+            curl -fsS http://127.0.0.1:8799/ | grep -q '<div id="root"' || { ok=0; echo "web UI not served"; }
+            curl -fsS -H "X-Raffia-Desktop-Key: smoke-test-desktop-key-0123456789" http://127.0.0.1:8799/api/desktop/update-feed | grep -q '"repo":"whyuangga/raffia-agent"' || { ok=0; echo "update feed not served"; }
+          fi
+          kill $pid 2>/dev/null || true
+          cat "$RUNNER_TEMP/smoke.log"
+          [ $ok = 1 ] || { echo "Packaged Raffia server did not start"; exit 1; }
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raffia-Linux
+          path: |
+            packages/desktop/release/*.AppImage
+            packages/desktop/release/*.deb
+            packages/desktop/release/latest-linux.yml
+          if-no-files-found: error
+
+  # One release with every installer + both update feeds (only after both platforms built fine)
+  publish:
+    needs: [windows, linux]
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish release
-        if: >-
-          (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
-          (github.event_name == 'workflow_dispatch' && inputs.publish)
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          TAG="v$RAFFIA_APP_VERSION"
+          ls -la dist
+          if [ -z "${TAG:-}" ]; then
+            VERSION=$(sed -n 's/^version: *//p' dist/latest.yml | tr -d "'\"")
+            TAG="v$VERSION"
+          fi
           cat > notes.md <<'NOTES'
-          ## Raffia Agent untuk Windows
+          ## Raffia Agent untuk Windows & Linux
 
+          **Windows**
           1. Download **Raffia-Agent-Setup-*.exe** di bawah, lalu jalankan.
           2. Kalau muncul **"Windows protected your PC"**: klik **More info → Run anyway** (installer belum ditandatangani sertifikat berbayar).
-          3. Buka Raffia → **Settings → Models** → tambahkan provider + API key kamu.
 
-          Data (chat, provider, plugin) tersimpan di `%APPDATA%\Raffia Agent`; folder kerja default `Documents\Raffia`.
+          **Linux (x64)**
+          - **AppImage** (disarankan, bisa update otomatis): download **Raffia-Agent-*.AppImage**, lalu `chmod +x Raffia-Agent-*.AppImage` dan jalankan. Ubuntu 22.04+ butuh `libfuse2` (`sudo apt install libfuse2`, di 24.04: `libfuse2t64`).
+          - **.deb** (Ubuntu/Debian): `sudo apt install ./Raffia-Agent-*.deb`. Versi .deb diperbarui manual dengan .deb baru.
+
+          Setelah terpasang: buka Raffia → **Settings → Models** → tambahkan provider + API key kamu.
+          Versi berikutnya diunduh otomatis di latar belakang (Windows & AppImage) — tinggal pilih **Restart sekarang**. Bisa dimatikan di **Settings → General → Pembaruan**.
+
+          Data (chat, provider, plugin) tersimpan di `%APPDATA%\Raffia Agent` (Windows) atau `~/.config/Raffia Agent` (Linux); folder kerja default `Documents/Raffia`.
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" packages/desktop/release/*.exe --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" packages/desktop/release/*.exe --title "Raffia Agent $TAG" --notes-file notes.md --generate-notes --target "$GITHUB_SHA" --latest
+            gh release create "$TAG" dist/* --title "Raffia Agent $TAG" --notes-file notes.md --generate-notes --target "$GITHUB_SHA" --latest
           fi

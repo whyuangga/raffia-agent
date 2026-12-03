@@ -1,5 +1,6 @@
-# Raffia desktop installer. Build with `npm run desktop:dist` at the repo root (or the GitHub workflow).
-# The app folder is assembled by scripts/stage.mjs.
+# Raffia desktop installers: Windows (NSIS .exe) and Linux (.AppImage + .deb).
+# Build with `npm run desktop:dist` (Windows) at the repo root, `npm -w @raffia/desktop run pack:linux` on Linux,
+# or the GitHub workflow. The app folder is assembled by scripts/stage.mjs.
 appId: com.whyuangga.raffia
 productName: Raffia Agent
 copyright: Copyright © 2026 whyuangga
@@ -8,7 +9,7 @@ directories:
   app: app
   output: release
 
-# better-sqlite3 ≥ 13 ships N-API prebuilds (win32-x64 included) that work in Electron as-is.
+# better-sqlite3 ≥ 13 ships N-API prebuilds (win32-x64, linux-x64 included) that work in Electron as-is.
 npmRebuild: false
 # Plain folders instead of app.asar: the agent loads plugins/web files from disk with ESM import().
 asar: false
@@ -17,14 +18,25 @@ files:
   - "**/*"
   - "!vendor{,/**/*}"
   - "!**/node_modules/better-sqlite3/{src,deps,build}{,/**/*}"
-  - "!**/node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
+  - "!**/node_modules/better-sqlite3/prebuilds/{darwin,linuxmusl}-*.node"
+  - "!**/node_modules/better-sqlite3/prebuilds/*-arm64.node"
   - "!**/node_modules/@types{,/**/*}"
   - "!**/*.{d.ts,map}"
+
+# In-app updates (electron-updater): the builds write latest.yml / latest-linux.yml (+ .blockmap) next to the
+# installers; the workflow uploads them to the GitHub Release. The app sets the feed (and the token of a
+# private repo) itself at runtime, see src/updater.ts.
+publish:
+  provider: github
+  owner: whyuangga
+  repo: raffia-agent
 
 win:
   icon: app/assets/favicon.ico
   executableName: Raffia
   artifactName: Raffia-Agent-Setup-${version}.${ext}
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/linux-*.node"
   target:
     - target: nsis
       arch: [x64]
@@ -41,3 +53,22 @@ nsis:
   installerIcon: app/assets/favicon.ico
   uninstallerIcon: app/assets/favicon.ico
   uninstallDisplayName: Raffia Agent
+
+linux:
+  icon: app/assets/favicon-512.png
+  executableName: raffia
+  artifactName: Raffia-Agent-${version}.${ext}
+  category: Utility
+  synopsis: Personal AI agent
+  description: Raffia Agent — a personal AI agent that runs on your own PC.
+  maintainer: whyuangga <whyuangga@users.noreply.github.com>
+  vendor: whyuangga
+  # The .desktop file is named after desktopName (raffia.desktop, set by stage.mjs) = the window's WM_CLASS
+  syncDesktopName: true
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/win32-*.node"
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]

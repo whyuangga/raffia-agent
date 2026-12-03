@@ -6,7 +6,8 @@
  *   app/dist/               Electron main process (this package, compiled)
  *   app/web/                built web UI
  *   app/assets/             icons (bronze)
- *   app/node_modules/       production install of @raffia/agent (+ shared, dsh-browser)
+ *   app/node_modules/       production install of @raffia/agent (+ shared, dsh-browser) and the main
+ *                           process's own dependencies (electron-updater)
  *
  * Native modules (better-sqlite3) are installed without scripts here; electron-builder rebuilds them
  * for the bundled Electron version.
@@ -62,17 +63,22 @@ for (const dir of ["packages/shared", "packages/plugin-browser", "packages/agent
   console.log(`• packed ${info.name}@${info.version} (${info.entryCount} files)`);
 }
 
-// 2) App manifest.
+// 2) App manifest. The main process's runtime dependencies (electron-updater) come from this package.
+const deskPkg = JSON.parse(fs.readFileSync(path.join(desk, "package.json"), "utf8"));
 const appPkg = {
   name: "raffia-desktop",
   productName: "Raffia Agent",
   version: appVersion,
   description: "Raffia Agent — personal AI agent",
-  author: { name: "whyuangga" },
+  // An e-mail is required for the Linux .deb maintainer field
+  author: { name: "whyuangga", email: "whyuangga@users.noreply.github.com" },
   homepage: "https://github.com/whyuangga/raffia-agent",
   private: true,
   main: "dist/main.js",
-  dependencies: packed,
+  // Linux: Electron uses this as the window's app_id / WM_CLASS, so the running window groups with the
+  // menu entry (electron-builder installs it as raffia.desktop, after linux.executableName).
+  desktopName: "raffia.desktop",
+  dependencies: { ...(deskPkg.dependencies ?? {}), ...packed },
   overrides: { "better-sqlite3": BETTER_SQLITE3 },
 };
 fs.writeFileSync(path.join(out, "package.json"), `${JSON.stringify(appPkg, null, 2)}\n`);
@@ -93,7 +99,9 @@ for (const f of ["favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-256
 
 const agent = path.join(out, "node_modules/@raffia/agent/dist/index.js");
 const builtin = path.join(out, "node_modules/@raffia/dsh-browser/cordis.patch.yml");
-for (const f of [agent, builtin]) {
+const updaterLib = path.join(out, "node_modules/electron-updater/out/main.js");
+const preload = path.join(out, "dist/preload.js");
+for (const f of [agent, builtin, updaterLib, preload]) {
   if (!fs.existsSync(f)) {
     console.error(`✗ hasil staging tidak lengkap: ${path.relative(desk, f)}`);
     process.exit(1);
