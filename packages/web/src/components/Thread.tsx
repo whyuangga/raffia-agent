@@ -3,6 +3,7 @@ import type { ChatMessage, ToolActivity } from "@rune/shared";
 import type { ConfirmPrompt } from "../App";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
+import { t, tx } from "../i18n";
 
 interface Props {
   messages: ChatMessage[];
@@ -101,23 +102,25 @@ export default function Thread({
           {confirmPrompt && (
             <div className="confirm-card">
               <div className="confirm-text">
-                <span className="confirm-badge">Butuh izin</span>
+                <span className="confirm-badge">{t("Butuh izin")}</span>
                 {confirmPrompt.reason ? (
                   <span>{confirmPrompt.reason}</span>
                 ) : (
                   <span>
-                    Izinkan <strong>{confirmPrompt.tool}</strong> menjalankan{" "}
-                    <strong>{confirmPrompt.action}</strong>?
+                    {tx("Izinkan {tool} menjalankan {action}?", {
+                      tool: <strong>{confirmPrompt.tool}</strong>,
+                      action: <strong>{confirmPrompt.action}</strong>,
+                    })}
                   </span>
                 )}
                 <code>{JSON.stringify(confirmPrompt.args)}</code>
               </div>
               <div className="confirm-actions">
                 <button type="button" className="btn-secondary" onClick={() => onConfirm(confirmPrompt.id, false)}>
-                  Tolak
+                  {t("Tolak")}
                 </button>
                 <button type="button" className="btn-primary" onClick={() => onConfirm(confirmPrompt.id, true)}>
-                  Izinkan
+                  {t("Izinkan")}
                 </button>
               </div>
             </div>
@@ -129,10 +132,10 @@ export default function Thread({
       </div>
 
       <div className="scroll-btns">
-        <button type="button" className="round-btn" onClick={scrollUp} disabled={!canUp} aria-label="Scroll ke atas">
+        <button type="button" className="round-btn" onClick={scrollUp} disabled={!canUp} aria-label={t("Scroll ke atas")}>
           <IconChevronUp size={15} />
         </button>
-        <button type="button" className="round-btn" onClick={scrollDown} disabled={!canDown} aria-label="Scroll ke bawah">
+        <button type="button" className="round-btn" onClick={scrollDown} disabled={!canDown} aria-label={t("Scroll ke bawah")}>
           <IconChevronDown size={15} />
         </button>
       </div>

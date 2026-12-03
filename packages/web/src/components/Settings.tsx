@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@rune/shared";
+import { tk, t, type TKey } from "../i18n";
 import { IconBook, IconBrain, IconClock, IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
@@ -35,13 +36,13 @@ interface Props {
   onClose: () => void;
 }
 
-const TABS: { id: SettingsTab; label: string; Icon: typeof IconSettings }[] = [
-  { id: "general", label: "General", Icon: IconSettings },
-  { id: "models", label: "Models", Icon: IconDatabase },
-  { id: "plugins", label: "Plugins", Icon: IconPuzzle },
-  { id: "skills", label: "Skills", Icon: IconBook },
-  { id: "memory", label: "Memori", Icon: IconBrain },
-  { id: "schedules", label: "Tugas terjadwal", Icon: IconClock },
+const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
+  { id: "general", label: tk("General"), Icon: IconSettings },
+  { id: "models", label: tk("Models"), Icon: IconDatabase },
+  { id: "plugins", label: tk("Plugins"), Icon: IconPuzzle },
+  { id: "skills", label: tk("Skills"), Icon: IconBook },
+  { id: "memory", label: tk("Memori"), Icon: IconBrain },
+  { id: "schedules", label: tk("Tugas terjadwal"), Icon: IconClock },
 ];
 
 export default function Settings(p: Props) {
@@ -66,7 +67,7 @@ export default function Settings(p: Props) {
         aria-label="Settings"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <nav className="settings-nav" aria-label="Kategori settings">
+        <nav className="settings-nav" aria-label={t("Kategori settings")}>
           <div className="settings-title">Settings</div>
           <div className="settings-tabs" role="tablist">
             {TABS.map(({ id, label, Icon }) => (
@@ -79,14 +80,14 @@ export default function Settings(p: Props) {
                 onClick={() => setTab(id)}
               >
                 <Icon size={17} />
-                <span>{label}</span>
+                <span>{t(label)}</span>
               </button>
             ))}
           </div>
         </nav>
 
         <div className="settings-body">
-          <button type="button" className="ghost-icon settings-close" onClick={onClose} aria-label="Tutup">
+          <button type="button" className="ghost-icon settings-close" onClick={onClose} aria-label={t("Tutup")}>
             <IconX size={17} />
           </button>
           <div className="settings-scroll" role="tabpanel">

@@ -3,6 +3,7 @@ import type { AccentTheme, PublicConfig, UpdateInfo } from "@rune/shared";
 import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
 import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
 import { Field, Toggle } from "./BuiltinSettings";
+import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
   { id: "primal", label: "Primal", hex: "#F42992" },
@@ -38,9 +39,9 @@ export default function GeneralPane(p: Props) {
     setTesting(false);
     if (res.ok) {
       p.onSaveConnection(urlDraft, tokenDraft);
-      setStatus({ ok: true, text: `Terhubung · ${res.latencyMs ?? 0} ms` });
+      setStatus({ ok: true, text: t("Terhubung · {ms} ms", { ms: res.latencyMs ?? 0 }) });
     } else {
-      setStatus({ ok: false, text: res.error ?? "Gagal terhubung" });
+      setStatus({ ok: false, text: res.error ?? t("Gagal terhubung") });
     }
   };
 
@@ -48,14 +49,14 @@ export default function GeneralPane(p: Props) {
     <div className="pane">
       <header className="pane-head">
         <h2>General</h2>
-        <p>Tampilan aplikasi dan koneksi ke server agent.</p>
+        <p>{t("Tampilan aplikasi dan koneksi ke server agent.")}</p>
       </header>
 
       <section className="pane-card">
         <div className="pane-card-head">
           <div>
-            <div className="pane-card-title">Tema</div>
-            <div className="pane-card-sub">Mode terang atau gelap.</div>
+            <div className="pane-card-title">{t("Tema")}</div>
+            <div className="pane-card-sub">{t("Mode terang atau gelap.")}</div>
           </div>
           <div className="seg">
             <button type="button" className={`seg-btn ${p.theme === "light" ? "active" : ""}`} onClick={() => p.setTheme("light")}>
@@ -67,8 +68,8 @@ export default function GeneralPane(p: Props) {
           </div>
         </div>
         <div className="pane-divider" />
-        <div className="pane-card-title">Aksen</div>
-        <div className="pane-card-sub">Warna aksen, favicon, dan logo Rune ikut berubah.</div>
+        <div className="pane-card-title">{t("Aksen")}</div>
+        <div className="pane-card-sub">{t("Warna aksen, favicon, dan logo Rune ikut berubah.")}</div>
         <div className="swatches">
           {ACCENTS.map((a) => (
             <button
@@ -88,9 +89,11 @@ export default function GeneralPane(p: Props) {
         </div>
       </section>
 
+      <LanguageCard />
+
       <form className="pane-card" onSubmit={testAndSave}>
-        <div className="pane-card-title">Server agent (LAN / Tailscale)</div>
-        <div className="pane-card-sub">Kosongkan untuk memakai server yang menyajikan halaman ini.</div>
+        <div className="pane-card-title">{t("Server agent (LAN / Tailscale)")}</div>
+        <div className="pane-card-sub">{t("Kosongkan untuk memakai server yang menyajikan halaman ini.")}</div>
         <label className="form-field">
           <span>Server URL</span>
           <input
@@ -102,7 +105,7 @@ export default function GeneralPane(p: Props) {
           />
         </label>
         <label className="form-field">
-          <span>Access token (opsional)</span>
+          <span>{t("Access token (opsional)")}</span>
           <input
             type="password"
             className="field"
@@ -114,7 +117,7 @@ export default function GeneralPane(p: Props) {
         </label>
         <div className="set-row">
           <button type="submit" className="btn-primary" disabled={testing}>
-            {testing ? "Mengecek…" : "Simpan & tes koneksi"}
+            {testing ? t("Mengecek…") : t("Simpan & tes koneksi")}
           </button>
           {status && <span className={`conn-status ${status.ok ? "ok" : "err"}`}>{status.text}</span>}
         </div>
@@ -137,7 +140,7 @@ export default function GeneralPane(p: Props) {
           </div>
           <div className="kv">
             <span>Context window</span>
-            <span className="mono-xs">{p.serverConfig.contextWindow.toLocaleString("id-ID")} token</span>
+            <span className="mono-xs">{t("{n} token", { n: p.serverConfig.contextWindow.toLocaleString(locale()) })}</span>
           </div>
         </section>
       )}
@@ -148,8 +151,8 @@ export default function GeneralPane(p: Props) {
         <section className="pane-card">
           <div className="pane-card-head">
             <div>
-              <div className="pane-card-title">Aplikasi</div>
-              <div className="pane-card-sub">Pasang Rune sebagai aplikasi (PWA) di perangkat ini.</div>
+              <div className="pane-card-title">{t("Aplikasi")}</div>
+              <div className="pane-card-sub">{t("Pasang Rune sebagai aplikasi (PWA) di perangkat ini.")}</div>
             </div>
             <button type="button" className="btn-secondary" onClick={p.onInstallPwa}>
               Install
@@ -158,6 +161,41 @@ export default function GeneralPane(p: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+/** Always labelled in both languages, so it can be found whatever language is showing. */
+function LanguageCard() {
+  const pref = useLangPref();
+  const detected = detectLang() === "id" ? "Bahasa Indonesia" : "English";
+  const options: { id: LangPref; label: string }[] = [
+    { id: "auto", label: t("Otomatis") },
+    { id: "id", label: "Bahasa Indonesia" },
+    { id: "en", label: "English" },
+  ];
+  return (
+    <section className="pane-card">
+      <div className="pane-card-head">
+        <div>
+          <div className="pane-card-title">Bahasa · Language</div>
+          <div className="pane-card-sub">{t("Otomatis mengikuti bahasa sistem atau browser (sekarang: {lang}).", { lang: detected })}</div>
+        </div>
+        <div className="seg" role="radiogroup" aria-label="Bahasa · Language">
+          {options.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={pref === o.id}
+              className={`seg-btn ${pref === o.id ? "active" : ""}`}
+              onClick={() => setLangPref(o.id)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -194,40 +232,41 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
   };
 
   if (!info) return err ? <div className="pane-notice err">{err}</div> : null;
-  const checked = info.checkedAt ? new Date(info.checkedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : null;
+  const checked = info.checkedAt ? new Date(info.checkedAt).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : null;
 
   return (
     <section className="pane-card">
       <div className="pane-card-head">
         <div>
-          <div className="pane-card-title">Pembaruan</div>
+          <div className="pane-card-title">{t("Pembaruan")}</div>
           <div className="pane-card-sub">
             {info.current ? (
               <>
-                Rune desktop <span className="mono-xs">{info.current}</span>. Rune mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan
-                saat ada versi baru.
+                {tx("Rune desktop {version}. Rune mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan saat ada versi baru.", {
+                  version: <span className="mono-xs">{info.current}</span>,
+                })}
               </>
             ) : (
-              "Pengecekan versi hanya berlaku untuk aplikasi desktop; halaman ini disajikan server web/dev."
+              t("Pengecekan versi hanya berlaku untuk aplikasi desktop; halaman ini disajikan server web/dev.")
             )}
           </div>
         </div>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => run(() => getUpdateInfo(true))}>
-          {busy ? <span className="spinner" /> : <IconRefresh size={14} />} Cek sekarang
+          {busy ? <span className="spinner" /> : <IconRefresh size={14} />} {t("Cek sekarang")}
         </button>
       </div>
 
       {info.available && info.latest ? (
         <div className="pane-notice ok update-row">
           <span>
-            Versi <strong>{info.latest}</strong> tersedia.
+            {tx("Versi {latest} tersedia.", { latest: <strong>{info.latest}</strong> })}
           </span>
           <a className="update-link" href={info.downloadUrl ?? info.url ?? "#"} target="_blank" rel="noreferrer">
-            <IconDownload size={13} /> Unduh installer
+            <IconDownload size={13} /> {t("Unduh installer")}
           </a>
           {info.url && (
             <a className="update-link subtle" href={info.url} target="_blank" rel="noreferrer">
-              Catatan rilis
+              {t("Catatan rilis")}
             </a>
           )}
         </div>
@@ -235,22 +274,22 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         <div className="pane-notice warn">{info.error}</div>
       ) : info.latest ? (
         <div className="pane-card-sub">
-          Rilis terbaru: <span className="mono-xs">{info.latest}</span>
-          {info.current ? " · sudah versi terbaru" : ""}
+          {tx("Rilis terbaru: {version}", { version: <span className="mono-xs">{info.latest}</span> })}
+          {info.current ? t(" · sudah versi terbaru") : ""}
         </div>
       ) : null}
-      {checked && <div className="pane-card-sub faint-text">Terakhir dicek {checked}</div>}
+      {checked && <div className="pane-card-sub faint-text">{t("Terakhir dicek {time}", { time: checked })}</div>}
       {err && <div className="pane-notice err">{err}</div>}
 
       <Toggle
-        label="Cek otomatis"
-        hint="Cek GitHub Releases di latar belakang (hanya aplikasi desktop)."
+        label={t("Cek otomatis")}
+        hint={t("Cek GitHub Releases di latar belakang (hanya aplikasi desktop).")}
         checked={info.autoCheck}
         onChange={(v) => run(() => setUpdateConfig({ autoCheck: v }))}
       />
 
       <button type="button" className="text-btn accent update-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
-        {showAdv ? "Sembunyikan" : "Sumber rilis & token GitHub"}
+        {showAdv ? t("Sembunyikan") : t("Sumber rilis & token GitHub")}
       </button>
       {showAdv && (
         <form
@@ -261,29 +300,29 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
             setToken("");
           }}
         >
-          <Field label="Repo GitHub" hint="Tempat rilis installer, format pemilik/nama.">
+          <Field label={t("Repo GitHub")} hint={t("Tempat rilis installer, format pemilik/nama.")}>
             <input className="field mono-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="whyuangga/rune-agent" />
           </Field>
           <Field
-            label={`GitHub token${info.hasToken ? " (tersimpan)" : ""}`}
-            hint="Perlu selama repo masih privat. Pakai fine-grained token khusus repo ini dengan izin Contents: Read-only. Tanpa token, Rune memakai GITHUB_TOKEN atau login gh auth di PC ini bila ada."
+            label={`GitHub token${info.hasToken ? t(" (tersimpan)") : ""}`}
+            hint={t("Perlu selama repo masih privat. Pakai fine-grained token khusus repo ini dengan izin Contents: Read-only. Tanpa token, Rune memakai GITHUB_TOKEN atau login gh auth di PC ini bila ada.")}
           >
             <input
               className="field mono-input"
               type="password"
               autoComplete="off"
               value={token}
-              placeholder={info.hasToken ? "•••••••• (biarkan kosong untuk tetap)" : "github_pat_…"}
+              placeholder={info.hasToken ? t("•••••••• (biarkan kosong untuk tetap)") : "github_pat_…"}
               onChange={(e) => setToken(e.target.value)}
             />
           </Field>
           <div className="set-row">
             <button type="submit" className="btn-primary" disabled={busy}>
-              Simpan & cek
+              {t("Simpan & cek")}
             </button>
             {info.hasToken && (
               <button type="button" className="text-btn danger" disabled={busy} onClick={() => run(() => setUpdateConfig({ token: null }))}>
-                Hapus token
+                {t("Hapus token")}
               </button>
             )}
           </div>

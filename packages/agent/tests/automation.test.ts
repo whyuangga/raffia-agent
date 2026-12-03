@@ -111,6 +111,14 @@ describe("schedule math", () => {
     expect(describeWhen({ kind: "daily", time: "16:00", days: [5] })).toBe("tiap Jumat jam 16:00");
     expect(describeWhen({ kind: "daily", time: "07:00", days: [1, 2, 3, 4, 5] })).toBe("tiap Senin–Jumat jam 07:00");
     expect(describeWhen({ kind: "interval", minutes: 120 })).toBe("tiap 2 jam");
+    // English UI
+    expect(describeWhen({ kind: "daily", time: "07:00", days: [] }, "en")).toBe("every day at 07:00");
+    expect(describeWhen({ kind: "daily", time: "16:00", days: [5] }, "en")).toBe("every Friday at 16:00");
+    expect(describeWhen({ kind: "daily", time: "07:00", days: [1, 2, 3, 4, 5] }, "en")).toBe("every Monday–Friday at 07:00");
+    expect(describeWhen({ kind: "interval", minutes: 120 }, "en")).toBe("every 2 hours");
+    expect(describeWhen({ kind: "interval", minutes: 60 }, "en")).toBe("every hour");
+    expect(describeWhen({ kind: "interval", minutes: 45 }, "en")).toBe("every 45 minutes");
+    expect(describeWhen({ kind: "once", at: "2026-12-03T09:00" }, "en")).toBe("once, 2026-12-03 09:00");
   });
 });
 

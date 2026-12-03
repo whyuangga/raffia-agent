@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode } from "@rune/shared";
 import { IconCheck, IconChevronDown, IconEye, IconShieldAlert, IconShieldCheck } from "./icons";
+import { t } from "../i18n";
 
 /**
  * Workspace access modes (DSH vocabulary). Commands still run in the user's own shell;
@@ -13,19 +14,19 @@ export const ACCESS_MODE_INFO: Record<
   "read-only": {
     label: "Read-only",
     short: "Read-only",
-    desc: (ws) => `Baca & cari file di ${ws}; shell hanya untuk perintah baca`,
+    desc: (ws) => t("Baca & cari file di {ws}; shell hanya untuk perintah baca", { ws }),
     icon: (size) => <IconEye size={size} />,
   },
   "workspace-write": {
     label: "Workspace",
     short: "Workspace",
-    desc: (ws) => `Shell boleh mengubah file di dalam ${ws} saja`,
+    desc: (ws) => t("Shell boleh mengubah file di dalam {ws} saja", { ws }),
     icon: (size) => <IconShieldCheck size={size} />,
   },
   "danger-full-access": {
     label: "Full access",
     short: "Full access",
-    desc: () => "Shell tanpa batas folder (perintah destruktif tetap diblokir)",
+    desc: () => t("Shell tanpa batas folder (perintah destruktif tetap diblokir)"),
     icon: (size) => <IconShieldAlert size={size} />,
   },
 };
@@ -88,21 +89,21 @@ export function FullAccessNotice({ onConfirm, onCancel }: { onConfirm: () => voi
             <IconShieldAlert size={18} />
           </span>
           <div id="fa-title" className="modal-title">
-            Aktifkan Full access?
+            {t("Aktifkan Full access?")}
           </div>
         </div>
         <ul className="full-access-list">
-          <li>Shell bisa membaca dan mengubah file di mana saja di PC ini, tidak hanya di folder workspace.</li>
-          <li>Pasang/atur skill, plugin, dan tugas terjadwal dari chat langsung jalan tanpa kartu izin.</li>
-          <li>Perintah destruktif (mis. hapus seluruh disk) tetap diblokir.</li>
+          <li>{t("Shell bisa membaca dan mengubah file di mana saja di PC ini, tidak hanya di folder workspace.")}</li>
+          <li>{t("Pasang/atur skill, plugin, dan tugas terjadwal dari chat langsung jalan tanpa kartu izin.")}</li>
+          <li>{t("Perintah destruktif (mis. hapus seluruh disk) tetap diblokir.")}</li>
         </ul>
-        <p className="full-access-foot">Pesan ini hanya muncul sekali. Mode bisa diganti kapan saja dari pemilih mode akses.</p>
+        <p className="full-access-foot">{t("Pesan ini hanya muncul sekali. Mode bisa diganti kapan saja dari pemilih mode akses.")}</p>
         <div className="set-row end">
           <button type="button" className="btn-secondary" onClick={onCancel}>
-            Batal
+            {t("Batal")}
           </button>
           <button type="button" className="btn-primary" ref={okRef} onClick={onConfirm}>
-            Ya, pakai Full access
+            {t("Ya, pakai Full access")}
           </button>
         </div>
       </div>
@@ -122,7 +123,7 @@ export function AccessModeItems({
 }) {
   return (
     <>
-      <div className="menu-label">Mode akses workspace</div>
+      <div className="menu-label">{t("Mode akses workspace")}</div>
       {ACCESS_MODES.map((m) => {
         const info = ACCESS_MODE_INFO[m];
         return (
@@ -142,7 +143,7 @@ export function AccessModeItems({
         );
       })}
       <div className="menu-foot">
-        Perintah tetap jalan di shell kamu sendiri. Di luar mode, Rune minta izin sekali pakai.
+        {t("Perintah tetap jalan di shell kamu sendiri. Di luar mode, Rune minta izin sekali pakai.")}
       </div>
     </>
   );
@@ -182,8 +183,8 @@ export function AccessModePicker({
         type="button"
         className={`access-trigger mode-${mode} ${open ? "open" : ""}`}
         onClick={() => setOpen((o) => !o)}
-        title={`Mode akses: ${info.label}`}
-        aria-label={`Mode akses: ${info.label}`}
+        title={t("Mode akses: {mode}", { mode: info.label })}
+        aria-label={t("Mode akses: {mode}", { mode: info.label })}
         aria-expanded={open}
       >
         {info.icon(15)}

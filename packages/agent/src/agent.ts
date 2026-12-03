@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult } from "@rune/shared";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult, UiLang } from "@rune/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSkills } from "./skills.js";
@@ -37,6 +37,8 @@ export interface RunOptions {
   chat?: ToolContext["chat"];
   /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
   settings?: AgentLoopSettings;
+  /** UI language for messages Rune writes itself (default Indonesian) */
+  lang?: UiLang;
   onEvent: (e: ChatEvent) => void;
   onStep?: (step: StepRecord) => void;
 }
@@ -112,7 +114,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat, lang: opts.lang });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -137,7 +139,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat, lang: opts.lang }),
         timeout,
       ]);
     } finally {
@@ -244,7 +246,10 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       }
     }
     if (!finalText.trim()) {
-      finalText = `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Minta "lanjutkan" untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
+      finalText =
+        opts.lang === "en"
+          ? `⚠️ Stopped: the limit of ${s.maxSteps} tool steps was reached. Ask it to "continue" to go on, or raise the limit in Settings → Plugins → Agent loop.`
+          : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Minta "lanjutkan" untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
       onEvent({ type: "token", text: finalText });
     }
     onStep?.({ role: "assistant", content: finalText });

@@ -626,19 +626,49 @@ export type ScheduleWhen =
   | { kind: "once"; at: string };
 
 export const DAY_NAMES_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+export const DAY_NAMES_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/** "tiap hari jam 07:00", "tiap Jumat jam 16:00", "tiap 2 jam", "sekali, 2026-12-03 09:00" */
-export function describeWhen(w: ScheduleWhen): string {
-  if (w.kind === "interval") return w.minutes % 60 === 0 ? `tiap ${w.minutes / 60} jam` : `tiap ${w.minutes} menit`;
-  if (w.kind === "once") return `sekali, ${w.at.replace("T", " ")}`;
+/** UI language. Indonesian is the source language; English is a full translation. */
+export type UiLang = "id" | "en";
+export const UI_LANGS: UiLang[] = ["id", "en"];
+
+/** "id-ID,id;q=0.9" → "id"; "en-GB" → "en"; anything else → undefined. */
+export function parseUiLang(raw: string | null | undefined): UiLang | undefined {
+  for (const part of String(raw ?? "").split(",")) {
+    const tag = part.split(";")[0].trim().toLowerCase();
+    if (tag === "id" || tag.startsWith("id-") || tag === "in" || tag.startsWith("in-")) return "id";
+    if (tag === "en" || tag.startsWith("en-")) return "en";
+  }
+  return undefined;
+}
+
+export function dayNames(lang: UiLang = "id"): string[] {
+  return lang === "en" ? DAY_NAMES_EN : DAY_NAMES_ID;
+}
+
+/**
+ * id: "tiap hari jam 07:00", "tiap Jumat jam 16:00", "tiap 2 jam", "sekali, 2026-12-03 09:00"
+ * en: "every day at 07:00", "every Friday at 16:00", "every 2 hours", "once, 2026-12-03 09:00"
+ */
+export function describeWhen(w: ScheduleWhen, lang: UiLang = "id"): string {
+  const en = lang === "en";
+  if (w.kind === "interval") {
+    if (w.minutes % 60 === 0) {
+      const h = w.minutes / 60;
+      return en ? (h === 1 ? "every hour" : `every ${h} hours`) : `tiap ${h} jam`;
+    }
+    return en ? `every ${w.minutes} minutes` : `tiap ${w.minutes} menit`;
+  }
+  if (w.kind === "once") return `${en ? "once" : "sekali"}, ${w.at.replace("T", " ")}`;
   const days = [...w.days].sort();
+  const names = dayNames(lang);
   const which =
     days.length === 0 || days.length === 7
-      ? "tiap hari"
+      ? en ? "every day" : "tiap hari"
       : days.join() === "1,2,3,4,5"
-        ? "tiap Senin–Jumat"
-        : `tiap ${days.map((d) => DAY_NAMES_ID[d]).join(", ")}`;
-  return `${which} jam ${w.time}`;
+        ? en ? "every Monday–Friday" : "tiap Senin–Jumat"
+        : `${en ? "every" : "tiap"} ${days.map((d) => names[d]).join(", ")}`;
+  return en ? `${which} at ${w.time}` : `${which} jam ${w.time}`;
 }
 
 export interface ScheduledTask {

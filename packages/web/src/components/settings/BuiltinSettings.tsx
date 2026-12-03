@@ -28,36 +28,37 @@ import {
   IconSparkles,
   IconTerminal,
 } from "../icons";
+import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
 export type BuiltinId = "web" | "shell" | "agent" | "browser";
 
 export const BROWSER_PLUGIN = "@rune/dsh-browser";
 
-const PROVIDERS: { id: WebSearchProvider; name: string; hint: string }[] = [
-  { id: "duckduckgo", name: "DuckDuckGo", hint: "Gratis, tanpa API key" },
-  { id: "parallel", name: "Parallel", hint: "Gratis tanpa key (batas lebih rendah) · key opsional" },
-  { id: "tavily", name: "Tavily", hint: "API key · paket gratis, khusus agent AI" },
-  { id: "brave", name: "Brave Search", hint: "API key · kredit gratis butuh kartu kredit" },
-  { id: "searxng", name: "SearXNG", hint: "Self-hosted · cukup isi URL" },
+const PROVIDERS: { id: WebSearchProvider; name: string; hint: TKey }[] = [
+  { id: "duckduckgo", name: "DuckDuckGo", hint: tk("Gratis, tanpa API key") },
+  { id: "parallel", name: "Parallel", hint: tk("Gratis tanpa key (batas lebih rendah) · key opsional") },
+  { id: "tavily", name: "Tavily", hint: tk("API key · paket gratis, khusus agent AI") },
+  { id: "brave", name: "Brave Search", hint: tk("API key · kredit gratis butuh kartu kredit") },
+  { id: "searxng", name: "SearXNG", hint: tk("Self-hosted · cukup isi URL") },
 ];
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 
 const PROVIDER_NAME = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name])) as Record<WebSearchProvider, string>;
 
-const REGIONS: [string, string][] = [
-  ["id-id", "Indonesia"],
-  ["wt-wt", "Global (tanpa wilayah)"],
-  ["us-en", "Amerika Serikat"],
-  ["uk-en", "Inggris"],
-  ["sg-en", "Singapura"],
-  ["my-ms", "Malaysia"],
-  ["au-en", "Australia"],
-  ["jp-jp", "Jepang"],
-  ["de-de", "Jerman"],
+const REGIONS: [string, TKey][] = [
+  ["id-id", tk("Indonesia")],
+  ["wt-wt", tk("Global (tanpa wilayah)")],
+  ["us-en", tk("Amerika Serikat")],
+  ["uk-en", tk("Inggris")],
+  ["sg-en", tk("Singapura")],
+  ["my-ms", tk("Malaysia")],
+  ["au-en", tk("Australia")],
+  ["jp-jp", tk("Jepang")],
+  ["de-de", tk("Jerman")],
 ];
 
-const secs = (ms: number) => `${Math.round(ms / 1000)} dtk`;
+const secs = (ms: number) => t("{n} dtk", { n: Math.round(ms / 1000) });
 const lines = (v: string) =>
   v
     .split(/\r?\n/)
@@ -77,23 +78,23 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
     {
       id: "web",
       icon: <IconGlobe size={18} />,
-      title: "Pencarian & ambil web",
-      desc: "Provider untuk web_search dan batas web_fetch.",
+      title: t("Pencarian & ambil web"),
+      desc: t("Provider untuk web_search dan batas web_fetch."),
       meta: settings ? PROVIDER_NAME[settings.web.searchProvider] : undefined,
     },
     {
       id: "shell",
       icon: <IconTerminal size={18} />,
       title: "Shell",
-      desc: "Pilih shell (Auto, PowerShell, cmd, bash, …), batas waktu, pola yang diblokir.",
+      desc: t("Pilih shell (Auto, PowerShell, cmd, bash, …), batas waktu, pola yang diblokir."),
       meta: settings ? `${SHELL_SHORT[settings.shell.shell] ?? "Auto"} · ${secs(settings.shell.timeoutMs)}` : undefined,
     },
     {
       id: "agent",
       icon: <IconSparkles size={18} />,
       title: "Agent loop",
-      desc: "Cara agent menjalankan tool: batas langkah, paralel, vision.",
-      meta: settings ? `${settings.agent.maxSteps} langkah` : undefined,
+      desc: t("Cara agent menjalankan tool: batas langkah, paralel, vision."),
+      meta: settings ? t("{n} langkah", { n: settings.agent.maxSteps }) : undefined,
     },
   ];
   if (browser) {
@@ -101,13 +102,13 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
       id: "browser",
       icon: <IconMonitor size={18} />,
       title: "Browser",
-      desc: "Kendalikan Chrome/Edge/Brave desktop kamu via CDP.",
-      meta: browser.enabled ? (browser.state === "active" ? "Aktif" : browser.state) : "Nonaktif",
+      desc: t("Kendalikan Chrome/Edge/Brave desktop kamu via CDP."),
+      meta: browser.enabled ? (browser.state === "active" ? t("Aktif") : browser.state) : t("Nonaktif"),
     });
   }
   return (
     <section className="builtin-section">
-      <div className="builtin-section-title">Pengaturan plugin bawaan</div>
+      <div className="builtin-section-title">{t("Pengaturan plugin bawaan")}</div>
       <div className="builtin-list">
         {rows.map((r) => (
           <button key={r.id} type="button" className="builtin-row" onClick={() => onOpen(r.id)}>
@@ -239,10 +240,10 @@ function Footer({
   return (
     <div className="pane-footer">
       <button type="button" className="text-btn" onClick={onReset} style={{ marginRight: "auto" }}>
-        Kembalikan default
+        {t("Kembalikan default")}
       </button>
       <button type="button" className="btn-primary" disabled={!dirty || saving} onClick={onSave}>
-        {saving ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}
+        {saving ? t("Menyimpan…") : dirty ? t("Simpan") : t("Tersimpan")}
       </button>
     </div>
   );
@@ -338,7 +339,7 @@ function SecretField({
       <span className="form-field-row">
         {label}
         <a href={link} target="_blank" rel="noreferrer" className="inline-link">
-          Dapatkan API key <IconExternal size={12} />
+          {t("Dapatkan API key")} <IconExternal size={12} />
         </a>
       </span>
       <div className="field-with-btn">
@@ -347,20 +348,20 @@ function SecretField({
           type={show ? "text" : "password"}
           value={value}
           autoComplete="off"
-          placeholder={has && !cleared ? `Tersimpan: ${hint} — ketik untuk mengganti` : optional ?? "Tempel API key"}
+          placeholder={has && !cleared ? t("Tersimpan: {hint} — ketik untuk mengganti", { hint }) : optional ?? t("Tempel API key")}
           onChange={(e) => onChange(e.target.value)}
         />
-        <button type="button" className="ghost-icon" onClick={() => setShow(!show)} aria-label="Tampilkan">
+        <button type="button" className="ghost-icon" onClick={() => setShow(!show)} aria-label={t("Tampilkan")}>
           {show ? <IconEyeOff size={15} /> : <IconEye size={15} />}
         </button>
         {has && !cleared && !hint.startsWith(".env") && (
           <button type="button" className="text-btn danger" onClick={onClear}>
-            Hapus
+            {t("Hapus")}
           </button>
         )}
       </div>
-      {cleared && <small>Key akan dihapus saat disimpan.</small>}
-      {hint.startsWith(".env") && <small>Diambil dari {hint}. Isi di sini untuk menimpanya.</small>}
+      {cleared && <small>{t("Key akan dihapus saat disimpan.")}</small>}
+      {hint.startsWith(".env") && <small>{t("Diambil dari {hint}. Isi di sini untuk menimpanya.", { hint })}</small>}
     </label>
   );
 }
@@ -368,7 +369,7 @@ function SecretField({
 function WebDetail({ settings, onBack, onSave }: DetailProps) {
   const [d, setD] = useState<WebDraft>(() => webDraft(settings.web));
   const [saving, setSaving] = useState(false);
-  const [q, setQ] = useState("berita teknologi Indonesia hari ini");
+  const [q, setQ] = useState(() => t("berita teknologi Indonesia hari ini"));
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<WebSearchResponse | { error: string } | null>(null);
   const [status, setStatus] = useState<WebSearchStatus | null>(null);
@@ -438,13 +439,13 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
   return (
     <div className="pane">
       <Head
-        title="Pencarian & ambil web"
-        desc="web_search mencari lewat provider di bawah (tanpa membuka browser kamu); web_fetch membaca isi halaman. Keduanya hanya membaca, jadi tidak butuh izin."
+        title={t("Pencarian & ambil web")}
+        desc={t("web_search mencari lewat provider di bawah (tanpa membuka browser kamu); web_fetch membaca isi halaman. Keduanya hanya membaca, jadi tidak butuh izin.")}
         onBack={onBack}
       />
 
       <section className="pane-card">
-        <div className="pane-card-title">Provider pencarian</div>
+        <div className="pane-card-title">{t("Provider pencarian")}</div>
         <div className="radio-cards">
           {PROVIDERS.map((p) => (
             <button
@@ -456,20 +457,20 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
               <span className="radio-dot" />
               <span className="radio-text">
                 <strong>{p.name}</strong>
-                <small>{p.hint}</small>
+                <small>{t(p.hint)}</small>
               </span>
             </button>
           ))}
         </div>
         {needsKey && (
           <div className="pane-notice err">
-            {PROVIDER_NAME[d.searchProvider]} butuh {d.searchProvider === "searxng" ? "URL" : "API key"} — isi di bawah.
-            {d.fallback ? " Sementara itu Rune memakai DuckDuckGo." : ""}
+            {t("{provider} butuh {what} — isi di bawah.", { provider: PROVIDER_NAME[d.searchProvider], what: d.searchProvider === "searxng" ? "URL" : "API key" })}
+            {d.fallback ? t(" Sementara itu Rune memakai DuckDuckGo.") : ""}
           </div>
         )}
         <Toggle
-          label="Pakai provider cadangan kalau gagal"
-          hint="Urutan cadangan: DuckDuckGo → Parallel → SearXNG → Tavily → Brave (yang sudah dikonfigurasi). Provider yang baru gagal dijeda sebentar dan dicoba paling akhir."
+          label={t("Pakai provider cadangan kalau gagal")}
+          hint={t("Urutan cadangan: DuckDuckGo → Parallel → SearXNG → Tavily → Brave (yang sudah dikonfigurasi). Provider yang baru gagal dijeda sebentar dan dicoba paling akhir.")}
           checked={d.fallback}
           onChange={(v) => set("fallback", v)}
         />
@@ -478,9 +479,9 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       {status && (
         <section className="pane-card">
           <div className="pane-card-title-row">
-            <div className="pane-card-title">Status provider</div>
+            <div className="pane-card-title">{t("Status provider")}</div>
             <button type="button" className="text-btn" onClick={() => loadStatus(true)}>
-              <IconRefresh size={13} /> Muat ulang
+              <IconRefresh size={13} /> {t("Muat ulang")}
             </button>
           </div>
           <div className="prov-status">
@@ -496,38 +497,38 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                     <small>
                       {st === "off"
                         ? p.provider === "searxng"
-                          ? "Belum ada URL"
-                          : "Belum ada API key"
+                          ? t("Belum ada URL")
+                          : t("Belum ada API key")
                         : p.cooldown
-                          ? `Dijeda sampai ${clock(p.cooldown.until)} — ${p.cooldown.reason}`
+                          ? t("Dijeda sampai {time} — {reason}", { time: clock(p.cooldown.until), reason: p.cooldown.reason })
                           : p.keyPaused
-                            ? `${p.keyPaused.reason} Memakai mode gratis tanpa key sampai ${clock(p.keyPaused.until)}.`
+                            ? t("{reason} Memakai mode gratis tanpa key sampai {time}.", { reason: p.keyPaused.reason, time: clock(p.keyPaused.until) })
                             : p.provider === "parallel"
                               ? w.hasParallelKey
-                                ? "Siap · Search API (pakai key)"
-                                : "Siap · mode gratis tanpa key"
-                              : "Siap"}
+                                ? t("Siap · Search API (pakai key)")
+                                : t("Siap · mode gratis tanpa key")
+                              : t("Siap")}
                     </small>
                   </div>
-                  <span className="prov-usage" title="Dihitung Rune sejak awal bulan (UTC)">
-                    {p.usage.ok + p.usage.failed > 0 ? `${p.usage.ok} berhasil · ${p.usage.failed} gagal` : "belum dipakai"}
+                  <span className="prov-usage" title={t("Dihitung Rune sejak awal bulan (UTC)")}>
+                    {p.usage.ok + p.usage.failed > 0 ? t("{ok} berhasil · {failed} gagal", { ok: p.usage.ok, failed: p.usage.failed }) : t("belum dipakai")}
                     {p.remaining != null && (
-                      <span title={p.quotaAt ? `Dibaca ${clock(p.quotaAt)}` : undefined}>
+                      <span title={p.quotaAt ? t("Dibaca {time}", { time: clock(p.quotaAt) }) : undefined}>
                         {" "}
-                        · sisa {p.remaining.toLocaleString("id-ID")}
-                        {p.limit != null && <> dari {p.limit.toLocaleString("id-ID")}</>}
+                        {t("· sisa {n}", { n: p.remaining.toLocaleString(locale()) })}
+                        {p.limit != null && <> {t("dari {n}", { n: p.limit.toLocaleString(locale()) })}</>}
                       </span>
                     )}
                     {!!p.usage.keyed && (
-                      <span title="Perkiraan Rune: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai">
+                      <span title={t("Perkiraan Rune: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai")}>
                         {" "}
-                        · {p.usage.keyed.toLocaleString("id-ID")} via key ≈ ${(p.usage.keyed / 1000).toFixed(2)}
+                        {t("· {n} via key ≈ ${cost}", { n: p.usage.keyed.toLocaleString(locale()), cost: (p.usage.keyed / 1000).toFixed(2) })}
                       </span>
                     )}
                   </span>
                   {(p.cooldown || p.keyPaused) && (
                     <button type="button" className="text-btn" onClick={() => resetCooldown(p.provider)}>
-                      Coba lagi
+                      {t("Coba lagi")}
                     </button>
                   )}
                 </div>
@@ -535,9 +536,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             })}
           </div>
           <p className="pane-note">
-            Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya,
-            Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Rune
-            menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.
+            {t("Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya, Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Rune menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.")}
           </p>
         </section>
       )}
@@ -545,21 +544,18 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <div className="pane-card-title">API key &amp; URL</div>
         <SecretField
-          label="Parallel API key (opsional)"
+          label={t("Parallel API key (opsional)")}
           hint={w.parallelKeyHint}
           has={w.hasParallelKey}
           value={d.parallelApiKey}
           cleared={d.clearParallel}
           link="https://platform.parallel.ai/"
-          optional="Kosongkan untuk mode gratis tanpa key"
+          optional={t("Kosongkan untuk mode gratis tanpa key")}
           onChange={(v) => set("parallelApiKey", v)}
           onClear={() => set("clearParallel", true)}
         />
         <p className="pane-note">
-          Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API
-          mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat
-          kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key
-          bermasalah, Rune otomatis kembali ke mode gratis tanpa key.
+          {t("Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key bermasalah, Rune otomatis kembali ke mode gratis tanpa key.")}
         </p>
         <SecretField
           label="Tavily API key"
@@ -581,7 +577,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           onChange={(v) => set("braveApiKey", v)}
           onClear={() => set("clearBrave", true)}
         />
-        <Field label="URL SearXNG" hint="Instance kamu sendiri dengan format json aktif (search.formats di settings.yml).">
+        <Field label={t("URL SearXNG")} hint={t("Instance kamu sendiri dengan format json aktif (search.formats di settings.yml).")}>
           <input
             className="field mono-input"
             value={d.searxngUrl}
@@ -590,20 +586,20 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             onChange={(e) => set("searxngUrl", e.target.value)}
           />
         </Field>
-        <p className="pane-note">API key disimpan di server agent dan tidak pernah dikirim balik ke browser.</p>
+        <p className="pane-note">{t("API key disimpan di server agent dan tidak pernah dikirim balik ke browser.")}</p>
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Hasil pencarian</div>
+        <div className="pane-card-title">{t("Hasil pencarian")}</div>
         <div className="field-grid">
-          <Field label="Jumlah hasil">
+          <Field label={t("Jumlah hasil")}>
             <NumberField value={d.maxResults} min={1} max={20} onChange={(v) => set("maxResults", v)} />
           </Field>
-          <Field label="Wilayah & bahasa">
+          <Field label={t("Wilayah & bahasa")}>
             <select className="field" value={d.region} onChange={(e) => set("region", e.target.value)}>
               {REGIONS.map(([v, l]) => (
                 <option key={v} value={v}>
-                  {l}
+                  {t(l)}
                 </option>
               ))}
             </select>
@@ -614,19 +610,19 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           <Seg
             value={d.safeSearch}
             options={[
-              ["off", "Mati"],
-              ["moderate", "Sedang"],
-              ["strict", "Ketat"],
+              ["off", t("Mati")],
+              ["moderate", t("Sedang")],
+              ["strict", t("Ketat")],
             ]}
             onChange={(v) => set("safeSearch", v)}
           />
         </div>
-        <Field label="Domain yang diblokir" hint="Satu per baris (subdomain ikut). Dibuang dari hasil dan ditolak web_fetch.">
+        <Field label={t("Domain yang diblokir")} hint={t("Satu per baris (subdomain ikut). Dibuang dari hasil dan ditolak web_fetch.")}>
           <textarea
             className="field mono-input"
             rows={3}
             value={d.blockedDomains}
-            placeholder={"pinterest.com\ncontoh-spam.net"}
+            placeholder={t("pinterest.com\ncontoh-spam.net")}
             onChange={(e) => set("blockedDomains", e.target.value)}
           />
         </Field>
@@ -635,49 +631,49 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <div className="pane-card-title">web_fetch</div>
         <div className="field-grid">
-          <Field label="Batas waktu">
-            <NumberField value={d.fetchTimeout} min={2} max={120} suffix="detik" onChange={(v) => set("fetchTimeout", v)} />
+          <Field label={t("Batas waktu")}>
+            <NumberField value={d.fetchTimeout} min={2} max={120} suffix={t("detik")} onChange={(v) => set("fetchTimeout", v)} />
           </Field>
-          <Field label="Maks teks per halaman">
-            <NumberField value={d.fetchMaxChars} min={1000} max={100000} step={1000} suffix="karakter" onChange={(v) => set("fetchMaxChars", v)} />
+          <Field label={t("Maks teks per halaman")}>
+            <NumberField value={d.fetchMaxChars} min={1000} max={100000} step={1000} suffix={t("karakter")} onChange={(v) => set("fetchMaxChars", v)} />
           </Field>
         </div>
         <Toggle
-          label="Cadangan lewat Parallel (gratis)"
-          hint="Kalau halaman menolak bot, butuh JavaScript, atau berupa PDF, Rune membacanya lewat server MCP gratis Parallel (tanpa key, tanpa biaya)."
+          label={t("Cadangan lewat Parallel (gratis)")}
+          hint={t("Kalau halaman menolak bot, butuh JavaScript, atau berupa PDF, Rune membacanya lewat server MCP gratis Parallel (tanpa key, tanpa biaya).")}
           checked={d.fetchFallback}
           onChange={(v) => set("fetchFallback", v)}
         />
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Tes pencarian</div>
+        <div className="pane-card-title">{t("Tes pencarian")}</div>
         <div className="field-with-btn">
           <input className="field" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && runTest()} />
           <button type="button" className="btn-secondary" disabled={testing || !q.trim()} onClick={runTest}>
-            <IconSearch size={14} /> {testing ? "Mencari…" : dirty ? "Simpan & tes" : "Tes"}
+            <IconSearch size={14} /> {testing ? t("Mencari…") : dirty ? t("Simpan & tes") : t("Tes")}
           </button>
         </div>
         {test && "error" in test && <div className="pane-notice err">{test.error}</div>}
         {test && !("error" in test) && (
           <div className="search-test">
             <div className="search-tried">
-              {test.tried.map((t, i) => (
-                <span key={i} className={`tried-chip ${t.error ? "err" : "ok"}`} title={t.error}>
-                  {PROVIDER_NAME[t.provider]} · {t.error ? "gagal" : `${test.results.length} hasil`} · {t.ms} ms
+              {test.tried.map((tr, i) => (
+                <span key={i} className={`tried-chip ${tr.error ? "err" : "ok"}`} title={tr.error}>
+                  {PROVIDER_NAME[tr.provider]} · {tr.error ? t("gagal") : t("{n} hasil", { n: test.results.length })} · {tr.ms} ms
                 </span>
               ))}
               {(test.coolingDown ?? [])
-                .filter((c) => !test.tried.some((t) => t.provider === c.provider))
+                .filter((c) => !test.tried.some((tr) => tr.provider === c.provider))
                 .map((c) => (
                   <span key={c.provider} className="tried-chip cool" title={c.reason}>
-                    {PROVIDER_NAME[c.provider]} · dijeda s/d {clock(c.until)}
+                    {PROVIDER_NAME[c.provider]} · {t("dijeda s/d {time}", { time: clock(c.until) })}
                   </span>
                 ))}
             </div>
-            {test.tried.filter((t) => t.error).map((t, i) => (
+            {test.tried.filter((tr) => tr.error).map((tr, i) => (
               <div key={i} className="pane-note">
-                {PROVIDER_NAME[t.provider]}: {t.error}
+                {PROVIDER_NAME[tr.provider]}: {tr.error}
               </div>
             ))}
             {test.results.map((r, i) => (
@@ -705,7 +701,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
 
 const SHELL_SHORT: Record<ShellChoice, string> = {
   auto: "Auto",
-  system: "Bawaan sistem",
+  system: t("Bawaan sistem"),
   pwsh: "PowerShell 7",
   powershell: "Windows PowerShell",
   cmd: "cmd",
@@ -775,27 +771,26 @@ function ShellPicker({
   return (
     <section className="pane-card">
       <div className="pane-card-title-row">
-        <div className="pane-card-title">Shell yang dipakai</div>
-        <button type="button" className="ghost-icon sm" title="Pindai ulang shell" aria-label="Pindai ulang shell" onClick={() => load(true)} disabled={scanning}>
+        <div className="pane-card-title">{t("Shell yang dipakai")}</div>
+        <button type="button" className="ghost-icon sm" title={t("Pindai ulang shell")} aria-label={t("Pindai ulang shell")} onClick={() => load(true)} disabled={scanning}>
           <IconRefresh size={14} className={scanning ? "spin" : ""} />
         </button>
       </div>
       <p className="pane-card-sub">
-        Terdeteksi di mesin server Rune{os ? ` (${os})` : ""}. Mode akses (Read-only / Workspace / Full access) memahami sintaks
-        bash, PowerShell, dan cmd.
+        {t("Terdeteksi di mesin server Rune{os}. Mode akses (Read-only / Workspace / Full access) memahami sintaks bash, PowerShell, dan cmd.", { os: os ? ` (${os})` : "" })}
       </p>
-      {error && <div className="pane-notice err">Gagal memuat daftar shell: {error}</div>}
+      {error && <div className="pane-notice err">{t("Gagal memuat daftar shell: {error}", { error })}</div>}
       <div className="radio-cards shell-cards">
         {(info?.options ?? []).map((o) => {
           const disabled = !o.available;
           const sub =
             o.id === "auto"
-              ? `Sekarang → ${info!.auto.label}`
+              ? t("Sekarang → {label}", { label: tMaybe(info!.auto.label) })
               : o.id === "custom"
-                ? "Isi path executable sendiri"
+                ? t("Isi path executable sendiri")
                 : disabled
-                  ? "Tidak ditemukan di mesin ini"
-                  : o.hint;
+                  ? t("Tidak ditemukan di mesin ini")
+                  : tMaybe(o.hint);
           const where = o.id === "auto" ? info!.auto.path : o.id === "custom" ? null : o.path;
           return (
             <button
@@ -809,8 +804,8 @@ function ShellPicker({
               <span className="radio-dot" />
               <span className="radio-text">
                 <strong>
-                  {o.label}
-                  {o.id === "auto" && <em className="shell-badge">disarankan</em>}
+                  {tMaybe(o.label)}
+                  {o.id === "auto" && <em className="shell-badge">{t("disarankan")}</em>}
                 </strong>
                 <small>{sub}</small>
                 {where && !disabled && <code className="shell-path">{where}</code>}
@@ -818,10 +813,10 @@ function ShellPicker({
             </button>
           );
         })}
-        {!info && !error && <div className="muted">Mendeteksi shell…</div>}
+        {!info && !error && <div className="muted">{t("Mendeteksi shell…")}</div>}
       </div>
       {value === "custom" && (
-        <Field label="Path executable" hint="Contoh: C:\\Program Files\\PowerShell\\7\\pwsh.exe, /opt/homebrew/bin/bash. Jenis sintaks ditebak dari nama file.">
+        <Field label={t("Path executable")} hint={t("Contoh: {examples}. Jenis sintaks ditebak dari nama file.", { examples: "C:\\Program Files\\PowerShell\\7\\pwsh.exe, /opt/homebrew/bin/bash" })}>
           <input
             className="field mono-input"
             value={customPath}
@@ -830,17 +825,17 @@ function ShellPicker({
           />
         </Field>
       )}
-      {info?.active.fallback && <div className="pane-notice warn">Setelan tersimpan: {info.active.fallback}.</div>}
+      {info?.active.fallback && <div className="pane-notice warn">{t("Setelan tersimpan: {msg}.", { msg: info.active.fallback })}</div>}
       <div className="shell-test-row">
         <button type="button" className="btn-secondary" onClick={runTest} disabled={testing || (value === "custom" && !customPath.trim())}>
-          {testing ? "Menguji…" : "Tes shell"}
+          {testing ? t("Menguji…") : t("Tes shell")}
         </button>
-        <small className="muted">Menjalankan perintah versi (tidak mengubah apa pun).</small>
+        <small className="muted">{t("Menjalankan perintah versi (tidak mengubah apa pun).")}</small>
       </div>
       {test && (
         <div className={`pane-notice ${test.ok ? "ok" : "err"} shell-test-out`}>
           <strong>
-            {test.ok ? "Berhasil" : "Gagal"} · {test.label}
+            {test.ok ? t("Berhasil") : t("Gagal")} · {tMaybe(test.label)}
             {test.ms ? ` · ${test.ms} ms` : ""}
           </strong>
           {test.path && <code className="shell-path">{test.path}</code>}
@@ -862,7 +857,7 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
     <div className="pane">
       <Head
         title="Shell"
-        desc="Tool shell menjalankan perintah di shell milikmu sendiri, mulai dari folder workspace. Batasnya diatur mode akses chat (Read-only / Workspace / Full access)."
+        desc={t("Tool shell menjalankan perintah di shell milikmu sendiri, mulai dari folder workspace. Batasnya diatur mode akses chat (Read-only / Workspace / Full access).")}
         onBack={onBack}
       />
       <ShellPicker
@@ -873,33 +868,33 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
       />
       <section className="pane-card">
         <div className="field-grid">
-          <Field label="Batas waktu per perintah" hint="Perintah yang lebih lama dihentikan (beserta proses turunannya).">
-            <NumberField value={d.timeout} min={5} max={1800} suffix="detik" onChange={(v) => set("timeout", v)} />
+          <Field label={t("Batas waktu per perintah")} hint={t("Perintah yang lebih lama dihentikan (beserta proses turunannya).")}>
+            <NumberField value={d.timeout} min={5} max={1800} suffix={t("detik")} onChange={(v) => set("timeout", v)} />
           </Field>
-          <Field label="Maks output ke model" hint="Bagian awal + akhir disimpan; error di akhir log tidak hilang.">
-            <NumberField value={d.maxOutputChars} min={1000} max={200000} step={1000} suffix="karakter" onChange={(v) => set("maxOutputChars", v)} />
+          <Field label={t("Maks output ke model")} hint={t("Bagian awal + akhir disimpan; error di akhir log tidak hilang.")}>
+            <NumberField value={d.maxOutputChars} min={1000} max={200000} step={1000} suffix={t("karakter")} onChange={(v) => set("maxOutputChars", v)} />
           </Field>
         </div>
         <div className="chip-row">
           {[30, 60, 300, 600].map((n) => (
             <button key={n} type="button" className={`pill-btn ${d.timeout === String(n) ? "active" : ""}`} onClick={() => set("timeout", String(n))}>
-              {n < 60 ? `${n} dtk` : `${n / 60} mnt`}
+              {n < 60 ? t("{n} dtk", { n }) : t("{n} mnt", { n: n / 60 })}
             </button>
           ))}
         </div>
       </section>
       <section className="pane-card">
         <Toggle
-          label="Tanya dulu sebelum setiap perintah"
-          hint="Muncul kartu Butuh izin untuk tiap perintah, apa pun mode aksesnya."
+          label={t("Tanya dulu sebelum setiap perintah")}
+          hint={t("Muncul kartu Butuh izin untuk tiap perintah, apa pun mode aksesnya.")}
           checked={d.confirmEach}
           onChange={(v) => set("confirmEach", v)}
         />
       </section>
       <section className="pane-card">
         <Field
-          label="Pola tambahan yang diblokir"
-          hint="Satu per baris — regex (mis. \bgit\s+push\b) atau teks biasa. Daftar bawaan (rm -rf, mkfs, Format-Volume, iwr | iex, …) selalu aktif."
+          label={t("Pola tambahan yang diblokir")}
+          hint={t("Satu per baris — regex (mis. \\bgit\\s+push\\b) atau teks biasa. Daftar bawaan (rm -rf, mkfs, Format-Volume, iwr | iex, …) selalu aktif.")}
         >
           <textarea
             className="field mono-input"
@@ -961,73 +956,72 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
     <div className="pane">
       <Head
         title="Agent loop"
-        desc="Satu jawaban = beberapa putaran: model → panggil tool → baca hasil → lanjut. Atur batas dan cara menjalankan tool-nya di sini."
+        desc={t("Satu jawaban = beberapa putaran: model → panggil tool → baca hasil → lanjut. Atur batas dan cara menjalankan tool-nya di sini.")}
         onBack={onBack}
       />
       <section className="pane-card">
-        <div className="pane-card-title">Langkah</div>
-        <Field label="Maks langkah tool per jawaban">
-          <NumberField value={d.maxSteps} min={1} max={100} suffix="langkah" onChange={(v) => set("maxSteps", v)} />
+        <div className="pane-card-title">{t("Langkah")}</div>
+        <Field label={t("Maks langkah tool per jawaban")}>
+          <NumberField value={d.maxSteps} min={1} max={100} suffix={t("langkah")} onChange={(v) => set("maxSteps", v)} />
         </Field>
         <div className="form-field">
-          <span>Saat batas tercapai</span>
+          <span>{t("Saat batas tercapai")}</span>
           <Seg
             value={d.onLimit}
             options={[
-              ["summarize", "Tulis jawaban akhir"],
-              ["stop", "Berhenti"],
+              ["summarize", t("Tulis jawaban akhir")],
+              ["stop", t("Berhenti")],
             ]}
             onChange={(v) => set("onLimit", v)}
           />
           <small>
             {d.onLimit === "summarize"
-              ? "Model diminta merangkum hasil yang sudah ada + apa yang belum selesai (tanpa tool)."
-              : "Berhenti dengan pesan singkat; kamu bisa minta \"lanjutkan\"."}
+              ? t("Model diminta merangkum hasil yang sudah ada + apa yang belum selesai (tanpa tool).")
+              : t("Berhenti dengan pesan singkat; kamu bisa minta \"lanjutkan\".")}
           </small>
         </div>
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Menjalankan tool</div>
+        <div className="pane-card-title">{t("Menjalankan tool")}</div>
         <Toggle
-          label="Jalankan tool read-only secara paralel"
-          hint="read_file, search_files, web_search, web_fetch dijalankan bersamaan kalau model memanggil beberapa sekaligus. Shell & aksi browser tetap berurutan."
+          label={t("Jalankan tool read-only secara paralel")}
+          hint={t("read_file, search_files, web_search, web_fetch dijalankan bersamaan kalau model memanggil beberapa sekaligus. Shell & aksi browser tetap berurutan.")}
           checked={d.parallelTools}
           onChange={(v) => set("parallelTools", v)}
         />
         <div className="field-grid">
-          <Field label="Maks paralel">
+          <Field label={t("Maks paralel")}>
             <NumberField value={d.maxParallel} min={1} max={16} onChange={(v) => set("maxParallel", v)} />
           </Field>
-          <Field label="Batas waktu per tool" hint="Kosong = tanpa batas. Waktu menunggu izin tidak dihitung.">
-            <NumberField value={d.toolTimeout} min={5} max={1800} placeholder="tanpa batas" suffix="detik" onChange={(v) => set("toolTimeout", v)} />
+          <Field label={t("Batas waktu per tool")} hint={t("Kosong = tanpa batas. Waktu menunggu izin tidak dihitung.")}>
+            <NumberField value={d.toolTimeout} min={5} max={1800} placeholder={t("tanpa batas")} suffix={t("detik")} onChange={(v) => set("toolTimeout", v)} />
           </Field>
         </div>
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Gambar dari tool (vision)</div>
+        <div className="pane-card-title">{t("Gambar dari tool (vision)")}</div>
         <div className="form-field">
-          <span>Kirim screenshot browser ke model</span>
+          <span>{t("Kirim screenshot browser ke model")}</span>
           <Seg<VisionMode>
             value={d.vision}
             options={[
-              ["auto", "Otomatis"],
-              ["always", "Selalu"],
-              ["never", "Jangan"],
+              ["auto", t("Otomatis")],
+              ["always", t("Selalu")],
+              ["never", t("Jangan")],
             ]}
             onChange={(v) => set("vision", v)}
           />
           <small>
-            Otomatis = hanya untuk model yang dikenali bisa melihat gambar (GPT-4o/4.1/5, Claude, Gemini, Qwen-VL, Llama 4, Gemma 3,
-            Pixtral, …). Model teks tetap jalan — ia menerima path file saja.
+            {t("Otomatis = hanya untuk model yang dikenali bisa melihat gambar (GPT-4o/4.1/5, Claude, Gemini, Qwen-VL, Llama 4, Gemma 3, Pixtral, …). Model teks tetap jalan — ia menerima path file saja.")}
           </small>
         </div>
         <div className="field-grid">
-          <Field label="Model vision tambahan" hint="Satu per baris, boleh pakai * (mis. my-vlm-*).">
+          <Field label={t("Model vision tambahan")} hint={t("Satu per baris, boleh pakai * (mis. my-vlm-*).")}>
             <textarea className="field mono-input" rows={3} value={d.visionModels} placeholder="omni-route/vision-*" onChange={(e) => set("visionModels", e.target.value)} />
           </Field>
-          <Field label="Maks gambar per permintaan" hint="Gambar lama diganti teks agar hemat token.">
+          <Field label={t("Maks gambar per permintaan")} hint={t("Gambar lama diganti teks agar hemat token.")}>
             <NumberField value={d.maxImages} min={1} max={10} onChange={(v) => set("maxImages", v)} />
           </Field>
         </div>
@@ -1036,11 +1030,11 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <div className="pane-card-title">Sampling</div>
         <div className="field-grid">
-          <Field label="Temperature" hint="Kosong = bawaan provider.">
-            <NumberField value={d.temperature} min={0} max={2} step={0.1} placeholder="bawaan" onChange={(v) => set("temperature", v)} />
+          <Field label="Temperature" hint={t("Kosong = bawaan provider.")}>
+            <NumberField value={d.temperature} min={0} max={2} step={0.1} placeholder={t("bawaan")} onChange={(v) => set("temperature", v)} />
           </Field>
-          <Field label="Maks token jawaban" hint="Kosong = bawaan provider.">
-            <NumberField value={d.maxTokens} min={64} step={256} placeholder="bawaan" onChange={(v) => set("maxTokens", v)} />
+          <Field label={t("Maks token jawaban")} hint={t("Kosong = bawaan provider.")}>
+            <NumberField value={d.maxTokens} min={64} step={256} placeholder={t("bawaan")} onChange={(v) => set("maxTokens", v)} />
           </Field>
         </div>
       </section>
@@ -1095,7 +1089,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
   if (!browser) {
     return (
       <div className="pane">
-        <Head title="Browser" desc="Plugin bawaan @rune/dsh-browser tidak ditemukan di server." onBack={onBack} />
+        <Head title="Browser" desc={t("Plugin bawaan @rune/dsh-browser tidak ditemukan di server.")} onBack={onBack} />
       </div>
     );
   }
@@ -1105,7 +1099,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
     <div className="pane">
       <Head
         title="Browser"
-        desc="Plugin bawaan @rune/dsh-browser: agent memakai Chrome/Edge/Brave kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, dan buka tab selalu minta izin."
+        desc={t("Plugin bawaan @rune/dsh-browser: agent memakai Chrome/Edge/Brave kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, dan buka tab selalu minta izin.")}
         onBack={onBack}
       />
       <section className="pane-card">
@@ -1113,18 +1107,18 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           <div>
             <div className="pane-card-title">
               {browser.name} <span className="mono-xs plugin-version">v{browser.version}</span>{" "}
-              <span className={`state-chip ${browser.state}`}>{browser.enabled ? browser.state : "nonaktif"}</span>
+              <span className={`state-chip ${browser.state}`}>{browser.enabled ? browser.state : t("nonaktif")}</span>
             </div>
             <div className="pane-card-sub">
-              Tool: {browser.tools.map((t) => t.name).join(", ") || "—"}
+              Tool: {browser.tools.map((tool) => tool.name).join(", ") || "—"}
               {browser.error ? ` · ${browser.error}` : ""}
             </div>
           </div>
           <span className="set-row">
             <button type="button" className="pill-btn" disabled={Boolean(busy)} onClick={() => onBrowserReload(browser)}>
-              <IconRefresh size={12} /> Muat ulang
+              <IconRefresh size={12} /> {t("Muat ulang")}
             </button>
-            <label className={`switch ${busy ? "busy" : ""}`} title={browser.enabled ? "Nonaktifkan" : "Aktifkan"}>
+            <label className={`switch ${busy ? "busy" : ""}`} title={browser.enabled ? t("Nonaktifkan") : t("Aktifkan")}>
               <input type="checkbox" checked={browser.enabled} disabled={Boolean(busy)} onChange={() => onBrowserToggle(browser)} />
               <span className="switch-track" />
             </label>
@@ -1134,50 +1128,50 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Koneksi</div>
-        <Field label="CDP URL" hint="Kosong = CDP_TARGET di .env atau http://127.0.0.1:9222">
+        <div className="pane-card-title">{t("Koneksi")}</div>
+        <Field label="CDP URL" hint={t("Kosong = CDP_TARGET di .env atau http://127.0.0.1:9222")}>
           <input className="field mono-input" value={d.cdpUrl} placeholder="http://127.0.0.1:9222" onChange={(e) => set("cdpUrl", e.target.value)} />
         </Field>
         <Toggle
-          label="Buka browser otomatis"
-          hint="Kalau belum ada browser di port CDP, Rune membukanya dengan profil khusus (login sekali, sesi tersimpan)."
+          label={t("Buka browser otomatis")}
+          hint={t("Kalau belum ada browser di port CDP, Rune membukanya dengan profil khusus (login sekali, sesi tersimpan).")}
           checked={d.autoLaunch}
           onChange={(v) => set("autoLaunch", v)}
         />
         <div className="field-grid">
-          <Field label="Path browser" hint="Kosong = deteksi otomatis">
-            <input className="field mono-input" value={d.browserPath} placeholder="otomatis" onChange={(e) => set("browserPath", e.target.value)} />
+          <Field label={t("Path browser")} hint={t("Kosong = deteksi otomatis")}>
+            <input className="field mono-input" value={d.browserPath} placeholder={t("otomatis")} onChange={(e) => set("browserPath", e.target.value)} />
           </Field>
-          <Field label="Folder profil" hint="Default ~/.rune-chrome-profile">
+          <Field label={t("Folder profil")} hint="Default ~/.rune-chrome-profile">
             <input className="field mono-input" value={d.userDataDir} placeholder="~/.rune-chrome-profile" onChange={(e) => set("userDataDir", e.target.value)} />
           </Field>
         </div>
         <p className="pane-note">
-          Atau jalankan sendiri: <span className="mono-xs">scripts/launch-chrome.sh</span> /{" "}
+          {t("Atau jalankan sendiri:")} <span className="mono-xs">scripts/launch-chrome.sh</span> /{" "}
           <span className="mono-xs">launch-chrome.ps1</span>.
         </p>
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">Keamanan & cara kerja</div>
+        <div className="pane-card-title">{t("Keamanan & cara kerja")}</div>
         <Toggle
-          label="Mode read-only"
-          hint="Hanya status, list_tabs, snapshot, get_text, screenshot, scroll. Klik/ketik/buka tab dimatikan total."
+          label={t("Mode read-only")}
+          hint={t("Hanya status, list_tabs, snapshot, get_text, screenshot, scroll. Klik/ketik/buka tab dimatikan total.")}
           checked={d.readOnly}
           onChange={(v) => set("readOnly", v)}
         />
-        <Field label="Domain yang boleh dibuka" hint="Satu per baris; kosong = semua. Berlaku untuk open_url & navigate.">
+        <Field label={t("Domain yang boleh dibuka")} hint={t("Satu per baris; kosong = semua. Berlaku untuk open_url & navigate.")}>
           <textarea className="field mono-input" rows={3} value={d.allowHosts} placeholder={"tokopedia.com\nmail.google.com"} onChange={(e) => set("allowHosts", e.target.value)} />
         </Field>
         <div className="field-grid">
-          <Field label="Maks elemen per snapshot" hint="Elemen interaktif bernomor (ref) untuk model teks.">
+          <Field label={t("Maks elemen per snapshot")} hint={t("Elemen interaktif bernomor (ref) untuk model teks.")}>
             <NumberField value={d.maxSnapshotElements} min={20} max={1000} step={10} onChange={(v) => set("maxSnapshotElements", v)} />
           </Field>
           <div className="form-field">
             <span>&nbsp;</span>
             <Toggle
-              label="Screenshot ke model vision"
-              hint="Diatur lebih lanjut di Agent loop → vision."
+              label={t("Screenshot ke model vision")}
+              hint={t("Diatur lebih lanjut di Agent loop → vision.")}
               checked={d.screenshotToModel}
               onChange={(v) => set("screenshotToModel", v)}
             />

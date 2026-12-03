@@ -423,7 +423,7 @@ export async function runScheduleTool(
         "schedule_task",
         "create",
         { name: nameArg, prompt, jadwal: describeWhen(when), mode: MODE_LABEL[mode] },
-        `Buat tugas otomatis "${nameArg || prompt.slice(0, 40)}" (${describeWhen(when)}, mode ${MODE_LABEL[mode]})?`
+        `Buat tugas otomatis "${nameArg || prompt.slice(0, 40)}" (${describeWhen(when, ctx.lang)}, mode ${MODE_LABEL[mode]})?`
       );
       if (!ok.ok) return { output: ok.output };
       const t = s.create({

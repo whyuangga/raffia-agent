@@ -1,0 +1,143 @@
+import { Fragment, createElement, useSyncExternalStore, type ReactNode } from "react";
+import { parseUiLang, type UiLang } from "@rune/shared";
+import { en } from "./en";
+
+/**
+ * Rune UI translations, gettext style.
+ *
+ * Indonesian is the source language: the Indonesian text itself is the key, written
+ * right where it is used — `t("Simpan")`. `en.ts` maps every key to English. `TKey` is
+ * the set of keys in `en.ts`, so a string that has no English translation yet is a
+ * type error, and the dictionary can never silently fall behind the UI.
+ *
+ * Placeholders: `t("{n} langkah", { n: 3 })`. Plural (English only): write
+ * "one|other" in en.ts — "{n} step|{n} steps" — and pass `n`.
+ * JSX inside a sentence: `tx("Buka {link} lalu …", { link: <a …>…</a> })`.
+ *
+ * Adding a language later = one more dictionary typed `Record<TKey, string>`.
+ */
+
+export type TKey = keyof typeof en;
+export type LangPref = "auto" | UiLang;
+type Params = Record<string, string | number>;
+
+const STORAGE_KEY = "rune.lang";
+const listeners = new Set<() => void>();
+
+function readPref(): LangPref {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return v === "id" || v === "en" ? v : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+/** Language of the browser / OS (Electron and Android WebViews follow the system). Not Indonesian → English. */
+export function detectLang(): UiLang {
+  const list = typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const l of list) {
+    const lang = parseUiLang(l);
+    if (lang) return lang;
+  }
+  return "en";
+}
+
+let pref: LangPref = readPref();
+let lang: UiLang = pref === "auto" ? detectLang() : pref;
+
+function applyDocumentLang() {
+  if (typeof document !== "undefined") document.documentElement.lang = lang;
+}
+applyDocumentLang();
+
+export function getLang(): UiLang {
+  return lang;
+}
+
+export function getLangPref(): LangPref {
+  return pref;
+}
+
+export function setLangPref(next: LangPref): void {
+  pref = next;
+  try {
+    if (next === "auto") localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, next);
+  } catch {
+    /* private mode — keep it in memory */
+  }
+  const resolved = next === "auto" ? detectLang() : next;
+  if (resolved !== lang) {
+    lang = resolved;
+    applyDocumentLang();
+  }
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/** Re-render on language change. Call it in App (everything below re-renders) and in memo'd components. */
+export function useLang(): UiLang {
+  return useSyncExternalStore(subscribe, getLang, getLang);
+}
+
+/** Same, but returns the stored preference ("auto" | "id" | "en") — for the language picker. */
+export function useLangPref(): LangPref {
+  return useSyncExternalStore(subscribe, getLangPref, getLangPref);
+}
+
+function fill(text: string, params?: Params): string {
+  if (!params) return text;
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+}
+
+function pick(key: TKey, params?: Params): string {
+  if (lang === "id") return key;
+  const value: string = en[key] ?? key;
+  if (value.includes("|") && params && typeof params.n === "number") {
+    const [one, other] = value.split("|");
+    return params.n === 1 ? one : other;
+  }
+  return value;
+}
+
+/** Translate a UI string. The key is the Indonesian text. */
+export function t(key: TKey, params?: Params): string {
+  return fill(pick(key, params), params);
+}
+
+/** Translate text that may or may not be a known key (e.g. preset hints from @rune/shared); unknown text is returned as is. */
+export function tMaybe(text: string, params?: Params): string {
+  return Object.prototype.hasOwnProperty.call(en, text) ? t(text as TKey, params) : fill(text, params);
+}
+
+/** Mark a string as translatable without translating it yet (module-level tables); call t() at render time. */
+export function tk<K extends TKey>(key: K): K {
+  return key;
+}
+
+/** Translate a sentence that contains React elements: placeholders whose param is a node are rendered as that node. */
+export function tx(key: TKey, params: Record<string, ReactNode>): ReactNode {
+  const text = pick(key, params as Params);
+  const parts = text.split(/(\{\w+\})/g);
+  return createElement(
+    Fragment,
+    null,
+    ...parts.map((part, i) => {
+      const m = /^\{(\w+)\}$/.exec(part);
+      if (m && m[1] in params) return createElement(Fragment, { key: i }, params[m[1]]);
+      return part;
+    })
+  );
+}
+
+/** BCP-47 locale for dates & numbers. */
+export function locale(): string {
+  if (lang === "id") return "id-ID";
+  const nav = typeof navigator !== "undefined" ? navigator.language : "";
+  return /^en(-|$)/i.test(nav) ? nav : "en-US";
+}

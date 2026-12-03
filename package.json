@@ -10,7 +10,7 @@
     "dev": "npm -w @rune/shared run build && npm -w @rune/dsh-browser run build && concurrently -k -n shared,agent,web -c gray,cyan,blue \"npm -w @rune/shared run dev\" \"npm -w @rune/agent run dev\" \"npm -w @rune/web run dev\"",
     "build": "npm -w @rune/shared run build && npm -w @rune/dsh-browser run build && npm -w @rune/agent run build && npm -w @rune/web run build && npm -w @rune/desktop run build",
     "start": "npm -w @rune/agent run start",
-    "test": "npm -w @rune/agent run test && npm -w @rune/desktop run test",
+    "test": "npm -w @rune/agent run test && npm -w @rune/web run test && npm -w @rune/desktop run test",
     "typecheck": "npm -w @rune/shared run build && npm -w @rune/dsh-browser run build && npm -w @rune/agent run build && npm -w @rune/web run typecheck && npm -w @rune/desktop run typecheck",
     "desktop": "npm run build && npm -w @rune/desktop start",
     "desktop:dist": "npm run build && npm -w @rune/desktop run stage && npm -w @rune/desktop run pack",

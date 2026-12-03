@@ -60,6 +60,7 @@ import {
   IconPanelRight,
   IconShare,
 } from "./components/icons";
+import { locale, t, tx, useLang } from "./i18n";
 
 export interface ConfirmPrompt {
   id: string;
@@ -95,6 +96,8 @@ function sessionIdFromHash(): string | null {
 }
 
 export default function App() {
+  // Re-render the whole tree when the UI language changes (Settings → General → Bahasa).
+  useLang();
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"
   );
@@ -251,10 +254,10 @@ export default function App() {
       if (known) {
         for (const conv of c) {
           if (known.has(conv.id) || !conv.title.startsWith("⏰")) continue;
-          setToast(`Hasil tugas terjadwal: ${conv.title.replace(/^⏰\s*/, "")}`);
+          setToast(t("Hasil tugas terjadwal: {title}", { title: conv.title.replace(/^⏰\s*/, "") }));
           if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
             try {
-              const n = new Notification("Rune · tugas terjadwal selesai", { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
+              const n = new Notification(t("Rune · tugas terjadwal selesai"), { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
               n.onclick = () => {
                 window.focus();
                 window.location.hash = `#/s/${conv.id}`;
@@ -274,7 +277,7 @@ export default function App() {
         return base;
       });
     } catch (e: unknown) {
-      setServerError((e as Error)?.message ?? "Tidak dapat terhubung ke server");
+      setServerError((e as Error)?.message ?? t("Tidak dapat terhubung ke server"));
     }
   }, []);
 
@@ -290,7 +293,7 @@ export default function App() {
       if (cfg.model && !localStorage.getItem("rune.model")) applyModel(cfg.model);
     } catch (e: unknown) {
       setServerConfig(null);
-      setServerError((e as Error)?.message ?? "Gagal memuat konfigurasi server");
+      setServerError((e as Error)?.message ?? t("Gagal memuat konfigurasi server"));
     }
   }, [applyModel]);
 
@@ -506,7 +509,7 @@ export default function App() {
           if (last) {
             turnActivities[i] = {
               ...last,
-              output: ev.images ? `${ev.output}\n[${ev.images} gambar dikirim ke model]` : ev.output,
+              output: ev.images ? `${ev.output}\n${t("[{n} gambar dikirim ke model]", { n: ev.images })}` : ev.output,
               status: "done",
               durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
             };
@@ -552,9 +555,9 @@ export default function App() {
         const forked = await forkConversation(activeId, upToTurn);
         await refresh();
         await selectConversation(forked.id);
-        setToast("Sesi di-fork");
+        setToast(t("Sesi di-fork"));
       } catch (e: unknown) {
-        setToast((e as Error)?.message ?? "Gagal fork sesi");
+        setToast((e as Error)?.message ?? t("Gagal fork sesi"));
       }
     },
     [activeId, refresh, selectConversation]
@@ -566,7 +569,7 @@ export default function App() {
     const link = `${base}${window.location.pathname}#/s/${activeId}`;
     try {
       await navigator.clipboard.writeText(link);
-      setToast("Link sesi disalin");
+      setToast(t("Link sesi disalin"));
     } catch {
       setToast(link);
     }
@@ -658,7 +661,7 @@ export default function App() {
         onSelectConversation={selectConversation}
         onNewChat={newChat}
         onCreateConversationInFolder={async (folderId) => {
-          const conv = await createConversation(folderId, "Percakapan baru");
+          const conv = await createConversation(folderId, t("Percakapan baru"));
           await refresh();
           setSelectedFolderId(folderId);
           await selectConversation(conv.id);
@@ -691,7 +694,7 @@ export default function App() {
       {sidebarOpen && (
         <ResizeHandle
           edge="right"
-          label="Lebar sidebar"
+          label={t("Lebar sidebar")}
           width={layout.sidebar}
           min={SIDEBAR_MIN}
           max={layout.sidebarMax}
@@ -724,8 +727,8 @@ export default function App() {
                   type="button"
                   className="ghost-icon"
                   onClick={() => setInfoOpen((o) => !o)}
-                  title="Info sesi"
-                  aria-label="Info sesi"
+                  title={t("Info sesi")}
+                  aria-label={t("Info sesi")}
                 >
                   <IconInfo size={18} />
                 </button>
@@ -747,17 +750,17 @@ export default function App() {
                         <span className="mono-xs">{serverConfig?.hostName ?? "—"}</span>
                       </div>
                       <div className="kv">
-                        <span>Pesan</span>
+                        <span>{t("Pesan")}</span>
                         <span>{messages.filter((m) => m.role !== "tool").length}</span>
                       </div>
                       {activeConversation && (
                         <div className="kv">
-                          <span>Dibuat</span>
-                          <span>{formatRelative(activeConversation.createdAt)} lalu</span>
+                          <span>{t("Dibuat")}</span>
+                          <span>{t("{time} lalu", { time: formatRelative(activeConversation.createdAt) })}</span>
                         </div>
                       )}
                       <div className="kv">
-                        <span>Akses</span>
+                        <span>{t("Akses")}</span>
                         <span>{ACCESS_MODE_INFO[accessMode].label}</span>
                       </div>
                     </div>
@@ -772,7 +775,7 @@ export default function App() {
                 type="button"
                 className="ghost-icon"
                 onClick={toggleRight}
-                title="Buka panel"
+                title={t("Buka panel")}
                 aria-label="Toggle panel"
               >
                 <IconPanelRight size={18} />
@@ -785,21 +788,24 @@ export default function App() {
           <div className="update-banner" role="status">
             <IconDownload size={14} />
             <span>
-              Versi <strong>{update.latest}</strong> tersedia <span className="faint-text">(sekarang {update.current})</span>
+              {tx("Versi {latest} tersedia {now}", {
+                latest: <strong>{update.latest}</strong>,
+                now: <span className="faint-text">{t("(sekarang {current})", { current: update.current ?? "" })}</span>,
+              })}
             </span>
             <a className="update-link" href={update.downloadUrl ?? update.url ?? "#"} target="_blank" rel="noreferrer">
-              Unduh
+              {t("Unduh")}
             </a>
             {update.url && update.downloadUrl && (
               <a className="update-link subtle" href={update.url} target="_blank" rel="noreferrer">
-                Catatan rilis
+                {t("Catatan rilis")}
               </a>
             )}
             <button
               type="button"
               className="ghost-icon"
-              aria-label="Tutup"
-              title="Sembunyikan sampai versi berikutnya"
+              aria-label={t("Tutup")}
+              title={t("Sembunyikan sampai versi berikutnya")}
               onClick={() => {
                 localStorage.setItem("rune.updateDismissed", update.latest!);
                 setUpdateDismissed(update.latest!);
@@ -847,7 +853,7 @@ export default function App() {
                   accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
                 />
                 <div className="composer-meta">
-                  <ContextRing pct={usedPct} tokensLabel={`${contextWindow.toLocaleString()} token context`} />
+                  <ContextRing pct={usedPct} tokensLabel={t("{n} token context", { n: contextWindow.toLocaleString(locale()) })} />
                 </div>
               </div>
             </div>
@@ -862,7 +868,7 @@ export default function App() {
           <div className="rp-backdrop" onClick={toggleRight} />
           <ResizeHandle
             edge="left"
-            label="Lebar panel kanan"
+            label={t("Lebar panel kanan")}
             width={layout.panel}
             min={PANEL_MIN}
             max={layout.panelMax}
@@ -930,7 +936,7 @@ function ContextRing({ pct, tokensLabel }: { pct: number; tokensLabel: string })
   const c = 2 * Math.PI * r;
   const level = pct >= 85 ? "high" : pct >= 50 ? "mid" : "low";
   return (
-    <span className={`ctx-ring ${level}`} title={`Perkiraan pemakaian konteks · ${tokensLabel}`}>
+    <span className={`ctx-ring ${level}`} title={t("Perkiraan pemakaian konteks · {tokens}", { tokens: tokensLabel })}>
       <svg width="16" height="16" viewBox="0 0 16 16">
         <circle cx="8" cy="8" r={r} className="ctx-track" />
         <circle

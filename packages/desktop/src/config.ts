@@ -26,6 +26,8 @@ export interface DesktopConfig {
   closeToTray: boolean;
   trayHintShown: boolean;
   window?: WindowState;
+  /** Language picked in the app (Settings → General); absent = Auto (follow Windows). Used for the tray and dialogs. */
+  uiLang?: "id" | "en";
 }
 
 export const DEFAULT_PORT = 8787;
@@ -57,6 +59,7 @@ export function normalizeConfig(raw: unknown, documentsDir: string): DesktopConf
     closeToTray: typeof r.closeToTray === "boolean" ? r.closeToTray : base.closeToTray,
     trayHintShown: typeof r.trayHintShown === "boolean" ? r.trayHintShown : base.trayHintShown,
   };
+  if (r.uiLang === "id" || r.uiLang === "en") out.uiLang = r.uiLang;
   const w = r.window as Record<string, unknown> | undefined;
   const width = num(w?.width, 320, 10000);
   const height = num(w?.height, 320, 10000);

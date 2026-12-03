@@ -28,6 +28,7 @@ import {
 import { findFreePort, lanUrls, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
 import { errorPage, splashPage } from "./pages.js";
 import { RuneServer } from "./server.js";
+import { L, resolveLang, setLang } from "./i18n.js";
 
 const APP_ID = "com.whyuangga.rune";
 
@@ -75,6 +76,33 @@ function icon(kind: "window" | "tray"): Electron.NativeImage {
 }
 
 const dark = () => nativeTheme.shouldUseDarkColors;
+
+// ---------- language ----------
+/** Tray/dialog language: the app's own choice (localStorage "rune.lang"), else the Windows language. */
+function applyLang(): void {
+  if (setLang(resolveLang(cfg.uiLang, app.getLocale()))) {
+    buildAppMenu();
+    buildTray();
+  }
+}
+
+/** Read the language chosen in the app window and follow it (called on load and whenever the window loses focus). */
+async function syncLangFromWindow(): Promise<void> {
+  const wc = win?.webContents;
+  if (!wc || wc.isDestroyed() || !isAppUrl(wc.getURL())) return;
+  try {
+    const stored: unknown = await wc.executeJavaScript('localStorage.getItem("rune.lang")', false);
+    const next = stored === "id" || stored === "en" ? stored : undefined;
+    if (next !== cfg.uiLang) {
+      if (next) cfg.uiLang = next;
+      else delete cfg.uiLang;
+      save();
+    }
+    applyLang();
+  } catch {
+    /* page not ready */
+  }
+}
 
 // ---------- server ----------
 function ensureWorkspace(): string {
@@ -153,7 +181,7 @@ function showFailure(message: string): void {
   win?.show();
 }
 
-async function restartServer(note = "Memulai ulang server…"): Promise<void> {
+async function restartServer(note = L("Memulai ulang server…", "Restarting the server…")): Promise<void> {
   await server.stop();
   origin = "";
   await bootServer(note, 3000);
@@ -163,7 +191,7 @@ server.onUnexpectedExit = (code) => {
   origin = "";
   buildTray();
   if (quitting) return;
-  showFailure(`Server Rune berhenti tiba-tiba (kode ${code ?? "?"}).`);
+  showFailure(L(`Server Rune berhenti tiba-tiba (kode ${code ?? "?"}).`, `The Rune server stopped unexpectedly (code ${code ?? "?"}).`));
 };
 
 // ---------- window ----------
@@ -239,8 +267,8 @@ function createWindow(hidden: boolean): BrowserWindow {
       w.hide();
       if (!cfg.trayHintShown && Notification.isSupported()) {
         new Notification({
-          title: "Rune masih jalan",
-          body: "Rune tetap aktif di system tray. Klik kanan ikon Rune → Keluar untuk menutup sepenuhnya.",
+          title: L("Rune masih jalan", "Rune is still running"),
+          body: L("Rune tetap aktif di system tray. Klik kanan ikon Rune → Keluar untuk menutup sepenuhnya.", "Rune keeps running in the system tray. Right-click the Rune icon → Quit to close it completely."),
           icon: icon("window"),
         }).show();
         cfg.trayHintShown = true;
@@ -248,6 +276,8 @@ function createWindow(hidden: boolean): BrowserWindow {
       }
     }
   });
+  w.webContents.on("did-finish-load", () => void syncLangFromWindow());
+  w.on("blur", () => void syncLangFromWindow());
   w.on("closed", () => {
     if (win === w) win = null;
   });
@@ -271,10 +301,10 @@ async function phoneInfo(): Promise<void> {
   if (!cfg.lan) {
     const r = await dialog.showMessageBox({
       type: "info",
-      title: "Akses dari HP",
-      message: "Akses dari HP sedang mati",
-      detail: "Saat ini Rune hanya bisa dibuka dari PC ini. Nyalakan agar aplikasi Rune di HP bisa terhubung lewat Wi-Fi yang sama atau Tailscale.",
-      buttons: ["Nyalakan", "Tutup"],
+      title: L("Akses dari HP", "Phone access"),
+      message: L("Akses dari HP sedang mati", "Phone access is off"),
+      detail: L("Saat ini Rune hanya bisa dibuka dari PC ini. Nyalakan agar aplikasi Rune di HP bisa terhubung lewat Wi-Fi yang sama atau Tailscale.", "Right now Rune can only be opened from this PC. Turn it on so the Rune app on your phone can connect over the same Wi-Fi or Tailscale."),
+      buttons: [L("Nyalakan", "Turn on"), L("Tutup", "Close")],
       defaultId: 0,
       cancelId: 1,
     });
@@ -282,15 +312,19 @@ async function phoneInfo(): Promise<void> {
     return;
   }
   const urls = activePort ? lanUrls(activePort) : [];
-  const list = urls.length ? urls.join("\n") : "(PC ini belum terhubung ke jaringan)";
+  const list = urls.length ? urls.join("\n") : L("(PC ini belum terhubung ke jaringan)", "(this PC is not connected to a network)");
   const r = await dialog.showMessageBox({
     type: "info",
-    title: "Akses dari HP",
-    message: "Hubungkan aplikasi Rune di HP",
+    title: L("Akses dari HP", "Phone access"),
+    message: L("Hubungkan aplikasi Rune di HP", "Connect the Rune app on your phone"),
     detail:
-      `Di HP, buka Rune → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
-      `Access Token:\n${cfg.token}\n\nJangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
-    buttons: ["Salin alamat & token", "Tutup"],
+      L(
+        `Di HP, buka Rune → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
+          `Access Token:\n${cfg.token}\n\nJangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
+        `On your phone, open Rune → set Server URL to one of these addresses (same Wi-Fi or Tailscale):\n\n${list}\n\n` +
+          `Access Token:\n${cfg.token}\n\nDon't share this token — anyone who has it can run commands on your PC.`
+      ),
+    buttons: [L("Salin alamat & token", "Copy address & token"), L("Tutup", "Close")],
     defaultId: 0,
     cancelId: 1,
   });
@@ -301,12 +335,16 @@ async function setLan(on: boolean): Promise<void> {
   if (on) {
     const r = await dialog.showMessageBox({
       type: "question",
-      title: "Akses dari HP",
-      message: "Izinkan HP terhubung ke Rune di PC ini?",
+      title: L("Akses dari HP", "Phone access"),
+      message: L("Izinkan HP terhubung ke Rune di PC ini?", "Allow phones to connect to Rune on this PC?"),
       detail:
-        "Rune akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
-        "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private.",
-      buttons: ["Nyalakan", "Batal"],
+        L(
+          "Rune akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
+            "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private.",
+          "Rune can then be opened from other devices on the same network (or Tailscale), protected by the Access Token.\n\n" +
+            "Windows may show a Firewall warning — choose Allow for Private networks."
+        ),
+      buttons: [L("Nyalakan", "Turn on"), L("Batal", "Cancel")],
       defaultId: 0,
       cancelId: 1,
     });
@@ -317,17 +355,17 @@ async function setLan(on: boolean): Promise<void> {
   }
   cfg.lan = on;
   save();
-  await restartServer(on ? "Membuka akses dari HP…" : "Menutup akses dari HP…");
+  await restartServer(on ? L("Membuka akses dari HP…", "Opening phone access…") : L("Menutup akses dari HP…", "Closing phone access…"));
   if (on && origin) await phoneInfo();
 }
 
 async function resetToken(): Promise<void> {
   const r = await dialog.showMessageBox({
     type: "warning",
-    title: "Ganti Access Token",
-    message: "Buat token baru?",
-    detail: "HP yang sudah terhubung harus memasukkan token baru.",
-    buttons: ["Ganti token", "Batal"],
+    title: L("Ganti Access Token", "Change Access Token"),
+    message: L("Buat token baru?", "Create a new token?"),
+    detail: L("HP yang sudah terhubung harus memasukkan token baru.", "Phones that are already connected must enter the new token."),
+    buttons: [L("Ganti token", "Change token"), L("Batal", "Cancel")],
     defaultId: 0,
     cancelId: 1,
   });
@@ -335,7 +373,7 @@ async function resetToken(): Promise<void> {
   cfg.token = newToken();
   save();
   if (cfg.lan) {
-    await restartServer("Memasang token baru…");
+    await restartServer(L("Memasang token baru…", "Applying the new token…"));
     if (origin) await phoneInfo();
   }
 }
@@ -343,14 +381,14 @@ async function resetToken(): Promise<void> {
 // ---------- work folder ----------
 async function chooseWorkspace(): Promise<void> {
   const r = await dialog.showOpenDialog({
-    title: "Pilih folder kerja Rune",
+    title: L("Pilih folder kerja Rune", "Choose Rune's work folder"),
     defaultPath: cfg.workspace,
     properties: ["openDirectory", "createDirectory"],
   });
   if (r.canceled || !r.filePaths[0]) return;
   cfg.workspace = r.filePaths[0];
   save();
-  await restartServer("Pindah folder kerja…");
+  await restartServer(L("Pindah folder kerja…", "Switching work folder…"));
 }
 
 // ---------- start with Windows ----------
@@ -368,37 +406,37 @@ function buildTray(): void {
   if (!tray) return;
   const status = origin
     ? cfg.lan
-      ? `Jalan · port ${activePort} · HP diizinkan`
-      : `Jalan · port ${activePort} · hanya PC ini`
-    : "Server tidak jalan";
+      ? L(`Jalan · port ${activePort} · HP diizinkan`, `Running · port ${activePort} · phones allowed`)
+      : L(`Jalan · port ${activePort} · hanya PC ini`, `Running · port ${activePort} · this PC only`)
+    : L("Server tidak jalan", "Server is not running");
   const template: MenuItemConstructorOptions[] = [
     { label: `Rune ${app.getVersion()}`, enabled: false },
     { label: status, enabled: false },
     { type: "separator" },
-    { label: "Buka Rune", click: showWindow },
-    { label: "Buka di browser", enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
+    { label: L("Buka Rune", "Open Rune"), click: showWindow },
+    { label: L("Buka di browser", "Open in browser"), enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
     { type: "separator" },
-    { label: "Akses dari HP (LAN/Tailscale)", type: "checkbox", checked: cfg.lan, click: (item) => void setLan(item.checked) },
-    { label: "Info koneksi HP…", click: () => void phoneInfo() },
-    { label: "Ganti Access Token…", enabled: Boolean(cfg.token), click: () => void resetToken() },
+    { label: L("Akses dari HP (LAN/Tailscale)", "Phone access (LAN/Tailscale)"), type: "checkbox", checked: cfg.lan, click: (item) => void setLan(item.checked) },
+    { label: L("Info koneksi HP…", "Phone connection info…"), click: () => void phoneInfo() },
+    { label: L("Ganti Access Token…", "Change Access Token…"), enabled: Boolean(cfg.token), click: () => void resetToken() },
     { type: "separator" },
     {
-      label: "Folder kerja",
+      label: L("Folder kerja", "Work folder"),
       submenu: [
         { label: cfg.workspace, enabled: false },
-        { label: "Buka di Explorer", click: () => void shell.openPath(ensureWorkspace()) },
-        { label: "Ganti folder…", click: () => void chooseWorkspace() },
+        { label: L("Buka di Explorer", "Open in Explorer"), click: () => void shell.openPath(ensureWorkspace()) },
+        { label: L("Ganti folder…", "Change folder…"), click: () => void chooseWorkspace() },
       ],
     },
     {
-      label: process.platform === "win32" ? "Jalan otomatis saat Windows nyala" : "Jalan otomatis saat login",
+      label: process.platform === "win32" ? L("Jalan otomatis saat Windows nyala", "Start automatically with Windows") : L("Jalan otomatis saat login", "Start automatically at login"),
       type: "checkbox",
       enabled: app.isPackaged,
       checked: startsWithSystem(),
       click: (item) => setStartsWithSystem(item.checked),
     },
     {
-      label: "Tutup jendela = tetap jalan di tray",
+      label: L("Tutup jendela = tetap jalan di tray", "Closing the window keeps it in the tray"),
       type: "checkbox",
       checked: cfg.closeToTray,
       click: (item) => {
@@ -407,11 +445,11 @@ function buildTray(): void {
       },
     },
     { type: "separator" },
-    { label: "Mulai ulang server", click: () => void restartServer() },
-    { label: "Buka log server", click: () => void shell.openPath(LOG_FILE) },
-    { label: "Buka folder data", click: () => void shell.openPath(USER_DATA) },
+    { label: L("Mulai ulang server", "Restart server"), click: () => void restartServer() },
+    { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
+    { label: L("Buka folder data", "Open data folder"), click: () => void shell.openPath(USER_DATA) },
     { type: "separator" },
-    { label: "Keluar", click: () => quit() },
+    { label: L("Keluar", "Quit"), click: () => quit() },
   ];
   tray.setToolTip(`Rune — ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate(template));
@@ -422,27 +460,27 @@ function buildAppMenu(): void {
     {
       label: "Rune",
       submenu: [
-        { label: "Info koneksi HP…", click: () => void phoneInfo() },
-        { label: "Ganti folder kerja…", click: () => void chooseWorkspace() },
-        { label: "Mulai ulang server", click: () => void restartServer() },
-        { label: "Buka log server", click: () => void shell.openPath(LOG_FILE) },
+        { label: L("Info koneksi HP…", "Phone connection info…"), click: () => void phoneInfo() },
+        { label: L("Ganti folder kerja…", "Change work folder…"), click: () => void chooseWorkspace() },
+        { label: L("Mulai ulang server", "Restart server"), click: () => void restartServer() },
+        { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
         { type: "separator" },
-        { label: "Keluar", accelerator: "CmdOrCtrl+Q", click: () => quit() },
+        { label: L("Keluar", "Quit"), accelerator: "CmdOrCtrl+Q", click: () => quit() },
       ],
     },
     { role: "editMenu", label: "Edit" },
     {
-      label: "Tampilan",
+      label: L("Tampilan", "View"),
       submenu: [
-        { role: "reload", label: "Muat ulang" },
-        { role: "forceReload", label: "Muat ulang paksa" },
+        { role: "reload", label: L("Muat ulang", "Reload") },
+        { role: "forceReload", label: L("Muat ulang paksa", "Force reload") },
         { role: "toggleDevTools", label: "Developer tools" },
         { type: "separator" },
-        { role: "resetZoom", label: "Ukuran normal" },
-        { role: "zoomIn", label: "Perbesar" },
-        { role: "zoomOut", label: "Perkecil" },
+        { role: "resetZoom", label: L("Ukuran normal", "Actual size") },
+        { role: "zoomIn", label: L("Perbesar", "Zoom in") },
+        { role: "zoomOut", label: L("Perkecil", "Zoom out") },
         { type: "separator" },
-        { role: "togglefullscreen", label: "Layar penuh" },
+        { role: "togglefullscreen", label: L("Layar penuh", "Full screen") },
       ],
     },
   ];
@@ -475,6 +513,7 @@ if (!app.requestSingleInstanceLock()) {
       cb(ok && isAppUrl(wc.getURL()));
     });
 
+    setLang(resolveLang(cfg.uiLang, app.getLocale()));
     buildAppMenu();
     tray = new Tray(icon("tray"));
     tray.on("click", showWindow);

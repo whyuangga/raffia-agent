@@ -2,11 +2,25 @@
   <img src="docs/assets/rune-banner.png" alt="rune-agent — Personal AI agent" width="100%" />
 </p>
 
+<p align="center"><b>Bahasa Indonesia</b> · <a href="README.en.md">English</a></p>
+
 # Rune
 
 Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK), ditenagai oleh **custom provider** LLM kamu (OpenAI-compatible, tanpa default model) dan tool-use (shell, baca file, cari file, web fetch, browser desktop).
 
 > *Filosofi:* code is modern magic — setiap baris kode adalah sebuah "rune".
+
+## Bahasa
+
+Aplikasi tersedia dalam **Bahasa Indonesia dan English**. **Settings → General → Bahasa · Language** berisi **Otomatis** (default), **Bahasa Indonesia**, atau **English**:
+
+- **Otomatis** mengikuti bahasa sistem atau browser: Indonesia → Bahasa Indonesia, bahasa lain → English. Di aplikasi desktop dan APK Android artinya bahasa Windows / HP.
+- Pilihan disimpan per perangkat (`localStorage`) dan langsung berlaku tanpa muat ulang.
+- Pesan dari server yang tampil di layar (error, kartu izin, status provider, error tugas terjadwal) ikut bahasa yang sama: web UI mengirim `Accept-Language` di setiap permintaan.
+- Menu tray dan dialog aplikasi desktop ikut bahasa yang dipilih di aplikasi (kalau Otomatis: bahasa Windows).
+- Model menjawab dalam bahasa yang kamu pakai saat menulis, apa pun setelan ini.
+- Installer Windows mengikuti bahasa Windows (tidak ada Bahasa Indonesia; Windows berbahasa Indonesia mendapat English).
+- Menambah teks UI: tulis teks Indonesia langsung di kode, `t("Simpan")`, lalu tambahkan terjemahannya di `packages/web/src/i18n/en.ts` (TypeScript menolak teks yang belum diterjemahkan; `npm -w @rune/web run test` mengecek placeholder & plural). Pesan server: `packages/agent/src/i18n_en.ts`.
 
 ## Fitur
 - **Phase 1 — Engine & Web UI:**
@@ -23,6 +37,7 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
   - Di desktop, lebar **sidebar** dan **panel kanan** bisa diubah dengan menyeret tepinya (klik dua kali = reset, bisa juga ←/→ saat fokus); lebarnya diingat di `localStorage`
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
+  - **UI Bahasa Indonesia / English** (lihat [Bahasa](#bahasa))
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
   - **Native Android APK (`packages/web/android`):** project Capacitor Android siap build dengan dukungan koneksi LAN / Tailscale (`http://<IP-PC>:3000`) + `RUNE_AUTH_TOKEN` opsional
@@ -58,6 +73,7 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |
 | Plugin dari npm/GitHub | butuh [Node.js](https://nodejs.org) terpasang (plugin bawaan `@rune/dsh-browser` jalan tanpa Node) |
 | Update | Rune mengecek GitHub Releases tiap 6 jam dan menampilkan banner **"Versi x tersedia · Unduh"** (Settings → General → **Pembaruan**: cek sekarang, cek otomatis, token untuk repo privat). Pasangnya manual: jalankan installer baru di atas versi lama, data tetap aman |
+| Bahasa | tray & dialog ikut bahasa yang dipilih di aplikasi; kalau Otomatis, bahasa Windows |
 
 **Membuat installer sendiri**
 - **Otomatis:** setiap merge/push ke `main` yang mengubah `packages/**`, `package.json`, atau `package-lock.json` membangun installer dan menerbitkan **Release baru** (ditandai *Latest*). Versinya `<major>.<minor>` dari `package.json` + nomor run workflow, mis. `0.1.12` → `Rune-Setup-0.1.12.exe`. Naikkan `version` di `package.json` (mis. `0.2.0`) untuk lompat ke seri berikutnya.
@@ -86,7 +102,7 @@ npm run dev
 
 Buka **Settings** (kiri bawah sidebar) → enam tab:
 
-- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
+- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), **Bahasa · Language** (Otomatis / Bahasa Indonesia / English), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
 - **Models** — tambah provider tanpa edit `.env`:
   - **Add provider** → pilih preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), isi API key.
   - **Add a custom provider** → nama + base URL OpenAI-compatible (oMLX, vLLM, LiteLLM, omni-route, dll.).

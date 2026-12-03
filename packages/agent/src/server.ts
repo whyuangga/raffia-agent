@@ -17,6 +17,7 @@ import type {
 import { config } from "./config.js";
 import { getStore, type RuneStore } from "./db.js";
 import { runAgent } from "./agent.js";
+import { localize, localizeBody, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
@@ -54,6 +55,9 @@ export interface ServerDeps {
   scheduler?: Scheduler | null;
 }
 
+/** Default titles of a fresh chat (the web UI creates it in the user's language) — retitled on the first message. */
+const NEW_CHAT_TITLES = new Set(["Percakapan baru", "New conversation"]);
+
 function tokenMatches(provided: string, expected: string): boolean {
   const a = Buffer.from(provided);
   const b = Buffer.from(expected);
@@ -78,10 +82,22 @@ export function createServer(deps: ServerDeps = {}) {
   app.use(
     cors({
       origin: true,
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "Accept-Language"],
     })
   );
   app.use(express.json({ limit: "2mb" }));
+
+  // Messages for the screen follow the UI language the client sends (Accept-Language: id | en).
+  // Conversation content is never touched.
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    const lang = reqLang(req);
+    res.locals.lang = lang;
+    if (lang !== "id" && !req.path.startsWith("/conversations")) {
+      const json = res.json.bind(res);
+      res.json = ((body: unknown) => json(localizeBody(body, lang))) as Response["json"];
+    }
+    next();
+  });
 
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
@@ -788,8 +804,13 @@ export function createServer(deps: ServerDeps = {}) {
       }
     });
 
+    const lang = reqLang(req);
     const send = (e: ChatEvent) => {
       if (res.writableEnded) return;
+      if (lang !== "id") {
+        if (e.type === "confirm_request" && e.reason) e = { ...e, reason: localize(e.reason, lang) };
+        else if (e.type === "error") e = { ...e, message: localize(e.message, lang) };
+      }
       res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     };
 
@@ -809,7 +830,7 @@ export function createServer(deps: ServerDeps = {}) {
       if (!conv) {
         conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode);
       } else {
-        const retitle = conv.title === "Percakapan baru" && store.getMessageRows(conv.id).length === 0;
+        const retitle = NEW_CHAT_TITLES.has(conv.title) && store.getMessageRows(conv.id).length === 0;
         if (retitle || conv.accessMode !== accessMode) {
           conv = store.updateConversation(conv.id, { ...(retitle ? { title: titleSeed } : {}), accessMode }) ?? conv;
         }
@@ -863,6 +884,7 @@ export function createServer(deps: ServerDeps = {}) {
         streamFn: deps.streamFn,
         onEvent: send,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
+        lang,
         onStep: persistStep(convId),
       });
     } catch (e: unknown) {

@@ -31,6 +31,7 @@ import type { PluginRow, RuneStore } from "./db.js";
 import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
 import { externalTools, type ExternalToolContext } from "./external_tools.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
+import { learn } from "./i18n.js";
 
 /** Services Rune offers to DSH plugins (Cordis itself provides the rest of this list). */
 export const PROVIDED_SERVICES = ["tools", "events", "logger", "reflect", "registry"];
@@ -511,6 +512,7 @@ export class PluginManager {
         if (gate.kind === "ask") {
           const action = typeof args.action === "string" ? args.action : toolName;
           const prompt = gate.displayReason?.id ?? gate.displayReason?.en ?? gate.reason;
+          learn(gate.displayReason?.id, gate.displayReason?.en);
           if (rctx.confirm) {
             const ok = await rctx.confirm(toolName, action, args, prompt);
             if (!ok) return `Aksi ${toolName} "${action}" ditolak oleh pengguna.`;

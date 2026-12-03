@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult } from "@rune/shared";
+import type { AccessMode, ToolResult, UiLang } from "@rune/shared";
 import { contextMode } from "./access.js";
 
 export { contextMode };
@@ -24,6 +24,8 @@ export interface ToolContext {
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
+  /** UI language of the user (approval prompts the user reads follow it) */
+  lang?: UiLang;
 }
 
 export const toolSchemas: ToolSchema[] = [
