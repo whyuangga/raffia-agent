@@ -139,5 +139,11 @@ export function tx(key: TKey, params: Record<string, ReactNode>): ReactNode {
 export function locale(): string {
   if (lang === "id") return "id-ID";
   const nav = typeof navigator !== "undefined" ? navigator.language : "";
-  return /^en(-|$)/i.test(nav) ? nav : "en-US";
+  if (!/^en(-|$)/i.test(nav)) return "en-US";
+  try {
+    // Some environments report POSIX-style tags (e.g. "en-US@posix") that make Intl throw.
+    return Intl.getCanonicalLocales(nav)[0] ?? "en-US";
+  } catch {
+    return "en-US";
+  }
 }

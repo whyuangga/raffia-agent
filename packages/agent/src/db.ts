@@ -60,7 +60,32 @@ export interface RaffiaStore {
   getSetting(key: string): string | undefined;
   setSetting(key: string, value: string): void;
 
+  // Backup & restore (backup.ts)
+  /** Every row of the tables a backup covers, as stored. */
+  dumpTables(): Record<BackupTable, BackupRow[]>;
+  /** Row counts of those tables. */
+  countRows(): Record<BackupTable, number>;
+  /**
+   * Replace the contents of the backup tables in one transaction (all or nothing).
+   * Columns this database doesn't know are dropped, missing ones take their default.
+   * Settings listed in `keepSettings` are left as they are.
+   */
+  replaceTables(tables: Partial<Record<BackupTable, BackupRow[]>>, keepSettings?: string[]): void;
+
   close(): void;
+}
+
+/** Tables in a backup, in insert order (parents before children). */
+export const BACKUP_TABLES = ["folders", "conversations", "messages", "providers", "plugins", "settings"] as const;
+export type BackupTable = (typeof BACKUP_TABLES)[number];
+export type BackupRow = Record<string, unknown>;
+
+/** SQLite only binds numbers, strings, bigints, buffers and null. */
+function bindable(v: unknown): unknown {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "number" || typeof v === "string" || typeof v === "bigint" || Buffer.isBuffer(v)) return v;
+  return JSON.stringify(v);
 }
 
 export interface ProviderRow {
@@ -421,6 +446,55 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     deletePluginRow(name: string): void {
       db.prepare("DELETE FROM plugins WHERE name = ?").run(name);
+    },
+
+    dumpTables(): Record<BackupTable, BackupRow[]> {
+      const out = {} as Record<BackupTable, BackupRow[]>;
+      for (const t of BACKUP_TABLES) {
+        out[t] = db.prepare(`SELECT * FROM ${t}${t === "messages" ? " ORDER BY id ASC" : ""}`).all() as BackupRow[];
+      }
+      return out;
+    },
+
+    countRows(): Record<BackupTable, number> {
+      const out = {} as Record<BackupTable, number>;
+      for (const t of BACKUP_TABLES) {
+        out[t] = (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+      }
+      return out;
+    },
+
+    replaceTables(tables: Partial<Record<BackupTable, BackupRow[]>>, keepSettings: string[] = []): void {
+      const keep = new Set(keepSettings);
+      db.transaction(() => {
+        // Children first (messages → conversations → folders) so foreign keys never block the wipe.
+        for (const t of [...BACKUP_TABLES].reverse()) {
+          if (t === "settings" && keep.size) {
+            db.prepare(`DELETE FROM settings WHERE key NOT IN (${[...keep].map(() => "?").join(", ")})`).run(...keep);
+          } else {
+            db.prepare(`DELETE FROM ${t}`).run();
+          }
+        }
+        for (const t of BACKUP_TABLES) {
+          const rows = tables[t];
+          if (!Array.isArray(rows) || rows.length === 0) continue;
+          const cols = (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+          const stmts = new Map<string, Database.Statement>();
+          for (const row of rows) {
+            if (!row || typeof row !== "object") continue;
+            if (t === "settings" && keep.has(String(row.key))) continue;
+            const use = cols.filter((c) => Object.prototype.hasOwnProperty.call(row, c));
+            if (use.length === 0) continue;
+            const sig = use.join(",");
+            let st = stmts.get(sig);
+            if (!st) {
+              st = db.prepare(`INSERT INTO ${t} (${use.map((c) => `"${c}"`).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`);
+              stmts.set(sig, st);
+            }
+            st.run(...use.map((c) => bindable(row[c])));
+          }
+        }
+      })();
     },
 
     close(): void {

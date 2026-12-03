@@ -22,3 +22,6 @@ docs/mockup-*.png
 # Desktop app staging / installers
 packages/desktop/app/
 packages/desktop/release/
+
+# Backup files (Settings → Data)
+*.raffia-backup

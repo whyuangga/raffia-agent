@@ -474,3 +474,19 @@ export const IconPause = (p: IconProps) => (
     <path d="M8 5v14M16 5v14" />
   </Icon>
 );
+
+export const IconArchive = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="4.5" rx="1" />
+    <path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5" />
+    <path d="M10 12.5h4" />
+  </Icon>
+);
+
+export const IconHistory = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" />
+    <path d="M3.5 4.5V9H8" />
+    <path d="M12 7.5V12l3 2" />
+  </Icon>
+);

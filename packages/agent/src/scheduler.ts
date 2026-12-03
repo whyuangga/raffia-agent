@@ -256,6 +256,13 @@ export class Scheduler {
     this.active?.abort.abort();
   }
 
+  /** Re-read the stored tasks (after a backup restore). A run in progress is stopped. */
+  reload(): void {
+    this.active?.abort.abort();
+    this.queue = [];
+    this.load();
+  }
+
   /** Queue every task that is due; returns when the queue is empty. */
   async tick(): Promise<void> {
     const now = this.now();

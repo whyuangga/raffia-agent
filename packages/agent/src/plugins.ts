@@ -674,6 +674,26 @@ export class PluginManager {
     }
   }
 
+  /** Unload everything and load again from the stored rows (after a backup restore). */
+  async reloadAll(): Promise<void> {
+    for (const name of [...this.loaded.keys()]) await this.unload(name);
+    await this.loadAll();
+  }
+
+  /** Stored plugins whose package is not on disk (e.g. restored from another PC). */
+  async missingPackages(): Promise<string[]> {
+    const out: string[] = [];
+    for (const row of this.store.listPluginRows()) {
+      if (row.source === "builtin") continue;
+      try {
+        await this.readMeta(row.name);
+      } catch {
+        out.push(row.name);
+      }
+    }
+    return out;
+  }
+
   async loadAll(): Promise<void> {
     await this.ensureBuiltinRows();
     for (const row of this.store.listPluginRows()) {

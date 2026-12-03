@@ -1,5 +1,10 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  BackupConfig,
+  BackupFileInfo,
+  BackupInspectResult,
+  BackupRestoreResult,
+  BackupState,
   McpCatalogItem,
   McpConnectResult,
   McpImportResult,
@@ -398,6 +403,65 @@ async function noContent(res: Response): Promise<void> {
 }
 
 // ---------- Settings → Memori ----------
+// Settings → Data (backup & restore)
+/** raffia.* preferences of this browser (the server connection stays per device). */
+export function uiPrefs(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("raffia.") || k === SERVER_URL_KEY || k === AUTH_TOKEN_KEY) continue;
+      const v = localStorage.getItem(k);
+      if (v !== null && v.length <= 100_000) out[k] = v;
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return out;
+}
+
+export function applyUiPrefs(prefs: Record<string, string>): void {
+  for (const [k, v] of Object.entries(prefs)) {
+    if (!k.startsWith("raffia.") || k === SERVER_URL_KEY || k === AUTH_TOKEN_KEY) continue;
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* storage full / blocked */
+    }
+  }
+}
+
+async function backupBlob(res: Response): Promise<{ name: string; blob: Blob }> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  }
+  const name = res.headers.get("X-Backup-Name") || /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] || "raffia.raffia-backup";
+  return { name, blob: await res.blob() };
+}
+
+const octet = (file: Blob, extra: Record<string, string> = {}): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/octet-stream", ...extra },
+  body: file,
+});
+
+export const getBackupState = () => apiFetch("/api/backup").then(json<BackupState>);
+export const setBackupConfig = (patch: Partial<BackupConfig>) => apiFetch("/api/backup", jsonBody("PATCH", patch)).then(json<BackupState>);
+export const downloadBackup = (o: { includeSecrets: boolean; password?: string }) =>
+  apiFetch("/api/backup", jsonBody("POST", { ...o, ui: uiPrefs() })).then(backupBlob);
+export const createLocalBackup = () => apiFetch("/api/backup/local", jsonBody("POST", { ui: uiPrefs() })).then(json<BackupFileInfo>);
+export const inspectBackupFile = (file: Blob) => apiFetch("/api/backup/inspect", octet(file)).then(json<BackupInspectResult>);
+export const restoreBackupFile = (file: Blob, password?: string) =>
+  apiFetch("/api/backup/restore", octet(file, password ? { "X-Backup-Password": encodeURIComponent(password) } : {})).then(json<BackupRestoreResult>);
+export const fetchLocalBackup = (name: string) => apiFetch(`/api/backup/files/${encodeURIComponent(name)}`).then(backupBlob);
+export const inspectLocalBackup = (name: string) =>
+  apiFetch(`/api/backup/files/${encodeURIComponent(name)}/inspect`, { method: "POST" }).then(json<BackupInspectResult>);
+export const restoreLocalBackup = (name: string) =>
+  apiFetch(`/api/backup/files/${encodeURIComponent(name)}/restore`, jsonBody("POST", {})).then(json<BackupRestoreResult>);
+export const deleteLocalBackup = (name: string) =>
+  apiFetch(`/api/backup/files/${encodeURIComponent(name)}`, { method: "DELETE" }).then(json<{ ok: true }>);
+
 export const getMemory = () => apiFetch("/api/memory").then(json<MemoryState>);
 export const setMemoryConfig = (patch: MemoryConfigPatch) => apiFetch("/api/memory", jsonBody("PATCH", patch)).then(json<MemoryState>);
 export const addMemory = (text: string) => apiFetch("/api/memory", jsonBody("POST", { text })).then(json<MemoryItem>);

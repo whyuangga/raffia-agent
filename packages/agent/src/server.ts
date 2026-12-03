@@ -40,10 +40,11 @@ import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
 import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunner } from "./scheduler.js";
 import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
-import { checkForUpdate, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
+import { checkForUpdate, currentVersion, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
+import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 
@@ -59,6 +60,10 @@ export interface ServerDeps {
   scheduler?: Scheduler | null;
   /** Pass null to turn MCP off (tests); omitted = default manager (connects enabled servers) unless RAFFIA_DISABLE_MCP */
   mcp?: McpManager | null;
+  /** null = no backups (tests). Scheduled backups only run with the real server (no `store` passed). */
+  backup?: null;
+  /** Local backup folder (tests); omitted = config.backupDir */
+  backupDir?: string;
 }
 
 /** Default titles of a fresh chat (the web UI creates it in the user's language) — retitled on the first message. */
@@ -96,7 +101,8 @@ export function createServer(deps: ServerDeps = {}) {
   app.use(
     cors({
       origin: true,
-      allowedHeaders: ["Content-Type", "Authorization", "Accept-Language"],
+      allowedHeaders: ["Content-Type", "Authorization", "Accept-Language", "X-Backup-Password"],
+      exposedHeaders: ["X-Backup-Name", "Content-Disposition"],
     })
   );
   app.use(express.json({ limit: "2mb" }));
@@ -881,6 +887,143 @@ export function createServer(deps: ServerDeps = {}) {
     setScheduler(sched);
     sched.start();
   }
+  // ---------- Settings → Data (backup & restore) ----------
+  /** Everything that caches stored data reads it again after a restore. */
+  const afterRestore = async (): Promise<{ missingPlugins: string[] }> => {
+    loadSettings(store);
+    setSearchStatusStore(store);
+    setMemoryStore(store);
+    setUpdateStore(store);
+    getScheduler()?.reload();
+    await mcp?.reload();
+    if (plugins) await plugins.reloadAll();
+    return { missingPlugins: plugins ? await plugins.missingPackages() : [] };
+  };
+  if (deps.backup === null) {
+    setBackups(null);
+  } else {
+    const b = new BackupManager({
+      store,
+      skillsDir: () => getSkills().dir,
+      dir: deps.backupDir ?? config.backupDir,
+      appVersion: currentVersion(),
+      onRestored: afterRestore,
+    });
+    setBackups(b);
+    if (deps.store === undefined) b.start();
+  }
+  const backups = (): BackupManager => {
+    const b = getBackups();
+    if (!b) throw new BackupError("Backup tidak aktif.", 503);
+    return b;
+  };
+  const backupError = (res: Response, e: unknown) => {
+    if (!(e instanceof BackupError)) console.warn("[backup]", e);
+    res.status(e instanceof BackupError ? e.status : 500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  const sendBackupFile = (res: Response, name: string, data: Buffer) => {
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+    res.setHeader("X-Backup-Name", name);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(data);
+  };
+  const rawBackup = express.raw({ type: () => true, limit: "1gb" });
+  const uploaded = (req: Request): Buffer => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new BackupError("File backup kosong.");
+    return req.body;
+  };
+  /** The password of an encrypted upload travels in a header (URI-encoded), never in the URL. */
+  const passwordHeader = (req: Request): string | undefined => {
+    const v = req.header("X-Backup-Password");
+    if (!v) return undefined;
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  };
+
+  app.get("/api/backup", async (_req: Request, res: Response) => {
+    try {
+      res.json(await backups().state());
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.patch("/api/backup", async (req: Request, res: Response) => {
+    try {
+      res.json(await backups().setConfig((req.body ?? {}) as Record<string, unknown>));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  // Download a portable backup (POST: the password is in the body)
+  app.post("/api/backup", async (req: Request, res: Response) => {
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const { name, data } = await backups().download({
+        includeSecrets: b.includeSecrets === true,
+        password: typeof b.password === "string" ? b.password : undefined,
+        ui: cleanUi(b.ui),
+      });
+      sendBackupFile(res, name, data);
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.post("/api/backup/local", async (req: Request, res: Response) => {
+    try {
+      res.status(201).json(await backups().createLocal("manual", cleanUi((req.body ?? {}).ui)));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.post("/api/backup/inspect", rawBackup, (req: Request, res: Response) => {
+    try {
+      res.json(inspectBackup(uploaded(req)));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.post("/api/backup/restore", rawBackup, async (req: Request, res: Response) => {
+    try {
+      res.json(await backups().restore(uploaded(req), passwordHeader(req)));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.get("/api/backup/files/:name", async (req: Request, res: Response) => {
+    try {
+      sendBackupFile(res, req.params.name, await backups().readLocal(req.params.name));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.post("/api/backup/files/:name/inspect", async (req: Request, res: Response) => {
+    try {
+      res.json(inspectBackup(await backups().readLocal(req.params.name)));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.post("/api/backup/files/:name/restore", async (req: Request, res: Response) => {
+    try {
+      const pw = (req.body ?? {}).password;
+      res.json(await backups().restoreLocal(req.params.name, typeof pw === "string" ? pw : undefined));
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+  app.delete("/api/backup/files/:name", async (req: Request, res: Response) => {
+    try {
+      await backups().deleteLocal(req.params.name);
+      res.json({ ok: true });
+    } catch (e) {
+      backupError(res, e);
+    }
+  });
+
   const scheduleError = (res: Response, e: unknown) => {
     res.status(e instanceof ScheduleError ? e.status : 500).json({ error: (e as Error)?.message ?? String(e) });
   };
