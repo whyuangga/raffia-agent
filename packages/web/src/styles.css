@@ -5262,3 +5262,42 @@ a.source-spec:hover {
     grid-row: 2;
   }
 }
+
+/* ---------- Settings → Data (backup & restore) ---------- */
+.backup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+}
+
+.backup-confirm {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--card-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.backup-summary {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.backup-dir {
+  word-break: break-all;
+  user-select: all;
+}
+
+.backup-list-note {
+  margin: -12px 2px 2px;
+}
+
+.backup-card .plugin-top {
+  align-items: center;
+}
+
+/* Push-to-talk: hold the mic without the page scrolling / long-press menu */
+.mic-btn {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

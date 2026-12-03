@@ -731,6 +731,16 @@ export class McpManager {
     await Promise.all(this.data.servers.map((s) => this.disconnect(s.id)));
   }
 
+  /** Re-read the stored servers (after a backup restore): close every connection, then start again. */
+  async reload(): Promise<void> {
+    await this.closeAll();
+    this.conns.clear();
+    this.states.clear();
+    this.data = this.load();
+    this.rebuildIndex();
+    this.start();
+  }
+
   async disconnect(id: string): Promise<void> {
     const c = this.conns.get(id);
     if (!c) return;

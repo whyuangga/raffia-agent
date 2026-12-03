@@ -31,6 +31,7 @@ import {
   IconSparkles,
   IconTerminal,
 } from "../icons";
+import { pttSendEnabled, setPttSend } from "../../ptt";
 import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
 export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser";
@@ -1102,6 +1103,7 @@ function voiceDraft(v: VoiceSettings) {
 
 function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
   const [d, setD] = useState(() => voiceDraft(settings.voice));
+  const [pttSend, setPttSendState] = useState(pttSendEnabled);
   const [saving, setSaving] = useState(false);
   useEffect(() => setD(voiceDraft(settings.voice)), [settings.voice]);
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
@@ -1113,7 +1115,7 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
     <div className="pane">
       <Head
         title={t("Input suara")}
-        desc={t("Klik tombol mic di kotak chat, bicara, lalu klik lagi: suaramu jadi teks di kotak chat (tidak langsung terkirim). Bahasa Indonesia dan Inggris dikenali otomatis.")}
+        desc={t("Klik tombol mic di kotak chat, bicara, lalu klik lagi: suaramu jadi teks di kotak chat. Atau tahan tombol mic (Ctrl+Space di PC) sambil bicara, lalu lepas: teksnya langsung terkirim. Bahasa Indonesia dan Inggris dikenali otomatis.")}
         onBack={onBack}
       />
 
@@ -1137,6 +1139,19 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
         <p className="pane-note">
           {t("Paket gratis Groq cukup untuk pemakaian pribadi: sekitar 2.000 rekaman atau 8 jam audio per hari. Kalau batasnya tercapai, Groq hanya menolak sementara (tidak ada tagihan) dan Raffia menampilkan pesannya. Key disimpan di server Raffia dan tidak pernah dikirim ke browser.")}
         </p>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Push-to-talk")}</div>
+        <Toggle
+          label={t("Kirim otomatis saat dilepas")}
+          hint={t("Tahan tombol mic atau Ctrl+Space sambil bicara, lalu lepas: teksnya langsung dikirim ke agent. Matikan kalau ingin membaca dulu sebelum mengirim. Setelan ini untuk perangkat ini saja.")}
+          checked={pttSend}
+          onChange={(v) => {
+            setPttSend(v);
+            setPttSendState(v);
+          }}
+        />
       </section>
 
       <section className="pane-card">

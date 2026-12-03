@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { tk, t, type TKey } from "../i18n";
-import { IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconArchive, IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
@@ -9,13 +9,14 @@ import type { BuiltinId } from "./settings/BuiltinSettings";
 import SkillsPane from "./settings/SkillsPane";
 import MemoryPane from "./settings/MemoryPane";
 import SchedulesPane from "./settings/SchedulesPane";
+import DataPane from "./settings/DataPane";
 
 // Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
 const McpPane = lazy(() => import("./settings/McpPane"));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules";
+export type SettingsTab = "general" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "data";
 
 interface Props {
   theme: "light" | "dark";
@@ -52,6 +53,7 @@ const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
   { id: "skills", label: tk("Skills"), Icon: IconBook },
   { id: "memory", label: tk("Memori"), Icon: IconBrain },
   { id: "schedules", label: tk("Tugas terjadwal"), Icon: IconClock },
+  { id: "data", label: tk("Data"), Icon: IconArchive },
 ];
 
 export default function Settings(p: Props) {
@@ -129,6 +131,7 @@ export default function Settings(p: Props) {
             )}
             {tab === "skills" && <SkillsPane />}
             {tab === "memory" && <MemoryPane />}
+            {tab === "data" && <DataPane />}
             {tab === "schedules" && (
               <SchedulesPane
                 providers={p.providers}

@@ -5,6 +5,7 @@ import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t } from "../i18n";
 import { transcribeAudio } from "../api";
+import { isPttKey, pressKind, pttSendEnabled } from "../ptt";
 import { motionEnabled, useMotionEnabled } from "../motion";
 
 interface Props {
@@ -140,6 +141,13 @@ export default function Composer(p: Props) {
   const useGroq = p.voice === "groq";
   const voiceSupported = useGroq ? true : Boolean(getSpeechCtor());
   const busy = voiceState !== "idle";
+  const voiceStateRef = useRef(voiceState);
+  voiceStateRef.current = voiceState;
+  /** Mic button / Ctrl+Space currently held down */
+  const pressRef = useRef<{ at: number; source: "pointer" | "key" } | null>(null);
+  /** Push-to-talk released after a hold: send the transcript once it lands */
+  const sendAfterRef = useRef(false);
+  const sendNowRef = useRef(false);
 
   // Auto-grow textarea
   useLayoutEffect(() => {
@@ -152,6 +160,13 @@ export default function Composer(p: Props) {
   useEffect(() => {
     taRef.current?.focus();
   }, [p.variant]);
+
+  // Push-to-talk: the transcript is in the input now, send it (same checks as the send button)
+  useEffect(() => {
+    if (!sendNowRef.current) return;
+    sendNowRef.current = false;
+    if (!p.streaming && p.input.trim() && p.modelSelector.model.trim()) p.onSend();
+  }, [p.input, p.streaming, p.modelSelector.model, p.onSend]);
 
   useEffect(
     () => () => {
@@ -206,9 +221,16 @@ export default function Composer(p: Props) {
 
   const insertTranscript = (text: string) => {
     const clean = text.trim();
+    const send = sendAfterRef.current;
+    sendAfterRef.current = false;
     if (!clean) {
       setVoiceNote({ text: t("Tidak ada suara yang dikenali."), err: true });
       return;
+    }
+    if (send) {
+      if (p.streaming) setVoiceNote({ text: t("Belum terkirim: agent masih bekerja. Tekan Enter setelah selesai.") });
+      else if (!p.modelSelector.model.trim()) setVoiceNote({ text: t("Belum terkirim: pilih model dulu."), err: true });
+      else sendNowRef.current = true;
     }
     p.setInput(joinText(inputRef.current, clean));
     requestAnimationFrame(() => {
@@ -266,6 +288,7 @@ export default function Composer(p: Props) {
       mediaRef.current = null;
       const blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
       if (blob.size < 1000) {
+        sendAfterRef.current = false;
         setVoiceState("idle");
         setVoiceNote({ text: t("Rekaman terlalu pendek."), err: true });
         return;
@@ -275,6 +298,7 @@ export default function Composer(p: Props) {
         const { text } = await transcribeAudio(blob);
         insertTranscript(text);
       } catch (e) {
+        sendAfterRef.current = false;
         setVoiceNote({ text: (e as Error)?.message ?? String(e), err: true });
       } finally {
         setVoiceState("idle");
@@ -297,15 +321,21 @@ export default function Composer(p: Props) {
     const rec = new Ctor();
     rec.lang = navigator.language || "id-ID";
     rec.interimResults = false;
-    rec.continuous = false;
+    // Runs until the mic is tapped again / released (push-to-talk), like Groq recording
+    rec.continuous = true;
+    // e.results holds every phrase so far (continuous mode): keep the latest, insert once when it ends
+    let heard = "";
     rec.onresult = (e) => {
-      const transcript = Array.from(e.results)
+      heard = Array.from(e.results)
         .map((r) => r[0]?.transcript ?? "")
         .join(" ")
         .trim();
-      if (transcript) insertTranscript(transcript);
     };
-    rec.onend = () => setVoiceState("idle");
+    rec.onend = () => {
+      setVoiceState("idle");
+      if (heard) insertTranscript(heard);
+      else sendAfterRef.current = false;
+    };
     rec.onerror = (e) => {
       setVoiceState("idle");
       if (e?.error === "no-speech" || e?.error === "aborted") return;
@@ -350,6 +380,68 @@ export default function Composer(p: Props) {
     }
   };
 
+  const stopVoice = () => {
+    if (voiceStateRef.current === "recording") mediaRef.current?.stop();
+    else if (voiceStateRef.current === "listening") recRef.current?.stop();
+  };
+
+  /** Mic pressed (pointer or Ctrl+Space): stop when already on, else start right away (no speech is lost). */
+  const beginPress = (source: "pointer" | "key") => {
+    const st = voiceStateRef.current;
+    if (st === "transcribing") return;
+    if (st === "recording" || st === "listening") {
+      pressRef.current = null;
+      sendAfterRef.current = false;
+      stopVoice();
+      return;
+    }
+    pressRef.current = { at: Date.now(), source };
+    sendAfterRef.current = false;
+    if (useGroq) void startRecording();
+    else startBrowserDictation();
+  };
+
+  /** Released: a short tap leaves it running (toggle); after a hold it stops and sends. */
+  const endPress = (cancel = false) => {
+    const pr = pressRef.current;
+    if (!pr) return;
+    pressRef.current = null;
+    if (pressKind(Date.now() - pr.at) === "tap" && !cancel) return;
+    // Still waiting for the mic permission prompt: keep recording, the user taps to finish
+    if (voiceStateRef.current !== "recording" && voiceStateRef.current !== "listening") return;
+    sendAfterRef.current = !cancel && pttSendEnabled();
+    stopVoice();
+  };
+
+  const pressRefs = useRef({ beginPress, endPress });
+  pressRefs.current = { beginPress, endPress };
+
+  // Hold Ctrl+Space to talk (PC). Not while a dialog (Settings, …) is open.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (!isPttKey(e)) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      pressRefs.current.beginPress("key");
+    };
+    const up = (e: KeyboardEvent) => {
+      if (pressRef.current?.source !== "key") return;
+      if (e.code === "Space" || e.key === "Control") pressRefs.current.endPress();
+    };
+    const blur = () => {
+      if (pressRef.current?.source === "key") pressRefs.current.endPress(true);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+
   const toggleVoice = () => {
     if (voiceState === "transcribing") return;
     if (voiceState === "recording") {
@@ -373,16 +465,16 @@ export default function Composer(p: Props) {
           ? t("Mengubah suara jadi teks…")
           : voiceSupported
             ? useGroq
-              ? t("Input suara (Groq Whisper) — klik untuk mulai, klik lagi untuk selesai")
-              : t("Dikte suara")
+              ? t("Input suara (Groq Whisper): klik untuk mulai & selesai, atau tahan sambil bicara lalu lepas untuk kirim (Ctrl+Space)")
+              : t("Dikte suara: klik untuk mulai & selesai, atau tahan sambil bicara lalu lepas untuk kirim (Ctrl+Space)")
             : t("Input suara: isi API key Groq di Settings");
 
   const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
   const placeholder = !p.modelSelector.model.trim()
     ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
     : p.variant === "hero"
-      ? "Describe a task to start a new session..."
-      : "Ask the agent anything...";
+      ? t("Jelaskan tugas untuk memulai sesi baru…")
+      : t("Tanya apa saja ke agent…");
 
   return (
     <div className={`composer composer-${p.variant}`}>
@@ -433,12 +525,26 @@ export default function Composer(p: Props) {
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => handleFiles(e.target.files)} />
           <button
             type="button"
-            className={`ghost-icon ${busy ? "listening" : ""} ${voiceState === "recording" ? "recording" : ""}`}
+            className={`ghost-icon mic-btn ${busy ? "listening" : ""} ${voiceState === "recording" ? "recording" : ""}`}
             title={micTitle}
             aria-label={t("Input suara")}
             aria-pressed={voiceState === "recording" || voiceState === "listening"}
+            aria-keyshortcuts="Control+Space"
             disabled={voiceState === "transcribing"}
-            onClick={toggleVoice}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              // Keep the caret in the textarea; capture so releasing outside the button still counts
+              e.preventDefault();
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              beginPress("pointer");
+            }}
+            onPointerUp={() => endPress()}
+            onPointerCancel={() => endPress(true)}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // Pointer presses are handled above; this is Enter / Space on the focused button
+              if (e.detail === 0) toggleVoice();
+            }}
           >
             {voiceState === "transcribing" ? <span className="mic-spinner" /> : <IconMic size={17} />}
           </button>

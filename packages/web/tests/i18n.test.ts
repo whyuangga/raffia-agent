@@ -94,3 +94,19 @@ describe("t() at runtime", () => {
     setLangPref("id");
   });
 });
+
+describe("locale()", () => {
+  it("never returns a tag that makes Intl throw (e.g. POSIX-style navigator.language)", () => {
+    setLangPref("en");
+    for (const nav of ["en-US@posix", "en_US", "en-GB", "en"]) {
+      Object.defineProperty(navigator, "language", { value: nav, configurable: true });
+      const tag = locale();
+      expect(() => new Date(0).toLocaleString(tag)).not.toThrow();
+      expect(() => (1234).toLocaleString(tag)).not.toThrow();
+      expect(tag).toMatch(/^en/);
+    }
+    Object.defineProperty(navigator, "language", { value: "en-GB", configurable: true });
+    expect(locale()).toBe("en-GB");
+    setLangPref("id");
+  });
+});

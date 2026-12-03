@@ -330,4 +330,21 @@ export const EN: Record<string, string> = {
   "Tempel config JSON dulu.": "Paste a JSON config first.",
   "Item katalog tidak ditemukan": "Catalog item not found",
   "MCP Registry tidak bisa dihubungi: {error}": "Could not reach the MCP Registry: {error}",
+
+  // ----- backup.ts -----
+  "Ini bukan file backup Raffia (atau filenya rusak).": "This is not a Raffia backup file (or the file is damaged).",
+  "Backup ini dibuat oleh Raffia versi yang lebih baru. Perbarui Raffia dulu, lalu coba lagi.":
+    "This backup was made by a newer version of Raffia. Update Raffia first, then try again.",
+  "Backup ini dikunci password. Masukkan password-nya.": "This backup is locked with a password. Enter the password.",
+  "Password salah, atau filenya rusak.": "Wrong password, or the file is damaged.",
+  "Nama file backup tidak valid.": "Invalid backup file name.",
+  "File backup tidak ditemukan.": "Backup file not found.",
+  "Backup atau restore lain sedang berjalan. Tunggu sebentar.": "Another backup or restore is running. Wait a moment.",
+  "Backup yang berisi API key wajib dikunci password (minimal 8 karakter).":
+    "A backup that contains API keys must be locked with a password (at least 8 characters).",
+  "Restore gagal, data lama tidak berubah: {error}": "Restore failed, your current data was not changed: {error}",
+  "Data dipulihkan, tapi folder skill gagal ditulis: {error}":
+    "Your data was restored, but the skills folder could not be written: {error}",
+  "Backup tidak aktif.": "Backups are not available.",
+  "File backup kosong.": "The backup file is empty.",
 };

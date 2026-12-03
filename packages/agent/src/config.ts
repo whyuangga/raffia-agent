@@ -55,6 +55,12 @@ export const config = {
       ? path.resolve(process.env.RAFFIA_SKILLS_DIR)
       : path.join(repoRoot, ".raffia", "skills");
   },
+  /** Local backups (Settings → Data): next to the database, or <repo>/.raffia/backups in development. */
+  get backupDir(): string {
+    if (process.env.RAFFIA_BACKUP_DIR) return path.resolve(process.env.RAFFIA_BACKUP_DIR);
+    const db = process.env.RAFFIA_DB_PATH;
+    return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "backups") : path.join(repoRoot, ".raffia", "backups");
+  },
   /** RAFFIA_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
   get pluginsEnabled(): boolean {
     return !/^(1|true|yes|on)$/i.test(process.env.RAFFIA_DISABLE_PLUGINS ?? "");

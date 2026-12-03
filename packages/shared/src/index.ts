@@ -953,3 +953,85 @@ export interface McpImportResult {
   added: string[];
   skipped: { name: string; reason: string }[];
 }
+
+// ---------- Backup & restore (Settings → Data) ----------
+
+/** What a backup holds (counts only, readable without the password). */
+export interface BackupSummary {
+  folders: number;
+  conversations: number;
+  messages: number;
+  providers: number;
+  plugins: number;
+  mcpServers: number;
+  memories: number;
+  schedules: number;
+  skills: number;
+  /** UI preferences of the browser that made it (theme, accent, language, …) */
+  uiPrefs: number;
+}
+
+/** auto = scheduled, manual = "Backup now" on this PC, pre-restore = safety copy made right before a restore */
+export type BackupKind = "auto" | "manual" | "pre-restore";
+export type BackupFrequency = "daily" | "weekly";
+export const BACKUP_FREQUENCIES: BackupFrequency[] = ["daily", "weekly"];
+/** Browser preferences that belong to one device: never put in a backup, never overwritten by a restore. */
+export const DEVICE_ONLY_UI_KEYS: readonly string[] = ["raffia.serverUrl", "raffia.authToken", "raffia.voice.pttSend"];
+
+/** A backup file in the local backup folder */
+export interface BackupFileInfo {
+  name: string;
+  kind: BackupKind;
+  size: number;
+  createdAt: number;
+}
+
+export interface BackupConfig {
+  /** Scheduled local backups */
+  auto: boolean;
+  frequency: BackupFrequency;
+  /** Scheduled backups kept (older ones are deleted) */
+  keep: number;
+}
+
+export interface BackupState {
+  config: BackupConfig;
+  /** Local folder (on the PC running Raffia) */
+  dir: string;
+  lastAutoAt: number | null;
+  nextAutoAt: number | null;
+  lastError: string | null;
+  files: BackupFileInfo[];
+}
+
+/** Body of POST /api/backup (download) — the file comes back as application/octet-stream */
+export interface BackupDownloadRequest {
+  /** Include API keys, tokens and MCP sign-ins (requires a password, the file is then encrypted) */
+  includeSecrets?: boolean;
+  password?: string;
+  /** raffia.* localStorage preferences of this browser */
+  ui?: Record<string, string>;
+}
+
+/** Answer of POST /api/backup/inspect */
+export interface BackupInspectResult {
+  createdAt: number;
+  appVersion: string | null;
+  kind: BackupKind | "download";
+  includesSecrets: boolean;
+  encrypted: boolean;
+  summary: BackupSummary;
+}
+
+export interface BackupRestoreResult {
+  ok: true;
+  summary: BackupSummary;
+  /** Safety copy written right before the restore */
+  safetyBackup: string | null;
+  /** The backup had no keys: the ones already on this PC were kept where they matched */
+  keptSecrets: number;
+  /** Plugins that are in the backup but not installed here (reinstall from Settings → Plugins) */
+  missingPlugins: string[];
+  /** UI preferences to apply in this browser */
+  ui: Record<string, string>;
+}

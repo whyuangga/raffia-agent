@@ -135,6 +135,7 @@ async function startServer(settleMs = 0): Promise<void> {
     RAFFIA_DB_PATH: path.join(USER_DATA, "raffia.db"),
     RAFFIA_PLUGINS_DIR: path.join(USER_DATA, "plugins"),
     RAFFIA_SKILLS_DIR: path.join(USER_DATA, "skills"),
+    RAFFIA_BACKUP_DIR: path.join(USER_DATA, "backups"),
     RAFFIA_WEB_DIST: WEB_DIST,
     RAFFIA_DESKTOP: "1",
     // Installed version, for the "new version available" check (GitHub Releases)
