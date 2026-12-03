@@ -13,6 +13,9 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
   - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
   - **Agent Skills** (`SKILL.md`, format [agentskills.io](https://agentskills.io) — sama dengan Claude Code/Codex/Hermes): pasang dari GitHub / awesome list / folder, tulis sendiri, atau minta agent memilihkan skill yang cocok untuk projekmu langsung dari chat
+  - **Memori antar-chat** (Settings → Memori): Rune mengingat fakta & preferensi penting (tool `memory`), disisipkan ke chat berikutnya; bisa dilihat, diubah, dihapus, atau dimatikan. Password/token/API key otomatis ditolak
+  - **Tugas terjadwal** (Settings → Tugas terjadwal, atau dari chat: *"tiap pagi jam 7 ringkas berita teknologi"*): harian/mingguan, interval, atau sekali jalan; hasil tiap run jadi chat baru "⏰ …" + notifikasi
+  - `web_fetch` dengan cadangan **Parallel gratis** untuk halaman yang menolak bot, butuh JavaScript, atau berupa PDF
   - Agent loop yang bisa diatur: tool read-only jalan **paralel**, batas langkah dengan jawaban akhir otomatis, batas waktu per tool, temperature/max token
   - Sidebar collapsible dengan **folder** berisi sesi chat + penyimpanan **SQLite**
   - UI bergaya agent workspace: sidebar mengambang ala DeepSeek Harness (logo + **rune-agent** + tombol ciutkan; daftar **Workspaces** berbentuk pohon: *Default workspace* + workspace buatan sendiri berisi sesi, dengan cari · opsi tampilan (urutan, waktu, buka/ciutkan semua) · workspace baru; waktu relatif & indikator unread), hero **"What should we do?"** dengan composer + chip (host server · folder · mode akses **Read-only / Workspace / Full access**)
@@ -130,6 +133,12 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 - Izin memakai kontrak DSH asli: plugin mendengarkan `tools/pre-execute` dan mengembalikan `{ kind: 'ask' }` untuk aksi berisiko. Rune kini menjalankan waterfall itu untuk **semua** plugin tool dan menampilkan kartu **Butuh izin** — jadi plugin DSH lain yang memakai `ask`/`deny` juga ikut terlindungi.
 - Paket yang sama bisa dipakai di DeepSeek Harness: `dsh plugin --profile web add @rune/dsh-browser` (punya `dsh.bundle.patch` + `cordis.patch.yml`). Detail: [`packages/plugin-browser/README.md`](packages/plugin-browser/README.md).
 - Setelah mengubah `packages/plugin-browser/src`, jalankan `npm -w @rune/dsh-browser run build` (otomatis di `npm run dev` / `build`) lalu klik **Muat ulang**.
+
+## Memori & tugas terjadwal
+
+- **Memori:** daftar fakta singkat (maks 200, ±4.000 karakter terbaru dikirim ke model). Agent menyimpan lewat tool `memory` (add/update/delete/list) saat kamu menyebut hal yang tahan lama atau bilang *"ingat …"*; matikan *Agent boleh menyimpan sendiri* kalau hanya mau menyimpan atas perintah. Tersimpan di SQLite (`settings.memory`).
+- **Tugas terjadwal:** jam lokal PC; hanya jalan saat Rune menyala, run yang terlewat < 12 jam dikejar sekali saat Rune dibuka. Satu run sekaligus, maks 15 menit per run. Tiap run = chat baru dengan model, provider, dan mode akses tugas itu; kartu izin otomatis ditolak (tidak ada yang menjawab), jadi pilih mode yang cukup untuk tugasnya. Dari chat: `schedule_task` / `list_tasks` / `cancel_task` (Full access langsung; mode lain lewat kartu izin). Tugas terjadwal tidak bisa membuat tugas terjadwal.
+- **Pemberitahuan versi baru (desktop):** server mengecek GitHub Releases `whyuangga/rune-agent` tiap 6 jam dan menampilkan *"Versi x tersedia · Unduh"*. Selama repo privat, isi token fine-grained (Contents: Read-only) di Settings → General → Pembaruan, atau set `GITHUB_TOKEN`, atau login `gh auth login` di PC itu. Repo bisa diganti (`RUNE_UPDATE_REPO`).
 
 ## Agent Skills (Settings → Skills)
 
