@@ -12,6 +12,7 @@ import {
   IconSearch,
   IconX,
 } from "../icons";
+import { t, tMaybe, tx } from "../../i18n";
 
 interface Props {
   providers: ProviderInfo[];
@@ -60,7 +61,7 @@ export default function ModelsPane({ providers, onChanged }: Props) {
             <IconChevronLeft size={15} /> Models
           </button>
           <h2>Add provider</h2>
-          <p>Pilih layanan — base URL sudah terisi, tinggal tempel API key.</p>
+          <p>{t("Pilih layanan — base URL sudah terisi, tinggal tempel API key.")}</p>
         </header>
         <div className="preset-grid">
           {PROVIDER_PRESETS.map((pr) => (
@@ -70,9 +71,9 @@ export default function ModelsPane({ providers, onChanged }: Props) {
               </span>
               <span className="preset-text">
                 <strong>{pr.name}</strong>
-                <small>{pr.hint}</small>
+                <small>{tMaybe(pr.hint)}</small>
               </span>
-              {!pr.keyRequired && <span className="badge">Lokal</span>}
+              {!pr.keyRequired && <span className="badge">{t("Lokal")}</span>}
             </button>
           ))}
         </div>
@@ -98,13 +99,13 @@ export default function ModelsPane({ providers, onChanged }: Props) {
     <div className="pane">
       <header className="pane-head">
         <h2>Models</h2>
-        <p>Masukkan API key untuk memakai model dari provider berikut. Semua endpoint OpenAI-compatible didukung.</p>
+        <p>{t("Masukkan API key untuk memakai model dari provider berikut. Semua endpoint OpenAI-compatible didukung.")}</p>
       </header>
 
       <div className="provider-list">
         {providers.length === 0 && (
           <div className="pane-empty">
-            Belum ada provider. Tambahkan satu untuk mulai memilih model di composer.
+            {t("Belum ada provider. Tambahkan satu untuk mulai memilih model di composer.")}
           </div>
         )}
         {providers.map((prov) => {
@@ -122,20 +123,20 @@ export default function ModelsPane({ providers, onChanged }: Props) {
                     className={`status-dot ${dot}`}
                     title={
                       !prov.enabled
-                        ? "Nonaktif"
+                        ? t("Nonaktif")
                         : prov.status === "ok"
-                          ? `Terhubung${prov.statusMessage ? ` · ${prov.statusMessage}` : ""}`
+                          ? `${t("Terhubung")}${prov.statusMessage ? ` · ${prov.statusMessage}` : ""}`
                           : prov.status === "error"
-                            ? prov.statusMessage ?? "Gagal terhubung"
-                            : "Belum dites"
+                            ? prov.statusMessage ?? t("Gagal terhubung")
+                            : t("Belum dites")
                     }
                   />
                 </div>
                 <div className="provider-sub mono-xs">
                   {hostOf(prov.baseUrl)}
                   {" · "}
-                  {prov.models.length} model
-                  {prov.hasApiKey ? ` · ${prov.apiKeyHint}` : " · tanpa key"}
+                  {t("{n} model", { n: prov.models.length })}
+                  {prov.hasApiKey ? ` · ${prov.apiKeyHint}` : t(" · tanpa key")}
                 </div>
                 {prov.status === "error" && prov.statusMessage && (
                   <div className="provider-error">{prov.statusMessage}</div>
@@ -144,12 +145,12 @@ export default function ModelsPane({ providers, onChanged }: Props) {
               <div className="provider-actions">
                 {confirmDelete === prov.id ? (
                   <>
-                    <span className="confirm-text">Hapus?</span>
+                    <span className="confirm-text">{t("Hapus?")}</span>
                     <button type="button" className="pill-btn" onClick={() => setConfirmDelete(null)}>
-                      Batal
+                      {t("Batal")}
                     </button>
                     <button type="button" className="pill-btn danger-solid" onClick={() => remove(prov.id)}>
-                      Hapus
+                      {t("Hapus")}
                     </button>
                   </>
                 ) : (
@@ -157,8 +158,8 @@ export default function ModelsPane({ providers, onChanged }: Props) {
                     <button
                       type="button"
                       className="ghost-icon sm"
-                      title="Tes koneksi"
-                      aria-label={`Tes koneksi ${prov.name}`}
+                      title={t("Tes koneksi")}
+                      aria-label={t("Tes koneksi {name}", { name: prov.name })}
                       onClick={() => recheck(prov)}
                       disabled={checking === prov.id}
                     >
@@ -190,7 +191,7 @@ export default function ModelsPane({ providers, onChanged }: Props) {
           </button>
         </div>
         {providers.some((x) => x.readOnly) && (
-          <p className="pane-note">Provider <span className="mono-xs">.env</span> diatur lewat LLM_BASE_URL dan LLM_API_KEY di file .env.</p>
+          <p className="pane-note">{tx("Provider {env} diatur lewat LLM_BASE_URL dan LLM_API_KEY di file .env.", { env: <span className="mono-xs">.env</span> })}</p>
         )}
       </div>
     </div>
@@ -321,18 +322,18 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
         <button type="button" className="back-link" onClick={onBack}>
           <IconChevronLeft size={15} /> {editing ? "Models" : effectivePreset ? "Add provider" : "Models"}
         </button>
-        <h2>{editing ? `Edit ${provider!.name}` : isCustom ? "Add a custom provider" : `Hubungkan ${effectivePreset!.name}`}</h2>
+        <h2>{editing ? `Edit ${provider!.name}` : isCustom ? "Add a custom provider" : t("Hubungkan {name}", { name: effectivePreset!.name })}</h2>
         <p>
           {isCustom
-            ? "Endpoint apa pun yang OpenAI-compatible: vLLM, LiteLLM, oMLX, OmniRoute, server di LAN/Tailscale, dan lainnya."
-            : effectivePreset!.hint}
+            ? t("Endpoint apa pun yang OpenAI-compatible: vLLM, LiteLLM, oMLX, OmniRoute, server di LAN/Tailscale, dan lainnya.")
+            : tMaybe(effectivePreset!.hint)}
         </p>
       </header>
 
       <section className="pane-card">
         <label className="form-field">
-          <span>Nama</span>
-          <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="cth: oMLX (Mac Studio)" required />
+          <span>{t("Nama")}</span>
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("cth: oMLX (Mac Studio)")} required />
         </label>
         <label className="form-field">
           <span>Base URL</span>
@@ -344,14 +345,14 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
             inputMode="url"
             required
           />
-          <small>Endpoint sampai /v1 — Rune memanggil /chat/completions dan /models di bawahnya.</small>
+          <small>{t("Endpoint sampai /v1 — Rune memanggil /chat/completions dan /models di bawahnya.")}</small>
         </label>
         <label className="form-field">
           <span className="form-field-row">
-            API key {keyRequired ? "" : <em>(opsional)</em>}
+            API key {keyRequired ? "" : <em>{t("(opsional)")}</em>}
             {effectivePreset?.keyUrl && (
               <a href={effectivePreset.keyUrl} target="_blank" rel="noreferrer" className="inline-link">
-                Dapatkan API key <IconExternal size={12} />
+                {t("Dapatkan API key")} <IconExternal size={12} />
               </a>
             )}
           </span>
@@ -362,7 +363,7 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={
-                editing && provider!.hasApiKey ? `Tersimpan (${provider!.apiKeyHint}) — kosongkan agar tetap` : "sk-…"
+                editing && provider!.hasApiKey ? t("Tersimpan ({hint}) — kosongkan agar tetap", { hint: provider!.apiKeyHint ?? "" }) : "sk-…"
               }
               autoComplete="off"
               spellCheck={false}
@@ -371,26 +372,26 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
               type="button"
               className="ghost-icon"
               onClick={() => setShowKey((s) => !s)}
-              aria-label={showKey ? "Sembunyikan key" : "Tampilkan key"}
+              aria-label={showKey ? t("Sembunyikan key") : t("Tampilkan key")}
             >
               {showKey ? <IconEyeOff size={15} /> : <IconEye size={15} />}
             </button>
           </div>
-          <small>Disimpan di server agent kamu (SQLite), tidak pernah dikirim balik ke browser.</small>
+          <small>{t("Disimpan di server agent kamu (SQLite), tidak pernah dikirim balik ke browser.")}</small>
         </label>
         <div className="set-row">
           <button type="button" className="btn-secondary" onClick={runTest} disabled={testing || !baseUrl.trim()}>
             {testing ? (
               <>
-                <span className="spinner" /> Mengetes…
+                <span className="spinner" /> {t("Mengetes…")}
               </>
             ) : (
-              "Tes koneksi & ambil model"
+              t("Tes koneksi & ambil model")
             )}
           </button>
           {test && (
             <span className={`conn-status ${test.ok ? "ok" : "err"}`}>
-              {test.ok ? `Terhubung · ${test.latencyMs ?? 0} ms · ${test.models.length} model` : test.error}
+              {test.ok ? t("Terhubung · {ms} ms · {n} model", { ms: test.latencyMs ?? 0, n: test.models.length }) : test.error}
             </span>
           )}
         </div>
@@ -400,11 +401,11 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
         <div className="pane-card-head">
           <div>
             <div className="pane-card-title">Model</div>
-            <div className="pane-card-sub">Model yang muncul di pemilih model composer.</div>
+            <div className="pane-card-sub">{t("Model yang muncul di pemilih model composer.")}</div>
           </div>
           {models.length > 0 && (
             <button type="button" className="text-btn" onClick={() => setModels([])}>
-              Kosongkan
+              {t("Kosongkan")}
             </button>
           )}
         </div>
@@ -413,7 +414,7 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
             {models.map((m) => (
               <span key={m} className="model-chip mono-xs">
                 {m}
-                <button type="button" onClick={() => toggleModel(m)} aria-label={`Hapus ${m}`}>
+                <button type="button" onClick={() => toggleModel(m)} aria-label={t("Hapus {name}", { name: m })}>
                   <IconX size={11} />
                 </button>
               </span>
@@ -431,10 +432,10 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
                 addModel(modelInput);
               }
             }}
-            placeholder="Ketik model ID lalu Enter (pisahkan dengan koma)"
+            placeholder={t("Ketik model ID lalu Enter (pisahkan dengan koma)")}
           />
           <button type="button" className="btn-secondary" onClick={() => addModel(modelInput)} disabled={!modelInput.trim()}>
-            Tambah
+            {t("Tambah")}
           </button>
         </div>
 
@@ -443,7 +444,7 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
             <div className="available-head">
               <div className="model-search boxed">
                 <IconSearch size={13} />
-                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Cari di ${available.length} model…`} />
+                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("Cari di {n} model…", { n: available.length })} />
               </div>
               {filteredAvailable.length > 0 && filteredAvailable.length <= 50 && (
                 <button
@@ -451,7 +452,7 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
                   className="text-btn"
                   onClick={() => setModels((prev) => Array.from(new Set([...prev, ...filteredAvailable])))}
                 >
-                  Pilih semua
+                  {t("Pilih semua")}
                 </button>
               )}
             </div>
@@ -465,12 +466,12 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
                   </button>
                 );
               })}
-              {filteredAvailable.length === 0 && <div className="model-none">Tidak ada model yang cocok.</div>}
+              {filteredAvailable.length === 0 && <div className="model-none">{t("Tidak ada model yang cocok.")}</div>}
             </div>
           </div>
         )}
         {!available && models.length === 0 && (
-          <p className="pane-note">Tip: klik “Tes koneksi & ambil model” untuk memilih dari daftar model provider.</p>
+          <p className="pane-note">{t("Tip: klik “Tes koneksi & ambil model” untuk memilih dari daftar model provider.")}</p>
         )}
       </section>
 
@@ -478,10 +479,10 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
 
       <div className="pane-footer">
         <button type="button" className="btn-secondary" onClick={onBack}>
-          Batal
+          {t("Batal")}
         </button>
         <button type="submit" className="btn-primary" disabled={!canSave}>
-          {saving ? "Menyimpan…" : editing ? "Simpan" : "Tambah provider"}
+          {saving ? t("Menyimpan…") : editing ? t("Simpan") : t("Tambah provider")}
         </button>
       </div>
     </form>

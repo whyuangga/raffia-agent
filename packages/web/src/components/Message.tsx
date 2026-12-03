@@ -11,6 +11,7 @@ import {
   IconFork,
   IconWrench,
 } from "./icons";
+import { t, useLang } from "../i18n";
 
 interface Props {
   message: ChatMessage;
@@ -20,6 +21,7 @@ interface Props {
 }
 
 function Message({ message, streaming, liveActivities, onFork }: Props) {
+  useLang(); // memo: re-render when the UI language changes
   if (message.role === "user") {
     return (
       <div className="msg msg-user">
@@ -76,7 +78,7 @@ function Message({ message, streaming, liveActivities, onFork }: Props) {
         <div className="msg-actions">
           <CopyButton value={message.content} />
           {onFork && (
-            <button type="button" className="ghost-icon sm" onClick={onFork} title="Fork sesi dari sini">
+            <button type="button" className="ghost-icon sm" onClick={onFork} title={t("Fork sesi dari sini")}>
               <IconFork size={15} />
             </button>
           )}
@@ -94,7 +96,7 @@ function CopyButton({ value }: { value: string }) {
     <button
       type="button"
       className="ghost-icon sm"
-      title={copied ? "Tersalin" : "Salin"}
+      title={copied ? t("Tersalin") : t("Salin")}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);
@@ -197,7 +199,7 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
           {activity.output ? (
             <pre className="step-out">{activity.output.slice(0, 4000)}</pre>
           ) : (
-            <div className="step-out muted">{running ? "Berjalan…" : "(tanpa output)"}</div>
+            <div className="step-out muted">{running ? t("Berjalan…") : t("(tanpa output)")}</div>
           )}
         </div>
       )}

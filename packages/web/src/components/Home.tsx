@@ -3,6 +3,7 @@ import type { AccessMode, Folder, PublicConfig } from "@rune/shared";
 import { isNativeApp, testServerConnection } from "../api";
 import { IconCheck, IconChevronDown, IconFolder, IconMonitor } from "./icons";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
+import { t, tx } from "../i18n";
 
 interface Props {
   composer: ReactNode;
@@ -43,13 +44,13 @@ export default function Home(p: Props) {
           <Chip icon={<IconMonitor size={15} />} label={needsServer ? "Not connected" : host}>
             {(close) => (
               <>
-                <div className="menu-label">Server agent</div>
+                <div className="menu-label">{t("Server agent")}</div>
                 <div className="menu-static mono-xs">{p.serverUrl || window.location.origin}</div>
                 <div className="menu-static">
                   {needsServer ? (
-                    <span className="warn-text">Tidak terhubung</span>
+                    <span className="warn-text">{t("Tidak terhubung")}</span>
                   ) : (
-                    <span className="ok-text">Terhubung · {p.serverConfig?.workspaceName}</span>
+                    <span className="ok-text">{t("Terhubung · {ws}", { ws: p.serverConfig?.workspaceName ?? "" })}</span>
                   )}
                 </div>
                 <div className="menu-sep" />
@@ -61,7 +62,7 @@ export default function Home(p: Props) {
                     p.onOpenSettings();
                   }}
                 >
-                  Ubah koneksi…
+                  {t("Ubah koneksi…")}
                 </button>
               </>
             )}
@@ -70,7 +71,7 @@ export default function Home(p: Props) {
           <Chip icon={<IconFolder size={15} />} label={folderName ?? "No folder"}>
             {(close) => (
               <>
-                <div className="menu-label">Simpan sesi di folder</div>
+                <div className="menu-label">{t("Simpan sesi di folder")}</div>
                 <button
                   type="button"
                   className={`menu-item ${p.selectedFolderId === null ? "selected" : ""}`}
@@ -97,7 +98,7 @@ export default function Home(p: Props) {
                   </button>
                 ))}
                 {p.folders.length === 0 && (
-                  <div className="menu-static muted">Buat folder lewat “New folder” di sidebar.</div>
+                  <div className="menu-static muted">{t("Buat folder lewat “New folder” di sidebar.")}</div>
                 )}
               </>
             )}
@@ -128,12 +129,15 @@ export default function Home(p: Props) {
 
         {missingKey && (
           <div className="notice">
-            Belum ada provider model.{" "}
-            <button type="button" className="text-link" onClick={p.onOpenModels}>
-              Tambahkan di Settings → Models
-            </button>{" "}
-            (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom), atau isi <code>LLM_API_KEY</code> di{" "}
-            <code>.env</code>.
+            {tx("Belum ada provider model. {add} (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom), atau isi {key} di {env}.", {
+              add: (
+                <button type="button" className="text-link" onClick={p.onOpenModels}>
+                  {t("Tambahkan di Settings → Models")}
+                </button>
+              ),
+              key: <code>LLM_API_KEY</code>,
+              env: <code>.env</code>,
+            })}
           </div>
         )}
       </div>
@@ -206,15 +210,17 @@ function ConnectCard({
     const res = await testServerConnection(url, token);
     setBusy(false);
     if (res.ok) onSave(url, token);
-    else setMsg(res.error ?? "Server tidak dapat dijangkau");
+    else setMsg(res.error ?? t("Server tidak dapat dijangkau"));
   };
 
   return (
     <form className="connect-card" onSubmit={submit}>
-      <div className="connect-title">Hubungkan ke server Rune di PC</div>
+      <div className="connect-title">{t("Hubungkan ke server Rune di PC")}</div>
       <p className="connect-desc">
-        Jalankan <code>npm run dev</code> / <code>npm start</code> di PC pada Wi-Fi atau Tailscale yang sama,
-        lalu masukkan alamatnya.
+        {tx("Jalankan {dev} / {start} di PC pada Wi-Fi atau Tailscale yang sama, lalu masukkan alamatnya.", {
+          dev: <code>npm run dev</code>,
+          start: <code>npm start</code>,
+        })}
       </p>
       {(msg || serverError) && <div className="connect-err">{msg ?? serverError}</div>}
       <div className="connect-row">
@@ -223,11 +229,11 @@ function ConnectCard({
           className="field"
           type="password"
           value={token}
-          placeholder="Access token (opsional)"
+          placeholder={t("Access token (opsional)")}
           onChange={(e) => setToken(e.target.value)}
         />
         <button type="submit" className="btn-primary" disabled={busy}>
-          {busy ? "Menghubungkan…" : "Hubungkan"}
+          {busy ? t("Menghubungkan…") : t("Hubungkan")}
         </button>
       </div>
     </form>

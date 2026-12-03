@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { UtilityProcess } from "electron";
+import { L } from "./i18n.js";
 
 export interface StartOptions {
   /** "utility" = Electron utility process (packaged; native modules built for Electron). "node" = system Node (dev). */
@@ -86,7 +87,7 @@ export class RuneServer {
         if (!this.stopping) this.onUnexpectedExit?.(code, this.tail());
       };
       const timer = setTimeout(() => {
-        settle(new Error("Server tidak siap dalam 60 detik."));
+        settle(new Error(L("Server tidak siap dalam 60 detik.", "The server was not ready within 60 seconds.")));
         void this.stop();
       }, opts.readyTimeoutMs ?? 60_000);
 

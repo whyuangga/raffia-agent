@@ -37,6 +37,7 @@ import type {
   WorkspaceEntry,
   WorkspaceFileContent,
 } from "@rune/shared";
+import { getLang, t } from "./i18n";
 
 const SERVER_URL_KEY = "rune.serverUrl";
 const AUTH_TOKEN_KEY = "rune.authToken";
@@ -72,7 +73,9 @@ function buildUrl(apiPath: string, overrideBase?: string): string {
 }
 
 function buildHeaders(extra?: Record<string, string>, overrideToken?: string): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
+  // UI language → server messages (errors, approval cards, statuses). Accept-Language is a
+  // CORS-safelisted header, so older servers without the i18n change keep working.
+  const headers: Record<string, string> = { "Accept-Language": getLang(), ...(extra ?? {}) };
   const token = overrideToken !== undefined ? overrideToken.trim() : getAuthToken();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -109,7 +112,7 @@ export async function testServerConnection(
   if (isNativeApp() && !norm) {
     return {
       ok: false,
-      error: "Masukkan URL server PC (cth: http://192.168.1.10:3000).",
+      error: t("Masukkan URL server PC (cth: http://192.168.1.10:3000)."),
     };
   }
 
@@ -118,7 +121,7 @@ export async function testServerConnection(
   try {
     const healthRes = await fetch(buildUrl("/api/health", norm), { signal: timeout });
     if (!healthRes.ok) {
-      return { ok: false, error: `HTTP ${healthRes.status} dari server` };
+      return { ok: false, error: t("HTTP {status} dari server", { status: healthRes.status }) };
     }
     const health = (await healthRes.json()) as HealthStatus;
 
@@ -130,11 +133,11 @@ export async function testServerConnection(
       return {
         ok: false,
         authRequired: true,
-        error: "Server membutuhkan Access Token (RUNE_AUTH_TOKEN).",
+        error: t("Server membutuhkan Access Token (RUNE_AUTH_TOKEN)."),
       };
     }
     if (!cfgRes.ok) {
-      return { ok: false, error: `Gagal memuat config (${cfgRes.status})` };
+      return { ok: false, error: t("Gagal memuat config ({status})", { status: cfgRes.status }) };
     }
     const cfg = (await cfgRes.json()) as PublicConfig;
     return {
@@ -146,7 +149,7 @@ export async function testServerConnection(
   } catch (e: unknown) {
     return {
       ok: false,
-      error: `Tidak terjangkau: ${(e as Error)?.message ?? String(e)}`,
+      error: t("Tidak terjangkau: {error}", { error: (e as Error)?.message ?? String(e) }),
     };
   }
 }
@@ -309,7 +312,7 @@ export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> 
     throw new Error(errBody?.error ?? `HTTP ${res.status}: ${res.statusText}`);
   }
   if (!res.body) {
-    throw new Error("Response stream kosong");
+    throw new Error(t("Response stream kosong"));
   }
 
   const reader = res.body.getReader();

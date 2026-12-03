@@ -23,28 +23,29 @@ import {
   IconStar,
   IconWrench,
 } from "../icons";
+import { locale, t, tMaybe, tk, tx, type TKey } from "../../i18n";
 
 interface Props {
   /** false when the server runs with RUNE_DISABLE_PLUGINS */
   enabled: boolean;
 }
 
-const STATE_LABEL: Record<PluginState, string> = {
-  active: "Aktif",
-  pending: "Butuh service DSH",
-  failed: "Gagal dimuat",
-  disabled: "Nonaktif",
-  invalid: "Bukan plugin DSH",
+const STATE_LABEL: Record<PluginState, TKey> = {
+  active: tk("Aktif"),
+  pending: tk("Butuh service DSH"),
+  failed: tk("Gagal dimuat"),
+  disabled: tk("Nonaktif"),
+  invalid: tk("Bukan plugin DSH"),
 };
 
-const SOURCE_LABEL: Record<PluginSource, string> = { npm: "npm", github: "GitHub", local: "Lokal", builtin: "Bawaan Rune" };
+const SOURCE_LABEL: Record<PluginSource, TKey> = { npm: tk("npm"), github: tk("GitHub"), local: tk("Lokal"), builtin: tk("Bawaan Rune") };
 
 type Tab = "installed" | "browse" | "custom";
 type BrowseSource = "npm" | "github";
 
 function compact(n?: number) {
   if (n === undefined) return "";
-  return new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+  return new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
 export default function PluginsPane({ enabled }: Props) {
@@ -95,7 +96,7 @@ export default function PluginsPane({ enabled }: Props) {
   const doInstall = async (spec: string): Promise<boolean> => {
     const name = spec.trim();
     if (!name) return false;
-    setBusyFor(name, "Memasang…");
+    setBusyFor(name, t("Memasang…"));
     setNotice(null);
     try {
       const p = await installPlugin(name);
@@ -103,8 +104,10 @@ export default function PluginsPane({ enabled }: Props) {
         ok: p.state === "active",
         text:
           p.state === "active"
-            ? `${p.name} terpasang${p.tools.length ? ` · ${p.tools.filter((t) => !t.conflict).length} tool aktif` : ""}.`
-            : `${p.name} terpasang, status: ${STATE_LABEL[p.state]}.`,
+            ? p.tools.length
+              ? t("{name} terpasang · {n} tool aktif.", { name: p.name, n: p.tools.filter((tool) => !tool.conflict).length })
+              : t("{name} terpasang.", { name: p.name })
+            : t("{name} terpasang, status: {state}.", { name: p.name, state: t(STATE_LABEL[p.state]) }),
       });
       await reload();
       return true;
@@ -117,17 +120,17 @@ export default function PluginsPane({ enabled }: Props) {
   };
 
   const togglePlugin = async (p: InstalledPlugin) => {
-    setBusyFor(p.name, p.enabled ? "Menonaktifkan…" : "Mengaktifkan…");
+    setBusyFor(p.name, p.enabled ? t("Menonaktifkan…") : t("Mengaktifkan…"));
     await updatePlugin(p.name, { enabled: !p.enabled }).catch((e) => setNotice({ ok: false, text: e.message }));
     setBusyFor(p.name, null);
     await reload();
   };
 
   const savePluginConfig = async (p: InstalledPlugin, config: Record<string, unknown>) => {
-    setBusyFor(p.name, "Menyimpan…");
+    setBusyFor(p.name, t("Menyimpan…"));
     try {
       await updatePlugin(p.name, { config });
-      setNotice({ ok: true, text: `Konfigurasi ${p.name} disimpan dan plugin dimuat ulang.` });
+      setNotice({ ok: true, text: t("Konfigurasi {name} disimpan dan plugin dimuat ulang.", { name: p.name }) });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     }
@@ -137,17 +140,17 @@ export default function PluginsPane({ enabled }: Props) {
 
   const refresh = async (p: InstalledPlugin) => {
     const reloadOnly = p.source === "local" || p.source === "builtin";
-    setBusyFor(p.name, reloadOnly ? "Memuat ulang…" : "Memperbarui…");
+    setBusyFor(p.name, reloadOnly ? t("Memuat ulang…") : t("Memperbarui…"));
     try {
       const r = await refreshPlugin(p.name);
       setNotice({
         ok: r.state !== "failed",
         text:
           p.source === "builtin"
-            ? `${p.name} dimuat ulang.`
+            ? t("{name} dimuat ulang.", { name: p.name })
             : p.source === "local"
-              ? `${p.name} dimuat ulang dari ${p.sourceSpec}.`
-              : `${p.name} diperbarui ke v${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}.`,
+              ? t("{name} dimuat ulang dari {src}.", { name: p.name, src: p.sourceSpec })
+              : t("{name} diperbarui ke v{version}.", { name: p.name, version: `${r.version}${r.sourceRef ? ` (${r.sourceRef})` : ""}` }),
       });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
@@ -193,7 +196,7 @@ export default function PluginsPane({ enabled }: Props) {
       <div className="pane">
         <PaneHead />
         <BuiltinList settings={builtin} onOpen={setDetail} />
-        <div className="pane-empty">Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS=1).</div>
+        <div className="pane-empty">{t("Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS=1).")}</div>
       </div>
     );
   }
@@ -204,13 +207,14 @@ export default function PluginsPane({ enabled }: Props) {
 
       <BuiltinList settings={builtin} browser={browserPlugin} onOpen={setDetail} />
 
-      <div className="builtin-section-title">Plugin DSH</div>
+      <div className="builtin-section-title">{t("Plugin DSH")}</div>
       <div className="seg pane-seg">
         <button type="button" className={`seg-btn ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
-          Terpasang{userPlugins && userPlugins.length ? ` (${userPlugins.length})` : ""}
+          {t("Terpasang")}
+          {userPlugins && userPlugins.length ? ` (${userPlugins.length})` : ""}
         </button>
         <button type="button" className={`seg-btn ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
-          Jelajahi
+          {t("Jelajahi")}
         </button>
         <button type="button" className={`seg-btn ${tab === "custom" ? "active" : ""}`} onClick={() => setTab("custom")}>
           Custom
@@ -229,10 +233,10 @@ export default function PluginsPane({ enabled }: Props) {
           onSaveConfig={savePluginConfig}
           onRefresh={refresh}
           onUninstall={async (p) => {
-            setBusyFor(p.name, "Mencopot…");
+            setBusyFor(p.name, t("Mencopot…"));
             try {
               await uninstallPlugin(p.name);
-              setNotice({ ok: true, text: `${p.name} dicopot.` });
+              setNotice({ ok: true, text: t("{name} dicopot.", { name: p.name }) });
             } catch (e) {
               setNotice({ ok: false, text: (e as Error).message });
             }
@@ -272,10 +276,10 @@ function PaneHead() {
     <header className="pane-head">
       <h2>Plugins</h2>
       <p>
-        Pasang plugin <strong>DeepSeek Harness (DSH)</strong> dari npm, GitHub, atau folder lokal. Rune menjalankannya di runtime Cordis dan
-        menyediakan service <span className="mono-xs">tools</span>, jadi plugin yang menambah tool untuk agent langsung
-        jalan. Plugin UI/sesi/memori butuh runtime DSH penuh. Bisa juga lewat chat, mis. “cari plugin git lalu pasang” atau “matikan plugin
-        X” — di mode Full access tanpa kartu izin.{" "}
+        {tx(
+          "Pasang plugin {dsh} dari npm, GitHub, atau folder lokal. Rune menjalankannya di runtime Cordis dan menyediakan service {tools}, jadi plugin yang menambah tool untuk agent langsung jalan. Plugin UI/sesi/memori butuh runtime DSH penuh. Bisa juga lewat chat, mis. “cari plugin git lalu pasang” atau “matikan plugin X” — di mode Full access tanpa kartu izin.",
+          { dsh: <strong>DeepSeek Harness (DSH)</strong>, tools: <span className="mono-xs">tools</span> }
+        )}{" "}
         <a href="https://dsh-plugin.org/tools" target="_blank" rel="noreferrer" className="inline-link">
           dsh-plugin.org <IconExternal size={12} />
         </a>
@@ -310,7 +314,7 @@ function SourceLine({ p }: { p: InstalledPlugin }) {
   return (
     <div className={`plugin-source src-${p.source}`}>
       <span className="source-chip">
-        <Icon size={11} /> {SOURCE_LABEL[p.source]}
+        <Icon size={11} /> {t(SOURCE_LABEL[p.source])}
       </span>
       {ghUrl ? (
         <a className="mono-xs source-spec" href={ghUrl} target="_blank" rel="noreferrer" title={p.sourceSpec}>
@@ -337,7 +341,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
   if (plugins === null) {
     return (
       <div className="pane-empty">
-        <span className="spinner" /> Memuat plugin…
+        <span className="spinner" /> {t("Memuat plugin…")}
       </div>
     );
   }
@@ -345,9 +349,9 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
   if (plugins.length === 0) {
     return (
       <div className="pane-empty">
-        Belum ada plugin terpasang.{" "}
+        {t("Belum ada plugin terpasang.")}{" "}
         <button type="button" className="text-btn accent" onClick={onBrowse}>
-          Jelajahi plugin DSH
+          {t("Jelajahi plugin DSH")}
         </button>
       </div>
     );
@@ -364,9 +368,9 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
               <div className="plugin-title">
                 <span className="plugin-name">{p.name}</span>
                 <span className="mono-xs plugin-version">v{p.version}</span>
-                <span className={`state-chip ${p.state}`}>{STATE_LABEL[p.state]}</span>
+                <span className={`state-chip ${p.state}`}>{t(STATE_LABEL[p.state])}</span>
               </div>
-              <label className={`switch ${isBusy ? "busy" : ""}`} title={p.enabled ? "Nonaktifkan" : "Aktifkan"}>
+              <label className={`switch ${isBusy ? "busy" : ""}`} title={p.enabled ? t("Nonaktifkan") : t("Aktifkan")}>
                 <input type="checkbox" checked={p.enabled} disabled={Boolean(isBusy)} onChange={() => onToggle(p)} />
                 <span className="switch-track" />
               </label>
@@ -385,7 +389,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
             )}
             {p.tools.some((t) => t.conflict) && (
               <div className="plugin-hint">
-                Dilewati karena namanya bentrok dengan tool lain:{" "}
+                {t("Dilewati karena namanya bentrok dengan tool lain:")}{" "}
                 {p.tools
                   .filter((t) => t.conflict)
                   .map((t) => t.name)
@@ -394,12 +398,12 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
             )}
             {p.state === "active" && p.tools.length === 0 && (
               <div className="plugin-hint">
-                Aktif, tapi tidak mendaftarkan tool. Plugin ini mungkin memakai hook DSH (event/UI) yang belum disediakan Rune.
+                {t("Aktif, tapi tidak mendaftarkan tool. Plugin ini mungkin memakai hook DSH (event/UI) yang belum disediakan Rune.")}
               </div>
             )}
             {p.state === "pending" && p.missingServices.length > 0 && (
               <div className="plugin-hint">
-                Menunggu service yang belum ada di Rune:{" "}
+                {t("Menunggu service yang belum ada di Rune:")}{" "}
                 <span className="mono-xs">{p.missingServices.join(", ")}</span>
               </div>
             )}
@@ -420,7 +424,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                 {configError && <div className="form-error">{configError}</div>}
                 <div className="set-row end">
                   <button type="button" className="btn-secondary" onClick={() => setConfigOpen(null)}>
-                    Batal
+                    {t("Batal")}
                   </button>
                   <button
                     type="button"
@@ -428,15 +432,15 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                     onClick={() => {
                       try {
                         const parsed = JSON.parse(configDraft || "{}");
-                        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Harus objek JSON");
+                        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("Harus objek JSON"));
                         onSaveConfig(p, parsed);
                         setConfigOpen(null);
                       } catch (e) {
-                        setConfigError(`JSON tidak valid: ${(e as Error).message}`);
+                        setConfigError(t("JSON tidak valid: {error}", { error: (e as Error).message }));
                       }
                     }}
                   >
-                    Simpan & muat ulang
+                    {t("Simpan & muat ulang")}
                   </button>
                 </div>
               </div>
@@ -449,9 +453,9 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                 </span>
               ) : confirmRemove === p.name ? (
                 <>
-                  <span className="confirm-text">Copot plugin ini?</span>
+                  <span className="confirm-text">{t("Copot plugin ini?")}</span>
                   <button type="button" className="pill-btn" onClick={() => setConfirmRemove(null)}>
-                    Batal
+                    {t("Batal")}
                   </button>
                   <button
                     type="button"
@@ -461,7 +465,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                       onUninstall(p);
                     }}
                   >
-                    Copot
+                    {t("Copot")}
                   </button>
                 </>
               ) : (
@@ -475,7 +479,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                       setConfigError(null);
                     }}
                   >
-                    Konfigurasi
+                    {t("Konfigurasi")}
                   </button>
                   <button
                     type="button"
@@ -483,16 +487,15 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                     onClick={() => onRefresh(p)}
                     title={
                       p.source === "builtin"
-                        ? "Muat ulang plugin (terapkan konfigurasi / sambung ulang)"
-                        : 
-                      p.source === "local"
-                        ? "Impor ulang kode dari folder (setelah kamu edit/build)"
-                        : p.source === "github"
-                          ? "Ambil commit terbaru dari GitHub"
-                          : "Pasang versi terbaru dari npm"
+                        ? t("Muat ulang plugin (terapkan konfigurasi / sambung ulang)")
+                        : p.source === "local"
+                          ? t("Impor ulang kode dari folder (setelah kamu edit/build)")
+                          : p.source === "github"
+                            ? t("Ambil commit terbaru dari GitHub")
+                            : t("Pasang versi terbaru dari npm")
                     }
                   >
-                    <IconRefresh size={12} /> {p.source === "local" || p.source === "builtin" ? "Muat ulang" : "Perbarui"}
+                    <IconRefresh size={12} /> {p.source === "local" || p.source === "builtin" ? t("Muat ulang") : t("Perbarui")}
                   </button>
                   {p.homepage && p.source !== "github" && (
                     <a className="pill-btn" href={p.homepage} target="_blank" rel="noreferrer">
@@ -501,7 +504,7 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
                   )}
                   {p.source !== "builtin" && (
                     <button type="button" className="text-btn danger" onClick={() => setConfirmRemove(p.name)}>
-                      Copot
+                      {t("Copot")}
                     </button>
                   )}
                 </>
@@ -526,7 +529,7 @@ interface BrowseProps {
 }
 
 function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(d).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 function InstallConfirm({
@@ -541,17 +544,14 @@ function InstallConfirm({
   return (
     <div className="install-confirm">
       <div>
-        <strong>
-          Pasang <span className="mono-sm">{spec}</span>?
-        </strong>
+        <strong>{tx("Pasang {spec}?", { spec: <span className="mono-sm">{spec}</span> })}</strong>
         <p>
-          Plugin menjalankan kode dengan akses penuh di mesin agent. Pasang hanya dari sumber yang kamu percaya — cek
-          repo-nya dulu kalau ragu.
+          {t("Plugin menjalankan kode dengan akses penuh di mesin agent. Pasang hanya dari sumber yang kamu percaya — cek repo-nya dulu kalau ragu.")}
         </p>
       </div>
       <div className="set-row end">
         <button type="button" className="btn-secondary" onClick={onCancel}>
-          Batal
+          {t("Batal")}
         </button>
         <button type="button" className="btn-primary" onClick={onConfirm}>
           Pasang
@@ -608,7 +608,7 @@ function Browse({ source, setSource, busy, installed, onInstall, onCustom }: Bro
   return (
     <div className="browse">
       <div className="browse-bar">
-        <div className="seg seg-sm" role="tablist" aria-label="Sumber">
+        <div className="seg seg-sm" role="tablist" aria-label={t("Sumber")}>
           <button type="button" className={`seg-btn ${source === "npm" ? "active" : ""}`} onClick={() => setSource("npm")}>
             <IconPackage size={13} /> npm
           </button>
@@ -626,9 +626,9 @@ function Browse({ source, setSource, busy, installed, onInstall, onCustom }: Bro
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
-              source === "github" ? "Cari repo bertopik dsh-plugin (cth: memory, tool, git)…" : "Cari plugin DSH di npm (cth: search, database, git)…"
+              source === "github" ? t("Cari repo bertopik dsh-plugin (cth: memory, tool, git)…") : t("Cari plugin DSH di npm (cth: search, database, git)…")
             }
-            aria-label="Cari plugin"
+            aria-label={t("Cari plugin")}
           />
           {loading && <span className="spinner" />}
         </div>
@@ -636,15 +636,18 @@ function Browse({ source, setSource, busy, installed, onInstall, onCustom }: Bro
 
       {source === "github" && (
         <div className="browse-note">
-          Repo dari{" "}
-          <a href="https://github.com/topics/dsh-plugin" target="_blank" rel="noreferrer" className="inline-link">
-            github.com/topics/dsh-plugin <IconExternal size={11} />
-          </a>
-          , diurutkan berdasarkan bintang. Plugin di subfolder monorepo atau branch tertentu?{" "}
-          <button type="button" className="text-link" onClick={onCustom}>
-            Pakai tab Custom
-          </button>
-          .
+          {tx("Repo dari {link}, diurutkan berdasarkan bintang. Plugin di subfolder monorepo atau branch tertentu? {custom}.", {
+            link: (
+              <a href="https://github.com/topics/dsh-plugin" target="_blank" rel="noreferrer" className="inline-link">
+                github.com/topics/dsh-plugin <IconExternal size={11} />
+              </a>
+            ),
+            custom: (
+              <button type="button" className="text-link" onClick={onCustom}>
+                {t("Pakai tab Custom")}
+              </button>
+            ),
+          })}
         </div>
       )}
 
@@ -694,17 +697,17 @@ function Browse({ source, setSource, busy, installed, onInstall, onCustom }: Bro
                     <span className="spinner" /> {isBusy}
                   </span>
                 ) : isInstalled ? (
-                  <span className="state-chip active">Terpasang</span>
+                  <span className="state-chip active">{t("Terpasang")}</span>
                 ) : (
                   <button type="button" className="pill-btn" onClick={() => setConfirm(it.installSpec)}>
-                    <IconDownload size={13} /> Pasang
+                    <IconDownload size={13} /> {t("Pasang")}
                   </button>
                 )}
               </div>
               {it.description && <div className="plugin-desc">{it.description}</div>}
               <div className="plugin-meta mono-xs">
-                {it.weeklyDownloads !== undefined && <span>{compact(it.weeklyDownloads)} unduhan/minggu</span>}
-                {it.date && <span>diperbarui {fmtDate(it.date)}</span>}
+                {it.weeklyDownloads !== undefined && <span>{t("{n} unduhan/minggu", { n: compact(it.weeklyDownloads) })}</span>}
+                {it.date && <span>{t("diperbarui {date}", { date: fmtDate(it.date) })}</span>}
                 {it.publisher && <span>@{it.publisher}</span>}
                 {it.source === "npm" && it.repositoryUrl && (
                   <a href={it.repositoryUrl} target="_blank" rel="noreferrer">
@@ -716,12 +719,12 @@ function Browse({ source, setSource, busy, installed, onInstall, onCustom }: Bro
             </div>
           );
         })}
-        {!loading && !error && !notice && items.length === 0 && <div className="pane-empty">Tidak ada plugin yang cocok.</div>}
+        {!loading && !error && !notice && items.length === 0 && <div className="pane-empty">{t("Tidak ada plugin yang cocok.")}</div>}
       </div>
 
       {items.length > 0 && items.length < total && (
         <button type="button" className="btn-secondary full" disabled={loading} onClick={() => run(query, items.length)}>
-          {loading ? "Memuat…" : `Muat lagi (${items.length} dari ${total.toLocaleString("id-ID")})`}
+          {loading ? t("Memuat…") : t("Muat lagi ({n} dari {total})", { n: items.length, total: total.toLocaleString(locale()) })}
         </button>
       )}
     </div>
@@ -791,7 +794,7 @@ function CustomInstall({
 
   return (
     <div className="custom-install">
-      <div className="source-picker" role="tablist" aria-label="Sumber plugin">
+      <div className="source-picker" role="tablist" aria-label={t("Sumber plugin")}>
         {(Object.keys(CUSTOM) as CustomKind[]).map((k) => {
           const Icon = KindIcon[k];
           return (
@@ -808,7 +811,7 @@ function CustomInstall({
               }}
             >
               <Icon size={18} />
-              <span>{CUSTOM[k].label}</span>
+              <span>{tMaybe(CUSTOM[k].label)}</span>
             </button>
           );
         })}
@@ -821,8 +824,8 @@ function CustomInstall({
           if (spec) setConfirm(spec);
         }}
       >
-        <div className="pane-card-title">{meta.title}</div>
-        <div className="pane-card-sub">{meta.sub}</div>
+        <div className="pane-card-title">{tMaybe(meta.title)}</div>
+        <div className="pane-card-sub">{tMaybe(meta.sub)}</div>
         <div className="field-with-btn">
           <input
             className="field mono-input"
@@ -831,7 +834,7 @@ function CustomInstall({
               setValue(e.target.value);
               setConfirm(null);
             }}
-            placeholder={meta.placeholder}
+            placeholder={tMaybe(meta.placeholder)}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -842,27 +845,30 @@ function CustomInstall({
                 <span className="spinner" /> {pending[1]}
               </>
             ) : (
-              "Pasang"
+              t("Pasang")
             )}
           </button>
         </div>
         <div className="example-row">
-          <span className="example-label">Contoh:</span>
-          {meta.examples.map((ex) => (
-            <button key={ex} type="button" className="example-chip mono-xs" onClick={() => setValue(ex)}>
-              {ex}
-            </button>
-          ))}
+          <span className="example-label">{t("Contoh:")}</span>
+          {meta.examples.map((raw) => {
+            const ex = tMaybe(raw);
+            return (
+              <button key={raw} type="button" className="example-chip mono-xs" onClick={() => setValue(ex)}>
+                {ex}
+              </button>
+            );
+          })}
         </div>
         <ul className="tip-list">
-          {meta.tips.map((t) => (
-            <li key={t}>{t}</li>
+          {meta.tips.map((tip) => (
+            <li key={tip}>{tMaybe(tip)}</li>
           ))}
         </ul>
         {kind === "github" && (
           <div className="set-row">
             <button type="button" className="pill-btn" onClick={onBrowseGithub}>
-              <IconSearch size={12} /> Telusuri repo bertopik dsh-plugin
+              <IconSearch size={12} /> {t("Telusuri repo bertopik dsh-plugin")}
             </button>
             <a className="pill-btn" href="https://github.com/topics/dsh-plugin" target="_blank" rel="noreferrer">
               github.com/topics/dsh-plugin <IconExternal size={11} />

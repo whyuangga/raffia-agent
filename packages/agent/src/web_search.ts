@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   ToolResult,
+  UiLang,
   WebSearchCooldown,
   WebSearchProvider,
   WebSearchResponse,
@@ -17,6 +18,7 @@ import type {
   WebSettings,
 } from "@rune/shared";
 import type { RuneStore } from "./db.js";
+import { errMsg, localize, pick } from "./i18n.js";
 import type { ToolContext } from "./tools.js";
 import { getSearxngUrl, getSecrets, getSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 
@@ -830,30 +832,38 @@ export async function webSearch(
   return { query: q, provider: null, results: [], tried };
 }
 
-export function formatSearch(r: WebSearchResponse): string {
+export function formatSearch(r: WebSearchResponse, lang?: UiLang): string {
+  const L = (id: string, en: string) => pick(lang, id, en);
+  const err = (t: string | undefined) => (lang && lang !== "id" && t ? localize(t, lang) : t);
   if (!r.provider) {
     return (
-      `Pencarian "${r.query}" gagal di semua provider:\n` +
-      r.tried.map((t) => `- ${PROVIDER_LABEL[t.provider]}: ${t.error}`).join("\n") +
-      "\nAtur provider di Settings → Plugins → Pencarian & ambil web."
+      L(`Pencarian "${r.query}" gagal di semua provider:`, `The search for "${r.query}" failed on every provider:`) +
+      "\n" +
+      r.tried.map((t) => `- ${PROVIDER_LABEL[t.provider]}: ${err(t.error)}`).join("\n") +
+      "\n" +
+      L("Atur provider di Settings → Plugins → Pencarian & ambil web.", "Set up providers in Settings → Plugins → Web search & fetch.")
     );
   }
   const via = PROVIDER_LABEL[r.provider];
   const failed = r.tried.filter((t) => t.error);
   const skipped = (r.coolingDown ?? []).filter((c) => !r.tried.some((t) => t.provider === c.provider));
   const parts = [
-    failed.length ? `setelah ${failed.map((t) => PROVIDER_LABEL[t.provider]).join(", ")} gagal` : "",
-    skipped.length ? `${skipped.map((c) => PROVIDER_LABEL[c.provider]).join(", ")} sedang dijeda` : "",
+    failed.length ? L(`setelah ${failed.map((t) => PROVIDER_LABEL[t.provider]).join(", ")} gagal`, `after ${failed.map((t) => PROVIDER_LABEL[t.provider]).join(", ")} failed`) : "",
+    skipped.length ? L(`${skipped.map((c) => PROVIDER_LABEL[c.provider]).join(", ")} sedang dijeda`, `${skipped.map((c) => PROVIDER_LABEL[c.provider]).join(", ")} paused`) : "",
   ].filter(Boolean);
   const note = parts.length ? ` (${parts.join("; ")})` : "";
-  if (!r.results.length) return `Tidak ada hasil untuk "${r.query}" (${via}${note}).`;
+  if (!r.results.length) return L(`Tidak ada hasil untuk "${r.query}" (${via}${note}).`, `No results for "${r.query}" (${via}${note}).`);
   const lines = r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}${x.snippet ? `\n   ${x.snippet}` : ""}`);
-  return `Hasil pencarian "${r.query}" via ${via}${note}:\n\n${lines.join("\n\n")}\n\nGunakan web_fetch (atau browser) untuk membaca halaman yang relevan.`;
+  return (
+    L(`Hasil pencarian "${r.query}" via ${via}${note}:`, `Search results for "${r.query}" via ${via}${note}:`) +
+    `\n\n${lines.join("\n\n")}\n\n` +
+    L("Gunakan web_fetch (atau browser) untuk membaca halaman yang relevan.", "Use web_fetch (or the browser) to read the relevant pages.")
+  );
 }
 
 export async function webSearchTool(args: Record<string, unknown>, ctx: ToolContext, deps: SearchDeps = {}): Promise<ToolResult> {
   const query = String(args.query ?? "").trim();
-  if (!query) return { output: "Parameter query wajib diisi." };
+  if (!query) return { output: pick(ctx.lang, "Parameter query wajib diisi.", "The query parameter is required.") };
   const tr = typeof args.time_range === "string" && ["day", "week", "month", "year"].includes(args.time_range)
     ? (args.time_range as TimeRange)
     : undefined;
@@ -861,8 +871,8 @@ export async function webSearchTool(args: Record<string, unknown>, ctx: ToolCont
   const region = typeof args.region === "string" && /^[a-z]{2}-[a-z]{2}$/i.test(args.region) ? args.region.toLowerCase() : undefined;
   try {
     const r = await webSearch(query, { maxResults: max, timeRange: tr, region, signal: ctx.signal }, deps);
-    return { output: formatSearch(r) };
+    return { output: formatSearch(r, ctx.lang) };
   } catch (e) {
-    return { output: `Pencarian dibatalkan: ${(e as Error)?.message ?? String(e)}` };
+    return { output: pick(ctx.lang, `Pencarian dibatalkan: ${errMsg(e, ctx.lang)}`, `Search cancelled: ${errMsg(e, ctx.lang)}`) };
   }
 }

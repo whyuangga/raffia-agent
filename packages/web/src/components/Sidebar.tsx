@@ -15,6 +15,7 @@ import {
   IconTrash,
   IconX,
 } from "./icons";
+import { locale, t, tk } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -102,7 +103,7 @@ export default function Sidebar(props: Props) {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q ? conversations.filter((c) => c.title.toLowerCase().includes(q)) : [...conversations];
-    if (prefs.sort === "title") list.sort((a, b) => a.title.localeCompare(b.title, "id", { sensitivity: "base" }));
+    if (prefs.sort === "title") list.sort((a, b) => a.title.localeCompare(b.title, locale(), { sensitivity: "base" }));
     return list;
   }, [conversations, query, prefs.sort]);
 
@@ -185,8 +186,8 @@ export default function Sidebar(props: Props) {
             type="button"
             className="sb-brand"
             onClick={() => props.onNewChat(null)}
-            title="Sesi baru"
-            aria-label="rune-agent — sesi baru"
+            title={t("Sesi baru")}
+            aria-label={t("rune-agent — sesi baru")}
           >
             <span aria-hidden="true" className="rune-logo sb-brand-logo" />
             <span className="sb-brand-text">rune-agent</span>
@@ -195,8 +196,8 @@ export default function Sidebar(props: Props) {
             type="button"
             className="ghost-icon"
             onClick={props.onToggle}
-            title="Ciutkan sidebar"
-            aria-label="Ciutkan sidebar"
+            title={t("Ciutkan sidebar")}
+            aria-label={t("Ciutkan sidebar")}
           >
             <IconPanelLeft size={17} />
           </button>
@@ -209,8 +210,8 @@ export default function Sidebar(props: Props) {
               type="button"
               className={`ghost-icon sm ${searching ? "on" : ""}`}
               onClick={() => (searching ? closeSearch() : setSearching(true))}
-              title="Cari sesi"
-              aria-label="Cari sesi"
+              title={t("Cari sesi")}
+              aria-label={t("Cari sesi")}
               aria-pressed={searching}
             >
               <IconSearch size={15} />
@@ -220,19 +221,19 @@ export default function Sidebar(props: Props) {
                 type="button"
                 className={`ghost-icon sm ${viewMenu ? "on" : ""}`}
                 onClick={() => setViewMenu((v) => !v)}
-                title="Tampilan"
-                aria-label="Opsi tampilan"
+                title={t("Tampilan")}
+                aria-label={t("Opsi tampilan")}
                 aria-expanded={viewMenu}
               >
                 <IconSliders size={15} />
               </button>
               {viewMenu && (
                 <div className="menu-pop sb-view-menu" role="menu">
-                  <div className="menu-label">Urutkan sesi</div>
+                  <div className="menu-label">{t("Urutkan sesi")}</div>
                   {(
                     [
-                      ["updated", "Terakhir diperbarui"],
-                      ["title", "Judul A–Z"],
+                      ["updated", tk("Terakhir diperbarui")],
+                      ["title", tk("Judul A–Z")],
                     ] as const
                   ).map(([mode, label]) => (
                     <button
@@ -243,7 +244,7 @@ export default function Sidebar(props: Props) {
                       className={`menu-item ${prefs.sort === mode ? "selected" : ""}`}
                       onClick={() => setPrefs((p) => ({ ...p, sort: mode }))}
                     >
-                      <span>{label}</span>
+                      <span>{t(label)}</span>
                       {prefs.sort === mode && <span className="sb-check">✓</span>}
                     </button>
                   ))}
@@ -255,15 +256,15 @@ export default function Sidebar(props: Props) {
                     className="menu-item"
                     onClick={() => setPrefs((p) => ({ ...p, showTime: !p.showTime }))}
                   >
-                    <span>Tampilkan waktu</span>
+                    <span>{t("Tampilkan waktu")}</span>
                     {prefs.showTime && <span className="sb-check">✓</span>}
                   </button>
                   <div className="menu-sep" />
                   <button type="button" className="menu-item" onClick={() => setAllCollapsed(false)}>
-                    Buka semua workspace
+                    {t("Buka semua workspace")}
                   </button>
                   <button type="button" className="menu-item" onClick={() => setAllCollapsed(true)}>
-                    Ciutkan semua workspace
+                    {t("Ciutkan semua workspace")}
                   </button>
                 </div>
               )}
@@ -272,8 +273,8 @@ export default function Sidebar(props: Props) {
               type="button"
               className="ghost-icon sm"
               onClick={() => setCreatingFolder(true)}
-              title="Workspace baru"
-              aria-label="Workspace baru"
+              title={t("Workspace baru")}
+              aria-label={t("Workspace baru")}
             >
               <IconFolderPlus size={15} />
             </button>
@@ -287,13 +288,13 @@ export default function Sidebar(props: Props) {
               ref={searchRef}
               type="text"
               value={query}
-              placeholder="Cari sesi…"
+              placeholder={t("Cari sesi…")}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") closeSearch();
               }}
             />
-            <button type="button" className="sb-search-clear" onClick={closeSearch} aria-label="Tutup pencarian">
+            <button type="button" className="sb-search-clear" onClick={closeSearch} aria-label={t("Tutup pencarian")}>
               <IconX size={13} />
             </button>
           </label>
@@ -307,7 +308,7 @@ export default function Sidebar(props: Props) {
                 autoFocus
                 type="text"
                 value={folderName}
-                placeholder="Nama workspace…"
+                placeholder={t("Nama workspace…")}
                 onChange={(e) => setFolderName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") submitFolder();
@@ -364,8 +365,8 @@ export default function Sidebar(props: Props) {
                     <button
                       type="button"
                       className="ghost-icon xs"
-                      title={`Sesi baru di ${ws.name}`}
-                      aria-label={`Sesi baru di ${ws.name}`}
+                      title={t("Sesi baru di {ws}", { ws: ws.name })}
+                      aria-label={t("Sesi baru di {ws}", { ws: ws.name })}
                       onClick={() => props.onNewChat(ws.folderId)}
                     >
                       <IconPencil size={13} />
@@ -374,8 +375,8 @@ export default function Sidebar(props: Props) {
                       <button
                         type="button"
                         className="ghost-icon xs"
-                        title="Opsi workspace"
-                        aria-label="Opsi workspace"
+                        title={t("Opsi workspace")}
+                        aria-label={t("Opsi workspace")}
                         onClick={() => setWsMenuFor(wsMenuFor === ws.id ? null : ws.id)}
                       >
                         <IconMoreH size={13} />
@@ -400,7 +401,7 @@ export default function Sidebar(props: Props) {
                   <div className="sb-ws-items">
                     {ws.items.length === 0 ? (
                       <button type="button" className="sb-empty sb-empty-btn" onClick={() => props.onNewChat(ws.folderId)}>
-                        {query ? "Tidak ada hasil" : "Belum ada sesi — mulai baru"}
+                        {query ? t("Tidak ada hasil") : t("Belum ada sesi — mulai baru")}
                       </button>
                     ) : (
                       ws.items.map(renderRow)
@@ -443,12 +444,12 @@ function WorkspaceMenu({
   return (
     <div className="menu-pop sb-row-menu" ref={ref}>
       <button type="button" className="menu-item" onClick={onRename}>
-        <span>Ganti nama</span>
+        <span>{t("Ganti nama")}</span>
         <IconPencil size={14} />
       </button>
       <div className="menu-sep" />
       <button type="button" className="menu-item danger" onClick={onDelete}>
-        <span>Hapus workspace</span>
+        <span>{t("Hapus workspace")}</span>
         <IconTrash size={14} />
       </button>
       <div className="menu-hint">Sesi di dalamnya pindah ke {DEFAULT_WORKSPACE_NAME}.</div>
@@ -497,9 +498,9 @@ function SessionRow({
   }, [menuOpen, onCloseMenu]);
 
   const meta = running ? (
-    <span className="sb-dot running" title="Sedang berjalan" />
+    <span className="sb-dot running" title={t("Sedang berjalan")} />
   ) : unread ? (
-    <span className="sb-dot" title="Ada balasan baru" />
+    <span className="sb-dot" title={t("Ada balasan baru")} />
   ) : showTime ? (
     <span className="sb-time">{formatRelative(conv.updatedAt, now)}</span>
   ) : null;
@@ -517,14 +518,14 @@ function SessionRow({
           e.stopPropagation();
           onMenu();
         }}
-        aria-label="Opsi sesi"
+        aria-label={t("Opsi sesi")}
       >
         <IconMoreH size={15} />
       </button>
 
       {menuOpen && (
         <div className="menu-pop sb-row-menu" ref={menuRef}>
-          <div className="menu-label">Pindahkan ke</div>
+          <div className="menu-label">{t("Pindahkan ke")}</div>
           <button type="button" className="menu-item" onClick={() => onMove(null)}>
             {DEFAULT_WORKSPACE_NAME}
           </button>
@@ -535,7 +536,7 @@ function SessionRow({
           ))}
           <div className="menu-sep" />
           <button type="button" className="menu-item danger" onClick={onDelete}>
-            Hapus sesi
+            {t("Hapus sesi")}
           </button>
         </div>
       )}

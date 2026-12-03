@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { MemoryConfigPatch, MemoryItem, MemoryState, ToolResult } from "@rune/shared";
+import type { MemoryConfigPatch, MemoryItem, MemoryState, ToolResult, UiLang } from "@rune/shared";
 import type { RuneStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
+import { errMsg, pick } from "./i18n.js";
 
 /**
  * Cross-chat memory: short, durable facts about the user (preferences, setup, projects).
@@ -172,33 +173,38 @@ export function memoryToolsEnabled(): boolean {
   return state.enabled;
 }
 
-export function runMemoryTool(args: Record<string, unknown>): ToolResult {
-  if (!state.enabled) return { output: "Ingatan sedang dimatikan di Settings → Memori." };
+export function runMemoryTool(args: Record<string, unknown>, lang?: UiLang): ToolResult {
+  const L = (id: string, en: string) => pick(lang, id, en);
+  if (!state.enabled) return { output: L("Ingatan sedang dimatikan di Settings → Memori.", "Memory is turned off in Settings → Memory.") };
   const action = String(args.action ?? "");
   try {
     switch (action) {
       case "add": {
         const { item, duplicate } = addMemory(args.text, "chat");
-        return { output: duplicate ? `Sudah tersimpan sebelumnya [${item.id}]: ${item.text}` : `Disimpan [${item.id}]: ${item.text}` };
+        return {
+          output: duplicate
+            ? L(`Sudah tersimpan sebelumnya [${item.id}]: ${item.text}`, `Already saved earlier [${item.id}]: ${item.text}`)
+            : L(`Disimpan [${item.id}]: ${item.text}`, `Saved [${item.id}]: ${item.text}`),
+        };
       }
       case "update": {
         const m = updateMemory(String(args.id ?? ""), args.text);
-        return { output: `Diperbarui [${m.id}]: ${m.text}` };
+        return { output: L(`Diperbarui [${m.id}]: ${m.text}`, `Updated [${m.id}]: ${m.text}`) };
       }
       case "delete": {
         const m = deleteMemory(String(args.id ?? ""));
-        return { output: `Dihapus [${m.id}]: ${m.text}` };
+        return { output: L(`Dihapus [${m.id}]: ${m.text}`, `Deleted [${m.id}]: ${m.text}`) };
       }
       case "list":
         return {
           output: state.items.length
-            ? `${state.items.length} ingatan:\n${state.items.map((m) => `- [${m.id}] ${m.text}`).join("\n")}`
-            : "Belum ada ingatan.",
+            ? `${L(`${state.items.length} ingatan`, `${state.items.length} memories`)}:\n${state.items.map((m) => `- [${m.id}] ${m.text}`).join("\n")}`
+            : L("Belum ada ingatan.", "No memories yet."),
         };
       default:
-        return { output: `Aksi tidak dikenal: ${action}. Pakai add, update, delete, atau list.` };
+        return { output: L(`Aksi tidak dikenal: ${action}. Pakai add, update, delete, atau list.`, `Unknown action: ${action}. Use add, update, delete or list.`) };
     }
   } catch (e) {
-    return { output: (e as Error).message };
+    return { output: errMsg(e, lang) };
   }
 }

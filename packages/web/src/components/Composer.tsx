@@ -3,6 +3,7 @@ import type { AccessMode, Attachment } from "@rune/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
+import { t } from "../i18n";
 
 interface Props {
   variant: "hero" | "thread";
@@ -101,7 +102,7 @@ export default function Composer(p: Props) {
 
   const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
   const placeholder = !p.modelSelector.model.trim()
-    ? "Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…"
+    ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
     : p.variant === "hero"
       ? "Describe a task to start a new session..."
       : "Ask the agent anything...";
@@ -117,7 +118,7 @@ export default function Composer(p: Props) {
               <button
                 type="button"
                 onClick={() => p.setAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                aria-label={`Hapus ${att.name}`}
+                aria-label={t("Hapus {name}", { name: att.name })}
               >
                 <IconX size={12} />
               </button>
@@ -146,8 +147,8 @@ export default function Composer(p: Props) {
           <button
             type="button"
             className="ghost-icon"
-            title="Lampirkan file teks / kode"
-            aria-label="Lampirkan file"
+            title={t("Lampirkan file teks / kode")}
+            aria-label={t("Lampirkan file")}
             onClick={() => fileRef.current?.click()}
           >
             <IconPaperclip size={17} />
@@ -156,8 +157,8 @@ export default function Composer(p: Props) {
           <button
             type="button"
             className={`ghost-icon ${listening ? "listening" : ""}`}
-            title={speechSupported ? (listening ? "Berhenti dikte" : "Dikte suara") : "Dikte suara tidak didukung di browser ini"}
-            aria-label="Dikte suara"
+            title={speechSupported ? (listening ? t("Berhenti dikte") : t("Dikte suara")) : t("Dikte suara tidak didukung di browser ini")}
+            aria-label={t("Dikte suara")}
             disabled={!speechSupported}
             onClick={toggleDictation}
           >
@@ -176,7 +177,7 @@ export default function Composer(p: Props) {
         <div className="composer-tools-right">
           <ModelSelector {...p.modelSelector} placement={p.variant === "hero" ? "down" : "up"} />
           {p.streaming ? (
-            <button type="button" className="send-btn stop" onClick={p.onStop} title="Hentikan" aria-label="Hentikan">
+            <button type="button" className="send-btn stop" onClick={p.onStop} title={t("Hentikan")} aria-label={t("Hentikan")}>
               <span className="stop-square" />
             </button>
           ) : (
@@ -185,8 +186,8 @@ export default function Composer(p: Props) {
               className={`send-btn ${canSend ? "ready" : ""}`}
               disabled={!canSend}
               onClick={p.onSend}
-              title={p.modelSelector.model.trim() ? "Kirim" : "Pilih model terlebih dahulu"}
-              aria-label="Kirim"
+              title={p.modelSelector.model.trim() ? t("Kirim") : t("Pilih model terlebih dahulu")}
+              aria-label={t("Kirim")}
             >
               <IconArrowUp size={16} />
             </button>

@@ -76,6 +76,9 @@ jobs:
       - name: Desktop tests
         run: npm -w @rune/desktop run test
 
+      - name: UI translation check (en.ts completeness)
+        run: npm -w @rune/web run test
+
       - name: Stage app
         run: npm -w @rune/desktop run stage
 

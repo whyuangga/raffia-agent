@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 import type { KeyboardEvent, PointerEvent } from "react";
 
 // ---------------------------------------------------------------- Layout widths
@@ -138,7 +139,7 @@ export function ResizeHandle({ edge, label, width, min, max, defaultWidth, onRes
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title={`${label} — seret untuk mengubah lebar, klik dua kali untuk reset`}
+      title={t("{label} — seret untuk mengubah lebar, klik dua kali untuk reset", { label })}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProviderInfo } from "@rune/shared";
 import { shortModelName } from "../format";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
+import { t } from "../i18n";
 
 export interface RecentModel {
   providerId: string;
@@ -66,7 +67,7 @@ export default function ModelSelector(p: Props) {
     setOpen(false);
   };
 
-  const label = model ? shortModelName(model) : "Pilih model";
+  const label = model ? shortModelName(model) : t("Pilih model");
 
   return (
     <div className="model-wrap" ref={wrapRef}>
@@ -74,7 +75,7 @@ export default function ModelSelector(p: Props) {
         type="button"
         className={`model-trigger ${model ? "" : "unset"}`}
         onClick={() => setOpen((o) => !o)}
-        title={model ? `${current?.name ?? "Provider"} · ${model}` : "Pilih model"}
+        title={model ? `${current?.name ?? "Provider"} · ${model}` : t("Pilih model")}
       >
         <span className="model-trigger-label">{label}</span>
         <IconChevronDown size={13} />
@@ -84,8 +85,8 @@ export default function ModelSelector(p: Props) {
         <div className={`menu-pop model-pop ${placement}`}>
           {usable.length === 0 ? (
             <div className="model-empty">
-              <strong>Belum ada provider</strong>
-              <span>Tambahkan provider (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom) untuk memilih model.</span>
+              <strong>{t("Belum ada provider")}</strong>
+              <span>{t("Tambahkan provider (OpenRouter, OpenAI, DeepSeek, Ollama, atau endpoint custom) untuk memilih model.")}</span>
               <button
                 type="button"
                 className="btn-primary"
@@ -94,7 +95,7 @@ export default function ModelSelector(p: Props) {
                   p.onManageProviders();
                 }}
               >
-                Tambah provider
+                {t("Tambah provider")}
               </button>
             </div>
           ) : (
@@ -115,15 +116,15 @@ export default function ModelSelector(p: Props) {
                     autoFocus
                     type="text"
                     value={query}
-                    placeholder="Cari atau ketik model ID…"
+                    placeholder={t("Cari atau ketik model ID…")}
                     onChange={(e) => setQuery(e.target.value)}
                   />
                 </div>
-                {query.trim() && <button type="submit">Pakai</button>}
+                {query.trim() && <button type="submit">{t("Pakai")}</button>}
               </form>
               {query.trim() && usable.length > 1 && (
                 <label className="model-target">
-                  <span>Kirim ke</span>
+                  <span>{t("Kirim ke")}</span>
                   <select value={targetProvider} onChange={(e) => setTargetProvider(e.target.value)}>
                     {usable.map((x) => (
                       <option key={x.id} value={x.id}>
@@ -141,7 +142,7 @@ export default function ModelSelector(p: Props) {
                       {prov.name}
                     </div>
                     {models.length === 0 ? (
-                      <div className="model-none">Belum ada model — ketik ID di atas atau atur di Settings.</div>
+                      <div className="model-none">{t("Belum ada model — ketik ID di atas atau atur di Settings.")}</div>
                     ) : (
                       models.map((m) => {
                         const selected = m === model && sameProvider(prov.id, providerId);
@@ -161,7 +162,7 @@ export default function ModelSelector(p: Props) {
                   </div>
                 ))}
                 {q && groups.every((g) => g.models.length === 0) && (
-                  <div className="model-none">Tidak ada yang cocok. Tekan Enter untuk memakai “{query.trim()}”.</div>
+                  <div className="model-none">{t("Tidak ada yang cocok. Tekan Enter untuk memakai “{q}”.", { q: query.trim() })}</div>
                 )}
               </div>
             </>
@@ -176,7 +177,7 @@ export default function ModelSelector(p: Props) {
             }}
           >
             <span className="menu-item-icon">
-              <IconSettings size={14} /> Kelola provider…
+              <IconSettings size={14} /> {t("Kelola provider…")}
             </span>
           </button>
         </div>

@@ -1,9 +1,10 @@
-import type { AccessMode, ToolResult } from "@rune/shared";
+import type { AccessMode, ToolResult, UiLang } from "@rune/shared";
 import { contextMode } from "./access.js";
 
 export { contextMode };
 import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
+import { errMsg, pick } from "./i18n.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
 import { webFetchTool } from "./web_fetch.js";
 import { webSearchTool } from "./web_search.js";
@@ -24,6 +25,8 @@ export interface ToolContext {
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
+  /** UI language of the user (approval prompts the user reads follow it) */
+  lang?: UiLang;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -166,7 +169,7 @@ export async function runTool(
     case "set_skill":
       return runSkillTool(name, args, ctx, availableToolNames());
     case "memory":
-      return runMemoryTool(args);
+      return runMemoryTool(args, ctx.lang);
     case "schedule_task":
     case "list_tasks":
     case "cancel_task":
@@ -180,9 +183,9 @@ export async function runTool(
       if (ext) {
         try {
           const mode = contextMode(ctx);
-          return await ext.run(args, { signal: ctx.signal, mode, trusted: mode !== "read-only", confirm: ctx.confirm });
+          return await ext.run(args, { signal: ctx.signal, mode, trusted: mode !== "read-only", confirm: ctx.confirm, lang: ctx.lang });
         } catch (e) {
-          return { output: `Plugin tool "${name}" (${ext.owner}) gagal: ${(e as Error)?.message ?? String(e)}` };
+          return { output: pick(ctx.lang, `Plugin tool "${name}" (${ext.owner}) gagal: ${errMsg(e, ctx.lang)}`, `Plugin tool "${name}" (${ext.owner}) failed: ${errMsg(e, ctx.lang)}`) };
         }
       }
       return { output: `Unknown tool: ${name}` };

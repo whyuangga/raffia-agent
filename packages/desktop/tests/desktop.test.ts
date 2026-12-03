@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultConfig, findFreePort, loadConfig, newToken, normalizeConfig, saveConfig } from "../src/config";
 import { RuneServer } from "../src/server";
+import { getLang, L, langFromLocale, resolveLang, setLang } from "../src/i18n";
+import { errorPage, splashPage } from "../src/pages";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rune-desktop-"));
 const docs = path.join(tmp, "Documents");
@@ -53,6 +55,45 @@ describe("desktop config", () => {
     const got = await findFreePort(port, "127.0.0.1");
     expect(got).toBeGreaterThan(port);
     busy.close();
+  });
+});
+
+describe("desktop language", () => {
+  afterEach(() => setLang("id"));
+
+  it("Auto follows the Windows language: Indonesian → id, anything else → en", () => {
+    expect(langFromLocale("id")).toBe("id");
+    expect(langFromLocale("id-ID")).toBe("id");
+    expect(langFromLocale("in")).toBe("id");
+    expect(langFromLocale("en-US")).toBe("en");
+    expect(langFromLocale("ja")).toBe("en");
+    expect(langFromLocale("")).toBe("en");
+    expect(langFromLocale("ind")).toBe("en");
+  });
+
+  it("the language picked in the app wins over the system", () => {
+    expect(resolveLang("en", "id-ID")).toBe("en");
+    expect(resolveLang("id", "en-US")).toBe("id");
+    expect(resolveLang(undefined, "id-ID")).toBe("id");
+    expect(resolveLang("fr", "en-GB")).toBe("en");
+  });
+
+  it("switches tray/page text", () => {
+    expect(setLang("en")).toBe(true);
+    expect(getLang()).toBe("en");
+    expect(L("Keluar", "Quit")).toBe("Quit");
+    expect(decodeURIComponent(splashPage(false))).toContain("Starting Rune…");
+    expect(decodeURIComponent(errorPage(true, "x", ""))).toContain("Restart server");
+    expect(decodeURIComponent(errorPage(true, "x", ""))).toContain('lang="en"');
+    expect(setLang("en")).toBe(false);
+    setLang("id");
+    expect(decodeURIComponent(splashPage(false))).toContain("Menyalakan Rune…");
+  });
+
+  it("keeps a valid uiLang in desktop.json and drops anything else", () => {
+    expect(normalizeConfig({ uiLang: "en" }, docs).uiLang).toBe("en");
+    expect(normalizeConfig({ uiLang: "de" }, docs).uiLang).toBeUndefined();
+    expect(defaultConfig(docs).uiLang).toBeUndefined();
   });
 });
 

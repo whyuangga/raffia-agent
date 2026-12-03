@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ToolResult } from "@rune/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
+import { errMsg, pick } from "./i18n.js";
 
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".next", ".vite"]);
 const MAX_FILE_BYTES = 512 * 1024;
@@ -23,16 +24,16 @@ export async function readFileTool(targetPath: string, ctx: ToolContext): Promis
   try {
     const abs = safeResolve(root, targetPath);
     if (!existsSync(abs)) {
-      return { output: `File tidak ditemukan: ${targetPath}` };
+      return { output: pick(ctx.lang, `File tidak ditemukan: ${targetPath}`, `File not found: ${targetPath}`) };
     }
     const st = await stat(abs);
     if (st.isDirectory()) {
-      return { output: `Path adalah direktori, bukan file: ${targetPath}` };
+      return { output: pick(ctx.lang, `Path adalah direktori, bukan file: ${targetPath}`, `The path is a directory, not a file: ${targetPath}`) };
     }
     const content = await readFile(abs, "utf8");
     return { output: content.slice(0, 12_000) };
   } catch (e: unknown) {
-    return { output: `Error: ${(e as Error)?.message ?? String(e)}` };
+    return { output: `Error: ${errMsg(e, ctx.lang)}` };
   }
 }
 
@@ -43,7 +44,7 @@ export async function searchFilesTool(
 ): Promise<ToolResult> {
   const q = pattern.trim();
   if (!q) {
-    return { output: "Pattern pencarian kosong." };
+    return { output: pick(ctx.lang, "Pattern pencarian kosong.", "The search pattern is empty.") };
   }
 
   const root = ctx.workspaceDir ?? config.workspaceDir;
@@ -101,9 +102,9 @@ export async function searchFilesTool(
     return {
       output: matches.length
         ? matches.join("\n").slice(0, 8000)
-        : `Tidak ada hasil yang cocok untuk: ${q}`,
+        : pick(ctx.lang, `Tidak ada hasil yang cocok untuk: ${q}`, `No matches for: ${q}`),
     };
   } catch (e: unknown) {
-    return { output: `Error: ${(e as Error)?.message ?? String(e)}` };
+    return { output: `Error: ${errMsg(e, ctx.lang)}` };
   }
 }

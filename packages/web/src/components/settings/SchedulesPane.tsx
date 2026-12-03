@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DAY_NAMES_ID,
+  dayNames,
   describeWhen,
   type AccessMode,
   type Folder,
@@ -12,6 +12,7 @@ import {
 import { createSchedule, deleteSchedule, listSchedules, runSchedule, updateSchedule } from "../../api";
 import { IconClock, IconMessage, IconPause, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons";
 import { Field, NumberField, Seg } from "./BuiltinSettings";
+import { getLang, locale, t, tk, tx, type TKey } from "../../i18n";
 
 interface ModelChoice {
   providerId: string;
@@ -49,15 +50,15 @@ const MODE_OPTIONS: [AccessMode, string][] = [
 ];
 const MODE_LABEL = Object.fromEntries(MODE_OPTIONS) as Record<AccessMode, string>;
 
-const EXAMPLES: { name: string; prompt: string; when: ScheduleWhen }[] = [
+const EXAMPLES: { name: TKey; prompt: TKey; when: ScheduleWhen }[] = [
   {
-    name: "Berita teknologi pagi",
-    prompt: "Cari dan ringkas 5 berita teknologi terpenting hari ini (AI, software, gadget). Tulis poin singkat dalam bahasa Indonesia beserta link sumbernya.",
+    name: tk("Berita teknologi pagi"),
+    prompt: tk("Cari dan ringkas 5 berita teknologi terpenting hari ini (AI, software, gadget). Tulis poin singkat dalam bahasa Indonesia beserta link sumbernya."),
     when: { kind: "daily", time: "07:00", days: [] },
   },
   {
-    name: "Cek repo mingguan",
-    prompt: "Periksa repo GitHub whyuangga/rune-agent: issue dan PR yang terbuka, rilis terakhir, dan status CI. Laporkan yang perlu perhatian.",
+    name: tk("Cek repo mingguan"),
+    prompt: tk("Periksa repo GitHub whyuangga/rune-agent: issue dan PR yang terbuka, rilis terakhir, dan status CI. Laporkan yang perlu perhatian."),
     when: { kind: "daily", time: "16:00", days: [5] },
   },
 ];
@@ -77,7 +78,7 @@ function localInput(ms: number) {
 }
 function fmt(ms: number | null) {
   if (!ms) return "—";
-  return new Date(ms).toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 function blankDraft(choice: string): Draft {
@@ -165,8 +166,8 @@ export default function SchedulesPane(p: Props) {
   const anyRunning = tasks?.some((t) => t.lastStatus === "running") ?? false;
   useEffect(() => {
     if (!anyRunning) return;
-    const t = setInterval(reload, 3000);
-    return () => clearInterval(t);
+    const timer = setInterval(reload, 3000);
+    return () => clearInterval(timer);
   }, [anyRunning, reload]);
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -196,11 +197,11 @@ export default function SchedulesPane(p: Props) {
     setSaving(true);
     setNotice(null);
     try {
-      const t = draft.id ? await updateSchedule(draft.id, input) : await createSchedule(input);
+      const saved = draft.id ? await updateSchedule(draft.id, input) : await createSchedule(input);
       // Ask once (inside this click) so finished runs can show a desktop notification
       if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => undefined);
       setDraft(null);
-      setNotice({ ok: true, text: `“${t.name}” ${draft.id ? "disimpan" : "dibuat"}. Berikutnya: ${fmt(t.nextRunAt)}.` });
+      setNotice({ ok: true, text: t(draft.id ? "“{name}” disimpan. Berikutnya: {next}." : "“{name}” dibuat. Berikutnya: {next}.", { name: saved.name, next: fmt(saved.nextRunAt) }) });
       await reload();
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -211,8 +212,8 @@ export default function SchedulesPane(p: Props) {
   const startNew = (ex?: (typeof EXAMPLES)[number]) => {
     const d = blankDraft(choices[0]?.k ?? "");
     if (ex) {
-      d.name = ex.name;
-      d.prompt = ex.prompt;
+      d.name = t(ex.name);
+      d.prompt = t(ex.prompt);
       d.kind = ex.when.kind;
       if (ex.when.kind === "daily") {
         d.time = ex.when.time;
@@ -227,10 +228,9 @@ export default function SchedulesPane(p: Props) {
   return (
     <div className="pane">
       <header className="pane-head">
-        <h2>Tugas terjadwal</h2>
+        <h2>{t("Tugas terjadwal")}</h2>
         <p>
-          Rune menjalankan perintah sendiri sesuai jadwal, dan hasil tiap run muncul sebagai chat baru berjudul “⏰ …”. Jadwal memakai jam PC
-          ini dan hanya jalan saat Rune menyala; run yang terlewat kurang dari 12 jam dikejar sekali saat Rune dibuka lagi.
+          {t("Rune menjalankan perintah sendiri sesuai jadwal, dan hasil tiap run muncul sebagai chat baru berjudul “⏰ …”. Jadwal memakai jam PC ini dan hanya jalan saat Rune menyala; run yang terlewat kurang dari 12 jam dikejar sekali saat Rune dibuka lagi.")}
         </p>
       </header>
 
@@ -239,20 +239,20 @@ export default function SchedulesPane(p: Props) {
 
       {draft ? (
         <form className="pane-card schedule-form" onSubmit={save}>
-          <div className="pane-card-title">{draft.id ? "Ubah tugas" : "Tugas baru"}</div>
-          <Field label="Nama">
-            <input className="field" value={draft.name} maxLength={80} placeholder="mis. Berita teknologi pagi" onChange={(e) => set("name", e.target.value)} />
+          <div className="pane-card-title">{draft.id ? t("Ubah tugas") : t("Tugas baru")}</div>
+          <Field label={t("Nama")}>
+            <input className="field" value={draft.name} maxLength={80} placeholder={t("mis. Berita teknologi pagi")} onChange={(e) => set("name", e.target.value)} />
           </Field>
-          <Field label="Perintah" hint="Tulis lengkap: run terjadwal tidak melihat chat lain. Persetujuan (kartu izin) otomatis ditolak karena tidak ada yang menjawab.">
+          <Field label={t("Perintah")} hint={t("Tulis lengkap: run terjadwal tidak melihat chat lain. Persetujuan (kartu izin) otomatis ditolak karena tidak ada yang menjawab.")}>
             <textarea className="field" rows={4} value={draft.prompt} onChange={(e) => set("prompt", e.target.value)} />
           </Field>
-          <Field label="Jadwal">
+          <Field label={t("Jadwal")}>
             <Seg<Kind>
               value={draft.kind}
               options={[
-                ["daily", "Harian / mingguan"],
+                ["daily", t("Harian / mingguan")],
                 ["interval", "Interval"],
-                ["once", "Sekali"],
+                ["once", t("Sekali")],
               ]}
               onChange={(v) => set("kind", v)}
             />
@@ -261,7 +261,7 @@ export default function SchedulesPane(p: Props) {
             <div className="schedule-daily">
               <input className="field schedule-time" type="time" value={draft.time} onChange={(e) => set("time", e.target.value)} />
               <div className="day-chips">
-                {DAY_NAMES_ID.map((n, i) => {
+                {dayNames(getLang()).map((n, i) => {
                   const on = draft.days.includes(i);
                   return (
                     <button
@@ -276,11 +276,11 @@ export default function SchedulesPane(p: Props) {
                   );
                 })}
               </div>
-              <span className="faint-text">{draft.days.length === 0 ? "Tidak ada hari dipilih = tiap hari" : describeWhen(whenOf(draft))}</span>
+              <span className="faint-text">{draft.days.length === 0 ? t("Tidak ada hari dipilih = tiap hari") : describeWhen(whenOf(draft), getLang())}</span>
             </div>
           )}
           {draft.kind === "interval" && (
-            <NumberField value={draft.minutes} min={15} step={15} suffix="menit (min 15)" onChange={(v) => set("minutes", v)} />
+            <NumberField value={draft.minutes} min={15} step={15} suffix={t("menit (min 15)")} onChange={(v) => set("minutes", v)} />
           )}
           {draft.kind === "once" && <input className="field schedule-time" type="datetime-local" value={draft.at} onChange={(e) => set("at", e.target.value)} />}
           <div className="field-grid">
@@ -297,12 +297,12 @@ export default function SchedulesPane(p: Props) {
                   ))}
                 </select>
               ) : (
-                <input className="field" placeholder="Pilih model di composer dulu" value={unkey(draft.choice).model} onChange={(e) => set("choice", key({ providerId: "", model: e.target.value }))} />
+                <input className="field" placeholder={t("Pilih model di composer dulu")} value={unkey(draft.choice).model} onChange={(e) => set("choice", key({ providerId: "", model: e.target.value }))} />
               )}
             </Field>
-            <Field label="Folder hasil">
+            <Field label={t("Folder hasil")}>
               <select className="field" value={draft.folderId} onChange={(e) => set("folderId", e.target.value)}>
-                <option value="">Tanpa folder</option>
+                <option value="">{t("Tanpa folder")}</option>
                 {p.folders.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
@@ -311,27 +311,27 @@ export default function SchedulesPane(p: Props) {
               </select>
             </Field>
           </div>
-          <Field label="Mode akses" hint="Sama seperti di chat. Di mode lain, aksi yang butuh izin dilewati.">
+          <Field label={t("Mode akses")} hint={t("Sama seperti di chat. Di mode lain, aksi yang butuh izin dilewati.")}>
             <Seg<AccessMode> value={draft.accessMode} options={MODE_OPTIONS} onChange={(v) => set("accessMode", v)} />
           </Field>
           <div className="set-row end">
             <button type="button" className="btn-secondary" onClick={() => setDraft(null)}>
-              Batal
+              {t("Batal")}
             </button>
             <button type="submit" className="btn-primary" disabled={saving || !draft.prompt.trim() || !unkey(draft.choice).model}>
-              {saving ? "Menyimpan…" : draft.id ? "Simpan" : "Buat tugas"}
+              {saving ? t("Menyimpan…") : draft.id ? t("Simpan") : t("Buat tugas")}
             </button>
           </div>
         </form>
       ) : (
         <div className="schedule-new">
           <button type="button" className="btn-primary" onClick={() => startNew()}>
-            <IconPlus size={14} /> Tugas baru
+            <IconPlus size={14} /> {t("Tugas baru")}
           </button>
-          <span className="example-label">Contoh:</span>
+          <span className="example-label">{t("Contoh:")}</span>
           {EXAMPLES.map((ex) => (
             <button key={ex.name} type="button" className="example-chip" onClick={() => startNew(ex)}>
-              {ex.name}
+              {t(ex.name)}
             </button>
           ))}
         </div>
@@ -339,78 +339,83 @@ export default function SchedulesPane(p: Props) {
 
       {tasks === null ? (
         <div className="pane-empty">
-          <span className="spinner" /> Memuat tugas…
+          <span className="spinner" /> {t("Memuat tugas…")}
         </div>
       ) : tasks.length === 0 ? (
         <div className="skill-tip">
           <IconMessage size={16} />
           <div>
-            <div className="skill-tip-title">Bisa juga lewat chat</div>
+            <div className="skill-tip-title">{t("Bisa juga lewat chat")}</div>
             <div className="skill-tip-sub">
-              Misalnya <span className="mono-xs">“tiap pagi jam 7 ringkas berita teknologi”</span> atau{" "}
-              <span className="mono-xs">“tiap Jumat jam 4 sore cek repo rune-agent”</span>. Rune memakai model dan mode akses chat itu.
+              {tx("Misalnya {a} atau {b}. Rune memakai model dan mode akses chat itu.", {
+                a: <span className="mono-xs">{t("“tiap pagi jam 7 ringkas berita teknologi”")}</span>,
+                b: <span className="mono-xs">{t("“tiap Jumat jam 4 sore cek repo rune-agent”")}</span>,
+              })}
             </div>
           </div>
         </div>
       ) : (
         <div className="plugin-list">
-          {tasks.map((t) => {
-            const running = t.lastStatus === "running";
-            const state = !t.enabled ? "disabled" : t.lastStatus === "error" ? "pending" : "active";
+          {tasks.map((task) => {
+            const running = task.lastStatus === "running";
+            const state = !task.enabled ? "disabled" : task.lastStatus === "error" ? "pending" : "active";
             return (
-              <div key={t.id} className={`plugin-card schedule-card state-${state}`}>
+              <div key={task.id} className={`plugin-card schedule-card state-${state}`}>
                 <div className="plugin-top">
                   <div className="plugin-title">
                     <IconClock size={15} className="title-icon" />
-                    <span className="plugin-name">{t.name}</span>
+                    <span className="plugin-name">{task.name}</span>
                     <span className={`state-chip ${running ? "pending" : state}`}>
-                      {running ? "Berjalan…" : !t.enabled ? (t.nextRunAt === null && t.when.kind === "once" && t.runCount ? "Selesai" : "Dijeda") : "Aktif"}
+                      {running ? t("Berjalan…") : !task.enabled ? (task.nextRunAt === null && task.when.kind === "once" && task.runCount ? t("Selesai") : t("Dijeda")) : t("Aktif")}
                     </span>
                   </div>
-                  <label className="switch" title={t.enabled ? "Jeda" : "Aktifkan"}>
+                  <label className="switch" title={task.enabled ? t("Jeda") : t("Aktifkan")}>
                     <input
                       type="checkbox"
-                      checked={t.enabled}
-                      onChange={() => act(() => updateSchedule(t.id, { enabled: !t.enabled }))}
-                      aria-label={`Aktifkan ${t.name}`}
+                      checked={task.enabled}
+                      onChange={() => act(() => updateSchedule(task.id, { enabled: !task.enabled }))}
+                      aria-label={t("Aktifkan {name}", { name: task.name })}
                     />
                     <span className="switch-track" />
                   </label>
                 </div>
                 <div className="schedule-meta">
-                  <span>{describeWhen(t.when)}</span>
-                  {t.enabled && <span>· berikutnya {fmt(t.nextRunAt)}</span>}
-                  <span>· {MODE_LABEL[t.accessMode]}</span>
-                  <span className="mono-xs">· {t.model}</span>
+                  <span>{describeWhen(task.when, getLang())}</span>
+                  {task.enabled && <span>{t("· berikutnya {time}", { time: fmt(task.nextRunAt) })}</span>}
+                  <span>· {MODE_LABEL[task.accessMode]}</span>
+                  <span className="mono-xs">· {task.model}</span>
                 </div>
-                <div className="plugin-desc schedule-prompt">{t.prompt}</div>
-                {t.lastRunAt && (
-                  <div className={`schedule-last ${t.lastStatus ?? ""}`}>
-                    Terakhir {fmt(t.lastRunAt)} · {t.lastStatus === "ok" ? "berhasil" : t.lastStatus === "error" ? "gagal" : "berjalan"}
-                    {t.lastError ? `: ${t.lastError}` : ""} · {t.runCount}× jalan
-                    {t.lastConversationId && (
-                      <button type="button" className="text-btn accent" onClick={() => p.onOpenConversation(t.lastConversationId!)}>
-                        Buka hasil
+                <div className="plugin-desc schedule-prompt">{task.prompt}</div>
+                {task.lastRunAt && (
+                  <div className={`schedule-last ${task.lastStatus ?? ""}`}>
+                    {t("Terakhir {time} · {status}", {
+                      time: fmt(task.lastRunAt),
+                      status: task.lastStatus === "ok" ? t("berhasil") : task.lastStatus === "error" ? t("gagal") : t("berjalan"),
+                    })}
+                    {task.lastError ? `: ${task.lastError}` : ""} · {t("{n}× jalan", { n: task.runCount })}
+                    {task.lastConversationId && (
+                      <button type="button" className="text-btn accent" onClick={() => p.onOpenConversation(task.lastConversationId!)}>
+                        {t("Buka hasil")}
                       </button>
                     )}
                   </div>
                 )}
                 <div className="plugin-actions">
-                  {confirmDelete === t.id ? (
+                  {confirmDelete === task.id ? (
                     <>
-                      <span className="confirm-text">Hapus tugas ini?</span>
+                      <span className="confirm-text">{t("Hapus tugas ini?")}</span>
                       <button type="button" className="pill-btn" onClick={() => setConfirmDelete(null)}>
-                        Batal
+                        {t("Batal")}
                       </button>
                       <button
                         type="button"
                         className="pill-btn danger-solid"
                         onClick={() => {
                           setConfirmDelete(null);
-                          act(() => deleteSchedule(t.id), `“${t.name}” dihapus.`);
+                          act(() => deleteSchedule(task.id), t("“{name}” dihapus.", { name: task.name }));
                         }}
                       >
-                        Hapus
+                        {t("Hapus")}
                       </button>
                     </>
                   ) : (
@@ -419,20 +424,20 @@ export default function SchedulesPane(p: Props) {
                         type="button"
                         className="pill-btn"
                         disabled={running}
-                        onClick={() => act(() => runSchedule(t.id), `“${t.name}” dijalankan; hasilnya muncul sebagai chat baru.`)}
+                        onClick={() => act(() => runSchedule(task.id), t("“{name}” dijalankan; hasilnya muncul sebagai chat baru.", { name: task.name }))}
                       >
-                        {running ? <span className="spinner" /> : <IconPlay size={12} />} Jalankan sekarang
+                        {running ? <span className="spinner" /> : <IconPlay size={12} />} {t("Jalankan sekarang")}
                       </button>
-                      <button type="button" className="pill-btn" onClick={() => setDraft(draftFromTask(t))}>
-                        <IconPencil size={12} /> Ubah
+                      <button type="button" className="pill-btn" onClick={() => setDraft(draftFromTask(task))}>
+                        <IconPencil size={12} /> {t("Ubah")}
                       </button>
-                      {t.enabled && (
-                        <button type="button" className="pill-btn" onClick={() => act(() => updateSchedule(t.id, { enabled: false }))}>
-                          <IconPause size={12} /> Jeda
+                      {task.enabled && (
+                        <button type="button" className="pill-btn" onClick={() => act(() => updateSchedule(task.id, { enabled: false }))}>
+                          <IconPause size={12} /> {t("Jeda")}
                         </button>
                       )}
-                      <button type="button" className="text-btn danger" onClick={() => setConfirmDelete(t.id)}>
-                        <IconTrash size={12} /> Hapus
+                      <button type="button" className="text-btn danger" onClick={() => setConfirmDelete(task.id)}>
+                        <IconTrash size={12} /> {t("Hapus")}
                       </button>
                     </>
                   )}

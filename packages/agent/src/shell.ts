@@ -1,9 +1,10 @@
 import type { ChildProcess } from "node:child_process";
-import type { ToolResult } from "@rune/shared";
+import type { ToolResult, UiLang } from "@rune/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
 import { checkShellCommand, contextMode, MODE_LABEL } from "./access.js";
 import { getSettings } from "./settings.js";
+import { localize, pick } from "./i18n.js";
 import { killTree, resolveShell, spawnInShell } from "./shells.js";
 
 // Block destructive or system-wide dangerous shell commands.
@@ -47,11 +48,12 @@ export function matchesExtraBlock(command: string, patterns: string[]): string |
 }
 
 /** Keep the beginning and the end (errors usually sit at the end of a log). */
-export function headTail(text: string, max: number): string {
+export function headTail(text: string, max: number, lang?: UiLang): string {
   if (text.length <= max) return text;
   const head = Math.floor(max * 0.4);
   const tail = max - head;
-  return `${text.slice(0, head)}\n\n…[${text.length - max} karakter di tengah dipotong]…\n\n${text.slice(-tail)}`;
+  const note = pick(lang, `${text.length - max} karakter di tengah dipotong`, `${text.length - max} characters cut from the middle`);
+  return `${text.slice(0, head)}\n\n…[${note}]…\n\n${text.slice(-tail)}`;
 }
 
 /** Collects a stream, keeping only head + tail once it grows large. */
@@ -59,7 +61,10 @@ class Capture {
   private head = "";
   private tail = "";
   private dropped = 0;
-  constructor(private readonly limit: number) {}
+  constructor(
+    private readonly limit: number,
+    private readonly lang?: UiLang
+  ) {}
   push(chunk: string) {
     if (this.head.length < this.limit) {
       const room = this.limit - this.head.length;
@@ -74,22 +79,24 @@ class Capture {
     }
   }
   toString() {
-    return this.dropped ? `${this.head}\n…[${this.dropped} karakter dibuang]…\n${this.tail}` : this.head + this.tail;
+    if (!this.dropped) return this.head + this.tail;
+    return `${this.head}\n…[${pick(this.lang, `${this.dropped} karakter dibuang`, `${this.dropped} characters dropped`)}]…\n${this.tail}`;
   }
 }
 
 export async function runShell(command: string, ctx: ToolContext): Promise<ToolResult> {
   const s = getSettings().shell;
   const mode = contextMode(ctx);
+  const L = (id: string, en: string) => pick(ctx.lang, id, en);
   if (!command.trim()) {
-    return { output: "Perintah shell kosong." };
+    return { output: L("Perintah shell kosong.", "Empty shell command.") };
   }
   if (DESTRUCTIVE.test(command)) {
-    return { output: `Perintah berisiko ditolak oleh guard keamanan: ${command}` };
+    return { output: L(`Perintah berisiko ditolak oleh guard keamanan: ${command}`, `Risky command refused by the safety guard: ${command}`) };
   }
   const extra = matchesExtraBlock(command, s.blockedPatterns);
   if (extra) {
-    return { output: `Perintah ditolak: cocok dengan pola terblokir "${extra}" (Settings → Plugins → Shell).` };
+    return { output: L(`Perintah ditolak: cocok dengan pola terblokir "${extra}" (Settings → Plugins → Shell).`, `Command refused: it matches the blocked pattern "${extra}" (Settings → Plugins → Shell).`) };
   }
   const cwd = ctx.workspaceDir ?? config.workspaceDir;
 
@@ -99,13 +106,17 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
   let approved = false;
   if (!policy.ok) {
     const label = MODE_LABEL[mode];
+    const reasonText = localize(policy.reason ?? "", ctx.lang ?? "id");
     if (!ctx.confirm) {
       return {
         output:
-          `Perintah ditolak oleh mode ${label}: ${policy.reason}. ` +
+          L(`Perintah ditolak oleh mode ${label}: ${policy.reason}. `, `Command refused by ${label} mode: ${reasonText}. `) +
           (mode === "read-only"
-            ? "Minta pengguna mengganti mode akses ke Workspace (atau Full access) bila perubahan memang diperlukan."
-            : "Minta pengguna mengganti mode akses ke Full access bila memang perlu."),
+            ? L(
+                "Minta pengguna mengganti mode akses ke Workspace (atau Full access) bila perubahan memang diperlukan.",
+                "Ask the user to switch the access mode to Workspace (or Full access) if the change is really needed."
+              )
+            : L("Minta pengguna mengganti mode akses ke Full access bila memang perlu.", "Ask the user to switch the access mode to Full access if really needed.")),
       };
     }
     const ok = await ctx.confirm(
@@ -114,17 +125,17 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
       { command, mode },
       `Mode ${label}: ${policy.reason}. Izinkan sekali untuk perintah ini?\n${command.slice(0, 300)}`
     );
-    if (!ok) return { output: `Perintah ditolak pengguna (di luar mode ${label}: ${policy.reason}): ${command}` };
+    if (!ok) return { output: L(`Perintah ditolak pengguna (di luar mode ${label}: ${policy.reason}): ${command}`, `Command refused by the user (outside ${label} mode: ${reasonText}): ${command}`) };
     approved = true;
   }
   if (s.confirmEach && ctx.confirm && !approved) {
     const ok = await ctx.confirm("shell", "run", { command }, `Izinkan agent menjalankan perintah: ${command.slice(0, 300)}`);
-    if (!ok) return { output: `Perintah shell ditolak oleh pengguna: ${command}` };
+    if (!ok) return { output: L(`Perintah shell ditolak oleh pengguna: ${command}`, `Shell command refused by the user: ${command}`) };
   }
 
   const cap = Math.max(s.maxOutputChars * 2, 20_000);
-  const out = new Capture(cap);
-  const err = new Capture(cap);
+  const out = new Capture(cap, ctx.lang);
+  const err = new Capture(cap, ctx.lang);
   const started = Date.now();
 
   return new Promise<ToolResult>((resolve) => {
@@ -165,17 +176,20 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
       const stdout = out.toString().trimEnd();
       const stderr = err.toString().trimEnd();
       let text = stdout + (stderr ? `${stdout ? "\n" : ""}[stderr]\n${stderr}` : "");
-      text = headTail(text.trim(), s.maxOutputChars);
+      text = headTail(text.trim(), s.maxOutputChars, ctx.lang);
       const secs = ((Date.now() - started) / 1000).toFixed(1);
       if (error) {
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        const msg = missing ? `shell ${sh.label} tidak ditemukan (${sh.path}). Ganti di Settings → Plugins → Shell.` : error.message;
+        const msg = missing
+          ? L(`shell ${sh.label} tidak ditemukan (${sh.path}). Ganti di Settings → Plugins → Shell.`, `shell ${sh.label} not found (${sh.path}). Change it in Settings → Plugins → Shell.`)
+          : error.message;
         text = `Error: ${msg}${text ? `\n${text}` : ""}`;
       }
-      else if (timedOut) text = `${text}\n[dihentikan: melewati batas waktu ${Math.round(s.timeoutMs / 1000)} detik]`.trim();
-      else if (ctx.signal?.aborted) text = `${text}\n[dibatalkan]`.trim();
+      else if (timedOut)
+        text = `${text}\n${L(`[dihentikan: melewati batas waktu ${Math.round(s.timeoutMs / 1000)} detik]`, `[stopped: exceeded the ${Math.round(s.timeoutMs / 1000)} s time limit]`)}`.trim();
+      else if (ctx.signal?.aborted) text = `${text}\n${L("[dibatalkan]", "[cancelled]")}`.trim();
       else if (code !== 0) text = `${text}\n[exit ${code} · ${secs}s]`.trim();
-      resolve({ output: text || "(tidak ada output)" });
+      resolve({ output: text || L("(tidak ada output)", "(no output)") });
     };
     child.on("error", (e) => finish(null, e));
     child.on("close", (code) => finish(code));

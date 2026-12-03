@@ -25,14 +25,15 @@ import {
   IconShieldCheck,
   IconTerminal,
 } from "../icons";
+import { t, tk, tx, type TKey } from "../../i18n";
 
 type Tab = "installed" | "install" | "create";
 
-const SOURCE_LABEL: Record<SkillSource, string> = {
-  builtin: "Bawaan Rune",
-  user: "Buatan sendiri",
-  github: "GitHub",
-  local: "Lokal",
+const SOURCE_LABEL: Record<SkillSource, TKey> = {
+  builtin: tk("Bawaan Rune"),
+  user: tk("Buatan sendiri"),
+  github: tk("GitHub"),
+  local: tk("Lokal"),
 };
 
 const SOURCE_ICON: Record<SkillSource, typeof IconGithub> = {
@@ -49,7 +50,7 @@ const EXAMPLES = [
   "heilcheng/awesome-agent-skills",
 ];
 
-const CHAT_PROMPT = "Pilihkan skill yang cocok untuk projek ini dari heilcheng/awesome-agent-skills";
+const CHAT_PROMPT = tk("Pilihkan skill yang cocok untuk projek ini dari heilcheng/awesome-agent-skills");
 
 function ghUrl(spec?: string): string | null {
   if (!spec) return null;
@@ -113,9 +114,10 @@ export default function SkillsPane() {
       <header className="pane-head">
         <h2>Skills</h2>
         <p>
-          Skill adalah instruksi siap pakai (<span className="mono-xs">SKILL.md</span>) yang dibaca agent saat tugasnya cocok, misalnya cara
-          mendesain landing page atau mengolah PDF. Agent hanya melihat nama dan deskripsinya, lalu memuat isi lengkapnya bila perlu.
-          Format sama dengan Claude Code, Codex, dan Hermes.{" "}
+          {tx(
+            "Skill adalah instruksi siap pakai ({file}) yang dibaca agent saat tugasnya cocok, misalnya cara mendesain landing page atau mengolah PDF. Agent hanya melihat nama dan deskripsinya, lalu memuat isi lengkapnya bila perlu. Format sama dengan Claude Code, Codex, dan Hermes.",
+            { file: <span className="mono-xs">SKILL.md</span> }
+          )}{" "}
           <a href="https://agentskills.io" target="_blank" rel="noreferrer" className="inline-link">
             agentskills.io <IconExternal size={12} />
           </a>
@@ -124,13 +126,14 @@ export default function SkillsPane() {
 
       <div className="seg pane-seg">
         <button type="button" className={`seg-btn ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
-          Terpasang{skills ? ` (${skills.length})` : ""}
+          {t("Terpasang")}
+          {skills ? ` (${skills.length})` : ""}
         </button>
         <button type="button" className={`seg-btn ${tab === "install" ? "active" : ""}`} onClick={() => setTab("install")}>
-          Pasang
+          {t("Pasang")}
         </button>
         <button type="button" className={`seg-btn ${tab === "create" ? "active" : ""}`} onClick={() => setTab("create")}>
-          Buat skill
+          {t("Buat skill")}
         </button>
       </div>
 
@@ -144,26 +147,26 @@ export default function SkillsPane() {
           showChatTip={userCount === 0}
           onInstall={() => setTab("install")}
           onToggle={(s) =>
-            act(s.id, s.enabled ? "Menonaktifkan…" : "Mengaktifkan…", async () => {
+            act(s.id, s.enabled ? t("Menonaktifkan…") : t("Mengaktifkan…"), async () => {
               await updateSkill(s.id, { enabled: !s.enabled });
             })
           }
           onRefresh={(s) =>
-            act(s.id, s.source === "github" ? "Memperbarui…" : "Menyalin ulang…", async () => {
+            act(s.id, s.source === "github" ? t("Memperbarui…") : t("Menyalin ulang…"), async () => {
               const r = await refreshSkill(s.id);
-              return `${r.id} diperbarui${r.sourceRef ? ` ke ${r.sourceRef}` : ""}.`;
+              return r.sourceRef ? t("{id} diperbarui ke {ref}.", { id: r.id, ref: r.sourceRef }) : t("{id} diperbarui.", { id: r.id });
             })
           }
           onRemove={(s) =>
-            act(s.id, "Mencopot…", async () => {
+            act(s.id, t("Mencopot…"), async () => {
               await uninstallSkill(s.id);
-              return `${s.id} dicopot.`;
+              return t("{id} dicopot.", { id: s.id });
             })
           }
           onSave={(s, content) =>
-            act(s.id, "Menyimpan…", async () => {
+            act(s.id, t("Menyimpan…"), async () => {
               await updateSkill(s.id, { content });
-              return `${s.id} disimpan.`;
+              return t("{id} disimpan.", { id: s.id });
             })
           }
         />
@@ -179,7 +182,7 @@ export default function SkillsPane() {
       ) : (
         <CreateSkill
           onCreated={async (s) => {
-            setNotice({ ok: true, text: `${s.id} dibuat dan aktif.` });
+            setNotice({ ok: true, text: t("{id} dibuat dan aktif.", { id: s.id }) });
             await reload();
             setTab("installed");
           }}
@@ -197,22 +200,22 @@ function ChatTip() {
     <div className="skill-tip">
       <IconMessage size={16} />
       <div>
-        <div className="skill-tip-title">Biar agent yang memilihkan</div>
+        <div className="skill-tip-title">{t("Biar agent yang memilihkan")}</div>
         <div className="skill-tip-sub">
-          Minta di chat, misalnya:{" "}
+          {t("Minta di chat, misalnya:")}{" "}
           <button
             type="button"
             className="example-chip mono-xs"
-            title="Salin"
+            title={t("Salin")}
             onClick={() => {
-              navigator.clipboard?.writeText(CHAT_PROMPT).catch(() => undefined);
+              navigator.clipboard?.writeText(t(CHAT_PROMPT)).catch(() => undefined);
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
           >
-            {copied ? "Disalin ✓" : `“${CHAT_PROMPT}”`}
+            {copied ? t("Disalin ✓") : `“${t(CHAT_PROMPT)}”`}
           </button>
-          . Agent membaca projekmu, membandingkan SKILL.md kandidat, mengusulkan 3–5 skill, lalu memasangnya setelah kamu setujui. Skill juga bisa dinyalakan/dimatikan lewat chat. Di mode Full access tanpa kartu izin.
+          {t(". Agent membaca projekmu, membandingkan SKILL.md kandidat, mengusulkan 3–5 skill, lalu memasangnya setelah kamu setujui. Skill juga bisa dinyalakan/dimatikan lewat chat. Di mode Full access tanpa kartu izin.")}
         </div>
       </div>
     </div>
@@ -225,7 +228,7 @@ function SkillSourceLine({ s }: { s: InstalledSkill }) {
   return (
     <div className={`plugin-source src-${s.source === "user" ? "local" : s.source}`}>
       <span className="source-chip">
-        <Icon size={11} /> {SOURCE_LABEL[s.source]}
+        <Icon size={11} /> {t(SOURCE_LABEL[s.source])}
       </span>
       {url ? (
         <a className="mono-xs source-spec" href={url} target="_blank" rel="noreferrer" title={s.sourceSpec}>
@@ -250,11 +253,11 @@ function FileChips({ files }: { files: { path: string; size?: number; script?: b
   return (
     <div className="skill-files">
       <span className="skill-files-count">
-        <IconFile size={12} /> {extra.length} file pendukung
+        <IconFile size={12} /> {t("{n} file pendukung", { n: extra.length })}
       </span>
       {scripts.length > 0 && (
         <span className="skill-files-count script" title={scripts.map((f) => f.path).join("\n")}>
-          <IconTerminal size={12} /> {scripts.length} script · jalan lewat shell sesuai mode akses
+          <IconTerminal size={12} /> {t("{n} script · jalan lewat shell sesuai mode akses", { n: scripts.length })}
         </span>
       )}
     </div>
@@ -298,7 +301,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
   if (skills === null) {
     return (
       <div className="pane-empty">
-        <span className="spinner" /> Memuat skill…
+        <span className="spinner" /> {t("Memuat skill…")}
       </div>
     );
   }
@@ -313,7 +316,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
       {skills.length > 6 && (
         <div className="model-search boxed">
           <IconSearch size={14} />
-          <input placeholder="Saring skill…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input placeholder={t("Saring skill…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>
       )}
       <div className="plugin-list">
@@ -329,11 +332,11 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                   <span className="plugin-name">{s.name}</span>
                   <span className="mono-xs plugin-version">{s.namespace}/</span>
                   <span className={`state-chip ${state}`}>
-                    {s.active ? "Aktif" : s.enabled ? `Butuh tool: ${s.missingTools.join(", ")}` : "Nonaktif"}
+                    {s.active ? t("Aktif") : s.enabled ? t("Butuh tool: {tools}", { tools: s.missingTools.join(", ") }) : t("Nonaktif")}
                   </span>
                 </div>
-                <label className={`switch ${isBusy ? "busy" : ""}`} title={s.enabled ? "Nonaktifkan" : "Aktifkan"}>
-                  <input type="checkbox" checked={s.enabled} disabled={Boolean(isBusy)} onChange={() => onToggle(s)} aria-label={`Aktifkan ${s.id}`} />
+                <label className={`switch ${isBusy ? "busy" : ""}`} title={s.enabled ? t("Nonaktifkan") : t("Aktifkan")}>
+                  <input type="checkbox" checked={s.enabled} disabled={Boolean(isBusy)} onChange={() => onToggle(s)} aria-label={t("Aktifkan {name}", { name: s.id })} />
                   <span className="switch-track" />
                 </label>
               </div>
@@ -345,7 +348,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                 <div className="skill-viewer">
                   {!detail ? (
                     <div className="pane-empty">
-                      <span className="spinner" /> Memuat SKILL.md…
+                      <span className="spinner" /> {t("Memuat SKILL.md…")}
                     </div>
                   ) : draft !== null ? (
                     <>
@@ -358,7 +361,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                       />
                       <div className="set-row end">
                         <button type="button" className="btn-secondary" onClick={() => setDraft(null)}>
-                          Batal
+                          {t("Batal")}
                         </button>
                         <button
                           type="button"
@@ -369,7 +372,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                             setDraft(null);
                           }}
                         >
-                          Simpan
+                          {t("Simpan")}
                         </button>
                       </div>
                     </>
@@ -401,9 +404,9 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                   </span>
                 ) : confirmRemove === s.id ? (
                   <>
-                    <span className="confirm-text">Copot skill ini?</span>
+                    <span className="confirm-text">{t("Copot skill ini?")}</span>
                     <button type="button" className="pill-btn" onClick={() => setConfirmRemove(null)}>
-                      Batal
+                      {t("Batal")}
                     </button>
                     <button
                       type="button"
@@ -413,7 +416,7 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                         onRemove(s);
                       }}
                     >
-                      Copot
+                      {t("Copot")}
                     </button>
                   </>
                 ) : (
@@ -431,14 +434,14 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
                         type="button"
                         className="pill-btn"
                         onClick={() => onRefresh(s)}
-                        title={s.source === "github" ? "Ambil versi terbaru dari GitHub" : "Salin ulang dari folder sumber"}
+                        title={s.source === "github" ? t("Ambil versi terbaru dari GitHub") : t("Salin ulang dari folder sumber")}
                       >
-                        <IconRefresh size={12} /> Perbarui
+                        <IconRefresh size={12} /> {t("Perbarui")}
                       </button>
                     )}
                     {s.source !== "builtin" && (
                       <button type="button" className="text-btn danger" onClick={() => setConfirmRemove(s.id)}>
-                        Copot
+                        {t("Copot")}
                       </button>
                     )}
                   </>
@@ -447,13 +450,13 @@ function InstalledSkills({ skills, error, busy, showChatTip, onInstall, onToggle
             </div>
           );
         })}
-        {shown.length === 0 && <div className="pane-empty">Tidak ada skill yang cocok.</div>}
+        {shown.length === 0 && <div className="pane-empty">{t("Tidak ada skill yang cocok.")}</div>}
       </div>
       {skills.every((s) => s.source === "builtin") && (
         <div className="pane-empty">
-          Belum ada skill tambahan.{" "}
+          {t("Belum ada skill tambahan.")}{" "}
           <button type="button" className="text-btn accent" onClick={onInstall}>
-            Pasang dari GitHub
+            {t("Pasang dari GitHub")}
           </button>
         </div>
       )}
@@ -515,8 +518,8 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
     setError(null);
     try {
       const r = await installSkills(preview.spec, [...picked]);
-      const skipped = r.skipped.length ? ` · dilewati: ${r.skipped.map((s) => `${s.path || "root"} (${s.reason})`).join(", ")}` : "";
-      onInstalled(`${r.installed.length} skill terpasang: ${r.installed.map((s) => s.id).join(", ")}${skipped}`);
+      const skipped = r.skipped.length ? t(" · dilewati: {list}", { list: r.skipped.map((s) => `${s.path || "root"} (${s.reason})`).join(", ") }) : "";
+      onInstalled(t("{n} skill terpasang: {list}", { n: r.installed.length, list: r.installed.map((s) => s.id).join(", ") }) + skipped);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -532,17 +535,19 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
           runPreview(spec);
         }}
       >
-        <div className="pane-card-title">Pasang dari GitHub atau folder</div>
+        <div className="pane-card-title">{t("Pasang dari GitHub atau folder")}</div>
         <div className="pane-card-sub">
-          URL GitHub, <span className="mono-xs">owner/repo</span>, <span className="mono-xs">owner/repo/path</span>, atau path folder di mesin
-          agent. Rune menampilkan pratinjau SKILL.md dan script-nya dulu sebelum dipasang.
+          {tx("URL GitHub, {a}, {b}, atau path folder di mesin agent. Rune menampilkan pratinjau SKILL.md dan script-nya dulu sebelum dipasang.", {
+            a: <span className="mono-xs">owner/repo</span>,
+            b: <span className="mono-xs">owner/repo/path</span>,
+          })}
         </div>
         <div className="field-with-btn">
           <input
             className="field mono-input"
             value={spec}
             onChange={(e) => setSpec(e.target.value)}
-            placeholder="https://github.com/owner/repo/tree/main/skills/nama"
+            placeholder={t("https://github.com/owner/repo/tree/main/skills/nama")}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -550,15 +555,15 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
           <button type="submit" className="btn-primary" disabled={!spec.trim() || loading}>
             {loading ? (
               <>
-                <span className="spinner" /> Membaca…
+                <span className="spinner" /> {t("Membaca…")}
               </>
             ) : (
-              "Pratinjau"
+              t("Pratinjau")
             )}
           </button>
         </div>
         <div className="example-row">
-          <span className="example-label">Contoh:</span>
+          <span className="example-label">{t("Contoh:")}</span>
           {EXAMPLES.map((ex) => (
             <button key={ex} type="button" className="example-chip mono-xs" onClick={() => runPreview(ex)}>
               {ex.replace("https://github.com/", "")}
@@ -586,26 +591,26 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
                   });
                 }}
               >
-                ← Kembali
+                {t("← Kembali")}
               </button>
             )}
             <span className="source-chip">
               {preview.source === "github" ? <IconGithub size={11} /> : <IconFolder size={11} />}{" "}
-              {preview.source === "github" ? "GitHub" : "Lokal"}
+              {preview.source === "github" ? "GitHub" : t("Lokal")}
             </span>
             <span className="mono-xs source-spec">{preview.spec}</span>
             {preview.sourceRef && <span className="mono-xs source-ref">@{preview.sourceRef}</span>}
             <span className="skill-preview-count">
               {preview.candidates.length
-                ? `${preview.candidates.length} skill`
-                : `Katalog · ${preview.catalog?.length ?? 0} link`}
+                ? t("{n} skill", { n: preview.candidates.length })
+                : t("Katalog · {n} link", { n: preview.catalog?.length ?? 0 })}
             </span>
           </div>
 
           {(preview.candidates.length > 6 || (preview.catalog?.length ?? 0) > 6) && (
             <div className="model-search boxed">
               <IconSearch size={14} />
-              <input placeholder="Saring: react, seo, pdf…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input placeholder={t("Saring: react, seo, pdf…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
           )}
 
@@ -633,16 +638,16 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
               </div>
               <div className="skill-install-bar">
                 <span className="faint-text">
-                  {picked.size} dipilih
-                  {pickedScripts > 0 && ` · ${pickedScripts} script (tidak dijalankan saat pasang)`}
+                  {t("{n} dipilih", { n: picked.size })}
+                  {pickedScripts > 0 && t(" · {n} script (tidak dijalankan saat pasang)", { n: pickedScripts })}
                 </span>
                 <button type="button" className="btn-primary" disabled={picked.size === 0 || installing} onClick={install}>
                   {installing ? (
                     <>
-                      <span className="spinner" /> Memasang…
+                      <span className="spinner" /> {t("Memasang…")}
                     </>
                   ) : (
-                    `Pasang ${picked.size || ""} skill`
+                    picked.size ? t("Pasang {n} skill", { n: picked.size }) : t("Pasang skill")
                   )}
                 </button>
               </div>
@@ -650,7 +655,7 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
           ) : (
             <>
               <div className="pane-notice warn">
-                Repo ini tidak berisi SKILL.md — ini daftar/katalog. Pilih link untuk melihat skill aslinya.
+                {t("Repo ini tidak berisi SKILL.md — ini daftar/katalog. Pilih link untuk melihat skill aslinya.")}
               </div>
               <div className="skill-catalog">
                 {catalog.slice(0, 150).map((l) => (
@@ -663,12 +668,12 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
                       </a>
                     </div>
                     <button type="button" className="pill-btn" disabled={loading} onClick={() => runPreview(l.url, true)}>
-                      Pratinjau
+                      {t("Pratinjau")}
                     </button>
                   </div>
                 ))}
-                {catalog.length > 150 && <div className="pane-empty">+{catalog.length - 150} lagi — persempit saringan.</div>}
-                {catalog.length === 0 && <div className="pane-empty">Tidak ada link yang cocok.</div>}
+                {catalog.length > 150 && <div className="pane-empty">{t("+{n} lagi — persempit saringan.", { n: catalog.length - 150 })}</div>}
+                {catalog.length === 0 && <div className="pane-empty">{t("Tidak ada link yang cocok.")}</div>}
               </div>
             </>
           )}
@@ -703,7 +708,7 @@ function CandidateRow({
           <span className="plugin-name">{c.name}</span>
         </label>
         <span className="mono-xs faint">{c.path || "(root)"}</span>
-        {installed && <span className="state-chip active">Terpasang · akan diperbarui</span>}
+        {installed && <span className="state-chip active">{t("Terpasang · akan diperbarui")}</span>}
       </div>
       <div className="plugin-desc">{c.description || "—"}</div>
       <FileChips files={c.files} />
@@ -714,7 +719,7 @@ function CandidateRow({
       ))}
       <div className="plugin-actions">
         <button type="button" className="pill-btn" onClick={onExpand} disabled={!c.content}>
-          {expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />} {c.content ? "Lihat SKILL.md" : "SKILL.md (pratinjau link ini)"}
+          {expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />} {c.content ? t("Lihat SKILL.md") : t("SKILL.md (pratinjau link ini)")}
         </button>
         {c.files.some((f) => f.script) && (
           <span className="mono-xs faint" title={c.files.filter((f) => f.script).map((f) => f.path).join("\n")}>
@@ -737,7 +742,7 @@ function CandidateRow({
 function CreateSkill({ onCreated }: { onCreated: (s: InstalledSkill) => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [body, setBody] = useState("# Langkah\n\n1. \n2. \n\n# Aturan\n\n- ");
+  const [body, setBody] = useState(() => t("# Langkah\n\n1. \n2. \n\n# Aturan\n\n- "));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const slug = name
@@ -760,27 +765,28 @@ function CreateSkill({ onCreated }: { onCreated: (s: InstalledSkill) => void }) 
         setSaving(false);
       }}
     >
-      <div className="pane-card-title">Tulis skill sendiri</div>
+      <div className="pane-card-title">{t("Tulis skill sendiri")}</div>
       <div className="pane-card-sub">
-        Simpan cara kerjamu sebagai playbook. Deskripsi menentukan kapan agent memakainya, jadi tulis{" "}
-        <em>kapan</em> skill ini harus dipakai.
+        {tx("Simpan cara kerjamu sebagai playbook. Deskripsi menentukan kapan agent memakainya, jadi tulis {when} skill ini harus dipakai.", {
+          when: <em>{t("kapan")}</em>,
+        })}
       </div>
       <label className="set-label">
-        Nama
+        {t("Nama")}
         <input className="field mono-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="review-pr" />
         {slug && <span className="mono-xs faint">id: user/{slug}</span>}
       </label>
       <label className="set-label">
-        Deskripsi (kapan dipakai)
+        {t("Deskripsi (kapan dipakai)")}
         <input
           className="field"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Pakai saat pengguna minta review pull request atau diff kode."
+          placeholder={t("Pakai saat pengguna minta review pull request atau diff kode.")}
         />
       </label>
       <label className="set-label">
-        Instruksi (Markdown)
+        {t("Instruksi (Markdown)")}
         <textarea className="field mono-input skill-editor" rows={12} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
       </label>
       {error && <div className="form-error">{error}</div>}
@@ -788,10 +794,10 @@ function CreateSkill({ onCreated }: { onCreated: (s: InstalledSkill) => void }) 
         <button type="submit" className="btn-primary" disabled={saving || !slug || !description.trim()}>
           {saving ? (
             <>
-              <span className="spinner" /> Menyimpan…
+              <span className="spinner" /> {t("Menyimpan…")}
             </>
           ) : (
-            "Simpan skill"
+            t("Simpan skill")
           )}
         </button>
       </div>

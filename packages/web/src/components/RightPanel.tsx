@@ -17,6 +17,7 @@ import {
   IconTerminal,
   IconTree,
 } from "./icons";
+import { t, tk, type TKey } from "../i18n";
 
 type Tab = "files" | "agents" | "shells";
 
@@ -54,7 +55,7 @@ export default function RightPanel(props: Props) {
           type="button"
           className="ghost-icon rp-close"
           onClick={props.onClose}
-          title="Tutup panel"
+          title={t("Tutup panel")}
           aria-label="Toggle panel"
         >
           <IconPanelRight size={18} />
@@ -89,7 +90,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
       setChildren((prev) => ({ ...prev, [dir]: entries }));
       setError(null);
     } catch (e: unknown) {
-      setError((e as Error)?.message ?? "Gagal memuat file");
+      setError((e as Error)?.message ?? t("Gagal memuat file"));
     }
   }, []);
 
@@ -127,7 +128,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
       setPreview(await readWorkspaceFile(filePath));
     } catch (e: unknown) {
       setPreview(null);
-      setPreviewError(`${filePath}: ${(e as Error)?.message ?? "gagal dibuka"}`);
+      setPreviewError(`${filePath}: ${(e as Error)?.message ?? t("gagal dibuka")}`);
     }
   };
 
@@ -167,7 +168,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
               setPreview(null);
               setPreviewError(null);
             }}
-            aria-label="Kembali"
+            aria-label={t("Kembali")}
           >
             <IconChevronLeft size={16} />
           </button>
@@ -176,11 +177,11 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
         {previewError ? (
           <div className="rp-note">{previewError}</div>
         ) : preview?.binary ? (
-          <div className="rp-note">File biner — tidak bisa ditampilkan.</div>
+          <div className="rp-note">{t("File biner — tidak bisa ditampilkan.")}</div>
         ) : (
           <pre className="rp-preview">
             {preview?.content}
-            {preview?.truncated ? "\n… (dipotong)" : ""}
+            {preview?.truncated ? t("\n… (dipotong)") : ""}
           </pre>
         )}
       </div>
@@ -196,7 +197,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
           type="button"
           className="ghost-icon rp-eye"
           onClick={() => setShowHidden((v) => !v)}
-          title={showHidden ? "Sembunyikan dotfiles" : "Tampilkan dotfiles"}
+          title={showHidden ? t("Sembunyikan dotfiles") : t("Tampilkan dotfiles")}
         >
           {showHidden ? <IconEyeOff size={16} /> : <IconEye size={16} />}
         </button>
@@ -254,12 +255,12 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
             )
           )}
         {mode === "all" && !error && rows.length === 0 && (
-          <div className="rp-note">{query ? "Tidak ada yang cocok" : "Folder kosong"}</div>
+          <div className="rp-note">{query ? t("Tidak ada yang cocok") : t("Folder kosong")}</div>
         )}
 
         {mode === "changed" &&
           (changedRows.length === 0 ? (
-            <div className="rp-note">Tidak ada perubahan (git status bersih).</div>
+            <div className="rp-note">{t("Tidak ada perubahan (git status bersih).")}</div>
           ) : (
             changedRows.map((c) => (
               <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)}>
@@ -277,10 +278,10 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
 
 // ---------------------------------------------------------------- Agents
 
-const SHELL_SCOPE: Record<AccessMode, string> = {
-  "read-only": "shell: perintah baca saja",
-  "workspace-write": "shell: tulis di dalam workspace",
-  "danger-full-access": "shell: tanpa batas folder",
+const SHELL_SCOPE: Record<AccessMode, TKey> = {
+  "read-only": tk("shell: perintah baca saja"),
+  "workspace-write": tk("shell: tulis di dalam workspace"),
+  "danger-full-access": tk("shell: tanpa batas folder"),
 };
 
 const TOOLS: { id: string; label: string; limited?: (m: AccessMode) => boolean }[] = [
@@ -312,7 +313,7 @@ function AgentsTab({
           <span aria-hidden="true" className="rune-logo agent-logo" />
           <div className="agent-meta">
             <div className="agent-name">Rune</div>
-            <div className="agent-sub mono-xs">{model ? shortModelName(model) : "model belum dipilih"}</div>
+            <div className="agent-sub mono-xs">{model ? shortModelName(model) : t("model belum dipilih")}</div>
           </div>
           <span className={`agent-status ${streaming ? "busy" : ""}`}>
             <i />
@@ -321,21 +322,21 @@ function AgentsTab({
         </div>
         <div className="agent-section-label">Tools</div>
         <div className="agent-tools">
-          {TOOLS.map((t) => {
-            const limited = t.limited?.(accessMode) ?? false;
+          {TOOLS.map((tool) => {
+            const limited = tool.limited?.(accessMode) ?? false;
             return (
               <span
-                key={t.id}
+                key={tool.id}
                 className={`tool-chip ${limited ? "limited" : ""}`}
-                title={limited ? `${SHELL_SCOPE[accessMode]} — selebihnya minta izin` : "Aktif"}
+                title={limited ? t("{scope} — selebihnya minta izin", { scope: t(SHELL_SCOPE[accessMode]) }) : t("Aktif")}
               >
-                {t.label}
+                {tool.label}
               </span>
             );
           })}
         </div>
         <div className="agent-foot">
-          {shells.length} perintah shell di sesi ini · mode {ACCESS_MODE_INFO[accessMode].label} ({SHELL_SCOPE[accessMode]})
+          {t("{n} perintah shell di sesi ini · mode {mode} ({scope})", { n: shells.length, mode: ACCESS_MODE_INFO[accessMode].label, scope: t(SHELL_SCOPE[accessMode]) })}
         </div>
       </div>
     </div>
@@ -349,7 +350,7 @@ function ShellsTab({ shells }: { shells: ToolActivity[] }) {
   if (shells.length === 0) {
     return (
       <div className="rp-body">
-        <div className="rp-note">Belum ada perintah shell di sesi ini.</div>
+        <div className="rp-note">{t("Belum ada perintah shell di sesi ini.")}</div>
       </div>
     );
   }
