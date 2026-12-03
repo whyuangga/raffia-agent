@@ -90,7 +90,7 @@ event: error          data: {"message": "..."}
 | File | Tugas |
 |---|---|
 | `index.ts` | entry point, menjalankan server |
-| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `/api/conversations`, `/api/folders`, `/api/providers`, `/api/plugins`, `/api/skills`, `/api/settings/*`, `/api/transcribe`, `/api/memory`, `/api/schedules`, `/api/update`, CORS, auth token, hosting web build |
+| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `/api/conversations`, `/api/folders`, `/api/providers`, `/api/plugins`, `/api/mcp` (+ callback OAuth publik `/api/mcp/oauth/callback`), `/api/skills`, `/api/settings/*`, `/api/transcribe`, `/api/memory`, `/api/schedules`, `/api/update`, CORS, auth token, hosting web build |
 | `agent.ts` | **loop agent**: prompt → LLM → tool → ulang |
 | `llm.ts` | client OpenRouter + streaming |
 | `tools.ts` | registry tool + dispatch |
@@ -106,6 +106,8 @@ event: error          data: {"message": "..."}
 | `scheduler.ts` | tugas terjadwal (`settings.schedules`): hitung jadwal harian/mingguan/interval/sekali, tick 30 dtk, antrean satu run, catch-up < 12 jam, tool `schedule_task` / `list_tasks` / `cancel_task` |
 | `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RUNE_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
 | `skills.ts` | Agent Skills (`SKILL.md`): pasang dari GitHub/folder, indeks di system prompt, tool skill |
+| `mcp.ts` | klien MCP (`McpManager`, SDK `@modelcontextprotocol/sdk`): banyak server, transport Streamable HTTP / SSE / stdio, login OAuth (PKCE + dynamic client registration, token hanya di server), tool `mcp__<server>__<tool>`, izin per mode/server/tool, lazy connect + sambung ulang, import/export `mcpServers` |
+| `mcp_catalog.ts` / `mcp_tools.ts` | katalog server bawaan + pencarian MCP Registry resmi; tool chat `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` |
 | `plugin_tools.ts` / `plugin_sources.ts` | tool chat untuk plugin + pemasangan dari npm/GitHub/folder |
 | `providers.ts` | Settings → Models: provider OpenAI-compatible, tes koneksi, daftar model |
 | `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@rune/dsh-browser` (`packages/plugin-browser`) |
@@ -152,6 +154,8 @@ event: error          data: {"message": "..."}
 | `memory` | simpan/ubah/hapus fakta tentang pengguna lintas chat | rahasia ditolak, bisa dimatikan |
 | `schedule_task` / `list_tasks` / `cancel_task` | tugas otomatis, hasil jadi chat baru | Full access langsung, mode lain kartu izin; run terjadwal tidak bisa membuat jadwal & kartu izinnya otomatis ditolak |
 | `browser` | kendalikan Chrome/Edge desktop via CDP | lihat §6b |
+| `mcp__<server>__<tool>` | tool dari server MCP yang disambungkan (Settings → MCP) | Read-only/Workspace: kartu izin kecuali tool `readOnlyHint`; Full access langsung; bisa diganti per server (selalu tanya / jangan tanya) & per tool |
+| `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` | kelola server MCP dari chat | Full access langsung, mode lain kartu izin; server lokal (stdio) menjalankan perintah di PC |
 
 ### 6b. Browser tool (CDP ke browser desktop)
 
@@ -214,6 +218,8 @@ RUNE_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
 RUNE_WEB_DIST=             # opsional, folder web UI hasil build (dipakai aplikasi desktop)
 GITHUB_TOKEN=              # opsional, pencarian plugin GitHub + cek versi baru selama repo privat
 RUNE_UPDATE_REPO=          # opsional, repo sumber rilis (default whyuangga/rune-agent)
+RUNE_DISABLE_MCP=          # 1 = matikan klien MCP (Settings → MCP)
+RUNE_MCP_REGISTRY_URL=     # opsional, registry MCP lain dengan API yang sama (default registry.modelcontextprotocol.io)
 ```
 
 > **Tidak ada default model.** `LLM_MODEL` wajib diisi — bisa model OpenRouter mana pun,
@@ -253,6 +259,7 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
   skills, plugin, akses, shell, serta `automation.test.ts` (memori, jadwal, scheduler, run terjadwal end-to-end, cek versi).
 - `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`, hasil tool (shell, file, web, memori, skill, plugin, jadwal) ikut bahasa chat.
 - `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, kamus istilah → `prompt`, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
+- `packages/agent/tests/mcp.test.ts`: klien MCP — nama tool, aturan izin, rahasia, konversi hasil, import Claude/VS Code/OpenCode, katalog & MCP Registry, server HTTP (Streamable HTTP + OAuth palsu: DCR, PKCE, callback) dan stdio sungguhan, route REST.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
 - `packages/web/tests/motion.test.ts`: level animasi (default Penuh, tersimpan di `rune.motion`, "kurangi animasi" OS memaksa Minimal) dan jaminan semua aturan animasi di `motion.css` ada di bawah `:root[data-motion="full"]` (Minimal = UI asli).
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.

@@ -623,7 +623,7 @@ export default function App() {
   }, [messages, liveActivities]);
 
   const contextWindow = serverConfig?.contextWindow ?? 128000;
-  const usedPct = Math.min(100, Math.round((estimateTokens(messages) / contextWindow) * 100));
+  const usedPct = Math.min(100, Math.round(((estimateTokens(messages) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
 
   const panelVisible = inSession && rightOpen;

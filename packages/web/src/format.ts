@@ -45,10 +45,28 @@ const TOOL_LABELS: Record<string, string> = {
   find_plugins: "FindPlugins",
   install_plugin: "InstallPlugin",
   set_plugin: "SetPlugin",
+  find_mcp_servers: "FindMCP",
+  add_mcp_server: "AddMCP",
+  set_mcp_server: "SetMCP",
 };
+
+/** "mcp__framer__create_page" → { server: "framer", tool: "create_page" } */
+export function parseMcpToolName(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? { server: m[1], tool: m[2] } : null;
+}
 
 function primaryArg(a: ToolActivity): string {
   const args = a.args ?? {};
+  if (a.name === "set_mcp_server" && typeof args.name === "string") {
+    return typeof args.action === "string" ? `${args.action} ${args.name}` : args.name;
+  }
+  if (a.name === "add_mcp_server") {
+    for (const key of ["catalog_id", "registry_name", "name", "url", "command"]) {
+      const v = args[key];
+      if (typeof v === "string" && v.trim()) return v;
+    }
+  }
   const preferred = ["command", "path", "query", "pattern", "url", "action", "source", "spec", "name"];
   for (const key of preferred) {
     const v = args[key];
@@ -63,7 +81,9 @@ function primaryArg(a: ToolActivity): string {
 
 // "Shell(ls -la /home/user)" — mirrors the compact tool-step style of the UI.
 export function toolLabel(a: ToolActivity): string {
-  const name = TOOL_LABELS[a.name] ?? a.name;
+  const mcp = parseMcpToolName(a.name);
+  // MCP tools: "framer·create_page(…)"
+  const name = TOOL_LABELS[a.name] ?? (mcp ? `${mcp.server}·${mcp.tool}` : a.name);
   const arg = primaryArg(a).replace(/\s+/g, " ").trim();
   return arg ? `${name}(${arg})` : name;
 }

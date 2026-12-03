@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@rune/shared";
 import { tk, t, type TKey } from "../i18n";
-import { IconBook, IconBrain, IconClock, IconDatabase, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
 import type { BuiltinId } from "./settings/BuiltinSettings";
 import SkillsPane from "./settings/SkillsPane";
+import McpPane from "./settings/McpPane";
 import MemoryPane from "./settings/MemoryPane";
 import SchedulesPane from "./settings/SchedulesPane";
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "models" | "plugins" | "skills" | "memory" | "schedules";
+export type SettingsTab = "general" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules";
 
 interface Props {
   theme: "light" | "dark";
@@ -45,6 +46,7 @@ const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
   { id: "general", label: tk("General"), Icon: IconSettings },
   { id: "models", label: tk("Models"), Icon: IconDatabase },
   { id: "plugins", label: tk("Plugins"), Icon: IconPuzzle },
+  { id: "mcp", label: tk("MCP"), Icon: IconPlug },
   { id: "skills", label: tk("Skills"), Icon: IconBook },
   { id: "memory", label: tk("Memori"), Icon: IconBrain },
   { id: "schedules", label: tk("Tugas terjadwal"), Icon: IconClock },
@@ -118,6 +120,7 @@ export default function Settings(p: Props) {
                 initialDetail={p.initialTab === "plugins" ? p.initialBuiltin : undefined}
               />
             )}
+            {tab === "mcp" && <McpPane enabled={p.serverConfig?.mcpEnabled !== false} />}
             {tab === "skills" && <SkillsPane />}
             {tab === "memory" && <MemoryPane />}
             {tab === "schedules" && (

@@ -43,6 +43,9 @@ import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
+import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
+import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
+import type { McpServerInfo, McpTemplate } from "@rune/shared";
 
 export interface ServerDeps {
   store?: RuneStore;
@@ -54,6 +57,8 @@ export interface ServerDeps {
   fetchImpl?: typeof fetch;
   /** Pass null to disable scheduled tasks (tests); omitted = started with the server */
   scheduler?: Scheduler | null;
+  /** Pass null to turn MCP off (tests); omitted = default manager (connects enabled servers) unless RUNE_DISABLE_MCP */
+  mcp?: McpManager | null;
 }
 
 /** Default titles of a fresh chat (the web UI creates it in the user's language) — retitled on the first message. */
@@ -79,6 +84,14 @@ export function createServer(deps: ServerDeps = {}) {
   setMemoryStore(store);
   setUpdateStore(store);
   setChatPluginManager(plugins);
+  const mcp =
+    deps.mcp !== undefined
+      ? deps.mcp
+      : config.mcpEnabled
+        ? new McpManager({ store, workspaceDir: config.workspaceDir, defaultRedirectBase: `http://localhost:${config.port}` })
+        : null;
+  setMcp(mcp);
+  if (mcp && deps.mcp === undefined) mcp.start();
   const app = express();
   app.use(
     cors({
@@ -113,6 +126,32 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(status);
   });
 
+  // ---------- MCP OAuth redirect (opened by the browser, so no Bearer token; the one-time `state` protects it) ----------
+  app.get("/api/mcp/oauth/callback", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const q = req.query as Record<string, string | undefined>;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    if (!mcp) {
+      res.status(404).send(oauthResultPage(false, localize("MCP dimatikan di server (RUNE_DISABLE_MCP).", lang), lang));
+      return;
+    }
+    if (q.error) {
+      res.status(400).send(oauthResultPage(false, `${q.error}${q.error_description ? `: ${q.error_description}` : ""}`, lang));
+      return;
+    }
+    if (!q.state || !q.code) {
+      res.status(400).send(oauthResultPage(false, localize("Parameter code/state tidak ada.", lang), lang));
+      return;
+    }
+    try {
+      const name = await mcp.finishAuth(String(q.state), String(q.code));
+      res.send(oauthResultPage(true, localize(`${name} sudah terhubung ke Rune.`, lang), lang));
+    } catch (e) {
+      res.status(400).send(oauthResultPage(false, localize((e as Error)?.message ?? String(e), lang), lang));
+    }
+  });
+
   // ---------- Optional Bearer Token Guard for LAN / Mobile ----------
   app.use("/api", (req: Request, res: Response, next: NextFunction) => {
     const required = config.authToken;
@@ -143,6 +182,8 @@ export function createServer(deps: ServerDeps = {}) {
       hostName: os.hostname(),
       contextWindow: config.contextWindow,
       pluginsEnabled: Boolean(plugins),
+      mcpEnabled: Boolean(mcp),
+      mcpTokens: mcp ? mcp.state().tokens : 0,
       voice: getSecrets().groqApiKey ? "groq" : "browser",
     };
     res.json(pub);
@@ -399,6 +440,130 @@ export function createServer(deps: ServerDeps = {}) {
   if (plugins) {
     void plugins.loadAll();
   }
+
+  // ---------- Settings → MCP servers ----------
+  const mcpGuard = (res: Response): McpManager | null => {
+    if (!mcp) res.status(503).json({ error: "MCP dimatikan di server (RUNE_DISABLE_MCP)." });
+    return mcp;
+  };
+  const mcpError = (res: Response, e: unknown) => {
+    res.status(e instanceof McpError ? e.status : 500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  /** Base URL the browser reaches this server at (OAuth redirect target). */
+  const redirectBase = (req: Request): string | undefined => {
+    const raw = (req.body as Record<string, unknown> | undefined)?.redirectBase;
+    if (typeof raw !== "string" || !raw.trim()) return undefined;
+    try {
+      const u = new URL(raw.trim());
+      return u.protocol === "http:" || u.protocol === "https:" ? u.origin + u.pathname.replace(/\/+$/, "") : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const added = (servers: McpServerInfo[]) => ({
+    catalog: new Set(servers.map((s) => s.catalogId).filter(Boolean)),
+    registry: new Set(servers.map((s) => s.registryName).filter(Boolean)),
+    urls: new Set(servers.map((s) => s.url).filter(Boolean)),
+  });
+
+  app.get("/api/mcp", (_req: Request, res: Response) => {
+    res.json(mcp ? mcp.state() : { enabled: false, servers: [], tokens: 0 });
+  });
+  app.get("/api/mcp/catalog", (_req: Request, res: Response) => {
+    const a = added(mcp?.state().servers ?? []);
+    res.json(MCP_CATALOG.map((c) => ({ ...c, added: a.catalog.has(c.id) || Boolean(c.url && a.urls.has(c.url)) })));
+  });
+  app.get("/api/mcp/registry", async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q : "";
+      const cursor = typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : undefined;
+      const r = await searchRegistry(q, cursor, deps.fetchImpl);
+      const a = added(mcp?.state().servers ?? []);
+      res.json({
+        ...r,
+        items: r.items.map((it) => ({ ...it, added: a.registry.has(it.id) || Boolean(it.template?.url && a.urls.has(it.template.url)) })),
+      });
+    } catch (e) {
+      res.json({ items: [], error: pick(reqLang(req), `MCP Registry tidak bisa dihubungi: ${(e as Error).message}`, `Could not reach the MCP Registry: ${(e as Error).message}`) });
+    }
+  });
+  app.get("/api/mcp/export", (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    res.json(m.export(req.query.secrets === "1"));
+  });
+  app.post("/api/mcp/import", (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      const text = (req.body ?? {}).text;
+      if (typeof text !== "string" || !text.trim()) throw new McpError("Tempel config JSON dulu.");
+      res.json(m.import(text));
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
+  app.post("/api/mcp", async (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const values = (b.values && typeof b.values === "object" ? b.values : {}) as Record<string, string>;
+      let input;
+      if (typeof b.catalogId === "string" && b.catalogId) {
+        const c = catalogEntry(b.catalogId);
+        if (!c) throw new McpError("Item katalog tidak ditemukan", 404);
+        const lang = reqLang(req);
+        input = m.fromTemplate({ ...c, catalogId: c.id, description: lang === "en" ? c.descriptionEn : c.description }, values, lang);
+        if (typeof b.name === "string" && b.name.trim()) input.name = b.name.trim();
+      } else if (b.template && typeof b.template === "object") {
+        input = m.fromTemplate(b.template as McpTemplate, values, reqLang(req));
+        if (typeof b.name === "string" && b.name.trim()) input.name = b.name.trim();
+      } else {
+        input = (b.server ?? b) as Record<string, unknown>;
+      }
+      res.status(201).json(await m.add(input, redirectBase(req)));
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
+  app.patch("/api/mcp/:id", async (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      res.json(await m.update(req.params.id, req.body ?? {}, redirectBase(req)));
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
+  app.delete("/api/mcp/:id", async (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      await m.remove(req.params.id);
+      res.status(204).end();
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
+  app.post("/api/mcp/:id/connect", async (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      res.json(await m.connect(req.params.id, { redirectBase: redirectBase(req) }));
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
+  app.post("/api/mcp/:id/logout", async (req: Request, res: Response) => {
+    const m = mcpGuard(res);
+    if (!m) return;
+    try {
+      res.json(await m.logout(req.params.id));
+    } catch (e) {
+      mcpError(res, e);
+    }
+  });
 
   // ---------- Settings → Skills (SKILL.md: GitHub, local folders, written in Rune) ----------
   if (deps.skills) setSkills(deps.skills);

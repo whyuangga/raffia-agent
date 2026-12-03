@@ -27,6 +27,7 @@ Aplikasi tersedia dalam **Bahasa Indonesia dan English**. **Settings → General
   - Chat streaming (SSE) dengan pemilihan model bebas (OpenRouter / endpoint OpenAI-compatible apa pun, **tanpa default model**)
   - 5 tool inti: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional), `web_fetch` + tool `browser` dari plugin bawaan **`@rune/dsh-browser`** (CDP ke Chrome/Edge/Brave desktop kamu, snapshot elemen bernomor + screenshot ke model vision)
   - **Agent Skills** (`SKILL.md`, format [agentskills.io](https://agentskills.io) — sama dengan Claude Code/Codex/Hermes): pasang dari GitHub / awesome list / folder, tulis sendiri, atau minta agent memilihkan skill yang cocok untuk projekmu langsung dari chat
+  - **Klien MCP** (Settings → MCP): server MCP sebanyak apa pun — remote (Streamable HTTP/SSE, login OAuth) atau lokal (stdio) — dari katalog sekali klik (Framer, GitHub, Notion, Figma, …), MCP Registry resmi, atau import config Claude/Cursor/VS Code. Lihat [MCP](#mcp-settings--mcp)
   - **Memori antar-chat** (Settings → Memori): Rune mengingat fakta & preferensi penting (tool `memory`), disisipkan ke chat berikutnya; bisa dilihat, diubah, dihapus, atau dimatikan. Password/token/API key otomatis ditolak
   - **Tugas terjadwal** (Settings → Tugas terjadwal, atau dari chat: *"tiap pagi jam 7 ringkas berita teknologi"*): harian/mingguan, interval, atau sekali jalan; hasil tiap run jadi chat baru "⏰ …" + notifikasi
   - `web_fetch` dengan cadangan **Parallel gratis** untuk halaman yang menolak bot, butuh JavaScript, atau berupa PDF
@@ -103,7 +104,7 @@ npm run dev
 
 ## Settings
 
-Buka **Settings** (kiri bawah sidebar) → enam tab:
+Buka **Settings** (kiri bawah sidebar) → tujuh tab:
 
 - **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), **Bahasa · Language** (Otomatis / Bahasa Indonesia / English), **Animasi** (Penuh / Minimal), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
 - **Models** — tambah provider tanpa edit `.env`:
@@ -121,6 +122,7 @@ Buka **Settings** (kiri bawah sidebar) → enam tab:
   - Plugin diinstal ke `.rune/plugins` (ubah via `RUNE_PLUGINS_DIR`); matikan total dengan `RUNE_DISABLE_PLUGINS=1` (termasuk plugin bawaan browser).
   - **Lewat chat:** agent bisa mencari (`find_plugins`), memasang (`install_plugin`), menyalakan/mematikan, memuat ulang/memperbarui, dan mencopot plugin (`set_plugin`). Di **Full access** langsung dijalankan; di Read-only/Workspace muncul kartu **Butuh izin**. Tool baru dari plugin bisa langsung dipakai di langkah berikutnya.
   - ⚠️ Plugin menjalankan kode dengan akses penuh di mesin agent — pasang hanya dari sumber yang kamu percaya.
+- **MCP** — sambungkan server MCP (Framer, GitHub, Notion, Figma, …) dari katalog, MCP Registry, manual, atau import JSON; login OAuth; atur tool & izin. Lihat [MCP](#mcp-settings--mcp).
 - **Skills** — pasang/tulis/atur Agent Skills (`SKILL.md`). Lihat [Agent Skills](#agent-skills-settings--skills).
 - **Memori** — fakta & preferensi yang diingat di semua chat: tambah, ubah, hapus, matikan. Lihat [Memori & tugas terjadwal](#memori--tugas-terjadwal).
 - **Tugas terjadwal** — perintah yang dijalankan Rune sendiri sesuai jadwal; hasil tiap run jadi chat baru.
@@ -161,6 +163,27 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 - **Memori:** daftar fakta singkat (maks 200, ±4.000 karakter terbaru dikirim ke model). Agent menyimpan lewat tool `memory` (add/update/delete/list) saat kamu menyebut hal yang tahan lama atau bilang *"ingat …"*; matikan *Agent boleh menyimpan sendiri* kalau hanya mau menyimpan atas perintah. Tersimpan di SQLite (`settings.memory`).
 - **Tugas terjadwal:** jam lokal PC; hanya jalan saat Rune menyala, run yang terlewat < 12 jam dikejar sekali saat Rune dibuka. Satu run sekaligus, maks 15 menit per run. Tiap run = chat baru dengan model, provider, dan mode akses tugas itu; kartu izin otomatis ditolak (tidak ada yang menjawab), jadi pilih mode yang cukup untuk tugasnya. Dari chat: `schedule_task` / `list_tasks` / `cancel_task` (Full access langsung; mode lain lewat kartu izin). Tugas terjadwal tidak bisa membuat tugas terjadwal.
 - **Pemberitahuan versi baru (desktop):** server mengecek GitHub Releases `whyuangga/rune-agent` tiap 6 jam dan menampilkan *"Versi x tersedia · Unduh"*. Selama repo privat, isi token fine-grained (Contents: Read-only) di Settings → General → Pembaruan, atau set `GITHUB_TOKEN`, atau login `gh auth login` di PC itu. Repo bisa diganti (`RUNE_UPDATE_REPO`).
+
+## MCP (Settings → MCP)
+
+Rune adalah **klien MCP** ([Model Context Protocol](https://modelcontextprotocol.io)) seperti Claude Code, Cursor, dan Codex: sambungkan server MCP sebanyak apa pun, tool-nya langsung bisa dipakai agent.
+
+- **Tombol + Tambah server** membuka katalog, jadi tidak perlu mengetik link:
+  - **Katalog** (sekali klik): Framer, Figma (Desktop), Notion, Linear, GitHub, Supabase, Sentry, Stripe, Hugging Face, Context7, DeepWiki, Microsoft Learn, Cloudflare Docs, Playwright, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything. Yang butuh token menampilkan satu kolom isian + link "Dapatkan".
+  - **MCP Registry** — cari di registry resmi `registry.modelcontextprotocol.io` (butuh internet). Server remote dipakai langsung; paket npm/PyPI/OCI dijalankan lokal lewat `npx` / `uvx` / `docker`. Nama reverse-DNS (mis. `com.notion/mcp`) sudah diverifikasi pemilik domainnya. Registry lain dengan API yang sama: `RUNE_MCP_REGISTRY_URL`.
+  - **Manual** — remote (**Streamable HTTP**, otomatis turun ke **SSE** lama bila perlu) dengan header/token, atau lokal (**stdio**: command, argumen, env, folder kerja).
+  - **Import JSON** — tempel `mcpServers` dari Claude Desktop / Cursor, `servers` dari VS Code (JSONC), atau `mcp` dari OpenCode. **Export** menghasilkan format `mcpServers` (rahasia disamarkan kecuali dicentang).
+- **Login OAuth:** untuk server seperti Framer, Notion, Linear — klik **Login**, browser terbuka, klik *Allow*, kembali ke Rune. Token disimpan di server Rune (SQLite) dan **tidak pernah dikirim ke browser**; refresh token dipakai otomatis. Alamat callback: `<alamat Rune>/api/mcp/oauth/callback`.
+  - Framer: server resmi `https://mcp.framer.com/mcp` — editor Framer tidak perlu terbuka, tempel link project di chat.
+  - GitHub: server remote resmi hanya menerima OAuth dari aplikasi terdaftar, jadi pakai **Personal Access Token**.
+  - Figma: server online hanya menerima klien yang disetujui Figma; pakai **Figma (Desktop)** (server lokal aplikasi Figma Desktop, Dev Mode).
+- **Nama tool** diberi awalan server: `mcp__framer__create_page` (tampil sebagai `framer·create_page`).
+- **Hemat context:** matikan server atau tool satu per satu (*Tool & izin*); perkiraan token tiap tool terlihat, dan ring context di composer ikut menghitung tool MCP yang aktif. Server baru tersambung saat pertama dipakai dan tersambung ulang otomatis bila putus.
+- **Izin** mengikuti 3 mode akses: Read-only & Workspace → kartu **Butuh izin** untuk tool yang bisa mengubah sesuatu (tool bertanda `readOnlyHint` langsung jalan); Full access → langsung. Per server bisa diganti *Selalu tanya* / *Jangan tanya*, dan per tool *Selalu tanya* / *Langsung jalan* (mis. `publish` Framer selalu tanya).
+- **Kartu status** tiap server: Tersambung / Perlu login / Error (+ log proses untuk server lokal), jumlah tool, tombol **Tes koneksi**.
+- **Lewat chat:** *"tambahkan MCP Framer"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (aktif, nonaktif, sambung ulang, logout, hapus). Full access langsung; mode lain lewat kartu izin. Server yang butuh login mengembalikan link login.
+- Matikan seluruh fitur dengan `RUNE_DISABLE_MCP=1`.
+- ⚠️ Server lokal (stdio) menjalankan perintah di PC tempat Rune berjalan — tambahkan hanya dari sumber yang kamu percaya.
 
 ## Agent Skills (Settings → Skills)
 

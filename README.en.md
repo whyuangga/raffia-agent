@@ -27,6 +27,7 @@ The app speaks **Indonesian and English**. **Settings → General → Language**
   - Streaming chat (SSE) with any model you like (OpenRouter / any OpenAI-compatible endpoint, **no default model**)
   - 5 core tools: `shell`, `read_file`, `search_files`, `web_search` (DuckDuckGo & Parallel without a key; Tavily/Brave/SearXNG optional), `web_fetch` + the `browser` tool from the built-in plugin **`@rune/dsh-browser`** (CDP to your desktop Chrome/Edge/Brave, numbered element snapshots + screenshots for vision models)
   - **Agent Skills** (`SKILL.md`, the [agentskills.io](https://agentskills.io) format — same as Claude Code/Codex/Hermes): install from GitHub / awesome lists / folders, write your own, or ask the agent to pick skills that fit your project right from the chat
+  - **MCP client** (Settings → MCP): any number of MCP servers — remote (Streamable HTTP/SSE, OAuth sign-in) or local (stdio) — from a one-click catalog (Framer, GitHub, Notion, Figma, …), the official MCP Registry, or an imported Claude/Cursor/VS Code config. See [MCP](#mcp-settings--mcp)
   - **Cross-chat memory** (Settings → Memory): Rune remembers important facts & preferences (`memory` tool) and includes them in later chats; you can view, edit, delete, or turn it off. Passwords/tokens/API keys are refused automatically
   - **Scheduled tasks** (Settings → Scheduled tasks, or from the chat: *"every morning at 7 summarize tech news"*): daily/weekly, interval, or one-off; each run becomes a new "⏰ …" chat + a notification
   - `web_fetch` with a **free Parallel fallback** for pages that block bots, need JavaScript, or are PDFs
@@ -103,7 +104,7 @@ npm run dev
 
 ## Settings
 
-Open **Settings** (bottom left of the sidebar) → six tabs:
+Open **Settings** (bottom left of the sidebar) → seven tabs:
 
 - **General** — theme, accent (Primal / Abyssal / Chaos; the favicon & logo follow), **Language** (Automatic / Bahasa Indonesia / English), **Animations** (Full / Minimal), server URL + token, server info, **Updates** (installed version, check GitHub Releases, GitHub token for private repos).
 - **Models** — add providers without editing `.env`:
@@ -121,6 +122,7 @@ Open **Settings** (bottom left of the sidebar) → six tabs:
   - Plugins are installed into `.rune/plugins` (change via `RUNE_PLUGINS_DIR`); turn them all off with `RUNE_DISABLE_PLUGINS=1` (including the built-in browser plugin).
   - **From the chat:** the agent can search (`find_plugins`), install (`install_plugin`), turn on/off, reload/update, and uninstall plugins (`set_plugin`). In **Full access** it runs directly; in Read-only/Workspace a **Needs approval** card appears. New tools from a plugin can be used in the very next step.
   - ⚠️ Plugins run code with full access on the agent machine — only install from sources you trust.
+- **MCP** — connect MCP servers (Framer, GitHub, Notion, Figma, …) from the catalog, the MCP Registry, manually, or by importing JSON; OAuth sign-in; manage tools & approvals. See [MCP](#mcp-settings--mcp).
 - **Skills** — install/write/manage Agent Skills (`SKILL.md`). See [Agent Skills](#agent-skills-settings--skills).
 - **Memory** — facts & preferences remembered across all chats: add, edit, delete, turn off. See [Memory & scheduled tasks](#memory--scheduled-tasks).
 - **Scheduled tasks** — prompts Rune runs on its own on a schedule; each run becomes a new chat.
@@ -161,6 +163,27 @@ Rune ships one DSH plugin that is **already built** (`packages/plugin-browser/li
 - **Memory:** a list of short facts (max 200; the newest ±4,000 characters are sent to the model). The agent saves through the `memory` tool (add/update/delete/list) when you mention something lasting or say *"remember …"*; turn off *The agent may save on its own* if you only want it to save when asked. Stored in SQLite (`settings.memory`).
 - **Scheduled tasks:** the PC's local time; they only run while Rune is running, and a run missed by less than 12 hours is caught up once when Rune opens. One run at a time, max 15 minutes per run. Each run = a new chat with the task's model, provider, and access mode; approval cards are refused automatically (nobody is there to answer), so pick a mode that is enough for the task. From the chat: `schedule_task` / `list_tasks` / `cancel_task` (Full access directly; other modes through an approval card). A scheduled task cannot create scheduled tasks.
 - **New-version notice (desktop):** the server checks the GitHub Releases of `whyuangga/rune-agent` every 6 hours and shows *"Version x is available · Download"*. While the repo is private, enter a fine-grained token (Contents: Read-only) in Settings → General → Updates, or set `GITHUB_TOKEN`, or log in with `gh auth login` on that PC. The repo can be changed (`RUNE_UPDATE_REPO`).
+
+## MCP (Settings → MCP)
+
+Rune is an **MCP client** ([Model Context Protocol](https://modelcontextprotocol.io)) like Claude Code, Cursor and Codex: connect as many MCP servers as you like and the agent can use their tools right away.
+
+- **The + Add server button** opens a catalog, so there are no links to type:
+  - **Catalog** (one click): Framer, Figma (Desktop), Notion, Linear, GitHub, Supabase, Sentry, Stripe, Hugging Face, Context7, DeepWiki, Microsoft Learn, Cloudflare Docs, Playwright, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything. Entries that need a token show a single field plus a "Get one" link.
+  - **MCP Registry** — search the official `registry.modelcontextprotocol.io` (needs internet). Remote servers are used directly; npm/PyPI/OCI packages run locally through `npx` / `uvx` / `docker`. Reverse-DNS names (e.g. `com.notion/mcp`) are verified by the domain owner. Another registry with the same API: `RUNE_MCP_REGISTRY_URL`.
+  - **Manual** — remote (**Streamable HTTP**, falling back to legacy **SSE** when needed) with headers/token, or local (**stdio**: command, arguments, env, working folder).
+  - **Import JSON** — paste `mcpServers` from Claude Desktop / Cursor, `servers` from VS Code (JSONC), or `mcp` from OpenCode. **Export** produces the `mcpServers` format (secrets masked unless ticked).
+- **OAuth sign-in:** for servers such as Framer, Notion, Linear — click **Login**, the browser opens, click *Allow*, come back to Rune. Tokens are stored on the Rune server (SQLite) and **never sent to the browser**; refresh tokens are used automatically. Callback address: `<Rune address>/api/mcp/oauth/callback`.
+  - Framer: the official server `https://mcp.framer.com/mcp` — the Framer editor does not need to be open; paste a project link in chat.
+  - GitHub: the official remote server only accepts OAuth from registered apps, so use a **Personal Access Token**.
+  - Figma: the online server only accepts clients approved by Figma; use **Figma (Desktop)** (the Figma Desktop app's local server, Dev Mode).
+- **Tool names** are prefixed with the server: `mcp__framer__create_page` (shown as `framer·create_page`).
+- **Save context:** turn servers or single tools off (*Tools & approvals*); each tool's estimated tokens are shown, and the composer's context ring includes the active MCP tools. Servers connect on first use and reconnect automatically.
+- **Approvals** follow the 3 access modes: Read-only & Workspace → an approval card for tools that can change something (tools marked `readOnlyHint` run directly); Full access → run directly. Per server you can switch to *Always ask* / *Never ask*, and per tool to *Always ask* / *Run directly* (e.g. Framer `publish` always asks).
+- **Status card** per server: Connected / Needs sign-in / Error (+ process log for local servers), tool count, **Test connection** button.
+- **From chat:** *"add the Framer MCP"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (enable, disable, reconnect, logout, remove). Full access runs directly; other modes go through an approval card. Servers that need sign-in return a sign-in link.
+- Turn the whole feature off with `RUNE_DISABLE_MCP=1`.
+- ⚠️ Local (stdio) servers run a command on the PC where Rune runs — only add ones from sources you trust.
 
 ## Agent Skills (Settings → Skills)
 
