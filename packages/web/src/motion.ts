@@ -154,3 +154,31 @@ export function useSmoothText(target: string, active: boolean): string {
 
   return smooth ? shown : target;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Scramble ("decode") text — used by the Home title.
+ * ------------------------------------------------------------------------------------------- */
+
+// No W/M/m/w/%/&: wide glyphs would spill over narrow neighbours like "l" or "t".
+export const SCRAMBLE_GLYPHS = "ABCDEFGHJKLNPRSTUVXYZabcdeghknopqrsuvxyz0123456789#*+=?<>/";
+
+export type ScrambleCell = { ch: string; glyph: string; state: "hidden" | "scramble" | "done" };
+
+/**
+ * One frame of the scramble at `progress` (0 → 1). Characters wake up left to right as random glyphs and
+ * then lock into the real letter, also left to right. Spaces are never scrambled. Pure: `rand` is injected.
+ */
+export function scrambleFrame(text: string, progress: number, rand: () => number = Math.random): ScrambleCell[] {
+  const chars = Array.from(text);
+  const n = Math.max(1, chars.length - 1);
+  const p = Math.min(1, Math.max(0, progress));
+  return chars.map((ch, i) => {
+    if (ch.trim() === "") return { ch, glyph: ch, state: "done" };
+    const pos = i / n;
+    const wake = pos * 0.3; // first glyphs appear right away, the last ones at 30%
+    const lock = 0.35 + pos * 0.65; // first letter locks at 35%, the last one exactly at 100%
+    if (p >= lock) return { ch, glyph: ch, state: "done" };
+    if (p < wake) return { ch, glyph: ch, state: "hidden" };
+    return { ch, glyph: SCRAMBLE_GLYPHS[Math.floor(rand() * SCRAMBLE_GLYPHS.length)] ?? ch, state: "scramble" };
+  });
+}

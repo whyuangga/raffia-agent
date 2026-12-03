@@ -345,6 +345,25 @@
   animation: m-rise 0.6s 0.16s var(--ease-out) backwards;
 }
 
+/* Title "decode": each letter sits on an invisible copy of the real one (width never changes) */
+:root[data-motion="full"] .scramble .sc-ch {
+  position: relative;
+}
+
+:root[data-motion="full"] .scramble .sc-real {
+  color: transparent;
+}
+
+:root[data-motion="full"] .scramble .sc-glyph {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--accent);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 :root[data-motion="full"] .home .chips {
   animation: m-rise 0.6s 0.24s var(--ease-out) backwards;
 }

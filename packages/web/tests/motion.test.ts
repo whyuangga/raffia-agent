@@ -110,3 +110,49 @@ describe("motion.css", () => {
     expect(main.indexOf('import "./motion.css"')).toBeGreaterThan(main.indexOf('import "./styles.css"'));
   });
 });
+
+describe("scramble text (Home title)", () => {
+  const seq = () => {
+    let i = 0;
+    return () => ((i++ * 7) % 10) / 10;
+  };
+
+  it("starts hidden/scrambled, ends exactly on the real text, never scrambles spaces", async () => {
+    setup();
+    const { scrambleFrame, SCRAMBLE_GLYPHS } = await import("../src/motion");
+    const text = "What should we do?";
+
+    const first = scrambleFrame(text, 0, seq());
+    expect(first).toHaveLength(text.length);
+    expect(first.filter((c) => c.ch !== " ").every((c) => c.state !== "done")).toBe(true);
+
+    const mid = scrambleFrame(text, 0.5, seq());
+    expect(mid.some((c) => c.state === "done")).toBe(true);
+    expect(mid.some((c) => c.state === "scramble")).toBe(true);
+    for (const c of mid) {
+      if (c.ch === " ") expect(c).toEqual({ ch: " ", glyph: " ", state: "done" });
+      if (c.state === "scramble") expect(SCRAMBLE_GLYPHS).toContain(c.glyph);
+      expect(c.ch).toBe(text[mid.indexOf(c)]);
+    }
+
+    const end = scrambleFrame(text, 1, seq());
+    expect(end.every((c) => c.state === "done")).toBe(true);
+    expect(end.map((c) => c.glyph).join("")).toBe(text);
+  });
+
+  it("locks letters left to right", async () => {
+    setup();
+    const { scrambleFrame } = await import("../src/motion");
+    const text = "abcdefgh";
+    let prevDone = 0;
+    for (let p = 0; p <= 1.0001; p += 0.05) {
+      const cells = scrambleFrame(text, p, seq());
+      const done = cells.findIndex((c) => c.state !== "done");
+      const count = done === -1 ? cells.length : done;
+      expect(cells.slice(count).every((c) => c.state !== "done")).toBe(true);
+      expect(count).toBeGreaterThanOrEqual(prevDone);
+      prevDone = count;
+    }
+    expect(prevDone).toBe(text.length);
+  });
+});

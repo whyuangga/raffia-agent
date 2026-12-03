@@ -128,7 +128,7 @@ event: error          data: {"message": "..."}
 | `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`rune.fullAccessAck`) |
 | `components/Settings.tsx` + `settings/*` | modal Settings: General (+ Pembaruan), Models, Plugins (+ plugin bawaan), Skills, Memori, Tugas terjadwal |
 | `i18n/index.ts` + `i18n/en.ts` | terjemahan UI gaya gettext: teks Indonesia = kunci (`t("Simpan")`), `en.ts` = English; `TKey` membuat teks tanpa terjemahan jadi error TypeScript. Bahasa: `rune.lang` (kosong = Otomatis dari `navigator.languages`, selain Indonesia → English); `Accept-Language` dikirim ke server |
-| `motion.ts` + `motion.css` | lapisan animasi: `rune.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap) |
+| `motion.ts` + `motion.css` | lapisan animasi: `rune.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap), `scrambleFrame` + `components/ScrambleText.tsx` (judul Home "terdekode"; diputar ulang saat hover/tap) |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 
 ### Tampilan ala DeepSeek
