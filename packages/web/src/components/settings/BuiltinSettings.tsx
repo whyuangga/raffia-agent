@@ -536,7 +536,8 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         />
         <p className="pane-note">
           Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API
-          (mode fast, sekitar $1 per 1.000 pencarian).
+          mode fast ($1 per 1.000 pencarian): akun dengan kartu terdaftar dapat kredit gratis $5 tiap bulan (±5.000 pencarian),
+          tapi kelebihannya langsung ditagih ke kartu karena batas belanja Parallel hanya mengirim email, tidak memblokir.
         </p>
         <SecretField
           label="Tavily API key"

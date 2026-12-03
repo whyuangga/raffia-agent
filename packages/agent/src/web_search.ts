@@ -255,7 +255,7 @@ async function searchSearxng(q: string, o: SearchOptions, f: typeof fetch, base:
 }
 
 // ---------- Parallel ----------
-// With a key: the Search API (POST /v1/search, mode "fast", $1 per 1,000 requests).
+// With a key: the Search API (POST /v1/search, mode "fast", $1 per 1,000 requests; card-on-file orgs get $5/month free).
 // Without a key: Parallel's public MCP server, whose web_search tool is free at lower rate limits.
 
 const PARALLEL_API = "https://api.parallel.ai/v1/search";

@@ -189,7 +189,7 @@ LLM_API_KEY=sk-or-...
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=                 # wajib diisi: mis. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, dst
 CDP_TARGET=http://127.0.0.1:9222
-PARALLEL_API_KEY=          # opsional, Parallel Search API berbayar (tanpa key = MCP gratis)
+PARALLEL_API_KEY=          # opsional, Parallel Search API (kredit gratis $5/bln dgn kartu; tanpa key = MCP gratis)
 BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
 TAVILY_API_KEY=            # opsional, web_search via Tavily
 SEARXNG_URL=               # opsional, instance SearXNG sendiri
