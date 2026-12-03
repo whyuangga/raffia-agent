@@ -169,7 +169,7 @@ Rune menyertakan satu plugin DSH yang **sudah di-build** (`packages/plugin-brows
 Rune adalah **klien MCP** ([Model Context Protocol](https://modelcontextprotocol.io)) seperti Claude Code, Cursor, dan Codex: sambungkan server MCP sebanyak apa pun, tool-nya langsung bisa dipakai agent.
 
 - **Tombol + Tambah server** membuka katalog, jadi tidak perlu mengetik link:
-  - **Katalog** (sekali klik): Framer, Figma (Desktop), Notion, Linear, GitHub, Supabase, Sentry, Stripe, Hugging Face, Context7, DeepWiki, Microsoft Learn, Cloudflare Docs, Playwright, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything. Yang butuh token menampilkan satu kolom isian + link "Dapatkan".
+  - **Katalog** (sekali klik): Framer, Figma (Desktop), Webflow, Notion, Linear, Atlassian (Jira & Confluence), GitHub, Supabase, Sentry, Stripe, Neon, Hugging Face, Cloudflare Docs, Firebase, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything — semuanya dengan ikon layanannya. Yang butuh token menampilkan satu kolom isian + link "Dapatkan".
   - **MCP Registry** — cari di registry resmi `registry.modelcontextprotocol.io` (butuh internet). Server remote dipakai langsung; paket npm/PyPI/OCI dijalankan lokal lewat `npx` / `uvx` / `docker`. Nama reverse-DNS (mis. `com.notion/mcp`) sudah diverifikasi pemilik domainnya. Registry lain dengan API yang sama: `RUNE_MCP_REGISTRY_URL`.
   - **Manual** — remote (**Streamable HTTP**, otomatis turun ke **SSE** lama bila perlu) dengan header/token, atau lokal (**stdio**: command, argumen, env, folder kerja).
   - **Import JSON** — tempel `mcpServers` dari Claude Desktop / Cursor, `servers` dari VS Code (JSONC), atau `mcp` dari OpenCode. **Export** menghasilkan format `mcpServers` (rahasia disamarkan kecuali dicentang).
@@ -184,7 +184,7 @@ Rune adalah **klien MCP** ([Model Context Protocol](https://modelcontextprotocol
 - **Lewat chat:** *"tambahkan MCP Framer"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (aktif, nonaktif, sambung ulang, logout, hapus). Full access langsung; mode lain lewat kartu izin. Server yang butuh login mengembalikan link login.
 - Matikan seluruh fitur dengan `RUNE_DISABLE_MCP=1`.
 - ⚠️ Server lokal (stdio) menjalankan perintah di PC tempat Rune berjalan — tambahkan hanya dari sumber yang kamu percaya.
-- Ikon layanan diambil dari [Simple Icons](https://simpleicons.org) (CC0) dan dipakai apa adanya hanya untuk menandai layanan yang disambungkan; semua merek milik pemiliknya masing-masing dan tidak berarti didukung oleh mereka. Layanan tanpa ikon (atau server yang tidak dikenali) memakai huruf awal.
+- Ikon layanan diambil dari [Simple Icons](https://simpleicons.org) (CC0) dan dipakai apa adanya hanya untuk menandai layanan yang disambungkan; semua merek milik pemiliknya masing-masing dan tidak berarti didukung oleh mereka. Server dari Registry/import yang tidak dikenali memakai huruf awal.
 
 ## Agent Skills (Settings → Skills)
 

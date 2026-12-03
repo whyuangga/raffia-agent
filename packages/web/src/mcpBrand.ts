@@ -4,6 +4,10 @@ import { BRAND_ICONS, type BrandIcon } from "./brandIcons";
 const CATALOG_ICON: Record<string, string | null> = {
   framer: "framer",
   "figma-desktop": "figma",
+  webflow: "webflow",
+  atlassian: "atlassian",
+  neon: "neon",
+  firebase: "firebase",
   notion: "notion",
   linear: "linear",
   github: "github",
@@ -18,11 +22,6 @@ const CATALOG_ICON: Record<string, string | null> = {
   memory: "modelcontextprotocol",
   "sequential-thinking": "modelcontextprotocol",
   everything: "modelcontextprotocol",
-  // No glyph available (or not the publisher's own mark): letter badge.
-  context7: null,
-  deepwiki: null,
-  "microsoft-learn": null,
-  playwright: null,
 };
 
 /** Other names that clearly mean a brand (domains, npm scopes, registry namespaces). */

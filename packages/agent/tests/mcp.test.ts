@@ -431,8 +431,10 @@ describe("McpManager with real MCP servers", () => {
     expect(mgr.fromTemplate(gh, { token: "ghp_1" }).headers).toEqual([{ name: "Authorization", value: "Bearer ghp_1", secret: true }]);
     const fs = MCP_CATALOG.find((c) => c.id === "filesystem")!;
     expect(mgr.fromTemplate(fs).args).toEqual(["-y", "@modelcontextprotocol/server-filesystem", here]);
-    const ctx7 = MCP_CATALOG.find((c) => c.id === "context7")!;
-    expect(mgr.fromTemplate(ctx7).headers).toEqual([]);
+    const hf = MCP_CATALOG.find((c) => c.id === "huggingface")!;
+    expect(mgr.fromTemplate(hf).headers).toEqual([]);
+    const firebase = MCP_CATALOG.find((c) => c.id === "firebase")!;
+    expect(mgr.fromTemplate(firebase)).toMatchObject({ transport: "stdio", command: "npx", args: ["-y", "firebase-tools@latest", "mcp"] });
   });
 
   it("runs a local stdio server with env vars and reports missing commands clearly", async () => {

@@ -169,7 +169,7 @@ Rune ships one DSH plugin that is **already built** (`packages/plugin-browser/li
 Rune is an **MCP client** ([Model Context Protocol](https://modelcontextprotocol.io)) like Claude Code, Cursor and Codex: connect as many MCP servers as you like and the agent can use their tools right away.
 
 - **The + Add server button** opens a catalog, so there are no links to type:
-  - **Catalog** (one click): Framer, Figma (Desktop), Notion, Linear, GitHub, Supabase, Sentry, Stripe, Hugging Face, Context7, DeepWiki, Microsoft Learn, Cloudflare Docs, Playwright, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything. Entries that need a token show a single field plus a "Get one" link.
+  - **Catalog** (one click): Framer, Figma (Desktop), Webflow, Notion, Linear, Atlassian (Jira & Confluence), GitHub, Supabase, Sentry, Stripe, Neon, Hugging Face, Cloudflare Docs, Firebase, Chrome DevTools, Filesystem, Memory, Sequential Thinking, Everything — each with its service icon. Entries that need a token show a single field plus a "Get one" link.
   - **MCP Registry** — search the official `registry.modelcontextprotocol.io` (needs internet). Remote servers are used directly; npm/PyPI/OCI packages run locally through `npx` / `uvx` / `docker`. Reverse-DNS names (e.g. `com.notion/mcp`) are verified by the domain owner. Another registry with the same API: `RUNE_MCP_REGISTRY_URL`.
   - **Manual** — remote (**Streamable HTTP**, falling back to legacy **SSE** when needed) with headers/token, or local (**stdio**: command, arguments, env, working folder).
   - **Import JSON** — paste `mcpServers` from Claude Desktop / Cursor, `servers` from VS Code (JSONC), or `mcp` from OpenCode. **Export** produces the `mcpServers` format (secrets masked unless ticked).
@@ -184,7 +184,7 @@ Rune is an **MCP client** ([Model Context Protocol](https://modelcontextprotocol
 - **From chat:** *"add the Framer MCP"* → `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` (enable, disable, reconnect, logout, remove). Full access runs directly; other modes go through an approval card. Servers that need sign-in return a sign-in link.
 - Turn the whole feature off with `RUNE_DISABLE_MCP=1`.
 - ⚠️ Local (stdio) servers run a command on the PC where Rune runs — only add ones from sources you trust.
-- Service icons come from [Simple Icons](https://simpleicons.org) (CC0) and are used unmodified only to identify the connected service; all trademarks belong to their respective owners and do not imply endorsement. Services without an icon (or unrecognised servers) use their initial.
+- Service icons come from [Simple Icons](https://simpleicons.org) (CC0) and are used unmodified only to identify the connected service; all trademarks belong to their respective owners and do not imply endorsement. Unrecognised Registry/imported servers use their initial.
 
 ## Agent Skills (Settings → Skills)
 

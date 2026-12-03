@@ -12,14 +12,17 @@ describe("MCP brand icons", () => {
     }
   });
 
-  it("maps catalog presets, and keeps letters where there is no own mark", () => {
+  it("maps every catalog preset to a brand glyph", () => {
     expect(title({ catalogId: "framer" })).toBe("Framer");
     expect(title({ catalogId: "figma-desktop", url: "http://127.0.0.1:3845/mcp" })).toBe("Figma");
     expect(title({ catalogId: "github" })).toBe("GitHub");
     expect(title({ catalogId: "chrome-devtools" })).toBe("Google Chrome");
     expect(title({ catalogId: "filesystem" })).toBe("Model Context Protocol");
-    expect(title({ catalogId: "context7", url: "https://mcp.context7.com/mcp" })).toBeNull();
-    expect(title({ catalogId: "playwright", args: ["-y", "@playwright/mcp@latest"] })).toBeNull();
+    expect(title({ catalogId: "webflow" })).toBe("Webflow");
+    expect(title({ catalogId: "atlassian" })).toBe("Atlassian");
+    expect(title({ catalogId: "neon" })).toBe("Neon");
+    expect(title({ catalogId: "firebase" })).toBe("Firebase");
+    expect(title({ catalogId: "unknown-preset", url: "https://mcp.notion.com/mcp" })).toBe("Notion");
   });
 
   it("recognises imported / registry servers by domain, namespace or npm scope", () => {

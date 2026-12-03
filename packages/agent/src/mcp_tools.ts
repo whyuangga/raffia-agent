@@ -21,7 +21,7 @@ export const mcpToolSchemas: ToolSchema[] = [
     function: {
       name: "find_mcp_servers",
       description:
-        "Lihat server MCP yang sudah tersambung ke Rune (status + jumlah tool), dan/atau cari server MCP untuk ditambahkan: katalog bawaan Rune (Framer, Notion, Linear, GitHub, Supabase, Playwright, …) atau MCP Registry resmi.",
+        "Lihat server MCP yang sudah tersambung ke Rune (status + jumlah tool), dan/atau cari server MCP untuk ditambahkan: katalog bawaan Rune (Framer, Webflow, Notion, Linear, Atlassian, GitHub, Supabase, Neon, Firebase, …) atau MCP Registry resmi.",
       parameters: {
         type: "object",
         properties: {
@@ -42,14 +42,14 @@ export const mcpToolSchemas: ToolSchema[] = [
       parameters: {
         type: "object",
         properties: {
-          catalog_id: { type: "string", description: "Id dari katalog bawaan, mis. framer, notion, github, playwright" },
+          catalog_id: { type: "string", description: "Id dari katalog bawaan, mis. framer, webflow, notion, github, firebase" },
           registry_name: { type: "string", description: "Nama server di MCP Registry, mis. com.notion/mcp" },
           values: { type: "object", description: "Nilai isian katalog/registry (mis. { \"token\": \"…\" }); kunci = key field", additionalProperties: { type: "string" } },
           name: { type: "string", description: "Nama tampilan (manual)" },
           url: { type: "string", description: "URL server remote (Streamable HTTP / SSE)" },
           transport: { type: "string", enum: ["http", "sse", "stdio"] },
           command: { type: "string", description: "Server lokal: perintah, mis. npx" },
-          args: { type: "array", items: { type: "string" }, description: "Server lokal: argumen, mis. [\"-y\", \"@playwright/mcp@latest\"]" },
+          args: { type: "array", items: { type: "string" }, description: "Server lokal: argumen, mis. [\"-y\", \"chrome-devtools-mcp@latest\"]" },
           env: { type: "object", additionalProperties: { type: "string" }, description: "Server lokal: environment variable" },
           headers: { type: "object", additionalProperties: { type: "string" }, description: "Server remote: header HTTP (mis. Authorization)" },
         },

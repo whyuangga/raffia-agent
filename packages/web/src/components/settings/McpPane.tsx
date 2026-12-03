@@ -1059,7 +1059,7 @@ function ImportBox({ onImported }: { onImported: (text: string) => void | Promis
         value={text}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
-        placeholder={'{\n  "mcpServers": {\n    "framer": { "url": "https://mcp.framer.com/mcp" },\n    "playwright": { "command": "npx", "args": ["-y", "@playwright/mcp@latest"] }\n  }\n}'}
+        placeholder={'{\n  "mcpServers": {\n    "framer": { "url": "https://mcp.framer.com/mcp" },\n    "chrome-devtools": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"] }\n  }\n}'}
       />
       {error && <div className="pane-notice err">{error}</div>}
       <div className="plugin-actions">
@@ -1204,7 +1204,7 @@ function ServerForm({
           </div>
           <label className="form-field">
             <span>{t("Argumen (satu per baris)")}</span>
-            <textarea className="field mono-input" rows={3} value={args} onChange={(e) => setArgs(e.target.value)} placeholder={"-y\n@playwright/mcp@latest"} spellCheck={false} />
+            <textarea className="field mono-input" rows={3} value={args} onChange={(e) => setArgs(e.target.value)} placeholder={"-y\nchrome-devtools-mcp@latest"} spellCheck={false} />
           </label>
           <KvEditor label={t("Environment variable")} rows={env} onChange={setEnv} namePlaceholder="API_KEY" valuePlaceholder={t("nilai")} />
           <div className="plugin-hint">{t("Server lokal menjalankan perintah ini di PC tempat Rune berjalan. Tambahkan hanya dari sumber yang kamu percaya.")}</div>
