@@ -1,0 +1,58 @@
+/**
+ * Bridge to the Raffia desktop app (Electron preload, packages/desktop/src/preload.ts). Absent in a browser,
+ * the PWA and the phone app: every helper here then returns null / does nothing.
+ */
+import { useEffect, useState } from "react";
+import type { DesktopUpdateState } from "@raffia/shared";
+
+interface RaffiaDesktopBridge {
+  platform: string;
+  update: {
+    get(): Promise<DesktopUpdateState | null>;
+    check(): Promise<DesktopUpdateState | null>;
+    refresh(): Promise<DesktopUpdateState | null>;
+    restart(): Promise<boolean>;
+    onState(cb: (s: DesktopUpdateState) => void): () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    raffiaDesktop?: RaffiaDesktopBridge;
+  }
+}
+
+export function desktopBridge(): RaffiaDesktopBridge | null {
+  return typeof window !== "undefined" && window.raffiaDesktop?.update ? window.raffiaDesktop : null;
+}
+
+/** In-app update state of the desktop app; null outside it. */
+export function useDesktopUpdate(): DesktopUpdateState | null {
+  const [state, setState] = useState<DesktopUpdateState | null>(null);
+  useEffect(() => {
+    const d = desktopBridge();
+    if (!d) return;
+    let alive = true;
+    d.update
+      .get()
+      .then((s) => alive && s && setState(s))
+      .catch(() => undefined);
+    const off = d.update.onState((s) => alive && setState(s));
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  return state;
+}
+
+/** The desktop app downloads and installs updates itself (so the plain "Download" notice is not needed). */
+export function selfUpdating(s: DesktopUpdateState | null): boolean {
+  return Boolean(s && s.stage !== "unsupported" && s.stage !== "off" && s.stage !== "error");
+}
+
+export const desktopUpdate = {
+  check: () => desktopBridge()?.update.check().catch(() => null) ?? Promise.resolve(null),
+  refresh: () => desktopBridge()?.update.refresh().catch(() => null) ?? Promise.resolve(null),
+  restart: () => desktopBridge()?.update.restart().catch(() => false) ?? Promise.resolve(false),
+};

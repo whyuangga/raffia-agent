@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { timingSafeEqual } from "node:crypto";
 import type { UpdateInfo } from "@raffia/shared";
 import type { RaffiaStore } from "./db.js";
 
@@ -7,6 +8,10 @@ import type { RaffiaStore } from "./db.js";
  * the Electron shell) with the latest GitHub Release. The repo may be private, so the request can carry a
  * token: the one saved in Settings, else RAFFIA_GITHUB_TOKEN / GITHUB_TOKEN / GH_TOKEN, else `gh auth token`.
  * Without a token a private repo answers 404, which is reported as such (no crash, no nagging).
+ *
+ * The desktop shell installs updates itself (electron-updater, packages/desktop/src/updater.ts). It reads the
+ * repo, the resolved token and the "install automatically" switch from `desktopFeed()` over an internal
+ * route that only it can call (RAFFIA_DESKTOP_KEY, a random key per launch).
  */
 
 const STORE_KEY = "update";
@@ -17,6 +22,18 @@ interface UpdateConfig {
   repo: string;
   token: string;
   autoCheck: boolean;
+  autoInstall: boolean;
+}
+
+/** Key the desktop shell uses for the internal feed route; taken out of the environment so shells never see it. */
+const DESKTOP_KEY = (process.env.RAFFIA_DESKTOP_KEY ?? "").trim();
+delete process.env.RAFFIA_DESKTOP_KEY;
+
+export function desktopKeyMatches(v: string | undefined): boolean {
+  if (DESKTOP_KEY.length < 16 || typeof v !== "string") return false;
+  const a = Buffer.from(v);
+  const b = Buffer.from(DESKTOP_KEY);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 interface Cache {
@@ -30,19 +47,20 @@ interface Cache {
 }
 
 let store: RaffiaStore | null = null;
-let cfg: UpdateConfig = { repo: DEFAULT_REPO, token: "", autoCheck: true };
+let cfg: UpdateConfig = { repo: DEFAULT_REPO, token: "", autoCheck: true, autoInstall: true };
 let cache: Cache = { latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
 let inflight: Promise<UpdateInfo> | null = null;
 
 export function setUpdateStore(s: RaffiaStore | null): void {
   store = s;
-  cfg = { repo: (process.env.RAFFIA_UPDATE_REPO ?? "").trim() || DEFAULT_REPO, token: "", autoCheck: true };
+  cfg = { repo: (process.env.RAFFIA_UPDATE_REPO ?? "").trim() || DEFAULT_REPO, token: "", autoCheck: true, autoInstall: true };
   cache = { latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
   try {
     const raw = JSON.parse(s?.getSetting(STORE_KEY) ?? "{}") as Partial<UpdateConfig & { cache: Cache }>;
     if (typeof raw.repo === "string" && validRepo(raw.repo)) cfg.repo = raw.repo;
     if (typeof raw.token === "string") cfg.token = raw.token;
     if (typeof raw.autoCheck === "boolean") cfg.autoCheck = raw.autoCheck;
+    if (typeof raw.autoInstall === "boolean") cfg.autoInstall = raw.autoInstall;
     if (raw.cache && typeof raw.cache === "object") cache = { ...cache, ...raw.cache };
   } catch {
     /* ignore */
@@ -55,7 +73,7 @@ function save(): void {
 
 const validRepo = (r: string) => /^[\w.-]+\/[\w.-]+$/.test(r);
 
-export function setUpdateConfig(p: { repo?: string; token?: string | null; autoCheck?: boolean }): void {
+export function setUpdateConfig(p: { repo?: string; token?: string | null; autoCheck?: boolean; autoInstall?: boolean }): void {
   if (p.repo !== undefined) {
     const r = p.repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
     if (r && !validRepo(r)) throw new Error("Repo harus berformat pemilik/nama, mis. whyuangga/raffia-agent.");
@@ -63,6 +81,7 @@ export function setUpdateConfig(p: { repo?: string; token?: string | null; autoC
   }
   if (p.token !== undefined) cfg.token = (p.token ?? "").trim();
   if (p.autoCheck !== undefined) cfg.autoCheck = p.autoCheck;
+  if (p.autoInstall !== undefined) cfg.autoInstall = p.autoInstall;
   cache.checkedAt = null;
   save();
 }
@@ -112,6 +131,27 @@ async function resolveToken(): Promise<{ token: string; source: string }> {
   return gh ? { token: gh, source: "gh" } : { token: "", source: "" };
 }
 
+/** What the desktop shell needs to install updates itself (internal route only: it carries the token). */
+export async function desktopFeed(): Promise<{ repo: string; token: string; autoInstall: boolean }> {
+  const { token } = await resolveToken();
+  return { repo: cfg.repo, token, autoInstall: cfg.autoInstall };
+}
+
+/** How the desktop app was installed (set by the shell): picks the matching installer download. */
+type PackageType = "nsis" | "appimage" | "deb" | "";
+function packageType(): PackageType {
+  const v = (process.env.RAFFIA_PACKAGE_TYPE ?? "").trim().toLowerCase();
+  if (v === "nsis" || v === "appimage" || v === "deb") return v;
+  return process.platform === "win32" ? "nsis" : process.platform === "linux" ? "appimage" : "";
+}
+
+/** The installer asset for this install: .exe on Windows, .AppImage / .deb on Linux (matching how it was installed). */
+export function pickInstaller(assets: { name?: string; browser_download_url?: string }[], type: PackageType = packageType()) {
+  const ext = (re: RegExp) => assets.find((a) => re.test(a.name ?? ""));
+  const want = type === "deb" ? /\.deb$/i : type === "appimage" ? /\.AppImage$/i : /\.exe$/i;
+  return ext(want) ?? ext(/\.exe$/i) ?? ext(/\.(AppImage|deb|dmg)$/i);
+}
+
 export function updateInfo(): UpdateInfo {
   const current = currentVersion();
   // Desktop: refresh in the background when the cached answer is old
@@ -130,6 +170,7 @@ export function updateInfo(): UpdateInfo {
     error: cache.error,
     hasToken: Boolean(cfg.token),
     autoCheck: cfg.autoCheck,
+    autoInstall: cfg.autoInstall,
     repo: cfg.repo,
   };
 }
@@ -168,7 +209,7 @@ export function checkForUpdate(opts: { force?: boolean; fetchImpl?: typeof fetch
         assets?: { name?: string; browser_download_url?: string }[];
       };
       const assets = r.assets ?? [];
-      const exe = assets.find((a) => /\.exe$/i.test(a.name ?? "")) ?? assets.find((a) => /\.(dmg|AppImage|deb)$/i.test(a.name ?? ""));
+      const exe = pickInstaller(assets);
       cache = {
         latest: (r.tag_name ?? "").replace(/^v/i, "") || null,
         url: r.html_url ?? null,

@@ -4,9 +4,11 @@
  * - Starts the agent server in the background (Electron utility process when packaged, system Node in dev)
  * - Opens it in a normal app window; closing keeps Raffia in the system tray
  * - Tray: open, phone (LAN) access with token, work folder, start with Windows, restart server, logs, quit
+ * - In-app updates (updater.ts): download in the background, "Restart now / Later" in the window
  *
  * Everything the agent knows (providers, chats, plugins) lives in its own database under the user data folder.
  */
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -14,6 +16,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  ipcMain,
   Menu,
   nativeImage,
   nativeTheme,
@@ -25,7 +28,9 @@ import {
   utilityProcess,
   type MenuItemConstructorOptions,
 } from "electron";
-import { findFreePort, lanUrls, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { findFreePort, lanUrls, linuxAutostartEntry, linuxAutostartFile, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { DesktopUpdater, detectSupport, packageTypeOf, type UpdateFeed, type UpdaterLike } from "./updater.js";
+import type { DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
 import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
@@ -45,10 +50,16 @@ const AGENT_ENTRY = STAGED ? STAGED_AGENT : path.resolve(APP_DIR, "..", "agent",
 const WEB_DIST = STAGED ? path.join(APP_DIR, "web") : path.resolve(APP_DIR, "..", "web", "dist");
 const ICONS = STAGED ? path.join(APP_DIR, "assets") : path.resolve(APP_DIR, "..", "web", "public", "assets");
 const SERVER_ENTRY = path.join(__dirname, "server-entry.js");
+const PRELOAD = path.join(__dirname, "preload.js");
 
 const USER_DATA = app.getPath("userData");
 const CONFIG_FILE = path.join(USER_DATA, "desktop.json");
 const LOG_FILE = path.join(USER_DATA, "logs", "server.log");
+const UPDATE_LOG = path.join(USER_DATA, "logs", "update.log");
+/** Per-launch key for the agent's internal update-feed route (the only caller is this process). */
+const DESKTOP_KEY = randomBytes(24).toString("hex");
+const APPIMAGE = process.env.APPIMAGE || undefined;
+const IS_WIN = process.platform === "win32";
 
 let cfg: DesktopConfig = loadConfig(CONFIG_FILE, app.getPath("documents"));
 let win: BrowserWindow | null = null;
@@ -140,6 +151,9 @@ async function startServer(settleMs = 0): Promise<void> {
     RAFFIA_DESKTOP: "1",
     // Installed version, for the "new version available" check (GitHub Releases)
     RAFFIA_APP_VERSION: app.getVersion(),
+    // In-app updates: how this copy was installed (download link) + key of the internal feed route
+    RAFFIA_PACKAGE_TYPE: packageTypeOf(process.platform, APPIMAGE),
+    RAFFIA_DESKTOP_KEY: DESKTOP_KEY,
   };
   delete env.ELECTRON_RUN_AS_NODE;
   await server.start({
@@ -174,6 +188,7 @@ async function bootServer(note?: string, settleMs = 0): Promise<void> {
   }
   go(`${origin}/`);
   buildTray();
+  updater.start();
 }
 
 function showFailure(message: string): void {
@@ -235,6 +250,7 @@ function createWindow(hidden: boolean): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      preload: PRELOAD,
     },
   });
   w.once("ready-to-show", () => {
@@ -341,9 +357,9 @@ async function setLan(on: boolean): Promise<void> {
       detail:
         L(
           "Raffia akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
-            "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private.",
+            (IS_WIN ? "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private." : "Kalau firewall aktif (mis. ufw), izinkan port Raffia untuk jaringan lokal."),
           "Raffia can then be opened from other devices on the same network (or Tailscale), protected by the Access Token.\n\n" +
-            "Windows may show a Firewall warning — choose Allow for Private networks."
+            (IS_WIN ? "Windows may show a Firewall warning — choose Allow for Private networks." : "If a firewall is on (e.g. ufw), allow Raffia's port for the local network.")
         ),
       buttons: [L("Nyalakan", "Turn on"), L("Batal", "Cancel")],
       defaultId: 0,
@@ -392,15 +408,112 @@ async function chooseWorkspace(): Promise<void> {
   await restartServer(L("Pindah folder kerja…", "Switching work folder…"));
 }
 
-// ---------- start with Windows ----------
+// ---------- start with Windows / at login ----------
 const loginArgs = ["--hidden"];
+const AUTOSTART_FILE = linuxAutostartFile();
 function startsWithSystem(): boolean {
-  return app.isPackaged && app.getLoginItemSettings({ args: loginArgs }).openAtLogin;
+  if (!app.isPackaged) return false;
+  if (process.platform === "linux") return fs.existsSync(AUTOSTART_FILE);
+  return app.getLoginItemSettings({ args: loginArgs }).openAtLogin;
 }
 function setStartsWithSystem(on: boolean): void {
-  app.setLoginItemSettings({ openAtLogin: on, args: loginArgs });
+  if (process.platform === "linux") {
+    try {
+      if (on) {
+        fs.mkdirSync(path.dirname(AUTOSTART_FILE), { recursive: true });
+        // The AppImage file itself (its mount path changes every run), else the installed binary
+        fs.writeFileSync(AUTOSTART_FILE, linuxAutostartEntry(APPIMAGE ?? process.execPath));
+      } else {
+        fs.rmSync(AUTOSTART_FILE, { force: true });
+      }
+    } catch (e) {
+      void dialog.showMessageBox({ type: "error", message: L("Gagal mengatur jalan otomatis.", "Could not change start at login."), detail: String((e as Error)?.message ?? e) });
+    }
+  } else {
+    app.setLoginItemSettings({ openAtLogin: on, args: loginArgs });
+  }
   buildTray();
 }
+
+// ---------- in-app updates ----------
+function updateLog(line: string): void {
+  try {
+    fs.mkdirSync(path.dirname(UPDATE_LOG), { recursive: true });
+    fs.appendFileSync(UPDATE_LOG, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    /* logging must never break updates */
+  }
+}
+
+/** Repo, GitHub token and the on/off switch, from the running agent (Settings → General → Updates). */
+async function updateFeed(): Promise<UpdateFeed | null> {
+  if (!origin) return null;
+  try {
+    const res = await fetch(`${origin}/api/desktop/update-feed`, {
+      headers: { "X-Raffia-Desktop-Key": DESKTOP_KEY, ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}) },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const f = (await res.json()) as Partial<UpdateFeed>;
+    if (typeof f.repo !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(f.repo)) return null;
+    return { repo: f.repo, token: typeof f.token === "string" ? f.token : "", autoInstall: f.autoInstall !== false };
+  } catch {
+    return null;
+  }
+}
+
+let readyNotified = "";
+function onUpdateState(s: DesktopUpdateState): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed() && isAppUrl(w.webContents.getURL())) w.webContents.send("raffia:update:state", s);
+  }
+  if (s.stage === "ready" && s.version && readyNotified !== s.version) {
+    readyNotified = s.version;
+    buildTray();
+    // The window shows its own banner; tell the user when Raffia only sits in the tray
+    if ((!win || !win.isVisible()) && Notification.isSupported()) {
+      const n = new Notification({
+        title: L(`Raffia ${s.version} siap dipasang`, `Raffia ${s.version} is ready to install`),
+        body: L("Buka Raffia lalu pilih Restart sekarang, atau biarkan: dipasang saat Raffia ditutup.", "Open Raffia and choose Restart now, or leave it: it installs when Raffia quits."),
+        icon: icon("window"),
+      });
+      n.on("click", showWindow);
+      n.show();
+    }
+  }
+}
+
+const updater = new DesktopUpdater({
+  current: app.getVersion(),
+  unsupported: detectSupport({ packaged: app.isPackaged, platform: process.platform, appImage: APPIMAGE }),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  load: () => (require("electron-updater") as { autoUpdater: UpdaterLike }).autoUpdater,
+  feed: updateFeed,
+  onState: onUpdateState,
+  beforeInstall: async () => {
+    quitting = true;
+    // The agent runs as a second Raffia process: stop it first so the installer can replace every file
+    await Promise.race([server.stop(), new Promise((r) => setTimeout(r, 8000))]);
+  },
+  log: updateLog,
+});
+
+/** IPC from the window: only the Raffia page itself may ask (not a splash/error page or another site). */
+function fromApp(e: Electron.IpcMainInvokeEvent): boolean {
+  return isAppUrl(e.senderFrame?.url ?? "");
+}
+ipcMain.handle("raffia:update:get", (e) => (fromApp(e) ? updater.get() : null));
+ipcMain.handle("raffia:update:check", async (e) => {
+  if (!fromApp(e)) return null;
+  await updater.check();
+  return updater.get();
+});
+ipcMain.handle("raffia:update:refresh", async (e) => {
+  if (!fromApp(e)) return null;
+  await updater.refresh();
+  return updater.get();
+});
+ipcMain.handle("raffia:update:restart", (e) => (fromApp(e) ? updater.restart() : false));
 
 // ---------- tray & menu ----------
 function buildTray(): void {
@@ -413,6 +526,14 @@ function buildTray(): void {
   const template: MenuItemConstructorOptions[] = [
     { label: `Raffia ${app.getVersion()}`, enabled: false },
     { label: status, enabled: false },
+    ...(updater.get().stage === "ready"
+      ? ([
+          {
+            label: L(`Restart untuk memasang versi ${updater.get().version ?? ""}`, `Restart to install version ${updater.get().version ?? ""}`),
+            click: () => void updater.restart(),
+          },
+        ] as MenuItemConstructorOptions[])
+      : []),
     { type: "separator" },
     { label: L("Buka Raffia", "Open Raffia"), click: showWindow },
     { label: L("Buka di browser", "Open in browser"), enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
@@ -425,12 +546,12 @@ function buildTray(): void {
       label: L("Folder kerja", "Work folder"),
       submenu: [
         { label: cfg.workspace, enabled: false },
-        { label: L("Buka di Explorer", "Open in Explorer"), click: () => void shell.openPath(ensureWorkspace()) },
+        { label: IS_WIN ? L("Buka di Explorer", "Open in Explorer") : L("Buka di file manager", "Open in file manager"), click: () => void shell.openPath(ensureWorkspace()) },
         { label: L("Ganti folder…", "Change folder…"), click: () => void chooseWorkspace() },
       ],
     },
     {
-      label: process.platform === "win32" ? L("Jalan otomatis saat Windows nyala", "Start automatically with Windows") : L("Jalan otomatis saat login", "Start automatically at login"),
+      label: IS_WIN ? L("Jalan otomatis saat Windows nyala", "Start automatically with Windows") : L("Jalan otomatis saat login", "Start automatically at login"),
       type: "checkbox",
       enabled: app.isPackaged,
       checked: startsWithSystem(),
@@ -537,6 +658,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("will-quit", (e) => {
     if (stopped) return;
     e.preventDefault();
+    updater.stop();
     void server.stop().finally(() => {
       stopped = true;
       tray?.destroy();

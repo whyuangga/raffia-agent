@@ -482,5 +482,5 @@ export const runSchedule = (id: string) =>
 
 // ---------- App updates ----------
 export const getUpdateInfo = (check = false) => apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
-export const setUpdateConfig = (patch: { autoCheck?: boolean; repo?: string; token?: string | null }) =>
+export const setUpdateConfig = (patch: { autoCheck?: boolean; autoInstall?: boolean; repo?: string; token?: string | null }) =>
   apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);

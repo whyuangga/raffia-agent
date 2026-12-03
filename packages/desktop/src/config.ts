@@ -129,3 +129,30 @@ export async function findFreePort(start: number, host: string, tries = 30, sett
   }
   throw new Error(`Tidak ada port kosong di ${start}–${start + tries - 1}.`);
 }
+
+// ---------- Linux: start at login ----------
+// Electron's setLoginItemSettings only works on Windows/macOS; Linux desktops read ~/.config/autostart/*.desktop.
+
+export function linuxAutostartFile(home = os.homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME): string {
+  const base = xdgConfigHome && path.isAbsolute(xdgConfigHome) ? xdgConfigHome : path.join(home, ".config");
+  return path.join(base, "autostart", "raffia-agent.desktop");
+}
+
+/** Quote a path for the Exec key of a .desktop file (freedesktop Desktop Entry spec). */
+export function desktopExecQuote(p: string): string {
+  return `"${p.replace(/(["`$\\])/g, "\\$1")}"`;
+}
+
+/** Autostart entry: starts Raffia hidden in the tray. `exec` = the AppImage file, or the installed binary. */
+export function linuxAutostartEntry(exec: string): string {
+  return [
+    "[Desktop Entry]",
+    "Type=Application",
+    "Name=Raffia Agent",
+    "Comment=Raffia Agent (tray)",
+    `Exec=${desktopExecQuote(exec)} --hidden`,
+    "Terminal=false",
+    "X-GNOME-Autostart-enabled=true",
+    "",
+  ].join("\n");
+}

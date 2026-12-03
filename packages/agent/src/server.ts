@@ -40,7 +40,7 @@ import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
 import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunner } from "./scheduler.js";
 import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
-import { checkForUpdate, currentVersion, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
+import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
@@ -1085,6 +1085,7 @@ export function createServer(deps: ServerDeps = {}) {
       const b = (req.body ?? {}) as Record<string, unknown>;
       setUpdateConfig({
         ...(typeof b.autoCheck === "boolean" ? { autoCheck: b.autoCheck } : {}),
+        ...(typeof b.autoInstall === "boolean" ? { autoInstall: b.autoInstall } : {}),
         ...(typeof b.repo === "string" ? { repo: b.repo } : {}),
         ...(b.token === null || typeof b.token === "string" ? { token: b.token as string | null } : {}),
       });
@@ -1092,6 +1093,17 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
+  });
+
+  // Desktop shell only (in-app updates): repo, resolved GitHub token, "install automatically".
+  // Unknown to everyone else: answers 404 without the per-launch key.
+  app.get("/api/desktop/update-feed", async (req: Request, res: Response) => {
+    if (!desktopKeyMatches(req.header("X-Raffia-Desktop-Key"))) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await desktopFeed());
   });
 
   app.post("/api/chat", async (req: Request, res: Response) => {
