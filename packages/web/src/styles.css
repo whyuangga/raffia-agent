@@ -2501,17 +2501,42 @@ body.is-resizing .sidebar {
     justify-content: center;
   }
 
+  /* Mobile home: logo + title float in the middle, the composer and chips
+     sit at the bottom (thumb reach, hugs the keyboard, same spot as in a
+     running chat so nothing jumps after the first message). */
   .home {
-    padding: 0 14px 40px;
+    padding: 0 12px 6px;
   }
 
   .home-inner {
-    margin-top: 12vh;
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .home-inner > .hero {
+    order: 0;
+    margin: auto 0;
+    padding: 24px 0;
+  }
+
+  .home-inner > .notice,
+  .home-inner > .connect-card {
+    order: 1;
+    margin: 0 0 12px;
+  }
+
+  .home-inner > .composer {
+    order: 2;
+  }
+
+  .home-inner > .chips {
+    order: 3;
   }
 
   .hero {
     gap: 12px;
-    margin-bottom: 22px;
   }
 
   .hero-logo {
