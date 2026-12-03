@@ -11,9 +11,10 @@ import type {
   VisionMode,
   WebSearchProvider,
   WebSearchResponse,
+  WebSearchStatus,
   WebSettings,
 } from "@rune/shared";
-import { getShells, testShellChoice, testWebSearch } from "../../api";
+import { clearWebSearchCooldown, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -34,10 +35,13 @@ export const BROWSER_PLUGIN = "@rune/dsh-browser";
 
 const PROVIDERS: { id: WebSearchProvider; name: string; hint: string }[] = [
   { id: "duckduckgo", name: "DuckDuckGo", hint: "Gratis, tanpa API key" },
-  { id: "brave", name: "Brave Search", hint: "API key · ada kuota gratis bulanan" },
-  { id: "tavily", name: "Tavily", hint: "API key · dibuat khusus untuk agent AI" },
+  { id: "parallel", name: "Parallel", hint: "Gratis tanpa key (batas lebih rendah) · key opsional" },
+  { id: "tavily", name: "Tavily", hint: "API key · paket gratis, khusus agent AI" },
+  { id: "brave", name: "Brave Search", hint: "API key · kredit gratis butuh kartu kredit" },
   { id: "searxng", name: "SearXNG", hint: "Self-hosted · cukup isi URL" },
 ];
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 
 const PROVIDER_NAME = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name])) as Record<WebSearchProvider, string>;
 
@@ -279,8 +283,10 @@ interface WebDraft {
   fetchMaxChars: string;
   braveApiKey: string;
   tavilyApiKey: string;
+  parallelApiKey: string;
   clearBrave: boolean;
   clearTavily: boolean;
+  clearParallel: boolean;
 }
 
 function webDraft(w: WebSettings): WebDraft {
@@ -296,8 +302,10 @@ function webDraft(w: WebSettings): WebDraft {
     fetchMaxChars: String(w.fetchMaxChars),
     braveApiKey: "",
     tavilyApiKey: "",
+    parallelApiKey: "",
     clearBrave: false,
     clearTavily: false,
+    clearParallel: false,
   };
 }
 
@@ -308,9 +316,11 @@ function SecretField({
   value,
   cleared,
   link,
+  optional,
   onChange,
   onClear,
 }: {
+  optional?: string;
   label: string;
   hint: string;
   has: boolean;
@@ -335,7 +345,7 @@ function SecretField({
           type={show ? "text" : "password"}
           value={value}
           autoComplete="off"
-          placeholder={has && !cleared ? `Tersimpan: ${hint} — ketik untuk mengganti` : "Tempel API key"}
+          placeholder={has && !cleared ? `Tersimpan: ${hint} — ketik untuk mengganti` : optional ?? "Tempel API key"}
           onChange={(e) => onChange(e.target.value)}
         />
         <button type="button" className="ghost-icon" onClick={() => setShow(!show)} aria-label="Tampilkan">
@@ -359,6 +369,11 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
   const [q, setQ] = useState("berita teknologi Indonesia hari ini");
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<WebSearchResponse | { error: string } | null>(null);
+  const [status, setStatus] = useState<WebSearchStatus | null>(null);
+  const loadStatus = () => getWebSearchStatus().then(setStatus).catch(() => setStatus(null));
+  useEffect(() => {
+    loadStatus();
+  }, [settings.web]);
   useEffect(() => setD(webDraft(settings.web)), [settings.web]);
   const set = <K extends keyof WebDraft>(k: K, v: WebDraft[K]) => setD((p) => ({ ...p, [k]: v }));
 
@@ -379,6 +394,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       fetchMaxChars: num(d.fetchMaxChars, w.fetchMaxChars),
       ...(d.braveApiKey.trim() ? { braveApiKey: d.braveApiKey.trim() } : d.clearBrave ? { braveApiKey: null } : {}),
       ...(d.tavilyApiKey.trim() ? { tavilyApiKey: d.tavilyApiKey.trim() } : d.clearTavily ? { tavilyApiKey: null } : {}),
+      ...(d.parallelApiKey.trim() ? { parallelApiKey: d.parallelApiKey.trim() } : d.clearParallel ? { parallelApiKey: null } : {}),
     },
   });
 
@@ -399,6 +415,15 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       setTest({ error: (e as Error).message });
     } finally {
       setTesting(false);
+      loadStatus();
+    }
+  };
+
+  const resetCooldown = async (p?: WebSearchProvider) => {
+    try {
+      setStatus(await clearWebSearchCooldown(p));
+    } catch {
+      /* keep the old status */
     }
   };
 
@@ -441,24 +466,78 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         )}
         <Toggle
           label="Pakai provider cadangan kalau gagal"
-          hint="Urutan cadangan: DuckDuckGo → SearXNG → Brave → Tavily (yang sudah dikonfigurasi)."
+          hint="Urutan cadangan: DuckDuckGo → Parallel → SearXNG → Tavily → Brave (yang sudah dikonfigurasi). Provider yang baru gagal dijeda sebentar dan dicoba paling akhir."
           checked={d.fallback}
           onChange={(v) => set("fallback", v)}
         />
       </section>
 
+      {status && (
+        <section className="pane-card">
+          <div className="pane-card-title-row">
+            <div className="pane-card-title">Status provider</div>
+            <button type="button" className="text-btn" onClick={loadStatus}>
+              <IconRefresh size={13} /> Muat ulang
+            </button>
+          </div>
+          <div className="prov-status">
+            {[...status.providers]
+              .sort((x, y) => PROVIDERS.findIndex((p) => p.id === x.provider) - PROVIDERS.findIndex((p) => p.id === y.provider))
+              .map((p) => {
+              const st = !p.configured ? "off" : p.cooldown ? "cool" : "ok";
+              return (
+                <div key={p.provider} className={`prov-status-row ${st}`}>
+                  <span className="prov-dot" />
+                  <div className="prov-status-text">
+                    <strong>{PROVIDER_NAME[p.provider]}</strong>
+                    <small>
+                      {st === "off"
+                        ? p.provider === "searxng"
+                          ? "Belum ada URL"
+                          : "Belum ada API key"
+                        : st === "cool"
+                          ? `Dijeda sampai ${clock(p.cooldown!.until)} — ${p.cooldown!.reason}`
+                          : p.provider === "parallel" && !w.hasParallelKey
+                            ? "Siap · mode gratis tanpa key"
+                            : "Siap"}
+                    </small>
+                  </div>
+                  <span className="prov-usage" title="Dihitung Rune sejak awal bulan (UTC)">
+                    {p.usage.ok + p.usage.failed > 0 ? `${p.usage.ok} berhasil · ${p.usage.failed} gagal` : "belum dipakai"}
+                    {p.remaining != null && <> · sisa {p.remaining.toLocaleString("id-ID")}</>}
+                  </span>
+                  {p.cooldown && (
+                    <button type="button" className="text-btn" onClick={() => resetCooldown(p.provider)}>
+                      Coba lagi
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="pane-note">
+            Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota hanya muncul kalau provider melaporkannya (Brave).
+          </p>
+        </section>
+      )}
+
       <section className="pane-card">
         <div className="pane-card-title">API key &amp; URL</div>
         <SecretField
-          label="Brave Search API key"
-          hint={w.braveKeyHint}
-          has={w.hasBraveKey}
-          value={d.braveApiKey}
-          cleared={d.clearBrave}
-          link="https://brave.com/search/api/"
-          onChange={(v) => set("braveApiKey", v)}
-          onClear={() => set("clearBrave", true)}
+          label="Parallel API key (opsional)"
+          hint={w.parallelKeyHint}
+          has={w.hasParallelKey}
+          value={d.parallelApiKey}
+          cleared={d.clearParallel}
+          link="https://platform.parallel.ai/"
+          optional="Kosongkan untuk mode gratis tanpa key"
+          onChange={(v) => set("parallelApiKey", v)}
+          onClear={() => set("clearParallel", true)}
         />
+        <p className="pane-note">
+          Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API
+          (mode fast, sekitar $1 per 1.000 pencarian).
+        </p>
         <SecretField
           label="Tavily API key"
           hint={w.tavilyKeyHint}
@@ -468,6 +547,16 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           link="https://app.tavily.com/"
           onChange={(v) => set("tavilyApiKey", v)}
           onClear={() => set("clearTavily", true)}
+        />
+        <SecretField
+          label="Brave Search API key"
+          hint={w.braveKeyHint}
+          has={w.hasBraveKey}
+          value={d.braveApiKey}
+          cleared={d.clearBrave}
+          link="https://brave.com/search/api/"
+          onChange={(v) => set("braveApiKey", v)}
+          onClear={() => set("clearBrave", true)}
         />
         <Field label="URL SearXNG" hint="Instance kamu sendiri dengan format json aktif (search.formats di settings.yml).">
           <input
@@ -549,6 +638,13 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                   {PROVIDER_NAME[t.provider]} · {t.error ? "gagal" : `${test.results.length} hasil`} · {t.ms} ms
                 </span>
               ))}
+              {(test.coolingDown ?? [])
+                .filter((c) => !test.tried.some((t) => t.provider === c.provider))
+                .map((c) => (
+                  <span key={c.provider} className="tried-chip cool" title={c.reason}>
+                    {PROVIDER_NAME[c.provider]} · dijeda s/d {clock(c.until)}
+                  </span>
+                ))}
             </div>
             {test.tried.filter((t) => t.error).map((t, i) => (
               <div key={i} className="pane-note">
@@ -569,7 +665,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       <Footer
         dirty={dirty}
         saving={saving}
-        onReset={() => setD({ ...webDraft(settings.defaults.web), braveApiKey: "", tavilyApiKey: "" })}
+        onReset={() => setD({ ...webDraft(settings.defaults.web), braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" })}
         onSave={save}
       />
     </div>

@@ -99,7 +99,7 @@ event: error          data: {"message": "..."}
 | `access.ts` | mode akses `read-only` / `workspace-write` / `danger-full-access`: parser perintah + kebijakan (izin sekali pakai di luar mode) |
 | `fs_tools.ts` | tool: read_file, search_files |
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) |
-| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Brave / Tavily / SearXNG + cadangan, cache 5 menit |
+| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Tavily / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
 | `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop) di tabel `settings` + normalisasi + deteksi model vision |
 | `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@rune/dsh-browser` (`packages/plugin-browser`) |
 | `db.ts` | SQLite: tabel conversations + messages, CRUD |
@@ -135,7 +135,7 @@ event: error          data: {"message": "..."}
 | `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + mode akses (Read-only / Workspace / Full access, lihat README → Keamanan) |
 | `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
 | `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
-| `web_search` | cari di web (DuckDuckGo tanpa key; Brave/Tavily/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
+| `web_search` | cari di web (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
 | `web_fetch` | ambil isi URL jadi teks (markdown/plain) | batasi ukuran, strip HTML berlebih, tolak domain diblokir & file biner |
 | `browser` | kendalikan Chrome/Edge desktop via CDP | lihat §6b |
 
@@ -189,6 +189,7 @@ LLM_API_KEY=sk-or-...
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=                 # wajib diisi: mis. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, dst
 CDP_TARGET=http://127.0.0.1:9222
+PARALLEL_API_KEY=          # opsional, Parallel Search API berbayar (tanpa key = MCP gratis)
 BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
 TAVILY_API_KEY=            # opsional, web_search via Tavily
 SEARXNG_URL=               # opsional, instance SearXNG sendiri

@@ -27,6 +27,7 @@ import type {
   PublicConfig,
   WebSearchProvider,
   WebSearchResponse,
+  WebSearchStatus,
   WorkspaceEntry,
   WorkspaceFileContent,
 } from "@rune/shared";
@@ -268,6 +269,13 @@ export const testShellChoice = (shell: ShellChoice, shellPath: string) =>
   apiFetch("/api/settings/shells/test", jsonBody("POST", { shell, shellPath })).then(json<ShellTestResult>);
 export const testWebSearch = (query: string, provider?: WebSearchProvider) =>
   apiFetch("/api/settings/web-search/test", jsonBody("POST", { query, provider })).then(json<WebSearchResponse>);
+
+export const getWebSearchStatus = () => apiFetch("/api/settings/web-search/status").then(json<WebSearchStatus>);
+
+export const clearWebSearchCooldown = (provider?: WebSearchProvider) =>
+  apiFetch(`/api/settings/web-search/cooldown${provider ? `?provider=${provider}` : ""}`, { method: "DELETE" }).then(
+    json<WebSearchStatus>
+  );
 
 export interface ChatOptions {
   message: string;

@@ -403,7 +403,7 @@ export interface SkillCreateRequest {
 
 // ---------- Settings → Plugins → built-in plugin settings ----------
 
-export type WebSearchProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
+export type WebSearchProvider = "duckduckgo" | "parallel" | "brave" | "tavily" | "searxng";
 
 export interface WebSettings {
   /** Preferred search provider */
@@ -427,12 +427,16 @@ export interface WebSettingsPublic extends WebSettings {
   braveKeyHint: string;
   hasTavilyKey: boolean;
   tavilyKeyHint: string;
+  /** Parallel works without a key (free MCP); a key switches to the paid Search API */
+  hasParallelKey: boolean;
+  parallelKeyHint: string;
 }
 
 export interface WebSettingsPatch extends Partial<WebSettings> {
   /** New key; null or "" clears it; omitted keeps the stored one */
   braveApiKey?: string | null;
   tavilyApiKey?: string | null;
+  parallelApiKey?: string | null;
 }
 
 export interface ShellSettings {
@@ -552,4 +556,30 @@ export interface WebSearchResponse {
   results: WebSearchResult[];
   /** Providers tried in order, with the error when one failed */
   tried: { provider: WebSearchProvider; error?: string; ms: number }[];
+  /** Providers moved to the back of the line because they failed recently */
+  coolingDown?: WebSearchCooldown[];
+}
+
+export interface WebSearchCooldown {
+  provider: WebSearchProvider;
+  /** Epoch ms */
+  until: number;
+  reason: string;
+}
+
+/** Per-provider health, shown in Settings → Pencarian & ambil web. */
+export interface WebSearchProviderStatus {
+  provider: WebSearchProvider;
+  /** Has the key / URL it needs (DuckDuckGo and Parallel always do) */
+  configured: boolean;
+  cooldown: WebSearchCooldown | null;
+  /** Requests this calendar month (UTC), counted by Rune */
+  usage: { month: string; ok: number; failed: number };
+  /** Monthly quota left, when the provider reports it (Brave) */
+  remaining: number | null;
+  lastError: string | null;
+}
+
+export interface WebSearchStatus {
+  providers: WebSearchProviderStatus[];
 }

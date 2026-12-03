@@ -4020,6 +4020,93 @@ a.source-spec:hover {
   background: color-mix(in srgb, var(--red) 8%, transparent);
 }
 
+.tried-chip.cool {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+}
+
+.prov-status {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.prov-status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+.prov-status-row + .prov-status-row {
+  border-top: 1px solid var(--line);
+}
+
+.prov-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--green);
+}
+
+.prov-status-row.cool .prov-dot {
+  background: var(--amber);
+}
+
+.prov-status-row.off .prov-dot {
+  background: var(--field-border);
+}
+
+.prov-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.prov-status-text strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.prov-status-text small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prov-status-row.cool .prov-status-text small {
+  color: var(--amber);
+}
+
+.prov-status-row.off {
+  opacity: 0.7;
+}
+
+.prov-usage {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .prov-status-row {
+    flex-wrap: wrap;
+  }
+  .prov-usage {
+    width: 100%;
+    padding-left: 18px;
+  }
+}
+
 .search-hit {
   display: flex;
   flex-direction: column;

@@ -20,7 +20,7 @@ import { maskKey } from "./providers.js";
 
 const STORE_KEY = "builtin";
 
-export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "brave", "tavily", "searxng"];
+export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "parallel", "brave", "tavily", "searxng"];
 
 export const DEFAULT_SETTINGS: BuiltinSettings = {
   web: {
@@ -56,9 +56,10 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
   },
 };
 
-interface Secrets {
+export interface Secrets {
   braveApiKey: string;
   tavilyApiKey: string;
+  parallelApiKey: string;
 }
 
 interface StoredShape {
@@ -71,7 +72,7 @@ interface StoredShape {
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 let current: BuiltinSettings = clone(DEFAULT_SETTINGS);
-let secrets: Secrets = { braveApiKey: "", tavilyApiKey: "" };
+let secrets: Secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" };
 
 // ---------- normalisation ----------
 
@@ -189,11 +190,12 @@ export function getSettings(): BuiltinSettings {
   return current;
 }
 
-/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY from .env. */
+/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY from .env. */
 export function getSecrets(): Secrets {
   return {
     braveApiKey: secrets.braveApiKey || (process.env.BRAVE_API_KEY ?? "").trim(),
     tavilyApiKey: secrets.tavilyApiKey || (process.env.TAVILY_API_KEY ?? "").trim(),
+    parallelApiKey: secrets.parallelApiKey || (process.env.PARALLEL_API_KEY ?? "").trim(),
   };
 }
 
@@ -217,6 +219,7 @@ export function loadSettings(store: RuneStore): BuiltinSettings {
   secrets = {
     braveApiKey: typeof raw.secrets?.braveApiKey === "string" ? raw.secrets.braveApiKey : "",
     tavilyApiKey: typeof raw.secrets?.tavilyApiKey === "string" ? raw.secrets.tavilyApiKey : "",
+    parallelApiKey: typeof raw.secrets?.parallelApiKey === "string" ? raw.secrets.parallelApiKey : "",
   };
   return current;
 }
@@ -237,6 +240,7 @@ export function updateSettings(store: RuneStore | null, patch: BuiltinSettingsPa
   const nextSecrets: Secrets = {
     braveApiKey: secretPatch(p.web?.braveApiKey, secrets.braveApiKey),
     tavilyApiKey: secretPatch(p.web?.tavilyApiKey, secrets.tavilyApiKey),
+    parallelApiKey: secretPatch(p.web?.parallelApiKey, secrets.parallelApiKey),
   };
   current = next;
   secrets = nextSecrets;
@@ -260,6 +264,8 @@ export function publicSettings(): BuiltinSettingsPublic {
       braveKeyHint: hint(secrets.braveApiKey, "BRAVE_API_KEY"),
       hasTavilyKey: Boolean(s.tavilyApiKey),
       tavilyKeyHint: hint(secrets.tavilyApiKey, "TAVILY_API_KEY"),
+      hasParallelKey: Boolean(s.parallelApiKey),
+      parallelKeyHint: hint(secrets.parallelApiKey, "PARALLEL_API_KEY"),
     },
     shell: current.shell,
     agent: current.agent,
@@ -270,7 +276,7 @@ export function publicSettings(): BuiltinSettingsPublic {
 /** Tests: back to defaults. */
 export function resetSettings(): void {
   current = clone(DEFAULT_SETTINGS);
-  secrets = { braveApiKey: "", tavilyApiKey: "" };
+  secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" };
 }
 
 /** Override in-memory settings without a store (tests / embedding). */

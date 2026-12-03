@@ -34,7 +34,7 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
-import { webSearch } from "./web_search.js";
+import { clearCooldowns, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
@@ -65,6 +65,7 @@ export function createServer(deps: ServerDeps = {}) {
         ? new PluginManager({ store, dir: config.pluginsDir })
         : null;
   loadSettings(store);
+  setSearchStatusStore(store);
   setChatPluginManager(plugins);
   const app = express();
   app.use(
@@ -213,6 +214,8 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: "body harus objek { web?, shell?, agent? }" });
       return;
     }
+    // New keys / URL: give every provider a fresh chance.
+    if (body.web) clearCooldowns();
     res.json(updateSettings(store, body));
   });
 
@@ -235,6 +238,16 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       res.status(500).json({ error: (e as Error).message });
     }
+  });
+
+  app.get("/api/settings/web-search/status", (_req: Request, res: Response) => {
+    res.json(searchStatus());
+  });
+
+  app.delete("/api/settings/web-search/cooldown", (req: Request, res: Response) => {
+    const p = typeof req.query.provider === "string" ? req.query.provider : "";
+    clearCooldowns(WEB_SEARCH_PROVIDERS.includes(p as WebSearchProvider) ? (p as WebSearchProvider) : undefined);
+    res.json(searchStatus());
   });
 
   app.get("/api/plugins", async (_req: Request, res: Response) => {
