@@ -132,6 +132,7 @@ describe("scramble text (Home title)", () => {
     for (const c of mid) {
       if (c.ch === " ") expect(c).toEqual({ ch: " ", glyph: " ", state: "done" });
       if (c.state === "scramble") expect(SCRAMBLE_GLYPHS).toContain(c.glyph);
+      if (c.state === "scramble") expect(c.glyph).toMatch(/^[\u16A0-\u16F8]$/u); // runic, covered by Noto Sans Runic
       expect(c.ch).toBe(text[mid.indexOf(c)]);
     }
 

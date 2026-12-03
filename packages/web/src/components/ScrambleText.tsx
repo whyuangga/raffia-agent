@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { scrambleFrame, useMotionEnabled, type ScrambleCell } from "../motion";
 
+// Warm up the runic font so the very first frames don't flash a fallback.
+try {
+  void document.fonts?.load('16px "Noto Sans Runic"', "\u16b1");
+} catch {
+  // FontFaceSet not available: the font still loads on first use
+}
+
 interface Props {
   text: string;
   className?: string;

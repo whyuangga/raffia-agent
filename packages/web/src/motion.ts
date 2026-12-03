@@ -159,8 +159,11 @@ export function useSmoothText(target: string, active: boolean): string {
  * Scramble ("decode") text — used by the Home title.
  * ------------------------------------------------------------------------------------------- */
 
-// No W/M/m/w/%/&: wide glyphs would spill over narrow neighbours like "l" or "t".
-export const SCRAMBLE_GLYPHS = "ABCDEFGHJKLNPRSTUVXYZabcdeghknopqrsuvxyz0123456789#*+=?<>/";
+// Elder Futhark runes (U+16A0–16F8), drawn with the bundled Noto Sans Runic so they never show as empty boxes
+// on phones without a runic font. The wide ᛗ (M) and ᛞ (D) are left out so glyphs don't spill over narrow letters.
+export const SCRAMBLE_GLYPHS = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛚᛜᛟ";
+
+const GLYPHS = Array.from(SCRAMBLE_GLYPHS);
 
 export type ScrambleCell = { ch: string; glyph: string; state: "hidden" | "scramble" | "done" };
 
@@ -179,6 +182,6 @@ export function scrambleFrame(text: string, progress: number, rand: () => number
     const lock = 0.35 + pos * 0.65; // first letter locks at 35%, the last one exactly at 100%
     if (p >= lock) return { ch, glyph: ch, state: "done" };
     if (p < wake) return { ch, glyph: ch, state: "hidden" };
-    return { ch, glyph: SCRAMBLE_GLYPHS[Math.floor(rand() * SCRAMBLE_GLYPHS.length)] ?? ch, state: "scramble" };
+    return { ch, glyph: GLYPHS[Math.floor(rand() * GLYPHS.length)] ?? ch, state: "scramble" };
   });
 }

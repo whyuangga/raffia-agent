@@ -2,6 +2,8 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import "@fontsource-variable/inter";
+// runic glyphs for the Home title scramble (only the U+16A0–16F8 range; loaded on first use)
+import "@fontsource/noto-sans-runic/runic-400.css";
 import App from "./App";
 import "./styles.css";
 import "./motion.css";
