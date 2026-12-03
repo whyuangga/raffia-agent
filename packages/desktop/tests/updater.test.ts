@@ -219,9 +219,9 @@ describe("updater: lifecycle", () => {
 
 describe("linux autostart", () => {
   it("writes a .desktop entry that starts Raffia hidden in the tray", () => {
-    expect(linuxAutostartFile("/home/a", undefined)).toBe("/home/a/.config/autostart/raffia-agent.desktop");
-    expect(linuxAutostartFile("/home/a", "/x/cfg")).toBe("/x/cfg/autostart/raffia-agent.desktop");
-    expect(linuxAutostartFile("/home/a", "relative")).toBe("/home/a/.config/autostart/raffia-agent.desktop");
+    expect(linuxAutostartFile("/home/a", {})).toBe("/home/a/.config/autostart/raffia-agent.desktop");
+    expect(linuxAutostartFile("/home/a", { XDG_CONFIG_HOME: "/x/cfg" })).toBe("/x/cfg/autostart/raffia-agent.desktop");
+    expect(linuxAutostartFile("/home/a", { XDG_CONFIG_HOME: "relative" })).toBe("/home/a/.config/autostart/raffia-agent.desktop");
     const e = linuxAutostartEntry("/home/a/Apps/Raffia Agent.AppImage");
     expect(e).toContain("[Desktop Entry]");
     expect(e).toContain('Exec="/home/a/Apps/Raffia Agent.AppImage" --hidden');

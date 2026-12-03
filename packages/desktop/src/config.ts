@@ -133,9 +133,11 @@ export async function findFreePort(start: number, host: string, tries = 30, sett
 // ---------- Linux: start at login ----------
 // Electron's setLoginItemSettings only works on Windows/macOS; Linux desktops read ~/.config/autostart/*.desktop.
 
-export function linuxAutostartFile(home = os.homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME): string {
-  const base = xdgConfigHome && path.isAbsolute(xdgConfigHome) ? xdgConfigHome : path.join(home, ".config");
-  return path.join(base, "autostart", "raffia-agent.desktop");
+export function linuxAutostartFile(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string {
+  // Linux-only path: always POSIX separators
+  const xdg = env.XDG_CONFIG_HOME;
+  const base = xdg && path.posix.isAbsolute(xdg) ? xdg : path.posix.join(home, ".config");
+  return path.posix.join(base, "autostart", "raffia-agent.desktop");
 }
 
 /** Quote a path for the Exec key of a .desktop file (freedesktop Desktop Entry spec). */
