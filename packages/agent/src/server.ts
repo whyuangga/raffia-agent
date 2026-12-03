@@ -34,7 +34,7 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
-import { clearCooldowns, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
+import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
@@ -240,7 +240,8 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
-  app.get("/api/settings/web-search/status", (_req: Request, res: Response) => {
+  app.get("/api/settings/web-search/status", async (req: Request, res: Response) => {
+    await refreshQuotas({ force: req.query.refresh === "1" });
     res.json(searchStatus());
   });
 

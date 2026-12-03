@@ -35,6 +35,7 @@ import {
   parseParallelToolResult,
   providerOrder,
   readJsonRpc,
+  refreshQuotas,
   searchStatus,
   setSearchStatusStore,
   unwrapDdgHref,
@@ -255,6 +256,44 @@ describe("web_search", () => {
     expect(brave.remaining).toBe(1499);
     setSearchStatusStore(db); // reload from the store
     expect(searchStatus().providers.find((p) => p.provider === "brave")!.usage.ok).toBe(1);
+    setSearchStatusStore(null);
+  });
+
+  it("reads Tavily's real quota from GET /usage (cached), and counts Parallel searches made with the key", async () => {
+    const db = createRuneDb(":memory:");
+    setSearchStatusStore(db);
+    let usageCalls = 0;
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u === "https://api.tavily.com/usage") {
+        usageCalls++;
+        expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tk");
+        return Response.json({ key: { usage: 150, limit: null }, account: { current_plan: "Researcher", plan_usage: 150, plan_limit: 1000 } });
+      }
+      if (u.includes("api.tavily.com/search")) return Response.json({ results: [{ title: "T", url: "https://t.id/", content: "isi" }] });
+      if (u.includes("api.parallel.ai")) return Response.json({ results: [{ url: "https://p.id/", title: "P", excerpts: ["x"] }] });
+      throw new Error("unexpected " + u);
+    }) as typeof fetch;
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk" });
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk" }); // cached
+    expect(usageCalls).toBe(1);
+    let tav = searchStatus().providers.find((p) => p.provider === "tavily")!;
+    expect(tav.remaining).toBe(850);
+    expect(tav.limit).toBe(1000);
+    expect(tav.quotaAt).toBeGreaterThan(0);
+
+    const secrets = { braveApiKey: "", tavilyApiKey: "tk", parallelApiKey: "pk" };
+    await webSearch("q1", { provider: "tavily" }, { fetchImpl, settings: web(), secrets });
+    tav = searchStatus().providers.find((p) => p.provider === "tavily")!;
+    expect(tav.remaining).toBe(849); // 1 credit per basic search until the next refresh
+    await refreshQuotas({ fetchImpl, tavilyApiKey: "tk", force: true });
+    expect(usageCalls).toBe(2);
+
+    await webSearch("q2", { provider: "parallel" }, { fetchImpl, settings: web(), secrets });
+    await webSearch("q3", { provider: "parallel" }, { fetchImpl, settings: web(), secrets });
+    const par = searchStatus().providers.find((p) => p.provider === "parallel")!;
+    expect(par.usage.ok).toBe(2);
+    expect(par.usage.keyed).toBe(2);
     setSearchStatusStore(null);
   });
 

@@ -370,7 +370,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<WebSearchResponse | { error: string } | null>(null);
   const [status, setStatus] = useState<WebSearchStatus | null>(null);
-  const loadStatus = () => getWebSearchStatus().then(setStatus).catch(() => setStatus(null));
+  const loadStatus = (refresh = false) => getWebSearchStatus(refresh).then(setStatus).catch(() => setStatus(null));
   useEffect(() => {
     loadStatus();
   }, [settings.web]);
@@ -476,7 +476,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         <section className="pane-card">
           <div className="pane-card-title-row">
             <div className="pane-card-title">Status provider</div>
-            <button type="button" className="text-btn" onClick={loadStatus}>
+            <button type="button" className="text-btn" onClick={() => loadStatus(true)}>
               <IconRefresh size={13} /> Muat ulang
             </button>
           </div>
@@ -508,7 +508,19 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                   </div>
                   <span className="prov-usage" title="Dihitung Rune sejak awal bulan (UTC)">
                     {p.usage.ok + p.usage.failed > 0 ? `${p.usage.ok} berhasil · ${p.usage.failed} gagal` : "belum dipakai"}
-                    {p.remaining != null && <> · sisa {p.remaining.toLocaleString("id-ID")}</>}
+                    {p.remaining != null && (
+                      <span title={p.quotaAt ? `Dibaca ${clock(p.quotaAt)}` : undefined}>
+                        {" "}
+                        · sisa {p.remaining.toLocaleString("id-ID")}
+                        {p.limit != null && <> dari {p.limit.toLocaleString("id-ID")}</>}
+                      </span>
+                    )}
+                    {!!p.usage.keyed && (
+                      <span title="Perkiraan Rune: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai">
+                        {" "}
+                        · {p.usage.keyed.toLocaleString("id-ID")} via key ≈ ${(p.usage.keyed / 1000).toFixed(2)}
+                      </span>
+                    )}
                   </span>
                   {(p.cooldown || p.keyPaused) && (
                     <button type="button" className="text-btn" onClick={() => resetCooldown(p.provider)}>
@@ -520,7 +532,9 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             })}
           </div>
           <p className="pane-note">
-            Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota hanya muncul kalau provider melaporkannya (Brave).
+            Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya,
+            Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Rune
+            menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.
           </p>
         </section>
       )}

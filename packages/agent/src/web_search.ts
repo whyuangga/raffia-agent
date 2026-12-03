@@ -194,7 +194,7 @@ async function searchBrave(q: string, o: SearchOptions, f: typeof fetch, key: st
   const headers = { Accept: "application/json", "X-Subscription-Token": key };
   let res = await f(build(true), { headers, signal: withTimeout(o.signal, 12_000) });
   if (res.status === 422) res = await f(build(false), { headers, signal: withTimeout(o.signal, 12_000) });
-  noteRemaining("brave", res.headers.get("x-ratelimit-remaining"));
+  noteQuotaHeaders("brave", res.headers);
   if (res.status === 401 || res.status === 403) throw new ProviderError("API key Brave ditolak.", "auth");
   if (res.status === 429) throw new ProviderError("Kuota Brave habis / rate limit.", "limit");
   if (!res.ok) throw new ProviderError(`Brave HTTP ${res.status}`);
@@ -496,6 +496,8 @@ async function searchParallelApi(q: string, o: SearchOptions, f: typeof fetch, k
 
 /** When the API key can't be used (credit used up, rate limit, bad key) Parallel keeps working on the free keyless route. */
 let parallelKeyPause: { until: number; reason: string } | null = null;
+/** Which route the last successful Parallel search used (for the "via key" usage count). */
+let parallelLastRoute: "api" | "mcp" = "mcp";
 const KEY_PAUSE_MS = { credit: 6 * 60 * 60_000, limit: 10 * 60_000, auth: 30 * 60_000 };
 
 export function parallelKeyPaused(now = Date.now()): { until: number; reason: string } | null {
@@ -508,6 +510,7 @@ async function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key:
     try {
       const hits = await searchParallelApi(q, o, f, key);
       parallelKeyPause = null;
+      parallelLastRoute = "api";
       return hits;
     } catch (e) {
       if (!(e instanceof ProviderError) || e.kind === "other") throw e;
@@ -516,7 +519,9 @@ async function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key:
       // fall through to the free keyless route
     }
   }
-  return searchParallelMcp(q, o, f);
+  const hits = await searchParallelMcp(q, o, f);
+  parallelLastRoute = "mcp";
+  return hits;
 }
 
 // ---------- cooldown + usage ----------
@@ -525,8 +530,10 @@ const COOLDOWN_MS: Record<FailKind, number> = { limit: 10 * 60_000, auth: 30 * 6
 
 const cooldowns = new Map<WebSearchProvider, WebSearchCooldown>();
 const lastErrors = new Map<WebSearchProvider, string>();
-let usage: Partial<Record<WebSearchProvider, { month: string; ok: number; failed: number }>> = {};
-let remaining: Partial<Record<WebSearchProvider, number>> = {};
+type Usage = { month: string; ok: number; failed: number; keyed?: number };
+type Quota = { remaining: number; limit: number | null; at: number; source: "header" | "api" };
+let usage: Partial<Record<WebSearchProvider, Usage>> = {};
+let quota: Partial<Record<WebSearchProvider, Quota>> = {};
 let statusStore: RuneStore | null = null;
 const STATUS_KEY = "web_search_status";
 
@@ -536,35 +543,75 @@ const monthNow = () => new Date().toISOString().slice(0, 7);
 export function setSearchStatusStore(store: RuneStore | null): void {
   statusStore = store;
   usage = {};
-  remaining = {};
+  quota = {};
   if (!store) return;
   try {
-    const raw = JSON.parse(store.getSetting(STATUS_KEY) ?? "{}") as { usage?: typeof usage; remaining?: typeof remaining };
+    const raw = JSON.parse(store.getSetting(STATUS_KEY) ?? "{}") as { usage?: typeof usage; quota?: typeof quota };
     usage = raw.usage ?? {};
-    remaining = raw.remaining ?? {};
+    quota = raw.quota ?? {};
   } catch {
     /* corrupt: start fresh */
   }
 }
 
 function saveStatus(): void {
-  statusStore?.setSetting(STATUS_KEY, JSON.stringify({ usage, remaining }));
+  statusStore?.setSetting(STATUS_KEY, JSON.stringify({ usage, quota }));
 }
 
-function countUse(p: WebSearchProvider, ok: boolean): void {
+function countUse(p: WebSearchProvider, ok: boolean, keyed = false): void {
   const m = monthNow();
-  const u = usage[p]?.month === m ? usage[p]! : { month: m, ok: 0, failed: 0 };
+  const u: Usage = usage[p]?.month === m ? usage[p]! : { month: m, ok: 0, failed: 0 };
   if (ok) u.ok++;
   else u.failed++;
+  if (ok && keyed) u.keyed = (u.keyed ?? 0) + 1;
+  const q = quota[p];
+  if (ok && q && q.source === "api") q.remaining = Math.max(0, q.remaining - 1); // Tavily basic search = 1 credit
   usage[p] = u;
   saveStatus();
 }
 
-/** Brave sends "X-RateLimit-Remaining: <per second>, <per month>". */
-function noteRemaining(p: WebSearchProvider, header: string | null): void {
-  if (!header) return;
-  const n = Number(header.split(",").pop()?.trim());
-  if (Number.isFinite(n)) remaining[p] = n;
+/** Brave sends "X-RateLimit-Remaining: <per second>, <per month>" (and the same shape for -Limit). */
+function noteQuotaHeaders(p: WebSearchProvider, h: Headers): void {
+  const last = (v: string | null) => (v ? Number(v.split(",").pop()?.trim()) : NaN);
+  const rem = last(h.get("x-ratelimit-remaining"));
+  if (!Number.isFinite(rem)) return;
+  const lim = last(h.get("x-ratelimit-limit"));
+  quota[p] = { remaining: rem, limit: Number.isFinite(lim) ? lim : null, at: Date.now(), source: "header" };
+}
+
+const QUOTA_TTL_MS = 5 * 60_000;
+
+/**
+ * Ask providers that have a usage endpoint for the real quota (Tavily: GET /usage).
+ * Cached for 5 minutes unless forced; failures keep the previous figure.
+ */
+export async function refreshQuotas(opts: { force?: boolean; fetchImpl?: typeof fetch; tavilyApiKey?: string } = {}): Promise<void> {
+  const key = opts.tavilyApiKey ?? getSecrets().tavilyApiKey;
+  if (!key) return;
+  const q = quota.tavily;
+  if (!opts.force && q?.source === "api" && Date.now() - q.at < QUOTA_TTL_MS) return;
+  try {
+    const res = await (opts.fetchImpl ?? fetch)("https://api.tavily.com/usage", {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return;
+    const j = (await res.json()) as {
+      key?: { usage?: number | null; limit?: number | null };
+      account?: { plan_usage?: number | null; plan_limit?: number | null };
+    };
+    const pick =
+      typeof j.key?.limit === "number" && typeof j.key.usage === "number"
+        ? { used: j.key.usage, limit: j.key.limit }
+        : typeof j.account?.plan_limit === "number" && typeof j.account.plan_usage === "number"
+          ? { used: j.account.plan_usage, limit: j.account.plan_limit }
+          : null;
+    if (!pick) return;
+    quota.tavily = { remaining: Math.max(0, pick.limit - pick.used), limit: pick.limit, at: Date.now(), source: "api" };
+    saveStatus();
+  } catch {
+    /* offline / blocked: keep the last figure */
+  }
 }
 
 export function coolDown(p: WebSearchProvider, kind: FailKind, reason: string, now = Date.now()): WebSearchCooldown {
@@ -615,7 +662,9 @@ export function searchStatus(): WebSearchStatus {
       configured: isConfigured(p, secrets, searx),
       cooldown: activeCooldown(p),
       usage: usage[p]?.month === m ? { ...usage[p]! } : { month: m, ok: 0, failed: 0 },
-      remaining: remaining[p] ?? null,
+      remaining: quota[p]?.remaining ?? null,
+      limit: quota[p]?.limit ?? null,
+      quotaAt: quota[p]?.at ?? null,
       lastError: lastErrors.get(p) ?? null,
       ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? parallelKeyPaused() : null } : {}),
     })),
@@ -705,7 +754,7 @@ export async function webSearch(
       tried.push({ provider, ms: Date.now() - t0 });
       cooldowns.delete(provider); // success: drop the provider's pause (a paused Parallel key stays paused)
       lastErrors.delete(provider);
-      countUse(provider, true);
+      countUse(provider, true, provider === "parallel" && parallelLastRoute === "api");
       const still = cooling.filter((c) => c.provider !== provider);
       const value: WebSearchResponse = { query: q, provider, results: clean, tried, ...(still.length ? { coolingDown: still } : {}) };
       cache.set(key, { at: Date.now(), value });

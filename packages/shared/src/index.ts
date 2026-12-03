@@ -573,10 +573,13 @@ export interface WebSearchProviderStatus {
   /** Has the key / URL it needs (DuckDuckGo and Parallel always do) */
   configured: boolean;
   cooldown: WebSearchCooldown | null;
-  /** Requests this calendar month (UTC), counted by Rune */
-  usage: { month: string; ok: number; failed: number };
-  /** Monthly quota left, when the provider reports it (Brave) */
+  /** Requests this calendar month (UTC), counted by Rune. `keyed`: Parallel searches that went through the paid API key */
+  usage: { month: string; ok: number; failed: number; keyed?: number };
+  /** Quota left / total, when the provider reports it (Brave: response headers, Tavily: GET /usage) */
   remaining: number | null;
+  limit: number | null;
+  /** When the quota figure was last read (ms epoch) */
+  quotaAt: number | null;
   lastError: string | null;
   /** Parallel: the API key is paused (credit used up, limit, bad key) and the free keyless route is used meanwhile */
   keyPaused?: { until: number; reason: string } | null;
