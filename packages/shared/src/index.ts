@@ -119,6 +119,8 @@ export interface PublicConfig {
   contextWindow: number;
   // false when the server runs with RUNE_DISABLE_PLUGINS
   pluginsEnabled?: boolean;
+  // "groq" when a Groq API key is set (mic records audio → POST /api/transcribe), else "browser" (Web Speech API)
+  voice?: "groq" | "browser";
 }
 
 // Workspace file browser (right panel)
@@ -527,16 +529,44 @@ export interface AgentLoopSettings {
   maxImages: number;
 }
 
+// ---------- voice input (speech → text in the composer) ----------
+
+export const VOICE_MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"] as const;
+export type VoiceModel = (typeof VOICE_MODELS)[number];
+
+export interface VoiceSettings {
+  /** Groq Whisper model used when a Groq API key is set */
+  model: VoiceModel;
+  /** ISO-639-1 language hint ("id", "en", …); "" = auto-detect */
+  language: string;
+}
+
+export interface VoiceSettingsPublic extends VoiceSettings {
+  hasGroqKey: boolean;
+  groqKeyHint: string;
+}
+
+export interface VoiceSettingsPatch extends Partial<VoiceSettings> {
+  /** New key; null or "" clears it; omitted keeps the stored one */
+  groqApiKey?: string | null;
+}
+
+export interface TranscribeResponse {
+  text: string;
+}
+
 export interface BuiltinSettings {
   web: WebSettings;
   shell: ShellSettings;
   agent: AgentLoopSettings;
+  voice: VoiceSettings;
 }
 
 export interface BuiltinSettingsPublic {
   web: WebSettingsPublic;
   shell: ShellSettings;
   agent: AgentLoopSettings;
+  voice: VoiceSettingsPublic;
   defaults: BuiltinSettings;
 }
 
@@ -544,6 +574,7 @@ export interface BuiltinSettingsPatch {
   web?: WebSettingsPatch;
   shell?: Partial<ShellSettings>;
   agent?: Partial<AgentLoopSettings>;
+  voice?: VoiceSettingsPatch;
 }
 
 export interface WebSearchResult {

@@ -9,6 +9,8 @@ import type {
   ShellsInfo,
   ShellTestResult,
   VisionMode,
+  VoiceModel,
+  VoiceSettings,
   WebSearchProvider,
   WebSearchResponse,
   WebSearchStatus,
@@ -22,6 +24,7 @@ import {
   IconEye,
   IconEyeOff,
   IconGlobe,
+  IconMic,
   IconMonitor,
   IconRefresh,
   IconSearch,
@@ -30,7 +33,7 @@ import {
 } from "../icons";
 import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
-export type BuiltinId = "web" | "shell" | "agent" | "browser";
+export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser";
 
 export const BROWSER_PLUGIN = "@rune/dsh-browser";
 
@@ -95,6 +98,13 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
       title: "Agent loop",
       desc: t("Cara agent menjalankan tool: batas langkah, paralel, vision."),
       meta: settings ? t("{n} langkah", { n: settings.agent.maxSteps }) : undefined,
+    },
+    {
+      id: "voice",
+      icon: <IconMic size={18} />,
+      title: t("Input suara"),
+      desc: t("Tombol mic di kotak chat: ucapkan, lalu jadi teks (Groq Whisper)."),
+      meta: settings ? (settings.voice.hasGroqKey ? "Groq Whisper" : t("Browser")) : undefined,
     },
   ];
   if (browser) {
@@ -267,6 +277,7 @@ export function BuiltinDetail(props: DetailProps) {
   if (props.id === "web") return <WebDetail {...props} />;
   if (props.id === "shell") return <ShellDetail {...props} />;
   if (props.id === "agent") return <AgentDetail {...props} />;
+  if (props.id === "voice") return <VoiceDetail {...props} />;
   return <BrowserDetail {...props} />;
 }
 
@@ -1057,6 +1068,121 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               vision: d.vision,
               visionModels: lines(d.visionModels),
               maxImages: num(d.maxImages, a.maxImages),
+            },
+          });
+          setSaving(false);
+        }}
+      />
+    </div>
+  );
+}
+
+// ----- voice input -----
+
+const VOICE_LANGS: [string, string][] = [
+  ["id", "Bahasa Indonesia"],
+  ["en", "English"],
+  ["ms", "Bahasa Melayu"],
+  ["jv", "Basa Jawa"],
+  ["su", "Basa Sunda"],
+  ["ja", "日本語"],
+  ["ko", "한국어"],
+  ["zh", "中文"],
+  ["ar", "العربية"],
+  ["es", "Español"],
+  ["fr", "Français"],
+  ["de", "Deutsch"],
+  ["nl", "Nederlands"],
+  ["pt", "Português"],
+];
+
+function voiceDraft(v: VoiceSettings) {
+  return { model: v.model, language: v.language, groqApiKey: "", clearGroq: false };
+}
+
+function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
+  const [d, setD] = useState(() => voiceDraft(settings.voice));
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setD(voiceDraft(settings.voice)), [settings.voice]);
+  const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
+  const dirty = JSON.stringify(d) !== JSON.stringify(voiceDraft(settings.voice));
+  const v = settings.voice;
+  const willHaveKey = d.groqApiKey.trim() ? true : d.clearGroq ? false : v.hasGroqKey;
+  const langs = VOICE_LANGS.some(([c]) => c === d.language) || !d.language ? VOICE_LANGS : [...VOICE_LANGS, [d.language, d.language] as [string, string]];
+  return (
+    <div className="pane">
+      <Head
+        title={t("Input suara")}
+        desc={t("Klik tombol mic di kotak chat, bicara, lalu klik lagi: suaramu jadi teks di kotak chat (tidak langsung terkirim). Bahasa Indonesia dan Inggris dikenali otomatis.")}
+        onBack={onBack}
+      />
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Mesin pengenal suara")}</div>
+        <div className={`pane-notice ${willHaveKey ? "ok" : "warn"}`}>
+          {willHaveKey
+            ? t("Aktif: Groq Whisper. Rekaman dikirim ke Groq untuk diubah jadi teks — berjalan di aplikasi desktop, APK, dan browser.")
+            : t("Belum ada API key Groq. Tombol mic memakai pengenal suara bawaan browser, yang hanya jalan di Chrome/Edge — tidak di aplikasi desktop maupun APK.")}
+        </div>
+        <SecretField
+          label="Groq API key"
+          hint={v.groqKeyHint}
+          has={v.hasGroqKey}
+          value={d.groqApiKey}
+          cleared={d.clearGroq}
+          link="https://console.groq.com/keys"
+          onChange={(x) => set("groqApiKey", x)}
+          onClear={() => set("clearGroq", true)}
+        />
+        <p className="pane-note">
+          {t("Paket gratis Groq cukup untuk pemakaian pribadi: sekitar 2.000 rekaman atau 8 jam audio per hari. Kalau batasnya tercapai, Groq hanya menolak sementara (tidak ada tagihan) dan Rune menampilkan pesannya. Key disimpan di server Rune dan tidak pernah dikirim ke browser.")}
+        </p>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Model & bahasa")}</div>
+        <div className="form-field">
+          <span>Model</span>
+          <Seg<VoiceModel>
+            value={d.model}
+            options={[
+              ["whisper-large-v3-turbo", t("Turbo (cepat)")],
+              ["whisper-large-v3", t("Large v3 (paling akurat)")],
+            ]}
+            onChange={(x) => set("model", x)}
+          />
+          <small>
+            {d.model === "whisper-large-v3-turbo"
+              ? t("whisper-large-v3-turbo — cepat dan cukup akurat untuk dikte sehari-hari.")
+              : t("whisper-large-v3 — sedikit lebih akurat untuk aksen atau istilah sulit, sedikit lebih lambat.")}
+          </small>
+        </div>
+        <Field
+          label={t("Bahasa")}
+          hint={t("Otomatis = Whisper mendeteksi bahasanya sendiri (Indonesia, Inggris, campuran). Pilih satu bahasa kalau hasilnya sering salah bahasa.")}
+        >
+          <select className="field" value={d.language} onChange={(e) => set("language", e.target.value)}>
+            <option value="">{t("Otomatis (deteksi)")}</option>
+            {langs.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </section>
+
+      <Footer
+        dirty={dirty}
+        saving={saving}
+        onReset={() => setD({ ...voiceDraft(settings.defaults.voice), groqApiKey: d.groqApiKey, clearGroq: d.clearGroq })}
+        onSave={async () => {
+          setSaving(true);
+          await onSave({
+            voice: {
+              model: d.model,
+              language: d.language,
+              ...(d.groqApiKey.trim() ? { groqApiKey: d.groqApiKey.trim() } : d.clearGroq ? { groqApiKey: null } : {}),
             },
           });
           setSaving(false);

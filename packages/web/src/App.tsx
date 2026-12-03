@@ -41,6 +41,7 @@ import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
+import type { BuiltinId } from "./components/settings/BuiltinSettings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
 import {
@@ -112,6 +113,7 @@ export default function App() {
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -232,8 +234,9 @@ export default function App() {
     }
   }, []);
 
-  const openSettings = useCallback((tab: SettingsTab = "general") => {
+  const openSettings = useCallback((tab: SettingsTab = "general", builtin?: BuiltinId) => {
     setSettingsTab(tab);
+    setSettingsBuiltin(builtin);
     setSettingsOpen(true);
   }, []);
 
@@ -643,6 +646,8 @@ export default function App() {
       recentModels,
       onManageProviders: () => openSettings("models"),
     },
+    voice: serverConfig?.voice,
+    onVoiceSetup: () => openSettings("plugins", "voice"),
   };
 
   return (
@@ -898,6 +903,7 @@ export default function App() {
           authToken={authToken}
           onSaveConnection={handleSaveConnection}
           initialTab={settingsTab}
+          initialBuiltin={settingsBuiltin}
           providers={providers}
           onProvidersChanged={loadProviders}
           canInstallPwa={Boolean(installPrompt)}
@@ -910,7 +916,11 @@ export default function App() {
             refresh().then(() => selectConversation(id));
           }}
           onUpdateInfo={setUpdate}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            setSettingsOpen(false);
+            // The Groq key for voice input may have changed → refresh which mic engine the composer uses
+            void loadRuntimeConfig();
+          }}
         />
       )}
 

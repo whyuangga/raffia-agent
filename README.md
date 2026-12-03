@@ -38,6 +38,7 @@ Aplikasi tersedia dalam **Bahasa Indonesia dan English**. **Settings → General
   - Di desktop, lebar **sidebar** dan **panel kanan** bisa diubah dengan menyeret tepinya (klik dua kali = reset, bisa juga ←/→ saat fokus); lebarnya diingat di `localStorage`
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
   - **UI Bahasa Indonesia / English** (lihat [Bahasa](#bahasa))
+  - **Input suara → teks**: klik tombol mic di kotak chat, bicara, klik lagi — hasilnya masuk ke kotak chat (tidak langsung terkirim). Memakai **Groq Whisper** (`whisper-large-v3-turbo`, cloud, paket gratis) sehingga jalan di aplikasi desktop, APK, dan browser; bahasa Indonesia/Inggris dideteksi otomatis. Tanpa key Groq, Rune memakai pengenal suara bawaan browser (Chrome/Edge saja)
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
   - **PWA Installable:** Web App Manifest + Service Worker + hosting satu port lewat `npm start`
   - **Native Android APK (`packages/web/android`):** project Capacitor Android siap build dengan dukungan koneksi LAN / Tailscale (`http://<IP-PC>:3000`) + `RUNE_AUTH_TOKEN` opsional
@@ -124,16 +125,17 @@ Buka **Settings** (kiri bawah sidebar) → enam tab:
 
 ### Pengaturan plugin bawaan
 
-*Settings → Plugins → Pengaturan plugin bawaan* berisi empat kartu. Semua disimpan di SQLite server (tabel `settings`) dan berlaku untuk pesan berikutnya tanpa restart.
+*Settings → Plugins → Pengaturan plugin bawaan* berisi lima kartu. Semua disimpan di SQLite server (tabel `settings`) dan berlaku untuk pesan berikutnya tanpa restart.
 
 | Kartu | Isi |
 |---|---|
 | 🌐 **Pencarian & ambil web** | Provider `web_search`: **DuckDuckGo** (default, gratis, tanpa key), **Parallel** (gratis tanpa key lewat Search MCP-nya, batas lebih rendah; dengan API key memakai Search API mode *fast*, $1/1.000 pencarian: paket Build tanpa kartu dapat kredit pendaftaran dan berhenti saat habis, menambah kartu membuka kredit gratis $5/bulan; kalau kredit habis atau key bermasalah Rune otomatis kembali ke mode gratis tanpa key), **Tavily** (API key, paket gratis), **Brave Search** (API key, kredit gratis butuh kartu kredit), **SearXNG** (URL instance sendiri). Cadangan otomatis kalau provider gagal (DDG → Parallel → SearXNG → Tavily → Brave yang sudah dikonfigurasi); provider yang kena limit/captcha **dijeda** (10 menit; key salah 30 menit; error lain 1 menit) dan dicoba paling akhir sampai jedanya habis; kartu **Status provider** menampilkan siap/dijeda (+ tombol *Coba lagi*), jumlah pemakaian bulan ini, sisa kuota (**Tavily** dari `GET /usage`, **Brave** dari header), dan untuk Parallel jumlah pencarian lewat key + perkiraan biaya; jumlah hasil, wilayah & bahasa (default Indonesia), SafeSearch, domain yang diblokir (dibuang dari hasil + ditolak `web_fetch`), batas waktu & panjang teks `web_fetch`, **cadangan `web_fetch` lewat Parallel** (gratis, untuk halaman yang menolak bot / butuh JavaScript / PDF; alamat lokal & LAN tidak pernah dikirim), dan tombol **Tes pencarian**. API key tidak pernah dikirim balik ke browser; `PARALLEL_API_KEY` / `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SEARXNG_URL` di `.env` dipakai sebagai cadangan. |
 | `>_` **Shell** | Batas waktu per perintah (default 60 dtk; proses turunan ikut dihentikan), maks output ke model (awal + akhir disimpan), **tanya dulu sebelum setiap perintah**, pola tambahan yang diblokir (regex/teks; daftar bawaan tetap aktif), dan pilihan shell (`/bin/bash`, `zsh`, `powershell.exe`, …). |
 | ✦ **Agent loop** | Maks langkah tool per jawaban (default 20) + saat batas tercapai: **tulis jawaban akhir** (model merangkum tanpa tool) atau berhenti; **tool read-only paralel** (`read_file`, `search_files`, `web_search`, `web_fetch`, aksi baca plugin; maks 4 bersamaan) sementara shell & aksi browser tetap berurutan; batas waktu per tool (waktu menunggu izin tidak dihitung); **vision**: kirim screenshot browser ke model (Otomatis untuk model yang dikenali bisa melihat gambar — GPT-4o/4.1/5, Claude, Gemini, Qwen-VL, Llama 4, Gemma 3, Pixtral, … — atau Selalu/Jangan, plus pola nama model tambahan) dan maks gambar per permintaan; temperature & maks token jawaban. |
+| 🎤 **Input suara** | Tombol mic di composer: **klik untuk mulai merekam, klik lagi untuk selesai** → audio dikirim ke server Rune → **Groq Whisper** → teks disisipkan di kotak chat (tidak terkirim otomatis). Isi **Groq API key** sekali ([console.groq.com/keys](https://console.groq.com/keys); `GROQ_API_KEY` di `.env` dipakai sebagai cadangan; key tidak pernah dikirim ke browser), pilih model **Turbo** (default, cepat) atau **Large v3** (paling akurat), dan bahasa (**Otomatis** = deteksi sendiri, atau kunci ke satu bahasa). Paket gratis Groq: ±2.000 rekaman / 8 jam audio per hari, maks 25 MB per rekaman (Rune berhenti otomatis setelah 10 menit); kalau batas tercapai Groq menolak sementara dan pesannya tampil di samping mic. Tanpa key: pengenal suara bawaan browser (hanya Chrome/Edge — tidak di aplikasi desktop maupun APK). Mikrofon butuh konteks aman: aplikasi desktop, APK, `localhost`, atau HTTPS (bukan `http://<IP-LAN>` di browser HP). |
 | 🌐 **Browser** | Konfigurasi plugin `@rune/dsh-browser` dalam bentuk form: CDP URL, buka browser otomatis, path browser & folder profil, mode read-only, domain yang boleh dibuka, maks elemen per snapshot, screenshot ke model vision, toggle aktif & **Muat ulang**. |
 
-API: `GET`/`PATCH /api/settings/builtin`, `POST /api/settings/web-search/test`.
+API: `GET`/`PATCH /api/settings/builtin`, `POST /api/settings/web-search/test`, `POST /api/transcribe` (body = audio mentah, `Content-Type` = tipe audio → `{ text }`).
 
 ### Plugin bawaan: `@rune/dsh-browser` (browser desktop via CDP)
 
@@ -196,6 +198,7 @@ Skill = **instruksi siap pakai** dalam folder berisi `SKILL.md` (frontmatter `na
    # hasil APK: packages/web/android/app/build/outputs/apk/debug/app-debug.apk
    ```
 3. Saat APK dibuka pertama kali di HP, masukkan alamat server PC kamu (mis. `http://192.168.1.10:3000` atau IP Tailscale) dan `RUNE_AUTH_TOKEN` bila diaktifkan di `.env`.
+4. Input suara: APK meminta izin **mikrofon** saat tombol mic pertama kali ditekan (`RECORD_AUDIO` sudah ada di `AndroidManifest.xml`). Transkripsi memakai Groq key yang diisi di Settings server PC.
 
 ## Keamanan
 - **Mode akses workspace** (kosakata sama dengan sandbox DeepSeek Harness), dipilih lewat chip di Home atau di composer sesi; default **Workspace**, tersimpan per sesi:
