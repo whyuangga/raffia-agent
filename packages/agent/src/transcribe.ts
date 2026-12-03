@@ -33,6 +33,15 @@ export function audioExtension(mime: string): string {
   return "webm";
 }
 
+/**
+ * Whisper's prompt biases spelling toward words it has "seen" before the audio. A plain comma list of the user's
+ * terms works for any language (and does not force one, unlike a sentence in a given language).
+ */
+export function vocabularyPrompt(terms: string[]): string {
+  const list = terms.map((t) => t.trim()).filter(Boolean);
+  return list.length ? `${list.join(", ")}.` : "";
+}
+
 export interface TranscribeOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -44,7 +53,7 @@ export async function transcribe(audio: Buffer, mime: string, opts: TranscribeOp
   if (!audio.length) throw new TranscribeError("Rekaman kosong.");
   if (audio.length > MAX_AUDIO_BYTES) throw new TranscribeError("Rekaman terlalu besar (maks 25 MB).", 413);
 
-  const { model, language } = getSettings().voice;
+  const { model, language, vocabulary } = getSettings().voice;
   const type = mime.split(";")[0]!.trim() || "audio/webm";
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type }), `voice.${audioExtension(mime)}`);
@@ -52,6 +61,8 @@ export async function transcribe(audio: Buffer, mime: string, opts: TranscribeOp
   form.append("response_format", "json");
   form.append("temperature", "0");
   if (language) form.append("language", language);
+  const prompt = vocabularyPrompt(vocabulary);
+  if (prompt) form.append("prompt", prompt);
 
   const f = opts.fetchImpl ?? fetch;
   let res: Response;

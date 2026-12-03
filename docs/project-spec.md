@@ -101,7 +101,7 @@ event: error          data: {"message": "..."}
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) + cadangan `web_fetch` MCP gratis Parallel untuk halaman yang diblokir / butuh JS / PDF (bukan untuk alamat lokal/LAN) |
 | `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Tavily / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
 | `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop, input suara) di tabel `settings` + normalisasi + deteksi model vision |
-| `transcribe.ts` | input suara: audio rekaman → teks lewat Groq Whisper (`POST /api/transcribe`, multipart ke `api.groq.com/openai/v1/audio/transcriptions`), pesan error 401/429/413 yang jelas |
+| `transcribe.ts` | input suara: audio rekaman → teks lewat Groq Whisper (`POST /api/transcribe`, multipart ke `api.groq.com/openai/v1/audio/transcriptions`), kamus istilah dikirim sebagai `prompt` Whisper, pesan error 401/429/413 yang jelas |
 | `memory.ts` | memori antar-chat (`settings.memory`): tool `memory`, blok system prompt, tolak rahasia, maks 200 item |
 | `scheduler.ts` | tugas terjadwal (`settings.schedules`): hitung jadwal harian/mingguan/interval/sekali, tick 30 dtk, antrean satu run, catch-up < 12 jam, tool `schedule_task` / `list_tasks` / `cancel_task` |
 | `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RUNE_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
@@ -250,7 +250,7 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
   test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory), pencarian web (provider, jeda, kuota),
   skills, plugin, akses, shell, serta `automation.test.ts` (memori, jadwal, scheduler, run terjadwal end-to-end, cek versi).
 - `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`, hasil tool (shell, file, web, memori, skill, plugin, jadwal) ikut bahasa chat.
-- `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
+- `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, kamus istilah → `prompt`, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
 - Pakai **vitest** / `node:test`.

@@ -659,4 +659,7 @@ export const en = {
   "Pengenal suara browser tidak tersedia di sini.": "The browser's speech recognition is not available here.",
   "Input suara di sini butuh API key Groq.": "Voice input here needs a Groq API key.",
   "Isi API key Groq": "Add Groq API key",
+  "Kamus istilah": "Custom vocabulary",
+  "Kata yang sering kamu ucapkan": "Words you often say",
+  "Satu per baris (atau pisahkan dengan koma): nama orang, project, aplikasi, istilah teknis. Whisper jadi lebih sering menulisnya dengan ejaan yang benar. Maks ±600 karakter.": "One per line (or comma-separated): names, projects, apps, technical terms. Whisper will spell them right more often. Max ~600 characters.",
 } as const satisfies Record<string, string>;

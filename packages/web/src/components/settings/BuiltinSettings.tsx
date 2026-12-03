@@ -1097,7 +1097,7 @@ const VOICE_LANGS: [string, string][] = [
 ];
 
 function voiceDraft(v: VoiceSettings) {
-  return { model: v.model, language: v.language, groqApiKey: "", clearGroq: false };
+  return { model: v.model, language: v.language, vocabulary: v.vocabulary.join("\n"), groqApiKey: "", clearGroq: false };
 }
 
 function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
@@ -1172,6 +1172,22 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
         </Field>
       </section>
 
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Kamus istilah")}</div>
+        <Field
+          label={t("Kata yang sering kamu ucapkan")}
+          hint={t("Satu per baris (atau pisahkan dengan koma): nama orang, project, aplikasi, istilah teknis. Whisper jadi lebih sering menulisnya dengan ejaan yang benar. Maks ±600 karakter.")}
+        >
+          <textarea
+            className="field mono-input"
+            rows={4}
+            value={d.vocabulary}
+            placeholder={"Rune\nFreeLLMAPI\nTailscale\nDeepSeek Harness"}
+            onChange={(e) => set("vocabulary", e.target.value)}
+          />
+        </Field>
+      </section>
+
       <Footer
         dirty={dirty}
         saving={saving}
@@ -1182,6 +1198,7 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
             voice: {
               model: d.model,
               language: d.language,
+              vocabulary: d.vocabulary.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean),
               ...(d.groqApiKey.trim() ? { groqApiKey: d.groqApiKey.trim() } : d.clearGroq ? { groqApiKey: null } : {}),
             },
           });

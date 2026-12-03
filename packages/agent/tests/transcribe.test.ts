@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import { createRuneDb, type RuneStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
-import { loadSettings, normalizeVoice, publicSettings, resetSettings, updateSettings } from "../src/settings.js";
-import { audioExtension, GROQ_TRANSCRIBE_URL, transcribe, TranscribeError } from "../src/transcribe.js";
+import { loadSettings, normalizeVoice, publicSettings, resetSettings, updateSettings, VOCAB_MAX_CHARS } from "../src/settings.js";
+import { audioExtension, GROQ_TRANSCRIBE_URL, transcribe, TranscribeError, vocabularyPrompt } from "../src/transcribe.js";
 import { localize } from "../src/i18n.js";
 
 interface Captured {
@@ -41,14 +41,26 @@ describe("voice settings", () => {
   });
 
   it("normalizes model and language", () => {
-    expect(normalizeVoice(undefined)).toEqual({ model: "whisper-large-v3-turbo", language: "" });
-    expect(normalizeVoice({ model: "whisper-large-v3", language: " EN " })).toEqual({ model: "whisper-large-v3", language: "en" });
+    expect(normalizeVoice(undefined)).toEqual({ model: "whisper-large-v3-turbo", language: "", vocabulary: [] });
+    expect(normalizeVoice({ model: "whisper-large-v3", language: " EN " })).toMatchObject({ model: "whisper-large-v3", language: "en" });
     expect(normalizeVoice({ model: "gpt-4o-transcribe" as never, language: "auto" }).model).toBe("whisper-large-v3-turbo");
     expect(normalizeVoice({ language: "auto" }).language).toBe("");
-    expect(normalizeVoice({ language: "indonesian" }, { model: "whisper-large-v3", language: "id" })).toEqual({
+    expect(normalizeVoice({ language: "indonesian" }, { model: "whisper-large-v3", language: "id", vocabulary: [] })).toEqual({
       model: "whisper-large-v3",
       language: "id",
+      vocabulary: [],
     });
+  });
+
+  it("cleans the custom vocabulary: splits, trims, dedupes, caps the prompt size", () => {
+    const v = normalizeVoice({ vocabulary: ["  Rune ", "FreeLLMAPI, Tailscale", "rune", "", "Deep  Seek\nHarness", 42 as never] });
+    expect(v.vocabulary).toEqual(["Rune", "FreeLLMAPI", "Tailscale", "Deep Seek", "Harness"]);
+    const many = normalizeVoice({ vocabulary: Array.from({ length: 300 }, (_, i) => `istilah-nomor-${i}`) });
+    expect(many.vocabulary.length).toBeGreaterThan(10);
+    expect(vocabularyPrompt(many.vocabulary).length).toBeLessThanOrEqual(VOCAB_MAX_CHARS);
+    expect(normalizeVoice({ vocabulary: "Rune" as never }, { model: "whisper-large-v3-turbo", language: "", vocabulary: ["x"] }).vocabulary).toEqual(["x"]);
+    expect(vocabularyPrompt([])).toBe("");
+    expect(vocabularyPrompt(["Rune", "Tailscale"])).toBe("Rune, Tailscale.");
   });
 
   it("stores the Groq key as a secret and only exposes a hint", () => {
@@ -111,9 +123,18 @@ describe("transcribe()", () => {
     expect(form.get("model")).toBe("whisper-large-v3");
     expect(form.get("language")).toBe("id");
     expect(form.get("response_format")).toBe("json");
+    expect(form.get("prompt")).toBeNull();
     const file = form.get("file") as File;
     expect(file.name).toBe("voice.webm");
     expect(file.size).toBe(AUDIO.length);
+  });
+
+  it("sends the custom vocabulary as the Whisper prompt", async () => {
+    updateSettings(null, { voice: { groqApiKey: "gsk_test", vocabulary: ["Rune", "FreeLLMAPI", "Tailscale"] } });
+    const { f, calls } = fakeGroq(() => json({ text: "pakai FreeLLMAPI lewat Tailscale" }));
+    await transcribe(AUDIO, "audio/webm", { fetchImpl: f });
+    expect(calls[0]!.form.get("prompt")).toBe("Rune, FreeLLMAPI, Tailscale.");
+    expect(publicSettings().voice.vocabulary).toEqual(["Rune", "FreeLLMAPI", "Tailscale"]);
   });
 
   it("omits language when set to auto-detect", async () => {

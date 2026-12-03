@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
   voice: {
     model: "whisper-large-v3-turbo",
     language: "",
+    vocabulary: [],
   },
 };
 
@@ -194,6 +195,28 @@ export function normalizeAgent(
   };
 }
 
+/** Whisper reads at most ~224 prompt tokens: keep the list short and the joined prompt under VOCAB_MAX_CHARS. */
+export const VOCAB_MAX_TERMS = 100;
+export const VOCAB_MAX_CHARS = 600;
+
+function vocabList(v: unknown, d: string[]): string[] {
+  if (!Array.isArray(v)) return d;
+  const out: string[] = [];
+  let chars = 0;
+  for (const x of v) {
+    if (typeof x !== "string") continue;
+    // one term per entry; commas/newlines inside an entry split it
+    for (const part of x.split(/[\n,;]+/)) {
+      const t = part.replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!t || out.some((o) => o.toLowerCase() === t.toLowerCase())) continue;
+      if (out.length >= VOCAB_MAX_TERMS || chars + t.length + 2 > VOCAB_MAX_CHARS) return out;
+      out.push(t);
+      chars += t.length + 2;
+    }
+  }
+  return out;
+}
+
 export function normalizeVoice(v: Partial<VoiceSettings> | undefined, base: VoiceSettings = DEFAULT_SETTINGS.voice): VoiceSettings {
   const x = (v ?? {}) as Record<string, unknown>;
   let language = base.language;
@@ -206,6 +229,7 @@ export function normalizeVoice(v: Partial<VoiceSettings> | undefined, base: Voic
   return {
     model: pick<VoiceModel>(x.model, VOICE_MODELS, base.model),
     language,
+    vocabulary: vocabList(x.vocabulary, base.vocabulary),
   };
 }
 

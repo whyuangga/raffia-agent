@@ -539,6 +539,8 @@ export interface VoiceSettings {
   model: VoiceModel;
   /** ISO-639-1 language hint ("id", "en", …); "" = auto-detect */
   language: string;
+  /** Custom vocabulary (names, projects, jargon) sent to Whisper as a prompt so they are spelled right */
+  vocabulary: string[];
 }
 
 export interface VoiceSettingsPublic extends VoiceSettings {
