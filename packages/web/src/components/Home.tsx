@@ -4,6 +4,7 @@ import { isNativeApp, testServerConnection } from "../api";
 import { IconCheck, IconChevronDown, IconFolder, IconMonitor } from "./icons";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
 import { t, tx } from "../i18n";
+import ScrambleText from "./ScrambleText";
 
 interface Props {
   composer: ReactNode;
@@ -35,7 +36,7 @@ export default function Home(p: Props) {
       <div className="home-inner">
         <div className="hero">
           <span role="img" aria-label="Rune" className="rune-logo hero-logo" />
-          <h1 className="hero-title">What should we do?</h1>
+          <ScrambleText className="hero-title" text="What should we do?" />
         </div>
 
         {p.composer}

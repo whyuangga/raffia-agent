@@ -37,6 +37,8 @@ Aplikasi tersedia dalam **Bahasa Indonesia dan English**. **Settings → General
   - Panel kanan: **Files** (browser workspace read-only + filter `Changed` via `git status` + preview file), **Agents**, **Shells**; tombol **Share** menyalin link sesi (`#/s/<id>`)
   - Di desktop, lebar **sidebar** dan **panel kanan** bisa diubah dengan menyeret tepinya (klik dua kali = reset, bisa juga ←/→ saat fokus); lebarnya diingat di `localStorage`
   - Tema Light (default) / Dark dan 3 aksen (**Primal** pink default, **Abyssal** merah, **Chaos** biru) di menu Settings
+  - **Tipografi khas**: font **Pliant** (judul versi lebar/Expanded), dibundel di aplikasi sehingga tampil sama di desktop, APK, dan PWA
+  - **Animasi halus**: pesan masuk meluncur, teks streaming muncul mulus dengan titik ketik, logo Rune "bernapas" saat berpikir, langkah tool bergerak lalu jadi centang, Home muncul berurutan dengan judul yang teracak jadi huruf rune lalu "terdekode" (scramble), sidebar/panel kanan/Settings bergeser masuk-keluar, gelombang suara saat merekam. Ringan (CSS + sedikit JS); **Settings → General → Animasi: Penuh / Minimal** (Minimal = tampilan polos), dan otomatis Minimal kalau perangkat meminta "kurangi animasi"
   - **UI Bahasa Indonesia / English** (lihat [Bahasa](#bahasa))
   - **Input suara → teks**: klik tombol mic di kotak chat, bicara, klik lagi — hasilnya masuk ke kotak chat (tidak langsung terkirim). Memakai **Groq Whisper** (`whisper-large-v3-turbo`, cloud, paket gratis) sehingga jalan di aplikasi desktop, APK, dan browser; bahasa Indonesia/Inggris dideteksi otomatis. Tanpa key Groq, Rune memakai pengenal suara bawaan browser (Chrome/Edge saja)
 - **Phase 2 — Mobile Android (PWA + Capacitor APK):**
@@ -103,7 +105,7 @@ npm run dev
 
 Buka **Settings** (kiri bawah sidebar) → enam tab:
 
-- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), **Bahasa · Language** (Otomatis / Bahasa Indonesia / English), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
+- **General** — tema, aksen (Primal / Abyssal / Chaos; favicon & logo ikut berubah), **Bahasa · Language** (Otomatis / Bahasa Indonesia / English), **Animasi** (Penuh / Minimal), URL server + token, info server, **Pembaruan** (versi terpasang, cek GitHub Releases, token GitHub untuk repo privat).
 - **Models** — tambah provider tanpa edit `.env`:
   - **Add provider** → pilih preset (OpenRouter, OpenAI, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, …), isi API key.
   - **Add a custom provider** → nama + base URL OpenAI-compatible (oMLX, vLLM, LiteLLM, omni-route, dll.).

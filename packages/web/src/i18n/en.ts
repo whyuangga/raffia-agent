@@ -662,4 +662,9 @@ export const en = {
   "Kamus istilah": "Custom vocabulary",
   "Kata yang sering kamu ucapkan": "Words you often say",
   "Satu per baris (atau pisahkan dengan koma): nama orang, project, aplikasi, istilah teknis. Whisper jadi lebih sering menulisnya dengan ejaan yang benar. Maks ±600 karakter.": "One per line (or comma-separated): names, projects, apps, technical terms. Whisper will spell them right more often. Max ~600 characters.",
+  "Animasi": "Animations",
+  "Penuh": "Full",
+  "Minimal": "Minimal",
+  "Perangkat ini meminta animasi dikurangi, jadi Rune memakai mode Minimal.": "This device asks for reduced motion, so Rune uses Minimal mode.",
+  "Penuh: pesan, panel, dan indikator bergerak halus. Minimal: tampilan polos tanpa efek tambahan.": "Full: messages, panels and indicators move smoothly. Minimal: the plain look with no extra effects.",
 } as const satisfies Record<string, string>;

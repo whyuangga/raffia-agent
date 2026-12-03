@@ -5,6 +5,7 @@ import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t } from "../i18n";
 import { transcribeAudio } from "../api";
+import { motionEnabled, useMotionEnabled } from "../motion";
 
 interface Props {
   variant: "hero" | "thread";
@@ -44,6 +45,62 @@ const mmss = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+const WAVE_BARS = 5;
+
+/**
+ * Live level meter for the recording waveform: reads the mic through an AnalyserNode and writes each bar's
+ * height straight to the DOM (no React re-render per frame). Returns a stop function.
+ */
+function startLevelMeter(stream: MediaStream, getBars: () => HTMLElement | null): () => void {
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx || !motionEnabled()) return () => {};
+  let ctx: AudioContext;
+  try {
+    ctx = new Ctx();
+  } catch {
+    return () => {};
+  }
+  // may start suspended when created after an await (autoplay policy); the click that started recording allows resuming
+  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+  analyser.smoothingTimeConstant = 0.55;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  // Speech energy sits roughly in bins 1–24 (≈ 90 Hz – 4.5 kHz at 48 kHz): split into overlapping bands
+  const bands = [
+    [2, 5],
+    [4, 9],
+    [1, 4],
+    [7, 14],
+    [11, 24],
+  ];
+  const levels = new Array<number>(WAVE_BARS).fill(0);
+  let raf = 0;
+  const tick = () => {
+    analyser.getByteFrequencyData(bins);
+    const host = getBars();
+    if (host) {
+      const bars = host.children;
+      for (let i = 0; i < WAVE_BARS && i < bars.length; i++) {
+        const [a, b] = bands[i]!;
+        let sum = 0;
+        for (let k = a; k <= b; k++) sum += bins[k]!;
+        const v = Math.min(1, Math.max(0, (sum / (b - a + 1) - 45) / 130));
+        // fast attack, slower release → lively but not jittery
+        levels[i] = v > levels[i]! ? v : levels[i]! * 0.82 + v * 0.18;
+        (bars[i] as HTMLElement).style.transform = `scaleY(${(0.18 + levels[i]! * 0.82).toFixed(3)})`;
+      }
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
+    void ctx.close().catch(() => {});
+  };
+}
+
 const joinText = (base: string, extra: string) => (base.trim() ? `${base.replace(/\s+$/, "")} ${extra}` : extra);
 
 // Minimal typing for the (prefixed) Web Speech API used for dictation.
@@ -72,6 +129,9 @@ export default function Composer(p: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
+  const waveRef = useRef<HTMLSpanElement>(null);
+  const meterStopRef = useRef<(() => void) | null>(null);
+  const motion = useMotionEnabled();
   const inputRef = useRef(p.input);
   inputRef.current = p.input;
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
@@ -96,6 +156,8 @@ export default function Composer(p: Props) {
   useEffect(
     () => () => {
       recRef.current?.stop();
+      meterStopRef.current?.();
+      meterStopRef.current = null;
       const m = mediaRef.current;
       if (m) {
         m.ondataavailable = null;
@@ -198,6 +260,8 @@ export default function Composer(p: Props) {
       if (ev.data.size > 0) chunks.push(ev.data);
     };
     rec.onstop = async () => {
+      meterStopRef.current?.();
+      meterStopRef.current = null;
       stream.getTracks().forEach((tr) => tr.stop());
       mediaRef.current = null;
       const blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
@@ -220,6 +284,7 @@ export default function Composer(p: Props) {
     setVoiceNote(null);
     rec.start(1000);
     setVoiceState("recording");
+    meterStopRef.current = startLevelMeter(stream, () => waveRef.current);
   };
 
   // No Groq key: the browser's own speech recognition (works in Chrome/Edge; not in the desktop app or APK WebView)
@@ -379,8 +444,25 @@ export default function Composer(p: Props) {
           </button>
           {voiceState === "recording" && (
             <span className="voice-status rec">
-              <span className="rec-dot" />
+              {motion ? (
+                <span className="voice-wave" ref={waveRef} aria-hidden="true">
+                  {Array.from({ length: WAVE_BARS }, (_, i) => (
+                    <i key={i} />
+                  ))}
+                </span>
+              ) : (
+                <span className="rec-dot" />
+              )}
               {mmss(elapsed)}
+            </span>
+          )}
+          {voiceState === "listening" && motion && (
+            <span className="voice-status listening" aria-hidden="true">
+              <span className="voice-wave idle">
+                {Array.from({ length: WAVE_BARS }, (_, i) => (
+                  <i key={i} style={{ animationDelay: `${i * 0.12}s` }} />
+                ))}
+              </span>
             </span>
           )}
           {voiceState === "transcribing" && <span className="voice-status">{t("Mengubah jadi teks…")}</span>}

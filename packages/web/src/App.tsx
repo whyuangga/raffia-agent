@@ -62,6 +62,7 @@ import {
   IconShare,
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
+import { usePresence } from "./motion";
 
 export interface ConfirmPrompt {
   id: string;
@@ -126,6 +127,8 @@ export default function App() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Bumped when a conversation's history is loaded (Thread: history fades in as a whole, new messages slide in)
+  const [loadSeq, setLoadSeq] = useState(0);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
@@ -373,10 +376,13 @@ export default function App() {
         history.replaceState(null, "", `#/s/${id}`);
       }
       try {
-        setMessages(await getConversationMessages(id));
+        const loaded = await getConversationMessages(id);
+        setMessages(loaded);
       } catch {
         setMessages([]);
       }
+      // same render batch as setMessages: the thread treats these as history (no entrance animation)
+      setLoadSeq((n) => n + 1);
       closeSidebarOnMobile();
     },
     [markSeen, streaming]
@@ -621,6 +627,9 @@ export default function App() {
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
 
   const panelVisible = inSession && rightOpen;
+  // Keep the panel / Settings mounted briefly after closing so they can animate out
+  const panelPresence = usePresence(panelVisible, 240);
+  const settingsPresence = usePresence(settingsOpen, 180);
   const layout = usePanelLayout({ sidebarOpen, panelOpen: panelVisible });
 
   const toggleRight = () => {
@@ -850,6 +859,7 @@ export default function App() {
                 onConfirm={handleConfirm}
                 onFork={handleFork}
                 canFork={Boolean(activeId) && !streaming}
+                loadSeq={loadSeq}
               />
               <div className="thread-bottom">
                 <Composer
@@ -868,9 +878,10 @@ export default function App() {
       </main>
 
       {/* Right panel: full-height card mirroring the sidebar; its own header holds the collapse button. */}
-      {panelVisible && (
+      {panelPresence.mounted && (
         <>
-          <div className="rp-backdrop" onClick={toggleRight} />
+          <div className={`rp-backdrop ${panelPresence.closing ? "closing" : ""}`} onClick={panelPresence.closing ? undefined : toggleRight} />
+          {!panelPresence.closing && (
           <ResizeHandle
             edge="left"
             label={t("Lebar panel kanan")}
@@ -880,7 +891,9 @@ export default function App() {
             defaultWidth={PANEL_DEFAULT}
             onResize={layout.setPanel}
           />
+          )}
           <RightPanel
+            closing={panelPresence.closing}
             workspaceName={workspaceName}
             refreshToken={refreshToken}
             shells={shells}
@@ -892,8 +905,9 @@ export default function App() {
         </>
       )}
 
-      {settingsOpen && (
+      {settingsPresence.mounted && (
         <Settings
+          closing={settingsPresence.closing}
           theme={theme}
           setTheme={setTheme}
           accent={accent}

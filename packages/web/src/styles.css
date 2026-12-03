@@ -3,6 +3,11 @@
    Floating sidebar card · centered hero composer · thread + right panel
    ===================================================================== */
 
+/* ---------- Typeface ---------- */
+:root {
+  --font-sans: "Pliant Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
 /* ---------- Accent palettes (default: Primal pink) ---------- */
 :root,
 :root[data-accent="primal"] {
@@ -112,9 +117,11 @@ body,
 }
 
 body {
-  font-family: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Pliant is spaced tight on purpose ("easier to open up than to close"): open it up a little for UI text */
+  font-family: var(--font-sans);
   font-size: 14px;
-  font-feature-settings: "cv11", "ss01";
+  letter-spacing: 0.012em;
+  word-spacing: 0.14em;
   background: var(--bg);
   background-image: var(--bg-glow);
   color: var(--text);
@@ -128,6 +135,26 @@ input,
 textarea {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+}
+
+/* Monospace keeps its own grid: no extra letter/word spacing */
+code,
+pre,
+kbd,
+samp {
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+
+/* Display titles use Pliant's Expanded width */
+.hero-title,
+.sb-brand-text,
+.settings-title,
+.pane-head h2 {
+  font-stretch: 125%;
+  word-spacing: 0.06em;
 }
 
 button {
@@ -155,6 +182,8 @@ pre,
 .mono-sm,
 .mono-xs {
   font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "JetBrains Mono", Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
 }
 
 .mono-sm {
@@ -551,7 +580,7 @@ pre,
 .sb-brand-text {
   font-size: 15.5px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1102,7 +1131,7 @@ body.is-resizing .sidebar {
   margin: 0;
   font-size: 30px;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.005em;
 }
 
 .chips {
@@ -1567,7 +1596,7 @@ body.is-resizing .sidebar {
 .md h4 {
   margin: 20px 0 8px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   line-height: 1.35;
 }
 
@@ -1825,6 +1854,8 @@ body.is-resizing .sidebar {
 
 .working-text {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12.5px;
   background: linear-gradient(90deg, var(--faint) 0%, var(--faint) 35%, var(--text) 50%, var(--faint) 65%, var(--faint) 100%);
   background-size: 200% 100%;
@@ -2062,6 +2093,8 @@ body.is-resizing .sidebar {
   border-radius: 6px;
   text-align: left;
   font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12.5px;
   color: var(--text);
 }
@@ -2085,7 +2118,7 @@ body.is-resizing .sidebar {
 }
 
 .tree-size {
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 11px;
   color: var(--faint);
   flex-shrink: 0;
@@ -2222,6 +2255,8 @@ body.is-resizing .sidebar {
 
 .tool-chip {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 11.5px;
   padding: 3px 8px;
   border-radius: 6px;
@@ -2325,6 +2360,7 @@ body.is-resizing .sidebar {
   gap: 6px;
   font-size: 13px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .seg-btn.active {
@@ -2501,17 +2537,42 @@ body.is-resizing .sidebar {
     justify-content: center;
   }
 
+  /* Mobile home: logo + title float in the middle, the composer and chips
+     sit at the bottom (thumb reach, hugs the keyboard, same spot as in a
+     running chat so nothing jumps after the first message). */
   .home {
-    padding: 0 14px 40px;
+    padding: 0 12px 6px;
   }
 
   .home-inner {
-    margin-top: 12vh;
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .home-inner > .hero {
+    order: 0;
+    margin: auto 0;
+    padding: 24px 0;
+  }
+
+  .home-inner > .notice,
+  .home-inner > .connect-card {
+    order: 1;
+    margin: 0 0 12px;
+  }
+
+  .home-inner > .composer {
+    order: 2;
+  }
+
+  .home-inner > .chips {
+    order: 3;
   }
 
   .hero {
     gap: 12px;
-    margin-bottom: 22px;
   }
 
   .hero-logo {
@@ -2520,7 +2581,9 @@ body.is-resizing .sidebar {
   }
 
   .hero-title {
-    font-size: 23px;
+    /* Expanded width: shrink a little on very narrow phones instead of wrapping */
+    font-size: clamp(17px, 5.9vw, 23px);
+    white-space: nowrap;
   }
 
   .chips {
@@ -2591,7 +2654,7 @@ body.is-resizing .sidebar {
   font-size: 17px;
   font-weight: 650;
   padding: 0 12px;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 .settings-tabs {
@@ -2668,7 +2731,7 @@ body.is-resizing .sidebar {
   margin: 0 0 6px;
   font-size: 18px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 .pane-head p {
@@ -2832,6 +2895,8 @@ body.is-resizing .sidebar {
 
 .mono-input {
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12.5px;
 }
 
@@ -3456,6 +3521,8 @@ textarea.field {
   padding: 0 9px;
   border-radius: 7px;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -4364,6 +4431,8 @@ a.source-spec:hover {
   display: block;
   margin-top: 3px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 11px;
   color: var(--faint);
   overflow: hidden;
@@ -4387,6 +4456,8 @@ a.source-spec:hover {
 .shell-test-out pre {
   margin: 2px 0 0;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -4451,6 +4522,8 @@ a.source-spec:hover {
   border: 1px solid var(--line);
   background: var(--hover);
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;

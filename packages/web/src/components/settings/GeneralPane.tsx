@@ -3,6 +3,7 @@ import type { AccentTheme, PublicConfig, UpdateInfo } from "@rune/shared";
 import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
 import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
 import { Field, Toggle } from "./BuiltinSettings";
+import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
@@ -90,6 +91,8 @@ export default function GeneralPane(p: Props) {
       </section>
 
       <LanguageCard />
+
+      <MotionCard />
 
       <form className="pane-card" onSubmit={testAndSave}>
         <div className="pane-card-title">{t("Server agent (LAN / Tailscale)")}</div>
@@ -189,6 +192,43 @@ function LanguageCard() {
               aria-checked={pref === o.id}
               className={`seg-btn ${pref === o.id ? "active" : ""}`}
               onClick={() => setLangPref(o.id)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MotionCard() {
+  const pref = useMotionPref();
+  const osReduce = useOsReducedMotion();
+  const options: { id: MotionPref; label: string }[] = [
+    { id: "full", label: t("Penuh") },
+    { id: "minimal", label: t("Minimal") },
+  ];
+  return (
+    <section className="pane-card">
+      <div className="pane-card-head">
+        <div>
+          <div className="pane-card-title">{t("Animasi")}</div>
+          <div className="pane-card-sub">
+            {osReduce
+              ? t("Perangkat ini meminta animasi dikurangi, jadi Rune memakai mode Minimal.")
+              : t("Penuh: pesan, panel, dan indikator bergerak halus. Minimal: tampilan polos tanpa efek tambahan.")}
+          </div>
+        </div>
+        <div className="seg" role="radiogroup" aria-label={t("Animasi")}>
+          {options.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={pref === o.id}
+              className={`seg-btn ${pref === o.id ? "active" : ""}`}
+              onClick={() => setMotionPref(o.id)}
             >
               {o.label}
             </button>
