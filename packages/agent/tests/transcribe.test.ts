@@ -236,4 +236,17 @@ describe("POST /api/transcribe", () => {
     expect((groq.calls[0]!.form.get("file") as File).name).toBe("voice.ogg");
     expect((groq.calls[0]!.form.get("file") as File).size).toBe(AUDIO.length);
   });
+
+  it("answers an oversized upload with a JSON 413 (not Express's HTML error page)", async () => {
+    updateSettings(null, { voice: { groqApiKey: "gsk_route" } });
+    const big = await fetch(`${base}/api/transcribe`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/webm", "Accept-Language": "en" },
+      body: new Uint8Array(25 * 1024 * 1024 + 1),
+    });
+    expect(big.status).toBe(413);
+    expect(big.headers.get("content-type")).toContain("application/json");
+    expect((await big.json()).error).toBe("The recording is too large (max 25 MB).");
+    expect(groq.calls).toHaveLength(0);
+  });
 });

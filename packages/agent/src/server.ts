@@ -245,9 +245,21 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // ---------- Voice input: raw audio (MediaRecorder blob) → text via Groq Whisper ----------
+  const rawAudio = express.raw({ type: () => true, limit: MAX_AUDIO_BYTES });
   app.post(
     "/api/transcribe",
-    express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }),
+    (req: Request, res: Response, next: NextFunction) => {
+      // Body-parser errors (too large / aborted upload) → JSON like every other route, not Express's HTML page
+      rawAudio(req, res, (err?: unknown) => {
+        if (!err) return next();
+        const e = err as { type?: string; status?: number };
+        if (e.type === "entity.too.large" || e.status === 413) {
+          res.status(413).json({ error: "Rekaman terlalu besar (maks 25 MB)." });
+        } else {
+          res.status(e.status && e.status >= 400 && e.status < 500 ? e.status : 400).json({ error: "Upload rekaman gagal." });
+        }
+      });
+    },
     async (req: Request, res: Response) => {
       const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       try {

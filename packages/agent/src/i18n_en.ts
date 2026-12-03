@@ -279,4 +279,5 @@ export const EN: Record<string, string> = {
   "Batas pemakaian Groq tercapai. Coba lagi sebentar lagi.": "Groq usage limit reached. Try again shortly.",
   "Groq gagal (HTTP {status}): {msg}": "Groq failed (HTTP {status}): {msg}",
   "Groq gagal (HTTP {status}).": "Groq failed (HTTP {status}).",
+  "Upload rekaman gagal.": "The recording upload failed.",
 };
