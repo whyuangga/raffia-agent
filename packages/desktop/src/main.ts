@@ -25,7 +25,7 @@ import {
   utilityProcess,
   type MenuItemConstructorOptions,
 } from "electron";
-import { findFreePort, lanUrls, loadConfig, migrateLegacyUserData, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { findFreePort, lanUrls, loadConfig, migrateLegacyUserData, migrateLegacyWorkspace, newToken, saveConfig, type DesktopConfig } from "./config.js";
 import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
@@ -62,6 +62,12 @@ const CONFIG_FILE = path.join(USER_DATA, "desktop.json");
 const LOG_FILE = path.join(USER_DATA, "logs", "server.log");
 
 let cfg: DesktopConfig = loadConfig(CONFIG_FILE, app.getPath("documents"));
+// The old default work folder Documents\Rune becomes Documents\Raffia (only when it is still the default).
+try {
+  if (migrateLegacyWorkspace(cfg, app.getPath("documents"))) saveConfig(CONFIG_FILE, cfg);
+} catch (e) {
+  console.error("Gagal memindah folder kerja Rune lama:", e);
+}
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;

@@ -10,7 +10,7 @@ A personal AI agent with a web UI and an Android mobile app (PWA + Capacitor APK
 
 > *Philosophy:* writing code is weaving — piece by piece, logic is woven into one whole system. Like raffia fiber: a single strand is fragile, woven tight it becomes strong.
 
-> **Formerly Rune.** Old data moves over automatically on the first start: `rune.db` → `raffia.db`, `.rune/` → `.raffia/`, `%APPDATA%\Rune` → `%APPDATA%\Raffia Agent`, the `~/.rune-chrome-profile` profile → `~/.raffia-chrome-profile`, and browser settings `rune.*` → `raffia.*`. Old `RUNE_*` variables in `.env` are still read when `RAFFIA_*` is empty. The Android APK has a new ID (`dev.raffia.agent`), so it installs as a new app — uninstall the old Rune once Raffia works (re-enter the server URL & token in Settings). On Windows, uninstall "Rune" from Settings → Apps after installing Raffia Agent.
+> **Formerly Rune.** Old data moves over automatically on the first start: `rune.db` → `raffia.db`, `.rune/` → `.raffia/`, `%APPDATA%\Rune` → `%APPDATA%\Raffia Agent`, the default work folder `Documents\\Rune` → `Documents\\Raffia` (a folder you picked yourself is left alone), the update check `whyuangga/rune-agent` → `whyuangga/raffia-agent`, the `~/.rune-chrome-profile` profile → `~/.raffia-chrome-profile`, and browser settings `rune.*` → `raffia.*`. Old `RUNE_*` variables in `.env` are still read when `RAFFIA_*` is empty. The Android APK has a new ID (`dev.raffia.agent`), so it installs as a new app — uninstall the old Rune once Raffia works (re-enter the server URL & token in Settings). On Windows, uninstall "Rune" from Settings → Apps after installing Raffia Agent.
 
 ## Language
 

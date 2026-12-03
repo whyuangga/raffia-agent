@@ -494,6 +494,21 @@ describe("MCP OAuth sign-in", () => {
     await fx.close();
   });
 
+  it("registers again as Raffia when the saved client is still the old \"Rune\" one and has no tokens", async () => {
+    await mgr.add({ name: "Secure", url: `${fx.base}/mcp` }, "http://192.168.1.5:8787");
+    expect(fx.registered).toHaveLength(1);
+    await mgr.closeAll();
+    // Simulate a registration made before the rename (no login finished yet).
+    const saved = JSON.parse(store.getSetting("mcp")!);
+    saved.auth.secure.client.client_name = "Rune";
+    store.setSetting("mcp", JSON.stringify(saved));
+    mgr = new McpManager({ store, workspaceDir: here });
+    const r = await mgr.connect("secure", { redirectBase: "http://192.168.1.5:8787" });
+    expect(r.server.status).toBe("needs_auth");
+    expect(fx.registered).toHaveLength(2);
+    expect(JSON.parse(store.getSetting("mcp")!).auth.secure.client.client_name).toBe("Raffia");
+  });
+
   it("registers the client, returns a login URL, finishes the redirect and connects", async () => {
     const r = await mgr.add({ name: "Secure", url: `${fx.base}/mcp` }, "http://192.168.1.5:8787");
     expect(r.server.status).toBe("needs_auth");

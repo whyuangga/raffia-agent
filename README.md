@@ -10,7 +10,7 @@ Personal AI agent dengan Web UI & aplikasi mobile Android (PWA + Capacitor APK),
 
 > *Filosofi:* menulis kode itu menganyam — logika demi logika dijalin jadi satu sistem utuh. Seperti serat raffia: satu helai rapuh, dianyam rapat jadi kuat.
 
-> **Dulu bernama Rune.** Data lama ikut pindah otomatis saat pertama kali dijalankan: `rune.db` → `raffia.db`, `.rune/` → `.raffia/`, `%APPDATA%\Rune` → `%APPDATA%\Raffia Agent`, profil `~/.rune-chrome-profile` → `~/.raffia-chrome-profile`, dan setelan browser `rune.*` → `raffia.*`. Variabel `.env` lama `RUNE_*` tetap dibaca kalau `RAFFIA_*` kosong. APK Android punya ID baru (`dev.raffia.agent`), jadi terpasang sebagai aplikasi baru — copot Rune lama setelah Raffia jalan (isi ulang URL server & token di Settings). Di Windows, copot "Rune" lewat Settings → Apps setelah memasang Raffia Agent.
+> **Dulu bernama Rune.** Data lama ikut pindah otomatis saat pertama kali dijalankan: `rune.db` → `raffia.db`, `.rune/` → `.raffia/`, `%APPDATA%\Rune` → `%APPDATA%\Raffia Agent`, folder kerja default `Documents\\Rune` → `Documents\\Raffia` (folder pilihan sendiri tidak disentuh), cek update `whyuangga/rune-agent` → `whyuangga/raffia-agent`, profil `~/.rune-chrome-profile` → `~/.raffia-chrome-profile`, dan setelan browser `rune.*` → `raffia.*`. Variabel `.env` lama `RUNE_*` tetap dibaca kalau `RAFFIA_*` kosong. APK Android punya ID baru (`dev.raffia.agent`), jadi terpasang sebagai aplikasi baru — copot Rune lama setelah Raffia jalan (isi ulang URL server & token di Settings). Di Windows, copot "Rune" lewat Settings → Apps setelah memasang Raffia Agent.
 
 ## Bahasa
 

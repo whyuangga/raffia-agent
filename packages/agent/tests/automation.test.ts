@@ -294,6 +294,36 @@ describe("update check", () => {
     store.close();
   });
 
+  it("moves a repo saved as whyuangga/rune-agent (before the rename) to the new name", async () => {
+    store.setSetting(
+      "update",
+      JSON.stringify({ repo: "whyuangga/rune-agent", token: "t", autoCheck: false, cache: { latest: "0.1.35", url: "https://github.com/whyuangga/rune-agent/releases/tag/v0.1.35", checkedAt: 1 } })
+    );
+    setUpdateStore(store);
+    let asked = "";
+    const info = await checkForUpdate({
+      force: true,
+      fetchImpl: (async (u: string) => {
+        asked = String(u);
+        return new Response(JSON.stringify({ tag_name: "v0.1.40", html_url: "https://github.com/whyuangga/raffia-agent/releases/tag/v0.1.40", assets: [] }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    expect(asked).toContain("/repos/whyuangga/raffia-agent/");
+    expect(info.latest).toBe("0.1.40");
+    const saved = JSON.parse(store.getSetting("update") ?? "{}");
+    expect(saved.repo).toBe("whyuangga/raffia-agent");
+    expect(saved.token).toBe("t");
+    expect(saved.autoCheck).toBe(false);
+    expect(JSON.stringify(saved)).not.toContain("rune-agent");
+  });
+
+  it("keeps a custom repo", () => {
+    store.setSetting("update", JSON.stringify({ repo: "someone/fork" }));
+    setUpdateStore(store);
+    setUpdateConfig({ autoCheck: true });
+    expect(JSON.parse(store.getSetting("update") ?? "{}").repo).toBe("someone/fork");
+  });
+
   it("compares versions", () => {
     expect(compareVersions("0.1.12", "0.1.9")).toBe(1);
     expect(compareVersions("v0.2.0", "0.1.99")).toBe(1);

@@ -169,3 +169,25 @@ export function migrateLegacyUserData(oldDir: string, newDir: string): string[] 
   }
   return moved;
 }
+
+/**
+ * Before the rename the default work folder was Documents\Rune. When the saved workspace is still exactly that
+ * default, rename the folder to Documents\Raffia and point the setting at it. A custom folder is never touched,
+ * and nothing happens when Documents\Raffia already exists or the folder is in use (rename fails → keep the old one).
+ * Returns true when cfg.workspace changed (caller saves desktop.json).
+ */
+export function migrateLegacyWorkspace(cfg: DesktopConfig, documentsDir: string): boolean {
+  const oldDir = path.join(documentsDir, "Rune");
+  const newDir = path.join(documentsDir, "Raffia");
+  if (path.resolve(cfg.workspace).toLowerCase() !== path.resolve(oldDir).toLowerCase()) return false;
+  if (fs.existsSync(newDir)) return false;
+  if (fs.existsSync(oldDir)) {
+    try {
+      fs.renameSync(oldDir, newDir);
+    } catch {
+      return false;
+    }
+  }
+  cfg.workspace = newDir;
+  return true;
+}

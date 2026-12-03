@@ -3,7 +3,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultConfig, findFreePort, loadConfig, migrateLegacyUserData, newToken, normalizeConfig, saveConfig } from "../src/config";
+import { defaultConfig, findFreePort, loadConfig, migrateLegacyUserData, migrateLegacyWorkspace, newToken, normalizeConfig, saveConfig } from "../src/config";
 import { RaffiaServer } from "../src/server";
 import { getLang, L, langFromLocale, resolveLang, setLang } from "../src/i18n";
 import { errorPage, splashPage } from "../src/pages";
@@ -187,5 +187,45 @@ describe("RaffiaServer (node mode)", () => {
   it("times out when the agent never becomes ready", async () => {
     const entry = fakeAgent("hang.mjs", `setInterval(() => {}, 1000);`);
     await expect(server.start({ ...base, agentEntry: entry, env: process.env, readyTimeoutMs: 300 })).rejects.toThrow(/tidak siap/);
+  });
+});
+
+describe("rename Rune → Raffia Agent: work folder", () => {
+  const mk = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "raffia-ws-"));
+    return { d, old: path.join(d, "Rune"), neu: path.join(d, "Raffia") };
+  };
+  it("renames the old default Documents\\Rune and points the setting at Documents\\Raffia", () => {
+    const { d, old, neu } = mk();
+    fs.mkdirSync(old);
+    fs.writeFileSync(path.join(old, "notes.md"), "hi");
+    const cfg = { ...defaultConfig(d), workspace: old };
+    expect(migrateLegacyWorkspace(cfg, d)).toBe(true);
+    expect(cfg.workspace).toBe(neu);
+    expect(fs.readFileSync(path.join(neu, "notes.md"), "utf8")).toBe("hi");
+    expect(fs.existsSync(old)).toBe(false);
+  });
+  it("leaves a custom folder alone", () => {
+    const { d } = mk();
+    const custom = path.join(d, "Projects");
+    fs.mkdirSync(custom);
+    const cfg = { ...defaultConfig(d), workspace: custom };
+    expect(migrateLegacyWorkspace(cfg, d)).toBe(false);
+    expect(cfg.workspace).toBe(custom);
+  });
+  it("does not merge when Documents\\Raffia already exists", () => {
+    const { d, old, neu } = mk();
+    fs.mkdirSync(old);
+    fs.mkdirSync(neu);
+    const cfg = { ...defaultConfig(d), workspace: old };
+    expect(migrateLegacyWorkspace(cfg, d)).toBe(false);
+    expect(cfg.workspace).toBe(old);
+    expect(fs.existsSync(old)).toBe(true);
+  });
+  it("switches to the new default when the old folder is already gone", () => {
+    const { d, old, neu } = mk();
+    const cfg = { ...defaultConfig(d), workspace: old };
+    expect(migrateLegacyWorkspace(cfg, d)).toBe(true);
+    expect(cfg.workspace).toBe(neu);
   });
 });
