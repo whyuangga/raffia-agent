@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import type { ToolResult, UiLang } from "@rune/shared";
+import type { ToolResult, UiLang } from "@raffia/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
 import { checkShellCommand, contextMode, MODE_LABEL } from "./access.js";
@@ -100,7 +100,7 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
   }
   const cwd = ctx.workspaceDir ?? config.workspaceDir;
 
-  // Access mode policy (Rune's own rules, no OS sandbox): outside the mode → one-time approval.
+  // Access mode policy (Raffia's own rules, no OS sandbox): outside the mode → one-time approval.
   const sh = resolveShell(s);
   const policy = checkShellCommand(command, mode, cwd, { dialect: sh.dialect });
   let approved = false;

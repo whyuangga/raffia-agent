@@ -1,10 +1,10 @@
-import type { ToolResult } from "@rune/shared";
+import type { ToolResult } from "@raffia/shared";
 import type { ToolContext } from "./tools.js";
 import { getSettings } from "./settings.js";
 import { errMsg, pick } from "./i18n.js";
 import { decodeEntities, fetchViaParallel, hostBlocked } from "./web_search.js";
 
-const UA = "Mozilla/5.0 (compatible; RuneAgent/0.1; +https://github.com/whyuangga/rune-agent)";
+const UA = "Mozilla/5.0 (compatible; RaffiaAgent/0.1; +https://github.com/whyuangga/raffia-agent)";
 
 /** HTML → readable text: drops scripts/nav chrome, keeps paragraph breaks, prefers <main>/<article>. */
 export function htmlToText(html: string): { title: string; text: string } {

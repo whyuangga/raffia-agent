@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export type MotionPref = "full" | "minimal";
 
-const KEY = "rune.motion";
+const KEY = "raffia.motion";
 const listeners = new Set<() => void>();
 
 function readPref(): MotionPref {

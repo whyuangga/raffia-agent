@@ -1,8 +1,8 @@
 /**
- * Rune desktop — Electron shell around the Rune agent.
+ * Raffia desktop — Electron shell around the Raffia agent.
  *
  * - Starts the agent server in the background (Electron utility process when packaged, system Node in dev)
- * - Opens it in a normal app window; closing keeps Rune in the system tray
+ * - Opens it in a normal app window; closing keeps Raffia in the system tray
  * - Tray: open, phone (LAN) access with token, work folder, start with Windows, restart server, logs, quit
  *
  * Everything the agent knows (providers, chats, plugins) lives in its own database under the user data folder.
@@ -25,21 +25,32 @@ import {
   utilityProcess,
   type MenuItemConstructorOptions,
 } from "electron";
-import { findFreePort, lanUrls, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { findFreePort, lanUrls, loadConfig, migrateLegacyUserData, newToken, saveConfig, type DesktopConfig } from "./config.js";
 import { errorPage, splashPage } from "./pages.js";
-import { RuneServer } from "./server.js";
+import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
 
-const APP_ID = "com.whyuangga.rune";
+const APP_ID = "com.whyuangga.raffia";
 
 if (!app.isPackaged) {
   // Keep dev data apart from the installed app.
-  app.setPath("userData", path.join(app.getPath("appData"), "Rune-dev"));
+  app.setPath("userData", path.join(app.getPath("appData"), "Raffia-dev"));
+}
+
+// Data from the old "Rune" app (%APPDATA%\Rune, or Rune-dev) moves to the new folder once.
+try {
+  const moved = migrateLegacyUserData(
+    path.join(app.getPath("appData"), app.isPackaged ? "Rune" : "Rune-dev"),
+    app.getPath("userData")
+  );
+  if (moved.length) console.log(`Data Rune lama dipindah: ${moved.join(", ")}`);
+} catch (e) {
+  console.error("Gagal memindah data Rune lama:", e);
 }
 
 // ---------- paths ----------
 const APP_DIR = app.getAppPath();
-const STAGED_AGENT = path.join(APP_DIR, "node_modules", "@rune", "agent", "dist", "index.js");
+const STAGED_AGENT = path.join(APP_DIR, "node_modules", "@raffia", "agent", "dist", "index.js");
 const STAGED = fs.existsSync(STAGED_AGENT);
 const AGENT_ENTRY = STAGED ? STAGED_AGENT : path.resolve(APP_DIR, "..", "agent", "dist", "index.js");
 const WEB_DIST = STAGED ? path.join(APP_DIR, "web") : path.resolve(APP_DIR, "..", "web", "dist");
@@ -57,7 +68,7 @@ let quitting = false;
 let origin = ""; // http://127.0.0.1:<port> once the server is up
 let activeToken = ""; // token the running server requires ("" = none)
 let activePort = 0;
-const server = new RuneServer();
+const server = new RaffiaServer();
 const startHidden = process.argv.includes("--hidden");
 
 function save(): void {
@@ -78,7 +89,7 @@ function icon(kind: "window" | "tray"): Electron.NativeImage {
 const dark = () => nativeTheme.shouldUseDarkColors;
 
 // ---------- language ----------
-/** Tray/dialog language: the app's own choice (localStorage "rune.lang"), else the Windows language. */
+/** Tray/dialog language: the app's own choice (localStorage "raffia.lang"), else the Windows language. */
 function applyLang(): void {
   if (setLang(resolveLang(cfg.uiLang, app.getLocale()))) {
     buildAppMenu();
@@ -91,7 +102,7 @@ async function syncLangFromWindow(): Promise<void> {
   const wc = win?.webContents;
   if (!wc || wc.isDestroyed() || !isAppUrl(wc.getURL())) return;
   try {
-    const stored: unknown = await wc.executeJavaScript('localStorage.getItem("rune.lang")', false);
+    const stored: unknown = await wc.executeJavaScript('localStorage.getItem("raffia.lang")', false);
     const next = stored === "id" || stored === "en" ? stored : undefined;
     if (next !== cfg.uiLang) {
       if (next) cfg.uiLang = next;
@@ -110,7 +121,7 @@ function ensureWorkspace(): string {
     fs.mkdirSync(cfg.workspace, { recursive: true });
     return cfg.workspace;
   } catch {
-    const fallback = path.join(app.getPath("documents"), "Rune");
+    const fallback = path.join(app.getPath("documents"), "Raffia");
     fs.mkdirSync(fallback, { recursive: true });
     cfg.workspace = fallback;
     save();
@@ -129,16 +140,16 @@ async function startServer(settleMs = 0): Promise<void> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PORT: String(port),
-    RUNE_HOST: host,
-    RUNE_AUTH_TOKEN: token,
-    RUNE_WORKSPACE: ensureWorkspace(),
-    RUNE_DB_PATH: path.join(USER_DATA, "rune.db"),
-    RUNE_PLUGINS_DIR: path.join(USER_DATA, "plugins"),
-    RUNE_SKILLS_DIR: path.join(USER_DATA, "skills"),
-    RUNE_WEB_DIST: WEB_DIST,
-    RUNE_DESKTOP: "1",
+    RAFFIA_HOST: host,
+    RAFFIA_AUTH_TOKEN: token,
+    RAFFIA_WORKSPACE: ensureWorkspace(),
+    RAFFIA_DB_PATH: path.join(USER_DATA, "raffia.db"),
+    RAFFIA_PLUGINS_DIR: path.join(USER_DATA, "plugins"),
+    RAFFIA_SKILLS_DIR: path.join(USER_DATA, "skills"),
+    RAFFIA_WEB_DIST: WEB_DIST,
+    RAFFIA_DESKTOP: "1",
     // Installed version, for the "new version available" check (GitHub Releases)
-    RUNE_APP_VERSION: app.getVersion(),
+    RAFFIA_APP_VERSION: app.getVersion(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
   await server.start({
@@ -150,7 +161,7 @@ async function startServer(settleMs = 0): Promise<void> {
     cwd: USER_DATA,
     logFile: LOG_FILE,
     forkUtility: (modulePath, childEnv, cwd) =>
-      utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: "Rune server" }),
+      utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: "Raffia server" }),
   });
   activePort = port;
   activeToken = token;
@@ -191,7 +202,7 @@ server.onUnexpectedExit = (code) => {
   origin = "";
   buildTray();
   if (quitting) return;
-  showFailure(L(`Server Rune berhenti tiba-tiba (kode ${code ?? "?"}).`, `The Rune server stopped unexpectedly (code ${code ?? "?"}).`));
+  showFailure(L(`Server Raffia berhenti tiba-tiba (kode ${code ?? "?"}).`, `The Raffia server stopped unexpectedly (code ${code ?? "?"}).`));
 };
 
 // ---------- window ----------
@@ -225,7 +236,7 @@ function createWindow(hidden: boolean): BrowserWindow {
     minWidth: 380,
     minHeight: 520,
     show: false,
-    title: "Rune",
+    title: "Raffia",
     icon: icon("window"),
     backgroundColor: dark() ? "#0C0E13" : "#FAF9F6",
     autoHideMenuBar: true,
@@ -267,8 +278,8 @@ function createWindow(hidden: boolean): BrowserWindow {
       w.hide();
       if (!cfg.trayHintShown && Notification.isSupported()) {
         new Notification({
-          title: L("Rune masih jalan", "Rune is still running"),
-          body: L("Rune tetap aktif di system tray. Klik kanan ikon Rune → Keluar untuk menutup sepenuhnya.", "Rune keeps running in the system tray. Right-click the Rune icon → Quit to close it completely."),
+          title: L("Raffia masih jalan", "Raffia is still running"),
+          body: L("Raffia tetap aktif di system tray. Klik kanan ikon Raffia → Keluar untuk menutup sepenuhnya.", "Raffia keeps running in the system tray. Right-click the Raffia icon → Quit to close it completely."),
           icon: icon("window"),
         }).show();
         cfg.trayHintShown = true;
@@ -303,7 +314,7 @@ async function phoneInfo(): Promise<void> {
       type: "info",
       title: L("Akses dari HP", "Phone access"),
       message: L("Akses dari HP sedang mati", "Phone access is off"),
-      detail: L("Saat ini Rune hanya bisa dibuka dari PC ini. Nyalakan agar aplikasi Rune di HP bisa terhubung lewat Wi-Fi yang sama atau Tailscale.", "Right now Rune can only be opened from this PC. Turn it on so the Rune app on your phone can connect over the same Wi-Fi or Tailscale."),
+      detail: L("Saat ini Raffia hanya bisa dibuka dari PC ini. Nyalakan agar aplikasi Raffia di HP bisa terhubung lewat Wi-Fi yang sama atau Tailscale.", "Right now Raffia can only be opened from this PC. Turn it on so the Raffia app on your phone can connect over the same Wi-Fi or Tailscale."),
       buttons: [L("Nyalakan", "Turn on"), L("Tutup", "Close")],
       defaultId: 0,
       cancelId: 1,
@@ -316,12 +327,12 @@ async function phoneInfo(): Promise<void> {
   const r = await dialog.showMessageBox({
     type: "info",
     title: L("Akses dari HP", "Phone access"),
-    message: L("Hubungkan aplikasi Rune di HP", "Connect the Rune app on your phone"),
+    message: L("Hubungkan aplikasi Raffia di HP", "Connect the Raffia app on your phone"),
     detail:
       L(
-        `Di HP, buka Rune → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
+        `Di HP, buka Raffia → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
           `Access Token:\n${cfg.token}\n\nJangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
-        `On your phone, open Rune → set Server URL to one of these addresses (same Wi-Fi or Tailscale):\n\n${list}\n\n` +
+        `On your phone, open Raffia → set Server URL to one of these addresses (same Wi-Fi or Tailscale):\n\n${list}\n\n` +
           `Access Token:\n${cfg.token}\n\nDon't share this token — anyone who has it can run commands on your PC.`
       ),
     buttons: [L("Salin alamat & token", "Copy address & token"), L("Tutup", "Close")],
@@ -336,12 +347,12 @@ async function setLan(on: boolean): Promise<void> {
     const r = await dialog.showMessageBox({
       type: "question",
       title: L("Akses dari HP", "Phone access"),
-      message: L("Izinkan HP terhubung ke Rune di PC ini?", "Allow phones to connect to Rune on this PC?"),
+      message: L("Izinkan HP terhubung ke Raffia di PC ini?", "Allow phones to connect to Raffia on this PC?"),
       detail:
         L(
-          "Rune akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
+          "Raffia akan bisa dibuka dari perangkat lain di jaringan yang sama (atau Tailscale), dilindungi Access Token.\n\n" +
             "Windows mungkin menampilkan peringatan Firewall — pilih Allow untuk jaringan Private.",
-          "Rune can then be opened from other devices on the same network (or Tailscale), protected by the Access Token.\n\n" +
+          "Raffia can then be opened from other devices on the same network (or Tailscale), protected by the Access Token.\n\n" +
             "Windows may show a Firewall warning — choose Allow for Private networks."
         ),
       buttons: [L("Nyalakan", "Turn on"), L("Batal", "Cancel")],
@@ -381,7 +392,7 @@ async function resetToken(): Promise<void> {
 // ---------- work folder ----------
 async function chooseWorkspace(): Promise<void> {
   const r = await dialog.showOpenDialog({
-    title: L("Pilih folder kerja Rune", "Choose Rune's work folder"),
+    title: L("Pilih folder kerja Raffia", "Choose Raffia's work folder"),
     defaultPath: cfg.workspace,
     properties: ["openDirectory", "createDirectory"],
   });
@@ -410,10 +421,10 @@ function buildTray(): void {
       : L(`Jalan · port ${activePort} · hanya PC ini`, `Running · port ${activePort} · this PC only`)
     : L("Server tidak jalan", "Server is not running");
   const template: MenuItemConstructorOptions[] = [
-    { label: `Rune ${app.getVersion()}`, enabled: false },
+    { label: `Raffia ${app.getVersion()}`, enabled: false },
     { label: status, enabled: false },
     { type: "separator" },
-    { label: L("Buka Rune", "Open Rune"), click: showWindow },
+    { label: L("Buka Raffia", "Open Raffia"), click: showWindow },
     { label: L("Buka di browser", "Open in browser"), enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
     { type: "separator" },
     { label: L("Akses dari HP (LAN/Tailscale)", "Phone access (LAN/Tailscale)"), type: "checkbox", checked: cfg.lan, click: (item) => void setLan(item.checked) },
@@ -451,14 +462,14 @@ function buildTray(): void {
     { type: "separator" },
     { label: L("Keluar", "Quit"), click: () => quit() },
   ];
-  tray.setToolTip(`Rune — ${status}`);
+  tray.setToolTip(`Raffia — ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate(template));
 }
 
 function buildAppMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     {
-      label: "Rune",
+      label: "Raffia",
       submenu: [
         { label: L("Info koneksi HP…", "Phone connection info…"), click: () => void phoneInfo() },
         { label: L("Ganti folder kerja…", "Change work folder…"), click: () => void chooseWorkspace() },

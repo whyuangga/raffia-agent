@@ -100,7 +100,7 @@ describe("access policy per shell dialect (Windows paths)", () => {
 
   it("PowerShell read-only allows cmdlet pipelines and asks for writes", () => {
     ok("read-only", "Get-ChildItem -Recurse -Filter *.ts | Select-Object -First 5");
-    ok("read-only", "gci; cat .\\README.md | sls 'rune'");
+    ok("read-only", "gci; cat .\\README.md | sls 'raffia'");
     ok("read-only", "Get-ChildItem | Where-Object { $_.Length -gt 1kb } | ForEach-Object { $_.Name }");
     ok("read-only", "$x = Get-Content a.txt; $x.Length");
     ok("read-only", "if (Test-Path .\\x) { Get-Content .\\x }");
@@ -127,7 +127,7 @@ describe("access policy per shell dialect (Windows paths)", () => {
 
   it("cmd.exe", () => {
     ok("read-only", "dir /s /b *.ts", "cmd");
-    ok("read-only", "type README.md | findstr rune", "cmd");
+    ok("read-only", "type README.md | findstr raffia", "cmd");
     ask("read-only", "del a.txt", "cmd");
     ok("workspace-write", "mkdir build && copy a.txt build\\a.txt", "cmd");
     ok("workspace-write", "npm install & npm test >nul 2>&1", "cmd");
@@ -146,7 +146,7 @@ describe("shell setting drives the real spawn", () => {
   });
 
   it.skipIf(process.platform === "win32")("runs commands with the chosen POSIX shell and reports it in the test", async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), "rune-shell-"));
+    dir = await mkdtemp(path.join(os.tmpdir(), "raffia-shell-"));
     updateSettings(null, { shell: { shell: "bash" } });
     const r = await runShell('echo "bash=${BASH_VERSION:+yes}"', { mode: "workspace-write", workspaceDir: dir });
     expect(r.output).toContain("bash=yes");

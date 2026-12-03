@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ChatMessage, ToolActivity } from "@rune/shared";
+import type { ChatMessage, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
 import {
   IconCheck,
@@ -222,7 +222,7 @@ export function WorkingIndicator({ label = "Working…" }: { label?: string }) {
       <span aria-hidden="true" className="working-mark">
         <span className="working-halo" />
         <span className="working-halo delay" />
-        <span className="rune-logo working-logo" />
+        <span className="raffia-logo working-logo" />
       </span>
       <span className="working-text">{label}</span>
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProviderInfo } from "@rune/shared";
+import type { ProviderInfo } from "@raffia/shared";
 import { shortModelName } from "../format";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
 import { t } from "../i18n";

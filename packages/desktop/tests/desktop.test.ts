@@ -3,12 +3,12 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultConfig, findFreePort, loadConfig, newToken, normalizeConfig, saveConfig } from "../src/config";
-import { RuneServer } from "../src/server";
+import { defaultConfig, findFreePort, loadConfig, migrateLegacyUserData, newToken, normalizeConfig, saveConfig } from "../src/config";
+import { RaffiaServer } from "../src/server";
 import { getLang, L, langFromLocale, resolveLang, setLang } from "../src/i18n";
 import { errorPage, splashPage } from "../src/pages";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rune-desktop-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "raffia-desktop-"));
 const docs = path.join(tmp, "Documents");
 
 function fakeAgent(name: string, body: string): string {
@@ -17,11 +17,57 @@ function fakeAgent(name: string, body: string): string {
   return file;
 }
 
+describe("rename Rune → Raffia Agent: user data", () => {
+  it("moves the whole old folder and renames rune.db", () => {
+    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
+    const oldDir = path.join(base, "Rune");
+    const newDir = path.join(base, "Raffia Agent");
+    fs.mkdirSync(path.join(oldDir, "plugins"), { recursive: true });
+    fs.writeFileSync(path.join(oldDir, "desktop.json"), "{}");
+    fs.writeFileSync(path.join(oldDir, "rune.db"), "db");
+    fs.writeFileSync(path.join(oldDir, "rune.db-wal"), "wal");
+    const moved = migrateLegacyUserData(oldDir, newDir);
+    expect(moved).toContain("Raffia Agent");
+    expect(fs.existsSync(oldDir)).toBe(false);
+    expect(fs.readFileSync(path.join(newDir, "raffia.db"), "utf8")).toBe("db");
+    expect(fs.readFileSync(path.join(newDir, "raffia.db-wal"), "utf8")).toBe("wal");
+    expect(fs.existsSync(path.join(newDir, "plugins"))).toBe(true);
+    expect(migrateLegacyUserData(oldDir, newDir)).toEqual([]);
+  });
+
+  it("merges into a folder Electron already created, without overwriting", () => {
+    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
+    const oldDir = path.join(base, "Rune");
+    const newDir = path.join(base, "Raffia Agent");
+    fs.mkdirSync(oldDir);
+    fs.mkdirSync(path.join(newDir, "Crashpad"), { recursive: true });
+    fs.mkdirSync(path.join(oldDir, "Crashpad"));
+    fs.writeFileSync(path.join(oldDir, "desktop.json"), '{"port":9000}');
+    fs.writeFileSync(path.join(oldDir, "rune.db"), "db");
+    migrateLegacyUserData(oldDir, newDir);
+    expect(fs.readFileSync(path.join(newDir, "desktop.json"), "utf8")).toBe('{"port":9000}');
+    expect(fs.existsSync(path.join(newDir, "raffia.db"))).toBe(true);
+    expect(fs.existsSync(path.join(oldDir, "Crashpad"))).toBe(true); // kept, the new one already had it
+  });
+
+  it("does nothing once the new folder has its own desktop.json", () => {
+    const base = fs.mkdtempSync(path.join(tmp, "appdata-"));
+    const oldDir = path.join(base, "Rune");
+    const newDir = path.join(base, "Raffia Agent");
+    fs.mkdirSync(oldDir);
+    fs.mkdirSync(newDir);
+    fs.writeFileSync(path.join(oldDir, "desktop.json"), "old");
+    fs.writeFileSync(path.join(newDir, "desktop.json"), "new");
+    expect(migrateLegacyUserData(oldDir, newDir)).toEqual([]);
+    expect(fs.readFileSync(path.join(newDir, "desktop.json"), "utf8")).toBe("new");
+  });
+});
+
 describe("desktop config", () => {
-  it("defaults: this PC only, workspace in Documents/Rune, close to tray", () => {
+  it("defaults: this PC only, workspace in Documents/Raffia, close to tray", () => {
     const c = defaultConfig(docs);
     expect(c).toMatchObject({ port: 8787, lan: false, token: "", closeToTray: true });
-    expect(c.workspace).toBe(path.join(docs, "Rune"));
+    expect(c.workspace).toBe(path.join(docs, "Raffia"));
   });
 
   it("drops invalid values and keeps valid ones", () => {
@@ -29,7 +75,7 @@ describe("desktop config", () => {
     expect(c.port).toBe(8787);
     expect(c.lan).toBe(false);
     expect(c.token).toBe("abc");
-    expect(c.workspace).toBe(path.join(docs, "Rune"));
+    expect(c.workspace).toBe(path.join(docs, "Raffia"));
     expect(c.window).toEqual({ width: 900, height: 700, x: 10, y: undefined, maximized: false });
   });
 
@@ -82,12 +128,12 @@ describe("desktop language", () => {
     expect(setLang("en")).toBe(true);
     expect(getLang()).toBe("en");
     expect(L("Keluar", "Quit")).toBe("Quit");
-    expect(decodeURIComponent(splashPage(false))).toContain("Starting Rune…");
+    expect(decodeURIComponent(splashPage(false))).toContain("Starting Raffia…");
     expect(decodeURIComponent(errorPage(true, "x", ""))).toContain("Restart server");
     expect(decodeURIComponent(errorPage(true, "x", ""))).toContain('lang="en"');
     expect(setLang("en")).toBe(false);
     setLang("id");
-    expect(decodeURIComponent(splashPage(false))).toContain("Menyalakan Rune…");
+    expect(decodeURIComponent(splashPage(false))).toContain("Menyalakan Raffia…");
   });
 
   it("keeps a valid uiLang in desktop.json and drops anything else", () => {
@@ -97,8 +143,8 @@ describe("desktop language", () => {
   });
 });
 
-describe("RuneServer (node mode)", () => {
-  const server = new RuneServer();
+describe("RaffiaServer (node mode)", () => {
+  const server = new RaffiaServer();
   afterEach(async () => {
     await server.stop();
   });
@@ -112,7 +158,7 @@ describe("RuneServer (node mode)", () => {
   it("resolves once the agent reports it is listening, passes env, and stops cleanly", async () => {
     const entry = fakeAgent(
       "ok.mjs",
-      `console.log("booting"); setTimeout(() => console.log("Rune agent listening on http://localhost:" + process.env.PORT), 50); setInterval(() => {}, 1000);`
+      `console.log("booting"); setTimeout(() => console.log("Raffia agent listening on http://localhost:" + process.env.PORT), 50); setInterval(() => {}, 1000);`
     );
     let unexpected = false;
     server.onUnexpectedExit = () => (unexpected = true);
@@ -132,7 +178,7 @@ describe("RuneServer (node mode)", () => {
   });
 
   it("reports a crash after start", async () => {
-    const entry = fakeAgent("crash.mjs", `console.log("Rune agent listening on x"); setTimeout(() => process.exit(3), 100);`);
+    const entry = fakeAgent("crash.mjs", `console.log("Raffia agent listening on x"); setTimeout(() => process.exit(3), 100);`);
     const crashed = new Promise<number | null>((r) => (server.onUnexpectedExit = (code) => r(code)));
     await server.start({ ...base, agentEntry: entry, env: process.env });
     expect(await crashed).toBe(3);

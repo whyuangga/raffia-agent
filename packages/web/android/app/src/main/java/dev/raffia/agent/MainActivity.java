@@ -1,4 +1,4 @@
-package dev.rune.agent;
+package dev.raffia.agent;
 
 import com.getcapacitor.BridgeActivity;
 

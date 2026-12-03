@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import { loadSettings, normalizeVoice, publicSettings, resetSettings, updateSettings, VOCAB_MAX_CHARS } from "../src/settings.js";
 import { audioExtension, GROQ_TRANSCRIBE_URL, transcribe, TranscribeError, vocabularyPrompt } from "../src/transcribe.js";
@@ -53,18 +53,18 @@ describe("voice settings", () => {
   });
 
   it("cleans the custom vocabulary: splits, trims, dedupes, caps the prompt size", () => {
-    const v = normalizeVoice({ vocabulary: ["  Rune ", "FreeLLMAPI, Tailscale", "rune", "", "Deep  Seek\nHarness", 42 as never] });
-    expect(v.vocabulary).toEqual(["Rune", "FreeLLMAPI", "Tailscale", "Deep Seek", "Harness"]);
+    const v = normalizeVoice({ vocabulary: ["  Raffia ", "FreeLLMAPI, Tailscale", "raffia", "", "Deep  Seek\nHarness", 42 as never] });
+    expect(v.vocabulary).toEqual(["Raffia", "FreeLLMAPI", "Tailscale", "Deep Seek", "Harness"]);
     const many = normalizeVoice({ vocabulary: Array.from({ length: 300 }, (_, i) => `istilah-nomor-${i}`) });
     expect(many.vocabulary.length).toBeGreaterThan(10);
     expect(vocabularyPrompt(many.vocabulary).length).toBeLessThanOrEqual(VOCAB_MAX_CHARS);
-    expect(normalizeVoice({ vocabulary: "Rune" as never }, { model: "whisper-large-v3-turbo", language: "", vocabulary: ["x"] }).vocabulary).toEqual(["x"]);
+    expect(normalizeVoice({ vocabulary: "Raffia" as never }, { model: "whisper-large-v3-turbo", language: "", vocabulary: ["x"] }).vocabulary).toEqual(["x"]);
     expect(vocabularyPrompt([])).toBe("");
-    expect(vocabularyPrompt(["Rune", "Tailscale"])).toBe("Rune, Tailscale.");
+    expect(vocabularyPrompt(["Raffia", "Tailscale"])).toBe("Raffia, Tailscale.");
   });
 
   it("stores the Groq key as a secret and only exposes a hint", () => {
-    const store: RuneStore = createRuneDb(":memory:");
+    const store: RaffiaStore = createRaffiaDb(":memory:");
     try {
       const pub = updateSettings(store, { voice: { groqApiKey: "gsk_abcdefghijklmnopqrstuvwxyz", language: "id" } });
       expect(pub.voice.hasGroqKey).toBe(true);
@@ -113,9 +113,9 @@ describe("transcribe()", () => {
 
   it("posts multipart audio + model to Groq and returns the text", async () => {
     updateSettings(null, { voice: { groqApiKey: "gsk_test", model: "whisper-large-v3", language: "id" } });
-    const { f, calls } = fakeGroq(() => json({ text: "  halo rune, tolong rangkum file ini  " }));
+    const { f, calls } = fakeGroq(() => json({ text: "  halo raffia, tolong rangkum file ini  " }));
     const text = await transcribe(AUDIO, "audio/webm;codecs=opus", { fetchImpl: f });
-    expect(text).toBe("halo rune, tolong rangkum file ini");
+    expect(text).toBe("halo raffia, tolong rangkum file ini");
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(GROQ_TRANSCRIBE_URL);
     expect(calls[0]!.auth).toBe("Bearer gsk_test");
@@ -130,11 +130,11 @@ describe("transcribe()", () => {
   });
 
   it("sends the custom vocabulary as the Whisper prompt", async () => {
-    updateSettings(null, { voice: { groqApiKey: "gsk_test", vocabulary: ["Rune", "FreeLLMAPI", "Tailscale"] } });
+    updateSettings(null, { voice: { groqApiKey: "gsk_test", vocabulary: ["Raffia", "FreeLLMAPI", "Tailscale"] } });
     const { f, calls } = fakeGroq(() => json({ text: "pakai FreeLLMAPI lewat Tailscale" }));
     await transcribe(AUDIO, "audio/webm", { fetchImpl: f });
-    expect(calls[0]!.form.get("prompt")).toBe("Rune, FreeLLMAPI, Tailscale.");
-    expect(publicSettings().voice.vocabulary).toEqual(["Rune", "FreeLLMAPI", "Tailscale"]);
+    expect(calls[0]!.form.get("prompt")).toBe("Raffia, FreeLLMAPI, Tailscale.");
+    expect(publicSettings().voice.vocabulary).toEqual(["Raffia", "FreeLLMAPI", "Tailscale"]);
   });
 
   it("omits language when set to auto-detect", async () => {
@@ -177,16 +177,16 @@ describe("transcribe()", () => {
 });
 
 describe("POST /api/transcribe", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   let server: Server;
   let base: string;
   let groq: ReturnType<typeof fakeGroq>;
   let prevToken: string | undefined;
 
   beforeEach(() => {
-    prevToken = process.env.RUNE_AUTH_TOKEN;
-    delete process.env.RUNE_AUTH_TOKEN;
-    store = createRuneDb(":memory:");
+    prevToken = process.env.RAFFIA_AUTH_TOKEN;
+    delete process.env.RAFFIA_AUTH_TOKEN;
+    store = createRaffiaDb(":memory:");
     groq = fakeGroq(() => json({ text: "buatkan ringkasan" }));
     const app = createServer({ store, plugins: null, scheduler: null, fetchImpl: groq.f });
     server = app.listen(0);
@@ -198,8 +198,8 @@ describe("POST /api/transcribe", () => {
     await new Promise<void>((r) => server.close(() => r()));
     store.close();
     resetSettings();
-    if (prevToken === undefined) delete process.env.RUNE_AUTH_TOKEN;
-    else process.env.RUNE_AUTH_TOKEN = prevToken;
+    if (prevToken === undefined) delete process.env.RAFFIA_AUTH_TOKEN;
+    else process.env.RAFFIA_AUTH_TOKEN = prevToken;
   });
 
   it("reports the voice engine in /api/config and transcribes raw audio", async () => {

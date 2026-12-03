@@ -1,9 +1,9 @@
 /**
- * MCP client for Rune: connect to any number of Model Context Protocol servers and offer their tools to the agent.
+ * MCP client for Raffia: connect to any number of Model Context Protocol servers and offer their tools to the agent.
  *
  * - Transports: Streamable HTTP (current spec, falls back to legacy HTTP+SSE on 404/405), SSE, and stdio (a local command).
  * - OAuth sign-in for remote servers (discovery, dynamic client registration, PKCE, refresh) via the official SDK;
- *   tokens are stored on the Rune server (settings table) and never sent to the browser.
+ *   tokens are stored on the Raffia server (settings table) and never sent to the browser.
  * - Each tool is offered to the model as `mcp__<server>__<tool>`; per-tool on/off and approval overrides.
  * - Approvals follow the chat's access mode by default: Full access runs every tool; Read-only and Workspace ask
  *   before tools that are not marked read-only (annotations.readOnlyHint).
@@ -37,9 +37,9 @@ import type {
   ToolImage,
   ToolResult,
   UiLang,
-} from "@rune/shared";
-import { MCP_APPROVALS, MCP_TOOL_APPROVALS, MCP_TRANSPORTS } from "@rune/shared";
-import type { RuneStore } from "./db.js";
+} from "@raffia/shared";
+import { MCP_APPROVALS, MCP_TOOL_APPROVALS, MCP_TRANSPORTS } from "@raffia/shared";
+import type { RaffiaStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
 import { errMsg, pick } from "./i18n.js";
 
@@ -209,7 +209,7 @@ export function cleanSchema(schema: unknown): Record<string, unknown> {
   return s;
 }
 
-/** MCP CallToolResult → Rune ToolResult (text for the model + images). */
+/** MCP CallToolResult → Raffia ToolResult (text for the model + images). */
 export function convertResult(result: Record<string, unknown>, lang?: UiLang): ToolResult {
   const parts: string[] = [];
   const images: ToolImage[] = [];
@@ -383,7 +383,7 @@ function friendlyError(e: unknown, rec: StoredServer, lang?: UiLang): string {
 // ---------------------------------------------------------------------------
 
 export interface McpManagerOptions {
-  store: RuneStore;
+  store: RaffiaStore;
   workspaceDir: string;
   /** Default base for OAuth redirects when the user hasn't signed in from the UI yet */
   defaultRedirectBase?: string;
@@ -711,7 +711,7 @@ export class McpManager {
   /**
    * Server start. Remote servers connect in the background (cheap, and it shows who needs to sign in).
    * Local (stdio) servers whose tool list is already known stay idle and start on first use, so
-   * Rune doesn't spawn every process (and npx downloads) at boot. New ones connect once to learn their tools.
+   * Raffia doesn't spawn every process (and npx downloads) at boot. New ones connect once to learn their tools.
    */
   start(): void {
     if (!this.exitHook) {
@@ -789,8 +789,8 @@ export class McpManager {
       },
       get clientMetadata(): OAuthClientMetadata {
         return {
-          client_name: "Rune",
-          client_uri: "https://github.com/whyuangga/rune-agent",
+          client_name: "Raffia",
+          client_uri: "https://github.com/whyuangga/raffia-agent",
           redirect_uris: [redirect],
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],
@@ -884,9 +884,9 @@ export class McpManager {
     let lastError: unknown;
     for (const kind of kinds) {
       const transport = this.transportFor(rec, c, redirect, kind);
-      const client = new Client({ name: "Rune", version: this.opts.clientVersion ?? "0.1.0" }, { capabilities: { roots: { listChanged: false } } });
+      const client = new Client({ name: "Raffia", version: this.opts.clientVersion ?? "0.1.0" }, { capabilities: { roots: { listChanged: false } } });
       client.setRequestHandler(ListRootsRequestSchema, async () => ({
-        roots: [{ uri: pathToFileURL(this.opts.workspaceDir).href, name: "Rune workspace" }],
+        roots: [{ uri: pathToFileURL(this.opts.workspaceDir).href, name: "Raffia workspace" }],
       }));
       client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
         await this.refreshTools(rec.id).catch(() => undefined);
@@ -1046,7 +1046,7 @@ export class McpManager {
       if (r.instructions && this.usable(r)) lines.push(`  Instructions from ${r.name}: ${r.instructions.replace(/\s+/g, " ").slice(0, 1200)}`);
     }
     if (!lines.length) return "";
-    return ["MCP servers connected to Rune (external tools; use them when the task needs that service):", ...lines].join("\n");
+    return ["MCP servers connected to Raffia (external tools; use them when the task needs that service):", ...lines].join("\n");
   }
 
   /** Run an MCP tool for the agent (approval → ensure connected → call). */
@@ -1119,9 +1119,9 @@ export function oauthResultPage(ok: boolean, message: string, lang: UiLang): str
   const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
   const title = ok ? pick(lang, "Terhubung", "Connected") : pick(lang, "Login gagal", "Sign-in failed");
   const hint = ok
-    ? pick(lang, "Kamu bisa menutup tab ini dan kembali ke Rune.", "You can close this tab and go back to Rune.")
-    : pick(lang, "Tutup tab ini, lalu coba Login lagi di Rune → Settings → MCP.", "Close this tab, then try Login again in Rune → Settings → MCP.");
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rune · ${esc(title)}</title>
+    ? pick(lang, "Kamu bisa menutup tab ini dan kembali ke Raffia.", "You can close this tab and go back to Raffia.")
+    : pick(lang, "Tutup tab ini, lalu coba Login lagi di Raffia → Settings → MCP.", "Close this tab, then try Login again in Raffia → Settings → MCP.");
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Raffia · ${esc(title)}</title>
 <style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#FAF9F6;color:#1f2328;display:grid;place-items:center;min-height:100vh;margin:0}
 main{max-width:420px;padding:32px;text-align:center}.badge{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;font-size:28px;color:#fff;background:${ok ? "#2E9F5B" : "#E03A3E"}}
 h1{font-size:20px;margin:0 0 8px}p{color:#57606a;line-height:1.5;margin:6px 0}@media (prefers-color-scheme:dark){body{background:#0C0E13;color:#e6edf3}p{color:#9aa4ae}}</style></head>

@@ -8,13 +8,13 @@ import {
   parsePorcelain,
   readWorkspaceFile,
 } from "../src/workspace.js";
-import { createRuneDb } from "../src/db.js";
+import { createRaffiaDb } from "../src/db.js";
 
 describe("workspace browser", () => {
   let root: string;
 
   beforeAll(() => {
-    root = mkdtempSync(path.join(tmpdir(), "rune-ws-"));
+    root = mkdtempSync(path.join(tmpdir(), "raffia-ws-"));
     mkdirSync(path.join(root, "src"));
     mkdirSync(path.join(root, "node_modules"));
     writeFileSync(path.join(root, "src", "index.ts"), "export const a = 1;\n");
@@ -55,7 +55,7 @@ describe("workspace browser", () => {
 
 describe("conversation fork", () => {
   it("copies messages up to the requested turn", () => {
-    const store = createRuneDb(":memory:");
+    const store = createRaffiaDb(":memory:");
     const conv = store.createConversation(null, "Original");
     store.addMessage(conv.id, "user", "first");
     store.addMessage(conv.id, "assistant", "answer 1");

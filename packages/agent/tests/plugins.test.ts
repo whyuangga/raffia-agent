@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { PluginManager, missingServices, parsePackageSpec, parsePatchRows } from "../src/plugins.js";
 import { getToolSchemas, runTool } from "../src/tools.js";
 import { externalTools } from "../src/external_tools.js";
@@ -41,13 +41,13 @@ export function apply(ctx, config) {
 `;
 
 describe("DSH plugin host", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   let dir: string;
   let pm: PluginManager;
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
-    dir = mkdtempSync(path.join(os.tmpdir(), "rune-plugins-"));
+    store = createRaffiaDb(":memory:");
+    dir = mkdtempSync(path.join(os.tmpdir(), "raffia-plugins-"));
     pm = new PluginManager({ store, dir });
   });
 
@@ -103,7 +103,7 @@ describe("DSH plugin host", () => {
     expect(getToolSchemas().map((t) => t.function.name)).not.toContain("fake_greet");
   });
 
-  it("reports plugins that need DSH services Rune lacks, broken plugins and non-bundles", async () => {
+  it("reports plugins that need DSH services Raffia lacks, broken plugins and non-bundles", async () => {
     fakePackage(dir, "dsh-needs-sessions", "export const inject = ['sessions']\nexport function apply() {}", "- insert:\n    - name: dsh-needs-sessions\n");
     fakePackage(dir, "dsh-broken", "export function apply() { throw new Error('boom') }", "- insert:\n    - name: dsh-broken\n");
     fakePackage(dir, "not-a-bundle", "export function apply() {}");

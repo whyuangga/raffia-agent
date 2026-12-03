@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@rune/shared";
+import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { tk, t, type TKey } from "../i18n";
 import { IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
 import GeneralPane from "./settings/GeneralPane";

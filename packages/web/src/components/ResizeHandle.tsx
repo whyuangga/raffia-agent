@@ -14,7 +14,7 @@ export const PANEL_MAX = 640;
 const MAIN_MIN = 440;
 /** .app padding (2 × 9px) + the 4px gutter beside each card. */
 const CHROME = 18 + 8;
-const LAYOUT_KEY = "rune.layout";
+const LAYOUT_KEY = "raffia.layout";
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 

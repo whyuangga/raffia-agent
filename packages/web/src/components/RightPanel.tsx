@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@rune/shared";
+import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
 import { ACCESS_MODE_INFO } from "./AccessMode";
 import { listChangedFiles, listWorkspaceTree, readWorkspaceFile } from "../api";
 import { formatBytes, formatDuration, shortModelName } from "../format";
@@ -312,9 +312,9 @@ function AgentsTab({
     <div className="rp-body">
       <div className="agent-card">
         <div className="agent-head">
-          <span aria-hidden="true" className="rune-logo agent-logo" />
+          <span aria-hidden="true" className="raffia-logo agent-logo" />
           <div className="agent-meta">
-            <div className="agent-name">Rune</div>
+            <div className="agent-name">Raffia</div>
             <div className="agent-sub mono-xs">{model ? shortModelName(model) : t("model belum dipilih")}</div>
           </div>
           <span className={`agent-status ${streaming ? "busy" : ""}`}>

@@ -1,4 +1,4 @@
-// Shared types between the Rune backend (agent) and frontend (web / mobile).
+// Shared types between the Raffia backend (agent) and frontend (web / mobile).
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -32,9 +32,9 @@ export interface ToolActivity {
 }
 
 /**
- * Workspace access mode (same vocabulary as DeepSeek Harness sandbox modes), enforced by Rune's own
+ * Workspace access mode (same vocabulary as DeepSeek Harness sandbox modes), enforced by Raffia's own
  * command policy — commands still run in the user's own shell:
- * - read-only: read/search files; shell only for commands Rune can classify as read-only
+ * - read-only: read/search files; shell only for commands Raffia can classify as read-only
  * - workspace-write: shell may change files only inside the workspace folder
  * - danger-full-access: no path policy (destructive-command guard + Settings → Shell still apply)
  * Anything outside the policy asks the user for a one-time approval.
@@ -117,9 +117,9 @@ export interface PublicConfig {
   hostName: string;
   // approximate context window of the configured model, used for the usage ring
   contextWindow: number;
-  // false when the server runs with RUNE_DISABLE_PLUGINS
+  // false when the server runs with RAFFIA_DISABLE_PLUGINS
   pluginsEnabled?: boolean;
-  // false when the server runs with RUNE_DISABLE_MCP
+  // false when the server runs with RAFFIA_DISABLE_MCP
   mcpEnabled?: boolean;
   /** Tokens the enabled MCP tools add to every request (shown in the context ring) */
   mcpTokens?: number;
@@ -217,7 +217,7 @@ export interface ProviderTestResult {
 
 export type PluginState =
   | "active" // apply() ran; tools registered
-  | "pending" // waiting for DSH services Rune does not provide
+  | "pending" // waiting for DSH services Raffia does not provide
   | "failed" // import/apply threw
   | "disabled"
   | "invalid"; // not a DSH bundle (no dsh.bundle.patch)
@@ -230,7 +230,7 @@ export interface PluginToolInfo {
 }
 
 /** Where a plugin was installed from. */
-/** "builtin" = pre-built plugin shipped with Rune (cannot be uninstalled). */
+/** "builtin" = pre-built plugin shipped with Raffia (cannot be uninstalled). */
 export type PluginSource = "npm" | "github" | "local" | "builtin";
 
 export interface InstalledPlugin {
@@ -246,7 +246,7 @@ export interface InstalledPlugin {
   enabled: boolean;
   state: PluginState;
   error?: string;
-  /** DSH services this plugin injects that Rune does not provide */
+  /** DSH services this plugin injects that Raffia does not provide */
   missingServices: string[];
   tools: PluginToolInfo[];
   config: Record<string, unknown>;
@@ -319,7 +319,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 
 /**
  * Where a skill came from.
- * builtin = shipped with Rune · user = written in Rune · github = fetched from a repo · local = copied from a folder
+ * builtin = shipped with Raffia · user = written in Raffia · github = fetched from a repo · local = copied from a folder
  */
 export type SkillSource = "builtin" | "user" | "github" | "local";
 
@@ -612,7 +612,7 @@ export interface WebSearchProviderStatus {
   /** Has the key / URL it needs (DuckDuckGo and Parallel always do) */
   configured: boolean;
   cooldown: WebSearchCooldown | null;
-  /** Requests this calendar month (UTC), counted by Rune. `keyed`: Parallel searches that went through the paid API key */
+  /** Requests this calendar month (UTC), counted by Raffia. `keyed`: Parallel searches that went through the paid API key */
   usage: { month: string; ok: number; failed: number; keyed?: number };
   /** Quota left / total, when the provider reports it (Brave: response headers, Tavily: GET /usage) */
   remaining: number | null;
@@ -834,7 +834,7 @@ export interface McpServerInfo {
   stderr?: string;
   serverName?: string;
   serverVersion?: string;
-  /** Signed in with OAuth (tokens stored on the Rune server) */
+  /** Signed in with OAuth (tokens stored on the Raffia server) */
   oauth: boolean;
   tools: McpToolInfo[];
   /** Tokens of the enabled tools (what this server adds to every request) */
@@ -874,7 +874,7 @@ export interface McpTemplateField {
   template?: string;
   secret?: boolean;
   required?: boolean;
-  /** Pre-filled value; "{workspace}" = the Rune workspace folder */
+  /** Pre-filled value; "{workspace}" = the Raffia workspace folder */
   default?: string;
   helpUrl?: string;
 }
@@ -936,7 +936,7 @@ export interface McpRegistryResult {
 }
 
 export interface McpState {
-  /** false when the server runs with RUNE_DISABLE_MCP */
+  /** false when the server runs with RAFFIA_DISABLE_MCP */
   enabled: boolean;
   servers: McpServerInfo[];
   /** Tokens all enabled tools add to every request */

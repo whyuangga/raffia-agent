@@ -1,10 +1,10 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import type { ShellChoice, ShellDialect, ShellOptionInfo, ShellSettings, ShellsInfo, ShellTestResult } from "@rune/shared";
+import type { ShellChoice, ShellDialect, ShellOptionInfo, ShellSettings, ShellsInfo, ShellTestResult } from "@raffia/shared";
 
 /**
- * Shell templates (Settings → Shell) — detection on the machine Rune's server runs on, "auto" resolution,
+ * Shell templates (Settings → Shell) — detection on the machine Raffia's server runs on, "auto" resolution,
  * and how each shell is launched. Commands always run in the user's own shell; nothing is sandboxed.
  */
 
@@ -21,7 +21,7 @@ const realExists = (p: string) => {
     return false;
   }
 };
-/** The machine Rune runs on (tests pass their own ShellEnv). */
+/** The machine Raffia runs on (tests pass their own ShellEnv). */
 const realEnv: ShellEnv = { platform: process.platform, env: process.env, exists: realExists };
 
 interface Template {
@@ -221,7 +221,7 @@ function resolveAuto(options: ShellOptionInfo[], e: ShellEnv): ResolvedShell {
   const by = (id: ShellChoice) => options.find((o) => o.id === id && o.available && o.path);
   const order: ShellChoice[] = isWin(e) ? ["pwsh", "powershell", "cmd"] : [];
   if (!isWin(e)) {
-    // Respect the user's login shell when it is a POSIX one Rune understands.
+    // Respect the user's login shell when it is a POSIX one Raffia understands.
     const login = (e.env.SHELL || "").trim();
     const base = login.replace(/^.*\//, "");
     if (login && ["bash", "zsh", "sh"].includes(base) && e.exists(login)) {

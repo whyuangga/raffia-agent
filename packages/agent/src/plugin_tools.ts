@@ -3,9 +3,9 @@
  *
  * Same approval rule as skills: Full access runs directly (the user chose to manage the PC by chat),
  * Read-only / Workspace show the "Butuh izin" card. The plugin manager is registered by the server;
- * without one (RUNE_DISABLE_PLUGINS, tests) these tools are not offered to the model.
+ * without one (RAFFIA_DISABLE_PLUGINS, tests) these tools are not offered to the model.
  */
-import type { InstalledPlugin, ToolResult, UiLang } from "@rune/shared";
+import type { InstalledPlugin, ToolResult, UiLang } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
 import type { PluginManager } from "./plugins.js";
 import type { ToolContext } from "./tools.js";
@@ -32,7 +32,7 @@ export const pluginToolSchemas: ToolSchema[] = [
     function: {
       name: "find_plugins",
       description:
-        "Cari plugin DeepSeek Harness (DSH) yang bisa dipasang di Rune (npm keyword dsh-plugin, atau repo GitHub bertopik dsh-plugin), dan/atau lihat plugin yang sudah terpasang. Plugin menambah tool baru untuk agent.",
+        "Cari plugin DeepSeek Harness (DSH) yang bisa dipasang di Raffia (npm keyword dsh-plugin, atau repo GitHub bertopik dsh-plugin), dan/atau lihat plugin yang sudah terpasang. Plugin menambah tool baru untuk agent.",
       parameters: {
         type: "object",
         properties: {
@@ -47,7 +47,7 @@ export const pluginToolSchemas: ToolSchema[] = [
     function: {
       name: "install_plugin",
       description:
-        "Pasang plugin DSH ke Rune dari npm (nama@versi), GitHub (owner/repo, owner/repo/path#ref, URL), atau folder lokal. Plugin adalah KODE yang langsung jalan di mesin pengguna — pasang hanya yang diminta/disetujui pengguna. Mode Full access: langsung; mode lain: minta persetujuan. Tool baru dari plugin bisa dipakai di langkah berikutnya.",
+        "Pasang plugin DSH ke Raffia dari npm (nama@versi), GitHub (owner/repo, owner/repo/path#ref, URL), atau folder lokal. Plugin adalah KODE yang langsung jalan di mesin pengguna — pasang hanya yang diminta/disetujui pengguna. Mode Full access: langsung; mode lain: minta persetujuan. Tool baru dari plugin bisa dipakai di langkah berikutnya.",
       parameters: {
         type: "object",
         properties: {
@@ -115,7 +115,7 @@ export async function runPluginTool(name: string, args: Record<string, unknown>,
   const pm = manager;
   const L = (id: string, en: string) => pick(ctx.lang, id, en);
   const desc = (p: InstalledPlugin) => describe(p, ctx.lang);
-  if (!pm) return { output: L("Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS).", "The plugin system is turned off on the server (RUNE_DISABLE_PLUGINS).") };
+  if (!pm) return { output: L("Sistem plugin dimatikan di server (RAFFIA_DISABLE_PLUGINS).", "The plugin system is turned off on the server (RAFFIA_DISABLE_PLUGINS).") };
   try {
     switch (name) {
       case "find_plugins": {
@@ -147,7 +147,7 @@ export async function runPluginTool(name: string, args: Record<string, unknown>,
           "install_plugin",
           "install",
           { spec },
-          `Pasang plugin ${spec}? Plugin adalah kode yang langsung jalan dengan akses penuh di mesin ini (npm/git install, lalu dimuat ke Rune).`
+          `Pasang plugin ${spec}? Plugin adalah kode yang langsung jalan dengan akses penuh di mesin ini (npm/git install, lalu dimuat ke Raffia).`
         );
         if (!ok.ok) return { output: "denied" in ok && ok.denied ? L("Pengguna menolak pemasangan plugin.", "The user declined installing the plugin.") : ok.output };
         const p = await pm.install(spec);
@@ -157,7 +157,7 @@ export async function runPluginTool(name: string, args: Record<string, unknown>,
             `${L("Plugin terpasang", "Plugin installed")}:\n${desc(p)}` +
             (p.state === "active" && tools.length ? `\n${L(`Tool baru sudah bisa dipakai: ${tools.join(", ")}.`, `New tools are ready to use: ${tools.join(", ")}.`)}` : "") +
             (p.state === "pending"
-              ? `\n${L(`Belum aktif: butuh service DSH yang tidak ada di Rune (${p.missingServices.join(", ")}).`, `Not active yet: it needs DSH services that Rune doesn't have (${p.missingServices.join(", ")}).`)}`
+              ? `\n${L(`Belum aktif: butuh service DSH yang tidak ada di Raffia (${p.missingServices.join(", ")}).`, `Not active yet: it needs DSH services that Raffia doesn't have (${p.missingServices.join(", ")}).`)}`
               : ""),
         };
       }

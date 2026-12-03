@@ -13,7 +13,7 @@ import {
   skillSlug,
 } from "../src/skills.js";
 import { getToolSchemas, runTool } from "../src/tools.js";
-import { createRuneDb } from "../src/db.js";
+import { createRaffiaDb } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import { runAgent } from "../src/agent.js";
 import type { StreamChatFn } from "../src/llm.js";
@@ -69,7 +69,7 @@ describe("SkillManager", () => {
   let m: SkillManager;
 
   beforeEach(() => {
-    tmp = mkdtempSync(path.join(os.tmpdir(), "rune-skills-"));
+    tmp = mkdtempSync(path.join(os.tmpdir(), "raffia-skills-"));
     m = new SkillManager({ dir: path.join(tmp, "skills") });
     setSkills(m);
   });
@@ -79,12 +79,20 @@ describe("SkillManager", () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
+  it("keeps the on/off state of built-ins saved under the old rune/ namespace", async () => {
+    mkdirSync(path.join(tmp, "skills"), { recursive: true });
+    writeFileSync(path.join(tmp, "skills", "skills.json"), JSON.stringify({ version: 1, skills: { "rune/skill-finder": { enabled: false } } }));
+    const list = await m.list(["shell"]);
+    expect(list.map((s) => s.id)).toEqual(["raffia/skill-finder"]);
+    expect(list[0].enabled).toBe(false);
+  });
+
   it("lists the built-in skill and builds the prompt index", async () => {
     const list = await m.list(["shell"]);
-    expect(list.map((s) => s.id)).toEqual(["rune/skill-finder"]);
+    expect(list.map((s) => s.id)).toEqual(["raffia/skill-finder"]);
     expect(list[0].source).toBe("builtin");
     const prompt = await m.prompt(["shell"]);
-    expect(prompt).toContain("rune/skill-finder:");
+    expect(prompt).toContain("raffia/skill-finder:");
     expect(prompt).toContain("use_skill");
   });
 
@@ -122,8 +130,8 @@ describe("SkillManager", () => {
     expect(refreshed?.enabled).toBe(false);
 
     expect(await m.uninstall("local/alpha")).toBe(true);
-    expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder", "local/beta"]);
-    await expect(m.uninstall("rune/skill-finder")).rejects.toThrow(/bawaan/);
+    expect((await m.list()).map((s) => s.id)).toEqual(["raffia/skill-finder", "local/beta"]);
+    await expect(m.uninstall("raffia/skill-finder")).rejects.toThrow(/bawaan/);
   });
 
   it("refuses to overwrite a skill with the same id from another source", async () => {
@@ -144,7 +152,7 @@ describe("SkillManager", () => {
     const edited = await m.update("user/my-review", { content: skillMd("my-review", "Review PRs, v2") });
     expect(edited?.description).toBe("Review PRs, v2");
     await expect(m.update("user/my-review", { content: "no frontmatter" })).rejects.toThrow();
-    await expect(m.update("rune/skill-finder", { content: "x" })).rejects.toThrow(/bawaan/);
+    await expect(m.update("raffia/skill-finder", { content: "x" })).rejects.toThrow(/bawaan/);
   });
 
   it("reads helper files safely", async () => {
@@ -196,7 +204,7 @@ describe("skill tools", () => {
   let m: SkillManager;
 
   beforeEach(() => {
-    tmp = mkdtempSync(path.join(os.tmpdir(), "rune-skilltools-"));
+    tmp = mkdtempSync(path.join(os.tmpdir(), "raffia-skilltools-"));
     m = new SkillManager({ dir: path.join(tmp, "skills") });
     setSkills(m);
   });
@@ -235,7 +243,7 @@ describe("skill tools", () => {
     const no = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["a"] }, { mode: "workspace-write", confirm: ask(false) });
     expect(no.output).toMatch(/menolak/);
     expect(asked[0]).toMatch(/Pasang 1 skill .*local\/alpha/);
-    expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder"]);
+    expect((await m.list()).map((s) => s.id)).toEqual(["raffia/skill-finder"]);
 
     const noUi = await runSkillTool("install_skill", { source: path.join(tmp, "src") }, {});
     expect(noUi.output).toMatch(/persetujuan/);
@@ -247,7 +255,7 @@ describe("skill tools", () => {
     const full = await runSkillTool("install_skill", { source: path.join(tmp, "src"), skills: ["b"] }, { mode: "danger-full-access", confirm: ask(false) });
     expect(full.output).toContain("local/beta");
     expect(asked).toHaveLength(2);
-    expect((await m.list()).map((s) => s.id)).toEqual(["rune/skill-finder", "local/alpha", "local/beta"]);
+    expect((await m.list()).map((s) => s.id)).toEqual(["raffia/skill-finder", "local/alpha", "local/beta"]);
 
     const listed = await runSkillTool("list_skills", {}, {});
     expect(listed.output).toContain("local/alpha [aktif");
@@ -292,11 +300,11 @@ describe("skill tools", () => {
     };
     await runAgent({ messages: [{ role: "user", content: "hi" }], model: "m", streamFn: stream, onEvent: () => {} });
     expect(system).toContain("- local/landing: Build landing pages");
-    expect(system).toContain("rune/skill-finder");
+    expect(system).toContain("raffia/skill-finder");
   });
 
   it("serves the Settings → Skills API", async () => {
-    const store = createRuneDb(":memory:");
+    const store = createRaffiaDb(":memory:");
     write(path.join(tmp, "s", "SKILL.md"), skillMd("api-skill", "Via API"));
     const server = createServer({ store, plugins: null, skills: m }).listen(0);
     const addr = server.address();
@@ -325,11 +333,11 @@ describe("skill tools", () => {
       expect(created.status).toBe(201);
 
       const list = await (await fetch(`${base}/api/skills`)).json();
-      expect(list.map((s: { id: string }) => s.id)).toEqual(["rune/skill-finder", "local/api-skill", "user/mine"]);
+      expect(list.map((s: { id: string }) => s.id)).toEqual(["raffia/skill-finder", "local/api-skill", "user/mine"]);
 
       expect((await fetch(`${base}/api/skills/user/mine`, j("DELETE"))).status).toBe(200);
       expect((await fetch(`${base}/api/skills/user/mine`)).status).toBe(404);
-      expect((await fetch(`${base}/api/skills/rune/skill-finder`, j("DELETE"))).status).toBe(400);
+      expect((await fetch(`${base}/api/skills/raffia/skill-finder`, j("DELETE"))).status).toBe(400);
       expect((await fetch(`${base}/api/skills/preview`, j("POST", { spec: "dsh-hello" }))).status).toBe(400);
     } finally {
       server.close();

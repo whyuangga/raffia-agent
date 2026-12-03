@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { InstalledSkill, SkillCandidate, SkillDetail, SkillPreview, SkillSource } from "@rune/shared";
+import type { InstalledSkill, SkillCandidate, SkillDetail, SkillPreview, SkillSource } from "@raffia/shared";
 import {
   createSkill,
   getSkill,
@@ -30,7 +30,7 @@ import { t, tk, tx, type TKey } from "../../i18n";
 type Tab = "installed" | "install" | "create";
 
 const SOURCE_LABEL: Record<SkillSource, TKey> = {
-  builtin: tk("Bawaan Rune"),
+  builtin: tk("Bawaan Raffia"),
   user: tk("Buatan sendiri"),
   github: tk("GitHub"),
   local: tk("Lokal"),
@@ -537,7 +537,7 @@ function InstallSkills({ installedIds, onInstalled }: { installedIds: Set<string
       >
         <div className="pane-card-title">{t("Pasang dari GitHub atau folder")}</div>
         <div className="pane-card-sub">
-          {tx("URL GitHub, {a}, {b}, atau path folder di mesin agent. Rune menampilkan pratinjau SKILL.md dan script-nya dulu sebelum dipasang.", {
+          {tx("URL GitHub, {a}, {b}, atau path folder di mesin agent. Raffia menampilkan pratinjau SKILL.md dan script-nya dulu sebelum dipasang.", {
             a: <span className="mono-xs">owner/repo</span>,
             b: <span className="mono-xs">owner/repo/path</span>,
           })}

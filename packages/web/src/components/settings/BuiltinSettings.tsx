@@ -15,7 +15,7 @@ import type {
   WebSearchResponse,
   WebSearchStatus,
   WebSettings,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { clearWebSearchCooldown, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
 import {
   IconChevronLeft,
@@ -35,7 +35,7 @@ import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
 export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser";
 
-export const BROWSER_PLUGIN = "@rune/dsh-browser";
+export const BROWSER_PLUGIN = "@raffia/dsh-browser";
 
 const PROVIDERS: { id: WebSearchProvider; name: string; hint: TKey }[] = [
   { id: "duckduckgo", name: "DuckDuckGo", hint: tk("Gratis, tanpa API key") },
@@ -476,7 +476,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         {needsKey && (
           <div className="pane-notice err">
             {t("{provider} butuh {what} — isi di bawah.", { provider: PROVIDER_NAME[d.searchProvider], what: d.searchProvider === "searxng" ? "URL" : "API key" })}
-            {d.fallback ? t(" Sementara itu Rune memakai DuckDuckGo.") : ""}
+            {d.fallback ? t(" Sementara itu Raffia memakai DuckDuckGo.") : ""}
           </div>
         )}
         <Toggle
@@ -521,7 +521,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                               : t("Siap")}
                     </small>
                   </div>
-                  <span className="prov-usage" title={t("Dihitung Rune sejak awal bulan (UTC)")}>
+                  <span className="prov-usage" title={t("Dihitung Raffia sejak awal bulan (UTC)")}>
                     {p.usage.ok + p.usage.failed > 0 ? t("{ok} berhasil · {failed} gagal", { ok: p.usage.ok, failed: p.usage.failed }) : t("belum dipakai")}
                     {p.remaining != null && (
                       <span title={p.quotaAt ? t("Dibaca {time}", { time: clock(p.quotaAt) }) : undefined}>
@@ -531,7 +531,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                       </span>
                     )}
                     {!!p.usage.keyed && (
-                      <span title={t("Perkiraan Rune: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai")}>
+                      <span title={t("Perkiraan Raffia: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai")}>
                         {" "}
                         {t("· {n} via key ≈ ${cost}", { n: p.usage.keyed.toLocaleString(locale()), cost: (p.usage.keyed / 1000).toFixed(2) })}
                       </span>
@@ -547,7 +547,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             })}
           </div>
           <p className="pane-note">
-            {t("Jumlah pemakaian bulan ini dihitung oleh Rune. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya, Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Rune menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.")}
+            {t("Jumlah pemakaian bulan ini dihitung oleh Raffia. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya, Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Raffia menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.")}
           </p>
         </section>
       )}
@@ -566,7 +566,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           onClear={() => set("clearParallel", true)}
         />
         <p className="pane-note">
-          {t("Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key bermasalah, Rune otomatis kembali ke mode gratis tanpa key.")}
+          {t("Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Raffia memakai Search API mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key bermasalah, Raffia otomatis kembali ke mode gratis tanpa key.")}
         </p>
         <SecretField
           label="Tavily API key"
@@ -651,7 +651,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         </div>
         <Toggle
           label={t("Cadangan lewat Parallel (gratis)")}
-          hint={t("Kalau halaman menolak bot, butuh JavaScript, atau berupa PDF, Rune membacanya lewat server MCP gratis Parallel (tanpa key, tanpa biaya).")}
+          hint={t("Kalau halaman menolak bot, butuh JavaScript, atau berupa PDF, Raffia membacanya lewat server MCP gratis Parallel (tanpa key, tanpa biaya).")}
           checked={d.fetchFallback}
           onChange={(v) => set("fetchFallback", v)}
         />
@@ -788,7 +788,7 @@ function ShellPicker({
         </button>
       </div>
       <p className="pane-card-sub">
-        {t("Terdeteksi di mesin server Rune{os}. Mode akses (Read-only / Workspace / Full access) memahami sintaks bash, PowerShell, dan cmd.", { os: os ? ` (${os})` : "" })}
+        {t("Terdeteksi di mesin server Raffia{os}. Mode akses (Read-only / Workspace / Full access) memahami sintaks bash, PowerShell, dan cmd.", { os: os ? ` (${os})` : "" })}
       </p>
       {error && <div className="pane-notice err">{t("Gagal memuat daftar shell: {error}", { error })}</div>}
       <div className="radio-cards shell-cards">
@@ -1135,7 +1135,7 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
           onClear={() => set("clearGroq", true)}
         />
         <p className="pane-note">
-          {t("Paket gratis Groq cukup untuk pemakaian pribadi: sekitar 2.000 rekaman atau 8 jam audio per hari. Kalau batasnya tercapai, Groq hanya menolak sementara (tidak ada tagihan) dan Rune menampilkan pesannya. Key disimpan di server Rune dan tidak pernah dikirim ke browser.")}
+          {t("Paket gratis Groq cukup untuk pemakaian pribadi: sekitar 2.000 rekaman atau 8 jam audio per hari. Kalau batasnya tercapai, Groq hanya menolak sementara (tidak ada tagihan) dan Raffia menampilkan pesannya. Key disimpan di server Raffia dan tidak pernah dikirim ke browser.")}
         </p>
       </section>
 
@@ -1182,7 +1182,7 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
             className="field mono-input"
             rows={4}
             value={d.vocabulary}
-            placeholder={"Rune\nFreeLLMAPI\nTailscale\nDeepSeek Harness"}
+            placeholder={"Raffia\nFreeLLMAPI\nTailscale\nDeepSeek Harness"}
             onChange={(e) => set("vocabulary", e.target.value)}
           />
         </Field>
@@ -1209,7 +1209,7 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
   );
 }
 
-// ----- browser (bundled @rune/dsh-browser plugin config) -----
+// ----- browser (bundled @raffia/dsh-browser plugin config) -----
 
 function browserDraft(c: Record<string, unknown>) {
   const str = (k: string) => (typeof c[k] === "string" ? (c[k] as string) : "");
@@ -1232,7 +1232,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
   if (!browser) {
     return (
       <div className="pane">
-        <Head title="Browser" desc={t("Plugin bawaan @rune/dsh-browser tidak ditemukan di server.")} onBack={onBack} />
+        <Head title="Browser" desc={t("Plugin bawaan @raffia/dsh-browser tidak ditemukan di server.")} onBack={onBack} />
       </div>
     );
   }
@@ -1242,7 +1242,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
     <div className="pane">
       <Head
         title="Browser"
-        desc={t("Plugin bawaan @rune/dsh-browser: agent memakai Chrome/Edge/Brave kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, dan buka tab selalu minta izin.")}
+        desc={t("Plugin bawaan @raffia/dsh-browser: agent memakai Chrome/Edge/Brave kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, dan buka tab selalu minta izin.")}
         onBack={onBack}
       />
       <section className="pane-card">
@@ -1277,7 +1277,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
         </Field>
         <Toggle
           label={t("Buka browser otomatis")}
-          hint={t("Kalau belum ada browser di port CDP, Rune membukanya dengan profil khusus (login sekali, sesi tersimpan).")}
+          hint={t("Kalau belum ada browser di port CDP, Raffia membukanya dengan profil khusus (login sekali, sesi tersimpan).")}
           checked={d.autoLaunch}
           onChange={(v) => set("autoLaunch", v)}
         />
@@ -1285,8 +1285,8 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           <Field label={t("Path browser")} hint={t("Kosong = deteksi otomatis")}>
             <input className="field mono-input" value={d.browserPath} placeholder={t("otomatis")} onChange={(e) => set("browserPath", e.target.value)} />
           </Field>
-          <Field label={t("Folder profil")} hint="Default ~/.rune-chrome-profile">
-            <input className="field mono-input" value={d.userDataDir} placeholder="~/.rune-chrome-profile" onChange={(e) => set("userDataDir", e.target.value)} />
+          <Field label={t("Folder profil")} hint="Default ~/.raffia-chrome-profile">
+            <input className="field mono-input" value={d.userDataDir} placeholder="~/.raffia-chrome-profile" onChange={(e) => set("userDataDir", e.target.value)} />
           </Field>
         </div>
         <p className="pane-note">

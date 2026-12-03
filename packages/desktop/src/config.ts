@@ -22,7 +22,7 @@ export interface DesktopConfig {
   token: string;
   /** Folder the agent works in (shell cwd, Workspace-mode boundary). */
   workspace: string;
-  /** Closing the window keeps Rune running in the system tray. */
+  /** Closing the window keeps Raffia running in the system tray. */
   closeToTray: boolean;
   trayHintShown: boolean;
   window?: WindowState;
@@ -37,7 +37,7 @@ export function defaultConfig(documentsDir: string): DesktopConfig {
     port: DEFAULT_PORT,
     lan: false,
     token: "",
-    workspace: path.join(documentsDir, "Rune"),
+    workspace: path.join(documentsDir, "Raffia"),
     closeToTray: true,
     trayHintShown: false,
   };
@@ -128,4 +128,44 @@ export async function findFreePort(start: number, host: string, tries = 30, sett
     if (await portFree(p, host)) return p;
   }
   throw new Error(`Tidak ada port kosong di ${start}–${start + tries - 1}.`);
+}
+
+/**
+ * The app was called "Rune" before it became Raffia Agent. On the first start after the update, move the old
+ * data folder (chats, providers, plugins, skills, desktop.json, window storage) to the new one and rename
+ * rune.db → raffia.db inside it. Never overwrites anything that already exists in the new folder.
+ * Returns what was moved (empty when there was nothing to do).
+ */
+export function migrateLegacyUserData(oldDir: string, newDir: string): string[] {
+  const moved: string[] = [];
+  const move = (from: string, to: string) => {
+    if (!fs.existsSync(from) || fs.existsSync(to)) return;
+    try {
+      fs.renameSync(from, to);
+    } catch {
+      fs.cpSync(from, to, { recursive: true });
+      fs.rmSync(from, { recursive: true, force: true });
+    }
+    moved.push(path.basename(to));
+  };
+  if (path.resolve(oldDir) !== path.resolve(newDir) && fs.existsSync(oldDir) && !fs.existsSync(path.join(newDir, "desktop.json"))) {
+    if (!fs.existsSync(newDir)) {
+      fs.mkdirSync(path.dirname(newDir), { recursive: true });
+      move(oldDir, newDir);
+    } else {
+      // Electron may already have created the new folder (cache, crash reports); move entry by entry.
+      for (const name of fs.readdirSync(oldDir)) move(path.join(oldDir, name), path.join(newDir, name));
+      try {
+        if (fs.readdirSync(oldDir).length === 0) fs.rmdirSync(oldDir);
+      } catch {
+        /* leave it */
+      }
+    }
+  }
+  const db = path.join(newDir, "rune.db");
+  if (fs.existsSync(db) && !fs.existsSync(path.join(newDir, "raffia.db"))) {
+    for (const s of ["-wal", "-shm", "-journal"]) move(db + s, path.join(newDir, "raffia.db" + s));
+    move(db, path.join(newDir, "raffia.db"));
+  }
+  return moved;
 }

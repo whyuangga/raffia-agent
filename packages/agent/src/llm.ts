@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import type { ChatMessage } from "@rune/shared";
+import type { ChatMessage } from "@raffia/shared";
 import { config } from "./config.js";
 
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -11,7 +11,7 @@ export interface StreamYield {
   args?: Record<string, unknown>;
 }
 
-const SYSTEM_PROMPT = `You are Rune, a fast, minimal personal AI agent.
+const SYSTEM_PROMPT = `You are Raffia, a fast, minimal personal AI agent.
 Code is modern magic — be concise, accurate, and practical. Answer in the user's language.
 Built-in tools (use only when helpful):
 - web_search: search the web for current information; then read promising pages with web_fetch
@@ -20,7 +20,7 @@ Built-in tools (use only when helpful):
 - shell: the user's own shell, started in the workspace, limited by the chat's access mode (see below)
 - browser (built-in plugin): the user's own desktop Chrome/Edge/Brave over CDP. Start with action "snapshot" to get
   numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
-- use_skill / list_skills: agent skills (SKILL.md playbooks) installed in Rune — see the skill index below
+- use_skill / list_skills: agent skills (SKILL.md playbooks) installed in Raffia — see the skill index below
 - preview_skills / install_skill / set_skill: find skills in a GitHub repo, awesome list or folder; install, enable/disable, uninstall
 - find_plugins / install_plugin / set_plugin: search, install, enable/disable, reload or uninstall DSH plugins (they add tools)
 - memory: facts about the user saved across chats (see the Memory section below, when enabled)
@@ -65,7 +65,7 @@ export function toOpenAIMessages(messages: ChatMessage[], opts: ToOpenAIOptions 
         out.push({
           role: "user",
           content: [
-            { type: "text", text: `[Gambar dari hasil tool di atas (${m.images.length}) — dilampirkan otomatis oleh Rune]` },
+            { type: "text", text: `[Gambar dari hasil tool di atas (${m.images.length}) — dilampirkan otomatis oleh Raffia]` },
             ...m.images.map((img) => ({
               type: "image_url" as const,
               image_url: { url: `data:${img.mimeType};base64,${img.data}` },
@@ -137,7 +137,7 @@ export const streamChat: StreamChatFn = async function* (
 
   const client = new OpenAI({
     // Local servers (Ollama / LM Studio) accept any key; the SDK requires a non-empty string.
-    apiKey: target.apiKey || "rune-local",
+    apiKey: target.apiKey || "raffia-local",
     baseURL: target.baseUrl,
   });
 

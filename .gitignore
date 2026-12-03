@@ -6,10 +6,13 @@ dist/
 .DS_Store
 
 # SQLite database
+raffia.db
+raffia.db-journal
+raffia.db-wal
+raffia.db-shm
+# names from before the rename (migrated automatically on start)
 rune.db
-rune.db-journal
-rune.db-wal
-rune.db-shm
+rune.db-*
 
 coverage/
 .idea/
@@ -17,6 +20,7 @@ coverage/
 
 # Scratch UI mockups
 docs/mockup-*.png
+.raffia/
 .rune/
 
 # Desktop app staging / installers

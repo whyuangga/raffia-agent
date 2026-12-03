@@ -1,5 +1,5 @@
 /* =====================================================================
-   Rune — UI styles
+   Raffia — UI styles
    Floating sidebar card · centered hero composer · thread + right panel
    ===================================================================== */
 
@@ -17,7 +17,8 @@
   --accent-dot: #e34a95;
   --accent-dot-soft: #f2a6cb;
   --stop: #ce3a54;
-  --rune-logo: url("/assets/favicon_primal.svg");
+  --raffia-logo: url("/assets/favicon_primal.svg");
+  --raffia-logo-lg: url("/assets/logo_raffia_primal.svg");
 }
 
 :root[data-accent="abyssal"] {
@@ -27,7 +28,8 @@
   --accent-dot: #e03a3e;
   --accent-dot-soft: #f2a3a5;
   --stop: #c92f33;
-  --rune-logo: url("/assets/favicon_abyssal.svg");
+  --raffia-logo: url("/assets/favicon_abyssal.svg");
+  --raffia-logo-lg: url("/assets/logo_raffia_abyssal.svg");
 }
 
 :root[data-accent="chaos"] {
@@ -37,14 +39,15 @@
   --accent-dot: #3b82f6;
   --accent-dot-soft: #a7c7fb;
   --stop: #2f6fe0;
-  --rune-logo: url("/assets/favicon_chaos.svg");
+  --raffia-logo: url("/assets/favicon_chaos.svg");
+  --raffia-logo-lg: url("/assets/logo_raffia_chaos.svg");
 }
 
-/* Rune glyph recolored per accent (favicon_<accent>.svg) */
-.rune-logo {
+/* Raffia mark recolored per accent: favicon_<accent>.svg (bold, small sizes), logo_raffia_<accent>.svg (detail, hero) */
+.raffia-logo {
   display: inline-block;
   flex-shrink: 0;
-  background: var(--rune-logo) center / contain no-repeat;
+  background: var(--raffia-logo) center / contain no-repeat;
 }
 
 /* ---------- Surfaces (default: light) ---------- */
@@ -1125,6 +1128,8 @@ body.is-resizing .sidebar {
   width: 64px;
   height: 64px;
   object-fit: contain;
+  /* big enough for the full-detail rope; the small logos use the bolder favicon trace */
+  background-image: var(--raffia-logo-lg);
 }
 
 .hero-title {

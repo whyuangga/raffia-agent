@@ -1,4 +1,4 @@
-# Builds the Rune Windows installer (Rune-Setup-<version>.exe).
+# Builds the Raffia Windows installer (Raffia-Agent-Setup-<version>.exe).
 #
 # - Push/merge to main touching the app: build + publish a new GitHub Release automatically.
 # - Pull requests touching the app: build only, installer attached to the run as an artifact.
@@ -58,8 +58,8 @@ jobs:
           else
             VERSION="$(echo "$BASE" | cut -d. -f1-2).${GITHUB_RUN_NUMBER}"
           fi
-          echo "RUNE_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "Rune $VERSION"
+          echo "RAFFIA_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Raffia $VERSION"
 
       - uses: actions/setup-node@v5
         with:
@@ -74,29 +74,29 @@ jobs:
         run: npm run build
 
       - name: Desktop tests
-        run: npm -w @rune/desktop run test
+        run: npm -w @raffia/desktop run test
 
       - name: UI translation check (en.ts completeness)
-        run: npm -w @rune/web run test
+        run: npm -w @raffia/web run test
 
       - name: Stage app
-        run: npm -w @rune/desktop run stage
+        run: npm -w @raffia/desktop run stage
 
       - name: Build installer
-        run: npm -w @rune/desktop run pack
+        run: npm -w @raffia/desktop run pack
 
       - name: Smoke test (packaged server)
         shell: pwsh
         run: |
           $app = "packages/desktop/release/win-unpacked/resources/app"
-          $env:PORT = "8799"; $env:RUNE_HOST = "127.0.0.1"
-          $env:RUNE_DB_PATH = "$env:RUNNER_TEMP\rune-smoke.db"
-          $env:RUNE_WORKSPACE = "$env:RUNNER_TEMP\rune-ws"; New-Item -ItemType Directory -Force $env:RUNE_WORKSPACE | Out-Null
-          $env:RUNE_PLUGINS_DIR = "$env:RUNNER_TEMP\rune-plugins"
-          $env:RUNE_WEB_DIST = "$app\web"
-          $env:RUNE_AGENT_ENTRY = (Resolve-Path "$app\node_modules\@rune\agent\dist\index.js").Path
+          $env:PORT = "8799"; $env:RAFFIA_HOST = "127.0.0.1"
+          $env:RAFFIA_DB_PATH = "$env:RUNNER_TEMP\raffia-smoke.db"
+          $env:RAFFIA_WORKSPACE = "$env:RUNNER_TEMP\raffia-ws"; New-Item -ItemType Directory -Force $env:RAFFIA_WORKSPACE | Out-Null
+          $env:RAFFIA_PLUGINS_DIR = "$env:RUNNER_TEMP\raffia-plugins"
+          $env:RAFFIA_WEB_DIST = "$app\web"
+          $env:RAFFIA_AGENT_ENTRY = (Resolve-Path "$app\node_modules\@raffia\agent\dist\index.js").Path
           $env:ELECTRON_RUN_AS_NODE = "1"
-          $p = Start-Process -FilePath "packages/desktop/release/win-unpacked/Rune.exe" -ArgumentList "$app\dist\server-entry.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke.err"
+          $p = Start-Process -FilePath "packages/desktop/release/win-unpacked/Raffia.exe" -ArgumentList "$app\dist\server-entry.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke.err"
           $ok = $false
           for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
             Start-Sleep -Milliseconds 500
@@ -109,12 +109,12 @@ jobs:
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP\smoke.log", "$env:RUNNER_TEMP\smoke.err" -ErrorAction SilentlyContinue
-          if (-not $ok) { throw "Packaged Rune server did not start" }
+          if (-not $ok) { throw "Packaged Raffia server did not start" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: Rune-Windows
+          name: Raffia-Windows
           path: packages/desktop/release/*.exe
           if-no-files-found: error
 
@@ -126,18 +126,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v$RUNE_APP_VERSION"
+          TAG="v$RAFFIA_APP_VERSION"
           cat > notes.md <<'NOTES'
-          ## Rune untuk Windows
+          ## Raffia Agent untuk Windows
 
-          1. Download **Rune-Setup-*.exe** di bawah, lalu jalankan.
+          1. Download **Raffia-Agent-Setup-*.exe** di bawah, lalu jalankan.
           2. Kalau muncul **"Windows protected your PC"**: klik **More info → Run anyway** (installer belum ditandatangani sertifikat berbayar).
-          3. Buka Rune → **Settings → Models** → tambahkan provider + API key kamu.
+          3. Buka Raffia → **Settings → Models** → tambahkan provider + API key kamu.
 
-          Data (chat, provider, plugin) tersimpan di `%APPDATA%\Rune`; folder kerja default `Documents\Rune`.
+          Data (chat, provider, plugin) tersimpan di `%APPDATA%\Raffia Agent`; folder kerja default `Documents\Raffia`.
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" packages/desktop/release/*.exe --clobber
           else
-            gh release create "$TAG" packages/desktop/release/*.exe --title "Rune $TAG" --notes-file notes.md --generate-notes --target "$GITHUB_SHA" --latest
+            gh release create "$TAG" packages/desktop/release/*.exe --title "Raffia Agent $TAG" --notes-file notes.md --generate-notes --target "$GITHUB_SHA" --latest
           fi

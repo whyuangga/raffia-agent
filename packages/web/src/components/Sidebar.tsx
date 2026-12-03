@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Conversation, Folder } from "@rune/shared";
+import type { Conversation, Folder } from "@raffia/shared";
 import { formatRelative } from "../format";
 import {
   IconSettings,
@@ -41,7 +41,7 @@ const DEFAULT_WS = "__default__";
 export const DEFAULT_WORKSPACE_NAME = "Default workspace";
 
 type SortMode = "updated" | "title";
-const PREFS_KEY = "rune.sidebar";
+const PREFS_KEY = "raffia.sidebar";
 
 interface Prefs {
   sort: SortMode;
@@ -187,10 +187,10 @@ export default function Sidebar(props: Props) {
             className="sb-brand"
             onClick={() => props.onNewChat(null)}
             title={t("Sesi baru")}
-            aria-label={t("rune-agent — sesi baru")}
+            aria-label={t("raffia-agent — sesi baru")}
           >
-            <span aria-hidden="true" className="rune-logo sb-brand-logo" />
-            <span className="sb-brand-text">rune-agent</span>
+            <span aria-hidden="true" className="raffia-logo sb-brand-logo" />
+            <span className="sb-brand-text">raffia-agent</span>
           </button>
           <button
             type="button"

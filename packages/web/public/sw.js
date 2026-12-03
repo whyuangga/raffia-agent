@@ -1,16 +1,19 @@
-// Rune Service Worker — caches static app shell for PWA installability, never caches /api/*.
-const CACHE_NAME = "rune-shell-v3";
+// Raffia Service Worker — caches static app shell for PWA installability, never caches /api/*.
+const CACHE_NAME = "raffia-shell-v3";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/favicon.svg",
-  "/assets/logo_rune_favicon_traced.svg",
-  "/assets/logo_rune_favicon_traced_krem.svg",
+  "/assets/logo_raffia_mark.svg",
+  "/assets/logo_raffia_mark_krem.svg",
   "/assets/favicon-192.png",
   "/assets/favicon_primal.svg",
   "/assets/favicon_abyssal.svg",
   "/assets/favicon_chaos.svg",
+  "/assets/logo_raffia_primal.svg",
+  "/assets/logo_raffia_abyssal.svg",
+  "/assets/logo_raffia_chaos.svg",
 ];
 
 self.addEventListener("install", (event) => {

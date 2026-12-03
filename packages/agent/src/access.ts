@@ -1,9 +1,9 @@
 import os from "node:os";
 import path from "node:path";
-import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode, type ShellDialect } from "@rune/shared";
+import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode, type ShellDialect } from "@raffia/shared";
 
 /**
- * Workspace access modes, DSH vocabulary, enforced by Rune's own command policy (no OS sandbox).
+ * Workspace access modes, DSH vocabulary, enforced by Raffia's own command policy (no OS sandbox).
  *
  * The analyzer reads a POSIX-ish shell command and decides whether it fits the mode:
  * - read-only: every command must be a known read-only program (ls, cat, grep, git status, …) and nothing

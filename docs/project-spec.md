@@ -1,12 +1,12 @@
-# Project Specification — Rune (Personal AI Agent)
+# Project Specification — Raffia (Personal AI Agent)
 
 > Status: **Draft v2 / belum di-scaffold.** Dokumen ini adalah cetak biru (blueprint) project sebelum kode dibuat.
 
 ## 0. Naming
 
-- **Nama tool:** **Rune**
-  - *Filosofi:* code is modern magic — setiap baris kode adalah sebuah "rune" yang, bila disusun benar, menciptakan sesuatu yang ajaib (berfungsi).
-- **Repository (GitHub):** `rune-agent`
+- **Nama tool:** **Raffia Agent**
+  - *Filosofi:* menulis kode itu menganyam — logika demi logika dijalin jadi satu sistem utuh; seperti serat raffia, satu helai rapuh, dianyam rapat jadi kuat.
+- **Repository (GitHub):** `raffia-agent`
 
 ## 1. Overview
 
@@ -104,13 +104,13 @@ event: error          data: {"message": "..."}
 | `transcribe.ts` | input suara: audio rekaman → teks lewat Groq Whisper (`POST /api/transcribe`, multipart ke `api.groq.com/openai/v1/audio/transcriptions`), kamus istilah dikirim sebagai `prompt` Whisper, pesan error 401/429/413 yang jelas |
 | `memory.ts` | memori antar-chat (`settings.memory`): tool `memory`, blok system prompt, tolak rahasia, maks 200 item |
 | `scheduler.ts` | tugas terjadwal (`settings.schedules`): hitung jadwal harian/mingguan/interval/sekali, tick 30 dtk, antrean satu run, catch-up < 12 jam, tool `schedule_task` / `list_tasks` / `cancel_task` |
-| `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RUNE_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
+| `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RAFFIA_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
 | `skills.ts` | Agent Skills (`SKILL.md`): pasang dari GitHub/folder, indeks di system prompt, tool skill |
 | `mcp.ts` | klien MCP (`McpManager`, SDK `@modelcontextprotocol/sdk`): banyak server, transport Streamable HTTP / SSE / stdio, login OAuth (PKCE + dynamic client registration, token hanya di server), tool `mcp__<server>__<tool>`, izin per mode/server/tool, lazy connect + sambung ulang, import/export `mcpServers` |
 | `mcp_catalog.ts` / `mcp_tools.ts` | katalog server bawaan + pencarian MCP Registry resmi; tool chat `find_mcp_servers` / `add_mcp_server` / `set_mcp_server` |
 | `plugin_tools.ts` / `plugin_sources.ts` | tool chat untuk plugin + pemasangan dari npm/GitHub/folder |
 | `providers.ts` | Settings → Models: provider OpenAI-compatible, tes koneksi, daftar model |
-| `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@rune/dsh-browser` (`packages/plugin-browser`) |
+| `plugins.ts` | host plugin DSH (Cordis) — termasuk plugin bawaan `@raffia/dsh-browser` (`packages/plugin-browser`) |
 | `db.ts` | SQLite: folders, conversations, messages, providers, plugins, settings (key-value: setelan, memori, jadwal, status pencarian, pembaruan) |
 | `config.ts` | baca `.env` (API key, LLM_MODEL wajib, port, CDP port) |
 | `types.ts` | tipe (atau import dari `shared`) |
@@ -127,11 +127,11 @@ event: error          data: {"message": "..."}
 | `components/Chat.tsx` | daftar pesan |
 | `components/Message.tsx` | bubble (user/assistant), render markdown + code |
 | `components/Composer.tsx` | input + ikon upload file, pemilih mode akses (sesi), pemilih model, tombol send |
-| `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`rune.fullAccessAck`) |
+| `components/AccessMode.tsx` | pemilih mode akses + peringatan Full access sekali saja (`raffia.fullAccessAck`) |
 | `components/Settings.tsx` + `settings/*` | modal Settings: General (+ Pembaruan), Models, Plugins (+ plugin bawaan), Skills, Memori, Tugas terjadwal |
-| `i18n/index.ts` + `i18n/en.ts` | terjemahan UI gaya gettext: teks Indonesia = kunci (`t("Simpan")`), `en.ts` = English; `TKey` membuat teks tanpa terjemahan jadi error TypeScript. Bahasa: `rune.lang` (kosong = Otomatis dari `navigator.languages`, selain Indonesia → English); `Accept-Language` dikirim ke server |
+| `i18n/index.ts` + `i18n/en.ts` | terjemahan UI gaya gettext: teks Indonesia = kunci (`t("Simpan")`), `en.ts` = English; `TKey` membuat teks tanpa terjemahan jadi error TypeScript. Bahasa: `raffia.lang` (kosong = Otomatis dari `navigator.languages`, selain Indonesia → English); `Accept-Language` dikirim ke server |
 | Tipografi | **Pliant** (`@fontsource-variable/pliant`, OFL, sumbu berat + lebar, dibundel). Teks UI diberi `letter-spacing: 0.012em` + `word-spacing: 0.14em` (Pliant sengaja rapat); judul (`.hero-title`, `.sb-brand-text`, `.settings-title`, `.pane-head h2`) memakai lebar Expanded (`font-stretch: 125%`). Kode/monospace tetap jarak normal. Variabel `--font-sans` di `styles.css` |
-| `motion.ts` + `motion.css` | lapisan animasi: `rune.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap), `scrambleFrame` + `components/ScrambleText.tsx` (judul Home teracak jadi huruf rune lalu "terdekode", font Noto Sans Runic dibundel ~7 KB; diputar ulang saat hover/tap) |
+| `motion.ts` + `motion.css` | lapisan animasi: `raffia.motion` (Penuh/Minimal) + "kurangi animasi" OS → `<html data-motion>`; semua animasi CSS di bawah `:root[data-motion="full"]`. `usePresence` (animasi keluar panel kanan & Settings), `useSmoothText` (teks streaming muncul bertahap), `scrambleFrame` + `components/ScrambleText.tsx` (judul Home teracak jadi huruf rune (runik) lalu "terdekode", font Noto Sans Runic dibundel ~7 KB; diputar ulang saat hover/tap) |
 | `styles.css` | tema dark ala DeepSeek + responsif |
 
 ### Tampilan ala DeepSeek
@@ -165,20 +165,20 @@ event: error          data: {"message": "..."}
 - **Setup satu kali:** jalankan browser dengan flag remote-debugging:
   `chrome --remote-debugging-port=9222` (disediakan `scripts/launch-chrome.sh` / `.ps1`).
 - **Aksi:** `open_url`, `list_tabs`, `navigate`, `click`, `type`, `get_text`, `screenshot`, `snapshot`, `scroll`.
-- **Snapshot + ref:** `snapshot` menandai elemen interaktif yang terlihat dengan `data-rune-ref="N"` dan
+- **Snapshot + ref:** `snapshot` menandai elemen interaktif yang terlihat dengan `data-raffia-ref="N"` dan
   mengembalikan daftar bernomor; `click`/`type`/`press`/`get_text`/`scroll` menerima `ref=N`. Ref hangus saat
   snapshot berikutnya / halaman berubah (tool memberi tahu model untuk snapshot ulang).
-- **Vision:** `screenshot` melampirkan JPEG viewport sebagai blok konten DSH `{type:'image'}`; Rune meneruskannya
+- **Vision:** `screenshot` melampirkan JPEG viewport sebagai blok konten DSH `{type:'image'}`; Raffia meneruskannya
   ke model yang mendukung gambar (Settings → Plugins → Agent loop → vision), model teks hanya menerima path file.
 - **Keamanan (penting):** karena ini browser asli dengan sesi login Anda, agent bisa melakukan
   apa pun yang Anda bisa. Maka:
   - Aksi berisiko (`open_url` ke URL baru, `click`, `type`/`submit`) **wajib konfirmasi** dulu.
   - Mode **read-only** (`list_tabs`, `get_text`, `screenshot`) diizinkan tanpa konfirmasi.
   - Bila browser tidak terhubung → tool mengembalikan pesan bantuan (bukan crash).
-- **Implementasi:** plugin DSH bawaan `packages/plugin-browser` (`@rune/dsh-browser`), sudah di-build dan
-  dimuat otomatis oleh host plugin Rune. Tambahan aksi: `status`, `launch` (buka browser dengan profil
-  `~/.rune-chrome-profile`), `press`, `close_tab`. Konfirmasi lewat hook DSH `tools/pre-execute` → `{ kind: 'ask' }`
-  yang dipetakan Rune ke kartu **Butuh izin**.
+- **Implementasi:** plugin DSH bawaan `packages/plugin-browser` (`@raffia/dsh-browser`), sudah di-build dan
+  dimuat otomatis oleh host plugin Raffia. Tambahan aksi: `status`, `launch` (buka browser dengan profil
+  `~/.raffia-chrome-profile`), `press`, `close_tab`. Konfirmasi lewat hook DSH `tools/pre-execute` → `{ kind: 'ask' }`
+  yang dipetakan Raffia ke kartu **Butuh izin**.
 
 ## 7. Shared Types — `packages/shared/src`
 
@@ -214,12 +214,12 @@ SEARXNG_URL=               # opsional, instance SearXNG sendiri
 GROQ_API_KEY=              # opsional, input suara (Groq Whisper) — atau isi di Settings → Plugins → Input suara
 PORT=3000
 WEB_PORT=5173
-RUNE_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
-RUNE_WEB_DIST=             # opsional, folder web UI hasil build (dipakai aplikasi desktop)
+RAFFIA_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
+RAFFIA_WEB_DIST=             # opsional, folder web UI hasil build (dipakai aplikasi desktop)
 GITHUB_TOKEN=              # opsional, pencarian plugin GitHub + cek versi baru selama repo privat
-RUNE_UPDATE_REPO=          # opsional, repo sumber rilis (default whyuangga/rune-agent)
-RUNE_DISABLE_MCP=          # 1 = matikan klien MCP (Settings → MCP)
-RUNE_MCP_REGISTRY_URL=     # opsional, registry MCP lain dengan API yang sama (default registry.modelcontextprotocol.io)
+RAFFIA_UPDATE_REPO=          # opsional, repo sumber rilis (default whyuangga/raffia-agent)
+RAFFIA_DISABLE_MCP=          # 1 = matikan klien MCP (Settings → MCP)
+RAFFIA_MCP_REGISTRY_URL=     # opsional, registry MCP lain dengan API yang sama (default registry.modelcontextprotocol.io)
 ```
 
 > **Tidak ada default model.** `LLM_MODEL` wajib diisi — bisa model OpenRouter mana pun,
@@ -243,14 +243,14 @@ npm run dev          # backend (:3000) + frontend (:5173)
 | File | Isi |
 |---|---|
 | `src/main.ts` | Electron main: single instance, jendela (posisi/ukuran diingat, link luar → browser), tray (buka, akses HP + token, folder kerja, jalan saat login, tutup ke tray, restart server, log, keluar), header `Authorization` otomatis untuk jendela saat token aktif |
-| `src/server.ts` | `RuneServer`: start agent (utility process Electron saat terpasang, `node` sistem saat dev), tunggu log `Rune agent listening`, log ke `logs/server.log`, stop dengan `taskkill /T` di Windows |
+| `src/server.ts` | `RaffiaServer`: start agent (utility process Electron saat terpasang, `node` sistem saat dev), tunggu log `Raffia agent listening`, log ke `logs/server.log`, stop dengan `taskkill /T` di Windows |
 | `src/config.ts` | `desktop.json` (port 8787, lan, token, workspace, closeToTray, window), `findFreePort`, `lanUrls` |
 | `src/server-entry.ts` | entry utility process → `import()` agent ESM |
 | `scripts/stage.mjs` | rakit `app/`: `npm pack` shared/dsh-browser/agent → install produksi (better-sqlite3 ^13 = prebuild N-API, tanpa rebuild) + web dist + ikon perunggu |
 | `electron-builder.yml` | NSIS x64, `asar: false`, `npmRebuild: false` |
 
-Env yang diberikan ke agent: `PORT`, `RUNE_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RUNE_AUTH_TOKEN`, `RUNE_WORKSPACE`, `RUNE_DB_PATH`, `RUNE_PLUGINS_DIR`, `RUNE_SKILLS_DIR`, `RUNE_WEB_DIST`, `RUNE_DESKTOP=1`, `RUNE_APP_VERSION` (versi terpasang, untuk pemberitahuan versi baru).
-CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Rune.exe` (`ELECTRON_RUN_AS_NODE`). Push ke `main` → Release otomatis `v<major>.<minor>.<run number>` (versi disuntik lewat `RUNE_APP_VERSION` di `stage.mjs`); PR → artifact; tag `v*` → versi persis.
+Env yang diberikan ke agent: `PORT`, `RAFFIA_HOST` (`127.0.0.1` / `0.0.0.0` saat akses HP), `RAFFIA_AUTH_TOKEN`, `RAFFIA_WORKSPACE`, `RAFFIA_DB_PATH`, `RAFFIA_PLUGINS_DIR`, `RAFFIA_SKILLS_DIR`, `RAFFIA_WEB_DIST`, `RAFFIA_DESKTOP=1`, `RAFFIA_APP_VERSION` (versi terpasang, untuk pemberitahuan versi baru).
+CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server dari `Raffia.exe` (`ELECTRON_RUN_AS_NODE`). Push ke `main` → Release otomatis `v<major>.<minor>.<run number>` (versi disuntik lewat `RAFFIA_APP_VERSION` di `stage.mjs`); PR → artifact; tag `v*` → versi persis.
 
 ## 10. Testing
 
@@ -261,7 +261,7 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
 - `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, kamus istilah → `prompt`, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
 - `packages/agent/tests/mcp.test.ts`: klien MCP — nama tool, aturan izin, rahasia, konversi hasil, import Claude/VS Code/OpenCode, katalog & MCP Registry, server HTTP (Streamable HTTP + OAuth palsu: DCR, PKCE, callback) dan stdio sungguhan, route REST.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
-- `packages/web/tests/motion.test.ts`: level animasi (default Penuh, tersimpan di `rune.motion`, "kurangi animasi" OS memaksa Minimal) dan jaminan semua aturan animasi di `motion.css` ada di bawah `:root[data-motion="full"]` (Minimal = UI asli).
+- `packages/web/tests/motion.test.ts`: level animasi (default Penuh, tersimpan di `raffia.motion`, "kurangi animasi" OS memaksa Minimal) dan jaminan semua aturan animasi di `motion.css` ada di bawah `:root[data-motion="full"]` (Minimal = UI asli).
 - `packages/web/tests/format.test.ts`: label tool MCP (`mcp__<server>__<tool>` → `server·tool`).
 - `packages/web/tests/mcpBrand.test.ts`: ikon layanan MCP (Simple Icons, CC0) — preset katalog, pengenalan dari domain / namespace registry / scope npm, tidak menebak dari subdomain atau kata lepas, warna glyph terbaca.
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
@@ -286,12 +286,12 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
 ## 12. Repository Structure
 
 ```
-rune-agent/
+raffia-agent/
 ├── package.json              # root: npm workspaces + script menjalankan keduanya
 ├── pnpm-workspace.yaml       # daftar packages (bila pakai pnpm)
 ├── tsconfig.base.json        # config TS bersama
 ├── .gitignore                # abaikan node_modules, dist, .env
-├── .env.example              # LLM_*, CDP_TARGET, PORT, RUNE_*, GITHUB_TOKEN, key pencarian web
+├── .env.example              # LLM_*, CDP_TARGET, PORT, RAFFIA_*, GITHUB_TOKEN, key pencarian web
 ├── README.md                 # cara jalanin & struktur
 ├── scripts/
 │   ├── launch-chrome.sh      # jalankan Chrome dgn --remote-debugging-port=9222

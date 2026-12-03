@@ -1,8 +1,8 @@
-import type { AccentTheme } from "@rune/shared";
+import type { AccentTheme } from "@raffia/shared";
 
 /**
  * Per-accent brand assets (packages/web/public/assets/favicon_<accent>*).
- * Each set shares the same rune glyph, recolored to the accent:
+ * Each set shares the same Raffia mark (braided-rope R), recolored to the accent:
  *   primal #F42992 · abyssal #E03A3E · chaos #3B82F6
  */
 export function accentIconSet(accent: AccentTheme) {

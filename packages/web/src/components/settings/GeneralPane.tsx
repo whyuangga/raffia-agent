@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccentTheme, PublicConfig, UpdateInfo } from "@rune/shared";
+import type { AccentTheme, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
 import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
 import { Field, Toggle } from "./BuiltinSettings";
@@ -70,7 +70,7 @@ export default function GeneralPane(p: Props) {
         </div>
         <div className="pane-divider" />
         <div className="pane-card-title">{t("Aksen")}</div>
-        <div className="pane-card-sub">{t("Warna aksen, favicon, dan logo Rune ikut berubah.")}</div>
+        <div className="pane-card-sub">{t("Warna aksen, favicon, dan logo Raffia ikut berubah.")}</div>
         <div className="swatches">
           {ACCENTS.map((a) => (
             <button
@@ -113,7 +113,7 @@ export default function GeneralPane(p: Props) {
             type="password"
             className="field"
             value={tokenDraft}
-            placeholder="RUNE_AUTH_TOKEN"
+            placeholder="RAFFIA_AUTH_TOKEN"
             autoComplete="off"
             onChange={(e) => setTokenDraft(e.target.value)}
           />
@@ -155,7 +155,7 @@ export default function GeneralPane(p: Props) {
           <div className="pane-card-head">
             <div>
               <div className="pane-card-title">{t("Aplikasi")}</div>
-              <div className="pane-card-sub">{t("Pasang Rune sebagai aplikasi (PWA) di perangkat ini.")}</div>
+              <div className="pane-card-sub">{t("Pasang Raffia sebagai aplikasi (PWA) di perangkat ini.")}</div>
             </div>
             <button type="button" className="btn-secondary" onClick={p.onInstallPwa}>
               Install
@@ -216,7 +216,7 @@ function MotionCard() {
           <div className="pane-card-title">{t("Animasi")}</div>
           <div className="pane-card-sub">
             {osReduce
-              ? t("Perangkat ini meminta animasi dikurangi, jadi Rune memakai mode Minimal.")
+              ? t("Perangkat ini meminta animasi dikurangi, jadi Raffia memakai mode Minimal.")
               : t("Penuh: pesan, panel, dan indikator bergerak halus. Minimal: tampilan polos tanpa efek tambahan.")}
           </div>
         </div>
@@ -282,7 +282,7 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
           <div className="pane-card-sub">
             {info.current ? (
               <>
-                {tx("Rune desktop {version}. Rune mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan saat ada versi baru.", {
+                {tx("Raffia desktop {version}. Raffia mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan saat ada versi baru.", {
                   version: <span className="mono-xs">{info.current}</span>,
                 })}
               </>
@@ -341,11 +341,11 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
           }}
         >
           <Field label={t("Repo GitHub")} hint={t("Tempat rilis installer, format pemilik/nama.")}>
-            <input className="field mono-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="whyuangga/rune-agent" />
+            <input className="field mono-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="whyuangga/raffia-agent" />
           </Field>
           <Field
             label={`GitHub token${info.hasToken ? t(" (tersimpan)") : ""}`}
-            hint={t("Perlu selama repo masih privat. Pakai fine-grained token khusus repo ini dengan izin Contents: Read-only. Tanpa token, Rune memakai GITHUB_TOKEN atau login gh auth di PC ini bila ada.")}
+            hint={t("Perlu selama repo masih privat. Pakai fine-grained token khusus repo ini dengan izin Contents: Read-only. Tanpa token, Raffia memakai GITHUB_TOKEN atau login gh auth di PC ini bila ada.")}
           >
             <input
               className="field mono-input"

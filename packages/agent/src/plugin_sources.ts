@@ -1,5 +1,5 @@
 /**
- * Where DSH plugins can come from, and how Rune makes them importable.
+ * Where DSH plugins can come from, and how Raffia makes them importable.
  *
  *   npm     dsh-hello-tool · @scope/name@1.2.0
  *   GitHub  owner/repo · github:owner/repo#v1.0 · https://github.com/owner/repo/tree/main/packages/x
@@ -136,18 +136,18 @@ export function parseInstallSpec(raw: string, cwd: string = process.cwd()): Inst
 //
 // A plugin imported from a GitHub checkout or a local folder resolves bare imports
 // from its *real* location. Packages it does not ship (typically peers such as
-// @deepseek-ai/dsh-tools or @deepseek-ai/schemastery) are then looked up in Rune's
+// @deepseek-ai/dsh-tools or @deepseek-ai/schemastery) are then looked up in Raffia's
 // plugin runtime folder. The hook only acts when normal resolution has already
 // failed, so it never changes what a working import resolves to.
 //
-// It also propagates the `rune-v` cache-busting query from a plugin entry to the
+// It also propagates the `raffia-v` cache-busting query from a plugin entry to the
 // plugin's own relative imports (files outside node_modules), so "Muat ulang"
 // really picks up edited multi-file local plugins.
 // ---------------------------------------------------------------------------
 
 const fallbackBases: string[] = [];
 let hooksInstalled = false;
-const BUST = "rune-v";
+const BUST = "raffia-v";
 
 type ResolveResult = { url: string; format?: string | null; shortCircuit?: boolean };
 type ResolveContext = { parentURL?: string; conditions?: readonly string[] };

@@ -1,5 +1,5 @@
 /* =====================================================================
-   Rune — motion layer
+   Raffia — motion layer
    Everything that moves lives under :root[data-motion="full"], so "Minimal" (Settings → General → Animations,
    or the OS "reduce motion" setting) is exactly the original, plain UI. Only transform / opacity / colors are
    animated (GPU-friendly, cheap on slow PCs); entrance animations use `backwards` fill so nothing lingers
@@ -188,7 +188,7 @@
 }
 
 /* =====================================================================
-   2. "Rune is thinking" — the logo breathes and sends out accent rings
+   2. "Raffia is thinking" — the logo breathes and sends out accent rings
    ===================================================================== */
 :root[data-motion="full"] .working {
   animation: m-rise-sm 0.3s var(--ease-out) backwards;

@@ -1,6 +1,6 @@
 /**
  * Page snapshot for text-only models: numbered interactive elements ("refs").
- * Each element gets a `data-rune-ref="N"` attribute so later actions can target it
+ * Each element gets a `data-raffia-ref="N"` attribute so later actions can target it
  * with ref=N instead of guessing a CSS selector. Runs inside the page (no Node APIs).
  */
 
@@ -23,13 +23,13 @@ export interface SnapshotData {
   viewport: number;
 }
 
-export const REF_ATTR = "data-rune-ref";
+export const REF_ATTR = "data-raffia-ref";
 
 export const refSelector = (ref: number) => `[${REF_ATTR}="${ref}"]`;
 
 /** Executed with page.evaluate(collectSnapshot, max). Must stay self-contained. */
 export function collectSnapshot(max: number): SnapshotData {
-  const ATTR = "data-rune-ref";
+  const ATTR = "data-raffia-ref";
   document.querySelectorAll(`[${ATTR}]`).forEach((e) => e.removeAttribute(ATTR));
   const SEL = [
     "a[href]",

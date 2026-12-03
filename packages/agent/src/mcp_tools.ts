@@ -4,7 +4,7 @@
  * Same approval rule as skills and plugins: Full access runs directly, Read-only / Workspace show the "Butuh izin" card.
  * Offered to the model only when the MCP manager is running.
  */
-import type { McpServerInfo, McpServerInput, McpTemplate, ToolResult } from "@rune/shared";
+import type { McpServerInfo, McpServerInput, McpTemplate, ToolResult } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
 import { getMcp } from "./mcp.js";
@@ -21,7 +21,7 @@ export const mcpToolSchemas: ToolSchema[] = [
     function: {
       name: "find_mcp_servers",
       description:
-        "Lihat server MCP yang sudah tersambung ke Rune (status + jumlah tool), dan/atau cari server MCP untuk ditambahkan: katalog bawaan Rune (Framer, Webflow, Notion, Linear, Atlassian, GitHub, Supabase, Neon, Firebase, …) atau MCP Registry resmi.",
+        "Lihat server MCP yang sudah tersambung ke Raffia (status + jumlah tool), dan/atau cari server MCP untuk ditambahkan: katalog bawaan Raffia (Framer, Webflow, Notion, Linear, Atlassian, GitHub, Supabase, Neon, Firebase, …) atau MCP Registry resmi.",
       parameters: {
         type: "object",
         properties: {
@@ -36,7 +36,7 @@ export const mcpToolSchemas: ToolSchema[] = [
     function: {
       name: "add_mcp_server",
       description:
-        "Tambahkan server MCP ke Rune: dari katalog (catalog_id), dari MCP Registry (registry_name), atau manual (url untuk server remote, atau command + args untuk server lokal). " +
+        "Tambahkan server MCP ke Raffia: dari katalog (catalog_id), dari MCP Registry (registry_name), atau manual (url untuk server remote, atau command + args untuk server lokal). " +
         "Server lokal menjalankan KODE di PC pengguna — tambahkan hanya yang diminta pengguna. Mode Full access: langsung; mode lain: minta persetujuan. " +
         "Server yang butuh login (OAuth) mengembalikan link login untuk pengguna. Tool baru bisa dipakai di langkah berikutnya.",
       parameters: {
@@ -117,7 +117,7 @@ function strValues(o: unknown): Record<string, string> {
 export async function runMcpTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
   const mcp = getMcp();
   const L = (id: string, en: string) => pick(ctx.lang, id, en);
-  if (!mcp) return { output: L("MCP dimatikan di server (RUNE_DISABLE_MCP).", "MCP is turned off on the server (RUNE_DISABLE_MCP).") };
+  if (!mcp) return { output: L("MCP dimatikan di server (RAFFIA_DISABLE_MCP).", "MCP is turned off on the server (RAFFIA_DISABLE_MCP).") };
   try {
     switch (name) {
       case "find_mcp_servers": {
@@ -137,7 +137,7 @@ export async function runMcpTool(name: string, args: Record<string, unknown>, ct
           if (!r.items.length) lines.push(L("(tidak ada hasil)", "(no results)"));
         } else {
           const items = searchCatalog(query);
-          lines.push("", L(`Katalog Rune${query ? ` untuk "${query}"` : ""} (${items.length}):`, `Rune catalog${query ? ` for "${query}"` : ""} (${items.length}):`));
+          lines.push("", L(`Katalog Raffia${query ? ` untuk "${query}"` : ""} (${items.length}):`, `Raffia catalog${query ? ` for "${query}"` : ""} (${items.length}):`));
           for (const c of items) {
             const added = servers.some((s) => s.catalogId === c.id);
             const need = (c.fields ?? []).filter((f) => f.required).map((f) => f.key);
@@ -200,8 +200,8 @@ export async function runMcpTool(name: string, args: Record<string, unknown>, ct
               `${L("Server ditambahkan, tapi perlu login dulu", "Server added, but it needs sign-in first")}:\n${describe(s, ctx.lang)}\n` +
               (r.authUrl
                 ? L(
-                    `Berikan link login ini ke pengguna (buka di PC yang menjalankan Rune): ${r.authUrl}\nAtau: Settings → MCP → ${s.name} → Login.`,
-                    `Give the user this sign-in link (open it on the PC running Rune): ${r.authUrl}\nOr: Settings → MCP → ${s.name} → Login.`
+                    `Berikan link login ini ke pengguna (buka di PC yang menjalankan Raffia): ${r.authUrl}\nAtau: Settings → MCP → ${s.name} → Login.`,
+                    `Give the user this sign-in link (open it on the PC running Raffia): ${r.authUrl}\nOr: Settings → MCP → ${s.name} → Login.`
                   )
                 : L(`Minta pengguna membuka Settings → MCP lalu klik Login di ${s.name}.`, `Ask the user to open Settings → MCP and click Login on ${s.name}.`)),
           };

@@ -47,7 +47,7 @@ const ALLOW: Array<[string, string]> = [
   ["shells.ts", "bawaan macOS"],
   ["shells.ts", "paling minimal"],
   ["shells.ts", "lintas platform"],
-  ["skills.ts", "(bawaan Rune)"],
+  ["skills.ts", "(bawaan Raffia)"],
   ["skills.ts", "pilihkan skill untuk projek ini"], // trigger phrase inside the built-in skill-finder description
   ["web_search.ts", "initialize gagal"],
   ["config.ts", ""], // startup console hints

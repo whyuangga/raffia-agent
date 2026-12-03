@@ -1,5 +1,5 @@
 // Brand glyphs for MCP server badges — generated from Simple Icons 16.39.0 (CC0 1.0, https://simpleicons.org).
-// Only the icons Rune uses are included. All trademarks belong to their respective owners; the glyphs are
+// Only the icons Raffia uses are included. All trademarks belong to their respective owners; the glyphs are
 // shown unmodified (single colour) to identify the service a server connects to, not to imply endorsement.
 // Regenerate: npm pack simple-icons, then copy the <path d> of icons/<slug>.svg.
 

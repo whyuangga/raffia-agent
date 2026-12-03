@@ -16,8 +16,8 @@ import type {
   WebSearchResult,
   WebSearchStatus,
   WebSettings,
-} from "@rune/shared";
-import type { RuneStore } from "./db.js";
+} from "@raffia/shared";
+import type { RaffiaStore } from "./db.js";
 import { errMsg, localize, pick } from "./i18n.js";
 import type { ToolContext } from "./tools.js";
 import { getSearxngUrl, getSecrets, getSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
@@ -244,7 +244,7 @@ async function searchSearxng(q: string, o: SearchOptions, f: typeof fetch, base:
   if (country && country !== "wt" && lang) p.set("language", `${lang}-${country.toUpperCase()}`);
   if (o.timeRange) p.set("time_range", o.timeRange);
   const res = await f(`${base.replace(/\/+$/, "")}/search?${p}`, {
-    headers: { Accept: "application/json", "User-Agent": "RuneAgent/0.1" },
+    headers: { Accept: "application/json", "User-Agent": "RaffiaAgent/0.1" },
     signal: withTimeout(o.signal, 15_000),
   });
   if (res.status === 403) throw new ProviderError("SearXNG menolak format=json — aktifkan `json` di search.formats (settings.yml).");
@@ -276,7 +276,7 @@ export function parallelObjective(q: string, timeRange?: TimeRange): string {
   return `Find current, relevant web pages about: ${q}` + (timeRange ? `. Prefer pages published in ${RANGE_WORDS[timeRange]}.` : "");
 }
 
-/** Rune regions are DuckDuckGo style ("id-id", "uk-en"); Parallel takes an ISO country code. */
+/** Raffia regions are DuckDuckGo style ("id-id", "uk-en"); Parallel takes an ISO country code. */
 export function parallelLocation(region: string): string | undefined {
   const c = region.split("-")[0]?.toLowerCase();
   const code = c === "uk" ? "gb" : c;
@@ -406,7 +406,7 @@ async function mcpPost(
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
-      "User-Agent": "RuneAgent/0.1",
+      "User-Agent": "RaffiaAgent/0.1",
       ...(session ? { "MCP-Protocol-Version": session.version } : {}),
       ...(session?.id ? { "Mcp-Session-Id": session.id } : {}),
     },
@@ -430,7 +430,7 @@ async function mcpSessionFor(f: typeof fetch, signal: AbortSignal): Promise<{ id
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "rune-agent", version: "0.1" } },
+      params: { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: "raffia-agent", version: "0.1" } },
     },
     null,
     signal
@@ -585,13 +585,13 @@ type Usage = { month: string; ok: number; failed: number; keyed?: number };
 type Quota = { remaining: number; limit: number | null; at: number; source: "header" | "api" };
 let usage: Partial<Record<WebSearchProvider, Usage>> = {};
 let quota: Partial<Record<WebSearchProvider, Quota>> = {};
-let statusStore: RuneStore | null = null;
+let statusStore: RaffiaStore | null = null;
 const STATUS_KEY = "web_search_status";
 
 const monthNow = () => new Date().toISOString().slice(0, 7);
 
 /** Load / persist monthly usage counters (call once with the server store). */
-export function setSearchStatusStore(store: RuneStore | null): void {
+export function setSearchStatusStore(store: RaffiaStore | null): void {
   statusStore = store;
   usage = {};
   quota = {};

@@ -9,8 +9,8 @@ import {
   preExecuteGate,
   isRiskyAction,
   createBrowserTool,
-} from "@rune/dsh-browser";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+} from "@raffia/dsh-browser";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { PluginManager, defaultBuiltins } from "../src/plugins.js";
 import { getToolSchemas, runTool } from "../src/tools.js";
 import { externalTools } from "../src/external_tools.js";
@@ -67,10 +67,10 @@ function fakeBrowser(tabs: { title: string; url: string; text?: string }[] = [])
   return { browser, log, pages };
 }
 
-describe("@rune/dsh-browser controller", () => {
+describe("@raffia/dsh-browser controller", () => {
   let shots: string;
   beforeEach(() => {
-    shots = mkdtempSync(path.join(os.tmpdir(), "rune-shots-"));
+    shots = mkdtempSync(path.join(os.tmpdir(), "raffia-shots-"));
   });
   afterEach(() => rmSync(shots, { recursive: true, force: true }));
 
@@ -83,9 +83,9 @@ describe("@rune/dsh-browser controller", () => {
   });
 
   it("lists tabs, opens a URL in a new tab and tracks it as current", async () => {
-    const { browser, log } = fakeBrowser([{ title: "Rune Docs", url: "https://example.com" }]);
+    const { browser, log } = fakeBrowser([{ title: "Raffia Docs", url: "https://example.com" }]);
     const c = ctl(browser);
-    expect((await c.run({ action: "list_tabs" })).text).toContain("0: Rune Docs — https://example.com");
+    expect((await c.run({ action: "list_tabs" })).text).toContain("0: Raffia Docs — https://example.com");
     const r = await c.run({ action: "open_url", url: "github.com" });
     expect(r.ok).toBe(true);
     expect(log).toContain("goto https://github.com/");
@@ -165,14 +165,14 @@ describe("@rune/dsh-browser controller", () => {
   });
 });
 
-describe("@rune/dsh-browser as a pre-built Rune plugin", () => {
-  let store: RuneStore;
+describe("@raffia/dsh-browser as a pre-built Raffia plugin", () => {
+  let store: RaffiaStore;
   let dir: string;
   let pm: PluginManager;
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
-    dir = mkdtempSync(path.join(os.tmpdir(), "rune-plugins-"));
+    store = createRaffiaDb(":memory:");
+    dir = mkdtempSync(path.join(os.tmpdir(), "raffia-plugins-"));
     pm = new PluginManager({ store, dir });
   });
 
@@ -184,25 +184,43 @@ describe("@rune/dsh-browser as a pre-built Rune plugin", () => {
   });
 
   it("is discovered, enabled by default and registers the browser tool", async () => {
-    expect(defaultBuiltins().map((b) => b.name)).toContain("@rune/dsh-browser");
+    expect(defaultBuiltins().map((b) => b.name)).toContain("@raffia/dsh-browser");
     await pm.loadAll();
     const [p] = await pm.list();
-    expect(p).toMatchObject({ name: "@rune/dsh-browser", source: "builtin", enabled: true, state: "active" });
+    expect(p).toMatchObject({ name: "@raffia/dsh-browser", source: "builtin", enabled: true, state: "active" });
     expect(p.config).toMatchObject({ cdpUrl: "", autoLaunch: false, readOnly: false });
     expect(p.tools.map((t) => t.name)).toEqual(["browser"]);
     expect(getToolSchemas().map((s) => s.function.name)).toContain("browser");
   });
 
+  it("carries over the old @rune/dsh-browser row (on/off + config) after the rename", async () => {
+    store.upsertPluginRow({
+      name: "@rune/dsh-browser",
+      version: "0.1.0",
+      enabled: 0,
+      config: JSON.stringify({ cdpUrl: "http://127.0.0.1:9333" }),
+      installed_at: 1,
+      source: "builtin",
+      spec: "@rune/dsh-browser",
+      ref: null,
+    });
+    await pm.loadAll();
+    expect(store.getPluginRow("@rune/dsh-browser")).toBeUndefined();
+    const [p] = await pm.list();
+    expect(p).toMatchObject({ name: "@raffia/dsh-browser", source: "builtin", enabled: false });
+    expect(p.config).toMatchObject({ cdpUrl: "http://127.0.0.1:9333" });
+  });
+
   it("routes risky actions through the confirm card (ask → confirm) and skips it for read-only ones", async () => {
     // Point at a closed port: the tool then answers with the setup hint, which is enough to see it ran.
     store.upsertPluginRow({
-      name: "@rune/dsh-browser",
+      name: "@raffia/dsh-browser",
       version: "0.1.0",
       enabled: 1,
       config: JSON.stringify({ cdpUrl: "http://127.0.0.1:9" }),
       installed_at: Date.now(),
       source: "builtin",
-      spec: "@rune/dsh-browser",
+      spec: "@raffia/dsh-browser",
       ref: null,
     });
     await pm.loadAll();
@@ -229,17 +247,17 @@ describe("@rune/dsh-browser as a pre-built Rune plugin", () => {
 
   it("cannot be uninstalled but can be toggled off", async () => {
     await pm.loadAll();
-    await expect(pm.uninstall("@rune/dsh-browser")).rejects.toThrow(/tidak bisa dicopot/);
-    const off = await pm.update("@rune/dsh-browser", { enabled: false });
+    await expect(pm.uninstall("@raffia/dsh-browser")).rejects.toThrow(/tidak bisa dicopot/);
+    const off = await pm.update("@raffia/dsh-browser", { enabled: false });
     expect(off?.state).toBe("disabled");
     expect(externalTools.has("browser")).toBe(false);
     // Reloading on next start keeps the user's choice.
     await pm.loadAll();
-    expect((await pm.get("@rune/dsh-browser"))?.enabled).toBe(false);
+    expect((await pm.get("@raffia/dsh-browser"))?.enabled).toBe(false);
   });
 });
 
-describe("@rune/dsh-browser render + concurrency", () => {
+describe("@raffia/dsh-browser render + concurrency", () => {
   it("returns an image block for screenshots and marks only pure reads as concurrency-safe", () => {
     const c = new BrowserController(normalizeConfig({}), async () => {
       throw new Error("not used");
@@ -260,8 +278,8 @@ describe("@rune/dsh-browser render + concurrency", () => {
 });
 
 // Real-browser check of snapshot refs. Needs a Chromium with --remote-debugging-port, e.g.
-//   RUNE_TEST_CDP=http://127.0.0.1:9222 npx vitest run tests/browser_plugin.test.ts
-describe.skipIf(!process.env.RUNE_TEST_CDP)("@rune/dsh-browser snapshot refs (real Chromium)", () => {
+//   RAFFIA_TEST_CDP=http://127.0.0.1:9222 npx vitest run tests/browser_plugin.test.ts
+describe.skipIf(!process.env.RAFFIA_TEST_CDP)("@raffia/dsh-browser snapshot refs (real Chromium)", () => {
   it("numbers interactive elements and acts on them by ref", async () => {
     const { createServer } = await import("node:http");
     const html = `<!doctype html><title>Form</title><h1>Daftar</h1>
@@ -274,7 +292,7 @@ describe.skipIf(!process.env.RUNE_TEST_CDP)("@rune/dsh-browser snapshot refs (re
     const srv = createServer((_q, r) => r.end(html));
     await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
     const port = (srv.address() as { port: number }).port;
-    const c = new BrowserController(normalizeConfig({ cdpUrl: process.env.RUNE_TEST_CDP, screenshotDir: os.tmpdir() }));
+    const c = new BrowserController(normalizeConfig({ cdpUrl: process.env.RAFFIA_TEST_CDP, screenshotDir: os.tmpdir() }));
     try {
       await c.run({ action: "open_url", url: `http://127.0.0.1:${port}/` });
       const snap = await c.run({ action: "snapshot" });

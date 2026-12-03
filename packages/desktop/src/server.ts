@@ -1,4 +1,4 @@
-/** Starts/stops the Rune agent server as a child of the desktop app. */
+/** Starts/stops the Raffia agent server as a child of the desktop app. */
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,10 +18,10 @@ export interface StartOptions {
   readyTimeoutMs?: number;
 }
 
-const READY = /Rune agent listening/;
+const READY = /Raffia agent listening/;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
-export class RuneServer {
+export class RaffiaServer {
   private proc: UtilityProcess | ChildProcess | null = null;
   private lines: string[] = [];
   private stopping = false;
@@ -93,13 +93,13 @@ export class RuneServer {
 
       if (opts.mode === "utility") {
         if (!opts.forkUtility) throw new Error("forkUtility wajib untuk mode utility");
-        const child = opts.forkUtility(opts.serverEntry, { ...opts.env, RUNE_AGENT_ENTRY: opts.agentEntry }, opts.cwd);
+        const child = opts.forkUtility(opts.serverEntry, { ...opts.env, RAFFIA_AGENT_ENTRY: opts.agentEntry }, opts.cwd);
         this.proc = child;
         child.stdout?.on("data", onData);
         child.stderr?.on("data", onData);
         child.on("exit", (code) => onExit(code));
       } else {
-        const child = spawn(process.env.RUNE_NODE || "node", [opts.agentEntry], {
+        const child = spawn(process.env.RAFFIA_NODE || "node", [opts.agentEntry], {
           env: opts.env,
           cwd: opts.cwd,
           stdio: ["ignore", "pipe", "pipe"],

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import {
   createProvider,
   listProviders,
@@ -14,11 +14,11 @@ import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 
 describe("Settings → Models providers", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   const prev = { key: process.env.LLM_API_KEY, base: process.env.LLM_BASE_URL };
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
     delete process.env.LLM_API_KEY;
     delete process.env.LLM_BASE_URL;
   });

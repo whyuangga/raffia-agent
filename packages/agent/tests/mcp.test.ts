@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import type { AccessMode } from "@rune/shared";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import type { AccessMode } from "@raffia/shared";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import {
   cleanSchema,
   convertResult,
@@ -31,7 +31,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // ---------------------------------------------------------------------------
 
 function makeMcp() {
-  const s = new McpServer({ name: "http-fixture", version: "0.9.0" }, { instructions: "Fixture server for Rune tests." });
+  const s = new McpServer({ name: "http-fixture", version: "0.9.0" }, { instructions: "Fixture server for Raffia tests." });
   s.registerTool("echo", { description: "Echo text back", inputSchema: { text: z.string() }, annotations: { readOnlyHint: true } }, async ({ text }) => ({
     content: [{ type: "text", text: `echo: ${text}` }],
   }));
@@ -295,25 +295,25 @@ describe("MCP helpers", () => {
     expect(seen.startsWith("https://registry.modelcontextprotocol.io/v0/servers?")).toBe(true);
   });
 
-  it("can search another registry with the same API (RUNE_MCP_REGISTRY_URL)", async () => {
+  it("can search another registry with the same API (RAFFIA_MCP_REGISTRY_URL)", async () => {
     _clearRegistryCache();
     const urls: string[] = [];
     const fetchImpl = (async (url: string | URL) => {
       urls.push(String(url));
       return new Response(JSON.stringify({ servers: [], metadata: {} }), { status: 200 });
     }) as typeof fetch;
-    process.env.RUNE_MCP_REGISTRY_URL = "https://mcp.corp.example/registry";
+    process.env.RAFFIA_MCP_REGISTRY_URL = "https://mcp.corp.example/registry";
     try {
       await searchRegistry("db", undefined, fetchImpl);
     } finally {
-      delete process.env.RUNE_MCP_REGISTRY_URL;
+      delete process.env.RAFFIA_MCP_REGISTRY_URL;
     }
     expect(urls[0]).toMatch(/^https:\/\/mcp\.corp\.example\/registry\/v0\/servers\?search=db/);
   });
 });
 
 describe("McpManager with real MCP servers", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   let mgr: McpManager;
   let fx: Fixture;
 
@@ -324,7 +324,7 @@ describe("McpManager with real MCP servers", () => {
     await fx.close();
   });
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
     mgr = new McpManager({ store, workspaceDir: here, defaultRedirectBase: "http://localhost:9999" });
     setMcp(mgr);
   });
@@ -352,7 +352,7 @@ describe("McpManager with real MCP servers", () => {
     expect(names).toEqual(expect.arrayContaining(["find_mcp_servers", "add_mcp_server", "set_mcp_server", "mcp__test-server__echo"]));
     expect(isConcurrencySafe("mcp__test-server__echo", {})).toBe(true);
     expect(isConcurrencySafe("mcp__test-server__write_thing", {})).toBe(false);
-    expect(mgr.prompt()).toContain("Fixture server for Rune tests.");
+    expect(mgr.prompt()).toContain("Fixture server for Raffia tests.");
 
     // read-only tool: no approval card even in Read-only mode
     let asked = 0;
@@ -464,7 +464,7 @@ describe("McpManager with real MCP servers", () => {
     await boot.closeAll();
     setMcp(mgr);
 
-    const bad = await mgr.add({ name: "missing", transport: "stdio", command: "definitely-not-a-command-rune" });
+    const bad = await mgr.add({ name: "missing", transport: "stdio", command: "definitely-not-a-command-raffia" });
     expect(bad.server.status).toBe("error");
     expect(bad.server.error).toMatch(/tidak ditemukan/);
     expect(getToolSchemas().map((t) => t.function.name).some((n) => n.startsWith("mcp__missing__"))).toBe(false);
@@ -479,13 +479,13 @@ describe("McpManager with real MCP servers", () => {
 });
 
 describe("MCP OAuth sign-in", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   let mgr: McpManager;
   let fx: Fixture;
 
   beforeEach(async () => {
     fx = await startFixture({ oauth: true });
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
     mgr = new McpManager({ store, workspaceDir: here });
   });
   afterEach(async () => {
@@ -506,7 +506,7 @@ describe("MCP OAuth sign-in", () => {
     expect(mgr.prompt()).toContain("NOT SIGNED IN");
     expect(mgr.schemas()).toEqual([]);
 
-    // The browser follows the authorize page → redirected to Rune's callback with code + state.
+    // The browser follows the authorize page → redirected to Raffia's callback with code + state.
     const res = await fetch(r.authUrl!, { redirect: "manual" });
     expect(res.status).toBe(302);
     const cb = new URL(res.headers.get("location")!);
@@ -535,8 +535,8 @@ describe("MCP OAuth sign-in", () => {
   });
 
   it("serves the OAuth callback without the access token and rejects unknown states", async () => {
-    const prevToken = process.env.RUNE_AUTH_TOKEN;
-    process.env.RUNE_AUTH_TOKEN = "lan-token";
+    const prevToken = process.env.RAFFIA_AUTH_TOKEN;
+    process.env.RAFFIA_AUTH_TOKEN = "lan-token";
     const app = createServer({ store, plugins: null, scheduler: null, mcp: mgr });
     const server = app.listen(0);
     const addr = server.address();
@@ -554,13 +554,13 @@ describe("MCP OAuth sign-in", () => {
       expect(bad.status).toBe(400);
       expect(await bad.text()).toMatch(/Sign-in failed/);
 
-      // Follow the real flow through Rune's own callback route (no Bearer header, like a browser tab).
+      // Follow the real flow through Raffia's own callback route (no Bearer header, like a browser tab).
       const authorize = await fetch(body.authUrl!, { redirect: "manual" });
       const callback = authorize.headers.get("location")!;
       expect(callback.startsWith(`${base}/api/mcp/oauth/callback`)).toBe(true);
       const done = await fetch(callback);
       expect(done.status).toBe(200);
-      expect(await done.text()).toMatch(/Secure sudah terhubung ke Rune/);
+      expect(await done.text()).toMatch(/Secure sudah terhubung ke Raffia/);
 
       const list = (await (await fetch(`${base}/api/mcp`, { headers: auth })).json()) as { servers: { status: string; oauth: boolean }[] };
       expect(list.servers[0]).toMatchObject({ status: "connected", oauth: true });
@@ -572,8 +572,8 @@ describe("MCP OAuth sign-in", () => {
       expect(((await missing.json()) as { error: string }).error).toMatch(/^Fill in first/);
     } finally {
       server.close();
-      if (prevToken === undefined) delete process.env.RUNE_AUTH_TOKEN;
-      else process.env.RUNE_AUTH_TOKEN = prevToken;
+      if (prevToken === undefined) delete process.env.RAFFIA_AUTH_TOKEN;
+      else process.env.RAFFIA_AUTH_TOKEN = prevToken;
     }
   });
 });

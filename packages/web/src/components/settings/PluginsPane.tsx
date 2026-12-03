@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BuiltinSettingsPublic, InstalledPlugin, PluginSearchItem, PluginSource, PluginState } from "@rune/shared";
+import type { BuiltinSettingsPublic, InstalledPlugin, PluginSearchItem, PluginSource, PluginState } from "@raffia/shared";
 import {
   getBuiltinSettings,
   installPlugin,
@@ -26,7 +26,7 @@ import {
 import { locale, t, tMaybe, tk, tx, type TKey } from "../../i18n";
 
 interface Props {
-  /** false when the server runs with RUNE_DISABLE_PLUGINS */
+  /** false when the server runs with RAFFIA_DISABLE_PLUGINS */
   enabled: boolean;
   /** Open this built-in plugin's settings right away */
   initialDetail?: BuiltinId;
@@ -40,7 +40,7 @@ const STATE_LABEL: Record<PluginState, TKey> = {
   invalid: tk("Bukan plugin DSH"),
 };
 
-const SOURCE_LABEL: Record<PluginSource, TKey> = { npm: tk("npm"), github: tk("GitHub"), local: tk("Lokal"), builtin: tk("Bawaan Rune") };
+const SOURCE_LABEL: Record<PluginSource, TKey> = { npm: tk("npm"), github: tk("GitHub"), local: tk("Lokal"), builtin: tk("Bawaan Raffia") };
 
 type Tab = "installed" | "browse" | "custom";
 type BrowseSource = "npm" | "github";
@@ -198,7 +198,7 @@ export default function PluginsPane({ enabled, initialDetail }: Props) {
       <div className="pane">
         <PaneHead />
         <BuiltinList settings={builtin} onOpen={setDetail} />
-        <div className="pane-empty">{t("Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS=1).")}</div>
+        <div className="pane-empty">{t("Sistem plugin dimatikan di server (RAFFIA_DISABLE_PLUGINS=1).")}</div>
       </div>
     );
   }
@@ -279,7 +279,7 @@ function PaneHead() {
       <h2>Plugins</h2>
       <p>
         {tx(
-          "Pasang plugin {dsh} dari npm, GitHub, atau folder lokal. Rune menjalankannya di runtime Cordis dan menyediakan service {tools}, jadi plugin yang menambah tool untuk agent langsung jalan. Plugin UI/sesi/memori butuh runtime DSH penuh. Bisa juga lewat chat, mis. “cari plugin git lalu pasang” atau “matikan plugin X” — di mode Full access tanpa kartu izin.",
+          "Pasang plugin {dsh} dari npm, GitHub, atau folder lokal. Raffia menjalankannya di runtime Cordis dan menyediakan service {tools}, jadi plugin yang menambah tool untuk agent langsung jalan. Plugin UI/sesi/memori butuh runtime DSH penuh. Bisa juga lewat chat, mis. “cari plugin git lalu pasang” atau “matikan plugin X” — di mode Full access tanpa kartu izin.",
           { dsh: <strong>DeepSeek Harness (DSH)</strong>, tools: <span className="mono-xs">tools</span> }
         )}{" "}
         <a href="https://dsh-plugin.org/tools" target="_blank" rel="noreferrer" className="inline-link">
@@ -400,12 +400,12 @@ function InstalledList({ plugins, error, busy, onBrowse, onToggle, onSaveConfig,
             )}
             {p.state === "active" && p.tools.length === 0 && (
               <div className="plugin-hint">
-                {t("Aktif, tapi tidak mendaftarkan tool. Plugin ini mungkin memakai hook DSH (event/UI) yang belum disediakan Rune.")}
+                {t("Aktif, tapi tidak mendaftarkan tool. Plugin ini mungkin memakai hook DSH (event/UI) yang belum disediakan Raffia.")}
               </div>
             )}
             {p.state === "pending" && p.missingServices.length > 0 && (
               <div className="plugin-hint">
-                {t("Menunggu service yang belum ada di Rune:")}{" "}
+                {t("Menunggu service yang belum ada di Raffia:")}{" "}
                 <span className="mono-xs">{p.missingServices.join(", ")}</span>
               </div>
             )}
@@ -744,12 +744,12 @@ const CUSTOM: Record<
   github: {
     label: "GitHub",
     title: "Repo GitHub",
-    sub: "Rune meng-clone repo ke folder plugin, memasang dependency, dan build otomatis kalau repo belum menyertakan hasil build.",
+    sub: "Raffia meng-clone repo ke folder plugin, memasang dependency, dan build otomatis kalau repo belum menyertakan hasil build.",
     placeholder: "owner/repo  ·  https://github.com/owner/repo",
     examples: ["owner/repo", "owner/repo#v1.2.0", "owner/repo/packages/nama-plugin", "https://github.com/owner/repo/tree/main/packages/x"],
     tips: [
       "Tambahkan #branch, #tag, atau #commit untuk versi tertentu.",
-      "Monorepo: tulis path subfolder-nya. Rune akan menyarankan subfolder kalau ketemu.",
+      "Monorepo: tulis path subfolder-nya. Raffia akan menyarankan subfolder kalau ketemu.",
       "Tombol Perbarui mengambil commit terbaru dari branch yang sama.",
     ],
   },
@@ -760,10 +760,10 @@ const CUSTOM: Record<
     placeholder: "/home/kamu/dsh-plugin-saya",
     examples: ["~/dev/dsh-plugin-saya", "/Users/kamu/code/my-tool"],
     tips: [
-      "Path di komputer tempat server Rune berjalan, bukan di HP/browser.",
+      "Path di komputer tempat server Raffia berjalan, bukan di HP/browser.",
       'Butuh package.json dengan "dsh": { "bundle": { "patch": "./cordis.patch.yml" } } dan file hasil build (mis. lib/index.js).',
-      "Dependency yang tidak ada di folder kamu (dsh-tools, schemastery, cordis) diambil dari runtime Rune.",
-      "Rune tidak pernah mengubah atau menghapus folder kamu, termasuk saat dicopot.",
+      "Dependency yang tidak ada di folder kamu (dsh-tools, schemastery, cordis) diambil dari runtime Raffia.",
+      "Raffia tidak pernah mengubah atau menghapus folder kamu, termasuk saat dicopot.",
     ],
   },
   npm: {

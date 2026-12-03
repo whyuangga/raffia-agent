@@ -1,10 +1,10 @@
 /**
- * @rune/dsh-browser — Rune's browser tool as a DeepSeek Harness (Cordis) plugin.
+ * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
  * click, type, press, close_tab) are gated through the standard DSH
- * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Rune
+ * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
  * shows its "Butuh izin" card. Read-only actions (status, list_tabs, get_text,
  * screenshot) run without asking.
  *
@@ -14,14 +14,14 @@
 import { BrowserController, type BrowserConfig, type BrowserResult, type ConnectFn } from "./controller.js";
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
 export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn } from "./controller.js";
-export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
-export declare const name = "rune-browser";
+export { findBrowser, launchBrowser, probeCdp, migrateLegacyProfile } from "./launcher.js";
+export declare const name = "raffia-browser";
 export declare const inject: string[];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */
 export declare const Config: {
     readonly "~standard": {
         readonly version: 1;
-        readonly vendor: "rune";
+        readonly vendor: "raffia";
         readonly validate: (input: unknown) => {
             value: BrowserConfig;
         };

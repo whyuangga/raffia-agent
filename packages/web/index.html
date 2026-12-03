@@ -20,7 +20,16 @@
       // Terapkan accent tersimpan sebelum render agar favicon & logo tidak berkedip.
       (function () {
         try {
-          var a = localStorage.getItem("rune.accent.v2");
+          // Setelan dari sebelum ganti nama (rune.*) dipindah sekali ke raffia.*
+          for (var i = localStorage.length - 1; i >= 0; i--) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf("rune.") === 0) {
+              var nk = "raffia." + k.slice(5);
+              if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+              localStorage.removeItem(k);
+            }
+          }
+          var a = localStorage.getItem("raffia.accent.v2");
           if (a !== "abyssal" && a !== "chaos") a = "primal";
           document.documentElement.dataset.accent = a;
           if (a === "primal") return;
@@ -31,7 +40,7 @@
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Rune</title>
+    <title>Raffia Agent</title>
   </head>
   <body>
     <div id="root"></div>

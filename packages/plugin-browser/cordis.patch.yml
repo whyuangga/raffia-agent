@@ -1,10 +1,10 @@
-# Bundle patch layer (DeepSeek Harness). Rune ships this plugin pre-built and
-# mounts the same row; in DSH: `dsh plugin --profile web add @rune/dsh-browser`.
+# Bundle patch layer (DeepSeek Harness). Raffia ships this plugin pre-built and
+# mounts the same row; in DSH: `dsh plugin --profile web add @raffia/dsh-browser`.
 #
 # The row `name` MUST equal package.json "name" so Node can resolve it.
 - insert:
-    - id: rune-browser
-      name: '@rune/dsh-browser'
+    - id: raffia-browser
+      name: '@raffia/dsh-browser'
       config:
         # CDP endpoint of a Chromium browser started with --remote-debugging-port.
         # Empty = CDP_TARGET env or http://127.0.0.1:9222
@@ -17,5 +17,5 @@
         allowHosts: []
         # Max numbered elements returned by snapshot.
         maxSnapshotElements: 150
-        # Let vision models see screenshots (Rune only; text models get the file path).
+        # Let vision models see screenshots (Raffia only; text models get the file path).
         screenshotToModel: true

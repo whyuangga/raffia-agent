@@ -5,10 +5,10 @@
  */
 export const EN: Record<string, string> = {
   // ----- server.ts -----
-  "Token akses tidak valid atau kosong. Isi Access Token (RUNE_AUTH_TOKEN) di Settings.":
-    "The access token is invalid or empty. Enter the Access Token (RUNE_AUTH_TOKEN) in Settings.",
+  "Token akses tidak valid atau kosong. Isi Access Token (RAFFIA_AUTH_TOKEN) di Settings.":
+    "The access token is invalid or empty. Enter the Access Token (RAFFIA_AUTH_TOKEN) in Settings.",
   "Provider tidak ditemukan": "Provider not found",
-  "Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS).": "The plugin system is turned off on the server (RUNE_DISABLE_PLUGINS).",
+  "Sistem plugin dimatikan di server (RAFFIA_DISABLE_PLUGINS).": "The plugin system is turned off on the server (RAFFIA_DISABLE_PLUGINS).",
   "body harus objek { web?, shell?, agent?, voice? }": "body must be an object { web?, shell?, agent?, voice? }",
   "Plugin tidak ditemukan": "Plugin not found",
   "Skill tidak ditemukan": "Skill not found",
@@ -54,14 +54,14 @@ export const EN: Record<string, string> = {
   "Waktu harus berformat YYYY-MM-DDTHH:MM (waktu lokal).": "The time must look like YYYY-MM-DDTHH:MM (local time).",
   "Jam harus berformat HH:MM, mis. 07:00.": "The time must look like HH:MM, e.g. 07:00.",
   "Jadwal tidak valid (daily, interval, atau once).": "Invalid schedule (daily, interval, or once).",
-  "Terputus: Rune berhenti saat tugas berjalan.": "Interrupted: Rune stopped while the task was running.",
+  "Terputus: Raffia berhenti saat tugas berjalan.": "Interrupted: Raffia stopped while the task was running.",
   "Tugas {id} tidak ada.": "Task {id} does not exist.",
   "Maksimal {n} tugas terjadwal.": "At most {n} scheduled tasks.",
   "Isi perintah tugas kosong.": "The task prompt is empty.",
   "Pilih model untuk tugas ini.": "Pick a model for this task.",
   "Waktu itu sudah lewat.": "That time has already passed.",
   "Interval minimal {n} menit.": "The interval must be at least {n} minutes.",
-  "Terlewat ({time}) karena Rune tidak menyala.": "Missed ({time}) because Rune was not running.",
+  "Terlewat ({time}) karena Raffia tidak menyala.": "Missed ({time}) because Raffia was not running.",
   "Dihentikan setelah {n} menit.": "Stopped after {n} minutes.",
   "Isi `time`, `every_minutes`, atau `at`.": "Set `time`, `every_minutes`, or `at`.",
   'Buat tugas otomatis "{name}" ({when}, mode {mode})?': 'Create the automatic task "{name}" ({when}, {mode} mode)?',
@@ -71,7 +71,7 @@ export const EN: Record<string, string> = {
   'run tugas terjadwal "{name}"?': 'Run the scheduled task "{name}" now?',
 
   // ----- update.ts -----
-  "Repo harus berformat pemilik/nama, mis. whyuangga/rune-agent.": "The repo must look like owner/name, e.g. whyuangga/rune-agent.",
+  "Repo harus berformat pemilik/nama, mis. whyuangga/raffia-agent.": "The repo must look like owner/name, e.g. whyuangga/raffia-agent.",
   "Belum ada rilis di {repo}, atau token tidak punya akses ke repo itu.": "No releases in {repo} yet, or the token has no access to that repo.",
   "{repo} tidak ditemukan. Kalau repo-nya privat, isi GitHub token (read-only) atau login dengan gh auth login.":
     "{repo} not found. If the repo is private, enter a GitHub token (read-only) or log in with gh auth login.",
@@ -195,8 +195,8 @@ export const EN: Record<string, string> = {
     "Not recognized. Examples: dsh-hello-tool, @scope/name@1.2.0, owner/repo, https://github.com/owner/repo, or /path/to/plugin",
   "Versi paket tidak valid.": "Invalid package version.",
   "Nama paket npm tidak valid. Contoh: dsh-hello-tool atau @scope/nama@1.2.0": "Invalid npm package name. Example: dsh-hello-tool or @scope/name@1.2.0",
-  "npm tidak ditemukan di PC ini. Pasang Node.js (https://nodejs.org) lalu buka ulang Rune agar bisa menambah plugin dari npm/GitHub. Plugin bawaan tetap jalan.":
-    "npm was not found on this PC. Install Node.js (https://nodejs.org) and reopen Rune to add plugins from npm/GitHub. Built-in plugins keep working.",
+  "npm tidak ditemukan di PC ini. Pasang Node.js (https://nodejs.org) lalu buka ulang Raffia agar bisa menambah plugin dari npm/GitHub. Plugin bawaan tetap jalan.":
+    "npm was not found on this PC. Install Node.js (https://nodejs.org) and reopen Raffia to add plugins from npm/GitHub. Built-in plugins keep working.",
   "npm install gagal:\n{output}": "npm install failed:\n{output}",
   "Paket tidak ditemukan di folder plugin. Coba pasang ulang.": "The package was not found in the plugin folder. Try reinstalling it.",
   "Bukan bundle DSH (package.json tidak punya dsh.bundle.patch yang memasang plugin).":
@@ -223,16 +223,16 @@ export const EN: Record<string, string> = {
   'package.json tidak punya "name".': 'package.json has no "name".',
   "File entry ({entry}) belum ada. Build dulu di folder itu (mis. npm run build), lalu pasang lagi.":
     "The entry file ({entry}) does not exist yet. Build it in that folder first (e.g. npm run build), then install again.",
-  "Folder plugin tidak boleh berada di dalam folder plugin Rune.": "The plugin folder must not be inside Rune's plugin folder.",
+  "Folder plugin tidak boleh berada di dalam folder plugin Raffia.": "The plugin folder must not be inside Raffia's plugin folder.",
   "package.json hilang setelah update.": "package.json disappeared after the update.",
-  "Plugin bawaan Rune tidak bisa dicopot. Matikan saja lewat toggle.": "Rune's built-in plugins cannot be uninstalled. Just turn it off with the toggle.",
+  "Plugin bawaan Raffia tidak bisa dicopot. Matikan saja lewat toggle.": "Raffia's built-in plugins cannot be uninstalled. Just turn it off with the toggle.",
   "Registry npm tidak menjawab (timeout).": "The npm registry did not answer (timeout).",
   "Gagal mencari plugin: {error}": "Failed to search plugins: {error}",
   "Batas pencarian GitHub tercapai (10×/menit tanpa token). Tunggu sebentar, atau set GITHUB_TOKEN di .env server.":
     "GitHub search limit reached (10×/minute without a token). Wait a moment, or set GITHUB_TOKEN in the server's .env.",
   "Gagal mencari di GitHub: {error}": "Failed to search GitHub: {error}",
-  "Pasang plugin {spec}? Plugin adalah kode yang langsung jalan dengan akses penuh di mesin ini (npm/git install, lalu dimuat ke Rune).":
-    "Install plugin {spec}? A plugin is code that runs right away with full access on this machine (npm/git install, then loaded into Rune).",
+  "Pasang plugin {spec}? Plugin adalah kode yang langsung jalan dengan akses penuh di mesin ini (npm/git install, lalu dimuat ke Raffia).":
+    "Install plugin {spec}? A plugin is code that runs right away with full access on this machine (npm/git install, then loaded into Raffia).",
   "Aktifkan plugin {name}?": "Turn on plugin {name}?",
   "Nonaktifkan plugin {name}?": "Turn off plugin {name}?",
   "Perbarui plugin {name}?": "Update plugin {name}?",
@@ -281,7 +281,7 @@ export const EN: Record<string, string> = {
   "Groq gagal (HTTP {status}).": "Groq failed (HTTP {status}).",
   "Upload rekaman gagal.": "The recording upload failed.",
   // ----- mcp.ts / mcp_catalog.ts / mcp_tools.ts (MCP servers) -----
-  "MCP dimatikan di server (RUNE_DISABLE_MCP).": "MCP is turned off on the server (RUNE_DISABLE_MCP).",
+  "MCP dimatikan di server (RAFFIA_DISABLE_MCP).": "MCP is turned off on the server (RAFFIA_DISABLE_MCP).",
   "headers harus berupa daftar { name, value }.": "headers must be a list of { name, value }.",
   "env harus berupa daftar { name, value }.": "env must be a list of { name, value }.",
   "Nama header tidak valid: {name}": "Invalid header name: {name}",
@@ -326,7 +326,7 @@ export const EN: Record<string, string> = {
   "Logout dari server MCP {name}?": "Sign out of the MCP server {name}?",
   "Hapus server MCP {name}?": "Remove the MCP server {name}?",
   "Parameter code/state tidak ada.": "The code/state parameter is missing.",
-  "{name} sudah terhubung ke Rune.": "{name} is now connected to Rune.",
+  "{name} sudah terhubung ke Raffia.": "{name} is now connected to Raffia.",
   "Tempel config JSON dulu.": "Paste a JSON config first.",
   "Item katalog tidak ditemukan": "Catalog item not found",
   "MCP Registry tidak bisa dihubungi: {error}": "Could not reach the MCP Registry: {error}",

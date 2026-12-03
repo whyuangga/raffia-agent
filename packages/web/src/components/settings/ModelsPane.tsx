@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PROVIDER_PRESETS, type ProviderInfo, type ProviderPreset, type ProviderTestResult } from "@rune/shared";
+import { PROVIDER_PRESETS, type ProviderInfo, type ProviderPreset, type ProviderTestResult } from "@raffia/shared";
 import { createProvider, deleteProvider, testProvider, updateProvider } from "../../api";
 import {
   IconCheck,
@@ -345,7 +345,7 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
             inputMode="url"
             required
           />
-          <small>{t("Endpoint sampai /v1 — Rune memanggil /chat/completions dan /models di bawahnya.")}</small>
+          <small>{t("Endpoint sampai /v1 — Raffia memanggil /chat/completions dan /models di bawahnya.")}</small>
         </label>
         <label className="form-field">
           <span className="form-field-row">

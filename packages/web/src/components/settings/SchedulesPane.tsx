@@ -8,7 +8,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskInput,
   type ScheduleWhen,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { createSchedule, deleteSchedule, listSchedules, runSchedule, updateSchedule } from "../../api";
 import { IconClock, IconMessage, IconPause, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons";
 import { Field, NumberField, Seg } from "./BuiltinSettings";
@@ -58,7 +58,7 @@ const EXAMPLES: { name: TKey; prompt: TKey; when: ScheduleWhen }[] = [
   },
   {
     name: tk("Cek repo mingguan"),
-    prompt: tk("Periksa repo GitHub whyuangga/rune-agent: issue dan PR yang terbuka, rilis terakhir, dan status CI. Laporkan yang perlu perhatian."),
+    prompt: tk("Periksa repo GitHub whyuangga/raffia-agent: issue dan PR yang terbuka, rilis terakhir, dan status CI. Laporkan yang perlu perhatian."),
     when: { kind: "daily", time: "16:00", days: [5] },
   },
 ];
@@ -230,7 +230,7 @@ export default function SchedulesPane(p: Props) {
       <header className="pane-head">
         <h2>{t("Tugas terjadwal")}</h2>
         <p>
-          {t("Rune menjalankan perintah sendiri sesuai jadwal, dan hasil tiap run muncul sebagai chat baru berjudul “⏰ …”. Jadwal memakai jam PC ini dan hanya jalan saat Rune menyala; run yang terlewat kurang dari 12 jam dikejar sekali saat Rune dibuka lagi.")}
+          {t("Raffia menjalankan perintah sendiri sesuai jadwal, dan hasil tiap run muncul sebagai chat baru berjudul “⏰ …”. Jadwal memakai jam PC ini dan hanya jalan saat Raffia menyala; run yang terlewat kurang dari 12 jam dikejar sekali saat Raffia dibuka lagi.")}
         </p>
       </header>
 
@@ -347,9 +347,9 @@ export default function SchedulesPane(p: Props) {
           <div>
             <div className="skill-tip-title">{t("Bisa juga lewat chat")}</div>
             <div className="skill-tip-sub">
-              {tx("Misalnya {a} atau {b}. Rune memakai model dan mode akses chat itu.", {
+              {tx("Misalnya {a} atau {b}. Raffia memakai model dan mode akses chat itu.", {
                 a: <span className="mono-xs">{t("“tiap pagi jam 7 ringkas berita teknologi”")}</span>,
-                b: <span className="mono-xs">{t("“tiap Jumat jam 4 sore cek repo rune-agent”")}</span>,
+                b: <span className="mono-xs">{t("“tiap Jumat jam 4 sore cek repo raffia-agent”")}</span>,
               })}
             </div>
           </div>

@@ -1,17 +1,31 @@
 /**
  * Find and start a desktop Chromium browser with remote debugging enabled.
  *
- * Chrome 136+ refuses --remote-debugging-port on the *default* profile, so Rune
+ * Chrome 136+ refuses --remote-debugging-port on the *default* profile, so Raffia
  * always uses a dedicated profile directory (same default as scripts/launch-chrome.*).
  * Log in to your sites once in that window; the session is kept for next time.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export const DEFAULT_PROFILE_DIR = path.join(os.homedir(), ".rune-chrome-profile");
+export const DEFAULT_PROFILE_DIR = path.join(os.homedir(), ".raffia-chrome-profile");
+/** Profile folder used before the app was renamed from Rune to Raffia Agent (keeps your logged-in sites). */
+export const LEGACY_PROFILE_DIR = path.join(os.homedir(), ".rune-chrome-profile");
+
+/** Move the old ~/.rune-chrome-profile to the new default once (only when the new one does not exist yet). */
+export function migrateLegacyProfile(target = DEFAULT_PROFILE_DIR, legacy = LEGACY_PROFILE_DIR): boolean {
+  if (target !== DEFAULT_PROFILE_DIR && legacy === LEGACY_PROFILE_DIR) return false;
+  if (existsSync(target) || !existsSync(legacy)) return false;
+  try {
+    renameSync(legacy, target);
+    return true;
+  } catch {
+    return false; // in use by a running browser → start with a fresh profile instead
+  }
+}
 
 function candidates(): string[] {
   const env = process.env;
@@ -91,7 +105,7 @@ export interface LaunchOptions {
   timeoutMs?: number;
 }
 
-/** Start the browser detached (it keeps running after Rune exits) and wait until CDP answers. */
+/** Start the browser detached (it keeps running after Raffia exits) and wait until CDP answers. */
 export async function launchBrowser(opts: LaunchOptions): Promise<{ executable: string; version: string }> {
   const { host, port } = cdpPort(opts.cdpUrl);
   if (!isLocalHost(host)) {
@@ -104,6 +118,7 @@ export async function launchBrowser(opts: LaunchOptions): Promise<{ executable: 
     );
   }
   const profile = opts.userDataDir || DEFAULT_PROFILE_DIR;
+  migrateLegacyProfile(profile);
   await mkdir(profile, { recursive: true });
   const args = [
     `--remote-debugging-port=${port}`,

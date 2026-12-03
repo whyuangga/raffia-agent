@@ -11,7 +11,7 @@ import type {
   PublicConfig,
   ToolActivity,
   UpdateInfo,
-} from "@rune/shared";
+} from "@raffia/shared";
 import {
   createConversation,
   createFolder,
@@ -77,9 +77,9 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const THEME_KEY = "rune.theme.v2";
-const ACCENT_KEY = "rune.accent.v2";
-const LAST_SEEN_KEY = "rune.lastSeen";
+const THEME_KEY = "raffia.theme.v2";
+const ACCENT_KEY = "raffia.accent.v2";
+const LAST_SEEN_KEY = "raffia.lastSeen";
 const MOBILE_BP = 860;
 const PANEL_BP = 1100;
 
@@ -109,7 +109,7 @@ export default function App() {
   });
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => window.innerWidth > MOBILE_BP);
   const [rightOpen, setRightOpen] = useState<boolean>(() => {
-    const saved = localStorage.getItem("rune.rightPanel");
+    const saved = localStorage.getItem("raffia.rightPanel");
     return window.innerWidth > PANEL_BP && saved !== "closed";
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -137,16 +137,16 @@ export default function App() {
   const [refreshToken, setRefreshToken] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("rune.updateDismissed") ?? "");
+  const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("raffia.updateDismissed") ?? "");
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
-  const [model, setModel] = useState<string>(() => localStorage.getItem("rune.model") ?? "");
+  const [model, setModel] = useState<string>(() => localStorage.getItem("raffia.model") ?? "");
   // "" = .env provider; otherwise an id from Settings → Models
-  const [providerId, setProviderId] = useState<string>(() => localStorage.getItem("rune.provider") ?? "");
+  const [providerId, setProviderId] = useState<string>(() => localStorage.getItem("raffia.provider") ?? "");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [recentModels, setRecentModels] = useState<RecentModel[]>(() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem("rune.recentModels") ?? "[]");
+      const parsed = JSON.parse(localStorage.getItem("raffia.recentModels") ?? "[]");
       if (!Array.isArray(parsed)) return [];
       // v1 stored plain model ids (all from the .env provider)
       return parsed
@@ -223,15 +223,15 @@ export default function App() {
     const trimmed = nextModel.trim();
     setModel(trimmed);
     setProviderId(nextProvider);
-    localStorage.setItem("rune.model", trimmed);
-    localStorage.setItem("rune.provider", nextProvider);
+    localStorage.setItem("raffia.model", trimmed);
+    localStorage.setItem("raffia.provider", nextProvider);
     if (trimmed) {
       setRecentModels((prev) => {
         const next = [
           { providerId: nextProvider, model: trimmed },
           ...prev.filter((r) => !(r.model === trimmed && r.providerId === nextProvider)),
         ].slice(0, 12);
-        localStorage.setItem("rune.recentModels", JSON.stringify(next));
+        localStorage.setItem("raffia.recentModels", JSON.stringify(next));
         return next;
       });
     }
@@ -263,7 +263,7 @@ export default function App() {
           setToast(t("Hasil tugas terjadwal: {title}", { title: conv.title.replace(/^⏰\s*/, "") }));
           if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
             try {
-              const n = new Notification(t("Rune · tugas terjadwal selesai"), { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
+              const n = new Notification(t("Raffia · tugas terjadwal selesai"), { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
               n.onclick = () => {
                 window.focus();
                 window.location.hash = `#/s/${conv.id}`;
@@ -296,7 +296,7 @@ export default function App() {
       const cfg = await getPublicConfig();
       setServerConfig(cfg);
       setServerError(null);
-      if (cfg.model && !localStorage.getItem("rune.model")) applyModel(cfg.model);
+      if (cfg.model && !localStorage.getItem("raffia.model")) applyModel(cfg.model);
     } catch (e: unknown) {
       setServerConfig(null);
       setServerError((e as Error)?.message ?? t("Gagal memuat konfigurasi server"));
@@ -634,7 +634,7 @@ export default function App() {
 
   const toggleRight = () => {
     setRightOpen((o) => {
-      localStorage.setItem("rune.rightPanel", o ? "closed" : "open");
+      localStorage.setItem("raffia.rightPanel", o ? "closed" : "open");
       return !o;
     });
   };
@@ -821,7 +821,7 @@ export default function App() {
               aria-label={t("Tutup")}
               title={t("Sembunyikan sampai versi berikutnya")}
               onClick={() => {
-                localStorage.setItem("rune.updateDismissed", update.latest!);
+                localStorage.setItem("raffia.updateDismissed", update.latest!);
                 setUpdateDismissed(update.latest!);
               }}
             >

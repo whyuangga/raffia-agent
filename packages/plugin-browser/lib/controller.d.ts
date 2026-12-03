@@ -13,7 +13,7 @@ export interface BrowserConfig {
     readOnly: boolean;
     /** Executable to launch; auto-detected when empty */
     browserPath: string;
-    /** Profile used when Rune launches the browser */
+    /** Profile used when Raffia launches the browser */
     userDataDir: string;
     /** Where screenshots are written */
     screenshotDir: string;
@@ -25,7 +25,7 @@ export interface BrowserConfig {
     allowHosts: string[];
     /** Max numbered elements in a snapshot */
     maxSnapshotElements: number;
-    /** Attach a JPEG of the screenshot so vision models can see the page (Rune host only) */
+    /** Attach a JPEG of the screenshot so vision models can see the page (Raffia host only) */
     screenshotToModel: boolean;
 }
 export declare function normalizeConfig(input: unknown): BrowserConfig;

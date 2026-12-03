@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AccessMode, Attachment } from "@rune/shared";
+import type { AccessMode, Attachment } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
@@ -225,7 +225,7 @@ export default function Composer(p: Props) {
       setVoiceNote({
         text: window.isSecureContext
           ? t("Perekaman suara tidak didukung di sini.")
-          : t("Mikrofon hanya bisa dipakai lewat HTTPS atau localhost. Pakai aplikasi desktop/APK, atau buka Rune lewat HTTPS."),
+          : t("Mikrofon hanya bisa dipakai lewat HTTPS atau localhost. Pakai aplikasi desktop/APK, atau buka Raffia lewat HTTPS."),
         err: true,
       });
       return;
@@ -238,7 +238,7 @@ export default function Composer(p: Props) {
       setVoiceNote({
         text:
           name === "NotAllowedError" || name === "SecurityError"
-            ? t("Izin mikrofon ditolak. Izinkan mikrofon untuk Rune lalu coba lagi.")
+            ? t("Izin mikrofon ditolak. Izinkan mikrofon untuk Raffia lalu coba lagi.")
             : name === "NotFoundError"
               ? t("Mikrofon tidak ditemukan.")
               : t("Tidak bisa membuka mikrofon: {error}", { error: (e as Error)?.message ?? String(e) }),
@@ -311,7 +311,7 @@ export default function Composer(p: Props) {
       if (e?.error === "no-speech" || e?.error === "aborted") return;
       setVoiceNote(
         e?.error === "not-allowed" || e?.error === "service-not-allowed"
-          ? { text: t("Izin mikrofon ditolak. Izinkan mikrofon untuk Rune lalu coba lagi."), err: true }
+          ? { text: t("Izin mikrofon ditolak. Izinkan mikrofon untuk Raffia lalu coba lagi."), err: true }
           : { text: t("Pengenal suara browser tidak tersedia di sini."), err: true, setup: true }
       );
     };

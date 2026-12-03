@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 
-describe("SQLite RuneStore (:memory:)", () => {
-  let store: RuneStore;
+describe("SQLite RaffiaStore (:memory:)", () => {
+  let store: RaffiaStore;
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
   });
 
   afterEach(() => {
