@@ -442,12 +442,19 @@ async function mcpSessionFor(f: typeof fetch, signal: AbortSignal): Promise<{ id
   return session;
 }
 
-async function searchParallelMcp(q: string, o: SearchOptions, f: typeof fetch): Promise<WebSearchResult[]> {
-  const signal = withTimeout(o.signal, 25_000);
-  const call = { objective: parallelObjective(q, o.timeRange), search_queries: [q], session_id: PARALLEL_SESSION_ID };
+type McpToolResult = { isError?: boolean; content?: { type?: string; text?: string }[]; structuredContent?: unknown };
+
+/** Call one tool on Parallel's free Search MCP (stateless first, full MCP session if the server asks for one). */
+export async function callParallelMcp(
+  tool: string,
+  args: Record<string, unknown>,
+  f: typeof fetch,
+  signal: AbortSignal
+): Promise<McpToolResult> {
+  const call = { ...args, session_id: PARALLEL_SESSION_ID };
   for (let attempt = 0; attempt < 3; attempt++) {
     const session = mcpStateful ? await mcpSessionFor(f, signal) : null;
-    const r = await mcpPost(f, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "web_search", arguments: call } }, session, signal);
+    const r = await mcpPost(f, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: call } }, session, signal);
     if ((r.status === 404 || r.status === 400) && attempt < 2) {
       if (!mcpStateful) mcpStateful = true; // server wants a handshake
       else if (session?.id) mcpSession = null; // session expired: start a new one
@@ -461,15 +468,57 @@ async function searchParallelMcp(q: string, o: SearchOptions, f: typeof fetch): 
       throw new ProviderError(`Parallel: ${m}`, /rate|limit|quota|too many/i.test(m) ? "limit" : "other");
     }
     if (session) mcpSession = { ...session, at: Date.now() };
-    const result = r.msg?.result as { isError?: boolean; content?: { type?: string; text?: string }[] } | undefined;
+    const result = r.msg?.result as McpToolResult | undefined;
     if (!result) throw new ProviderError("Parallel tidak mengirim hasil.");
     if (result.isError) {
       const msg = (result.content ?? []).map((c) => c.text ?? "").join(" ").trim().slice(0, 300) || "tool error";
       throw new ProviderError(`Parallel: ${msg}`, /rate|limit|quota|too many/i.test(msg) ? "limit" : "other");
     }
-    return parseParallelToolResult(result);
+    return result;
   }
   throw new ProviderError("Parallel MCP tidak bisa dihubungi (HTTP 400/404).");
+}
+
+async function searchParallelMcp(q: string, o: SearchOptions, f: typeof fetch): Promise<WebSearchResult[]> {
+  const signal = withTimeout(o.signal, 25_000);
+  const result = await callParallelMcp("web_search", { objective: parallelObjective(q, o.timeRange), search_queries: [q] }, f, signal);
+  return parseParallelToolResult(result);
+}
+
+export interface ParallelPage {
+  url: string;
+  title: string;
+  content: string;
+}
+
+/** Read one page through Parallel's free MCP `web_fetch` (handles JS-heavy sites, bot walls and PDFs). */
+export async function fetchViaParallel(url: string, f: typeof fetch, signal?: AbortSignal, timeoutMs = 45_000): Promise<ParallelPage> {
+  const result = await callParallelMcp(
+    "web_fetch",
+    { urls: [url], objective: "Full page content" },
+    f,
+    withTimeout(signal, timeoutMs)
+  );
+  type Row = { url?: string; title?: string | null; full_content?: string | null; content?: string | null; excerpts?: string[] | null };
+  type Err = { url?: string; error_type?: string; http_status_code?: number; content?: string };
+  type Payload = { results?: Row[]; errors?: Err[] };
+  let data: Payload | null = null;
+  if (result.structuredContent && typeof result.structuredContent === "object") data = result.structuredContent as Payload;
+  if (!data) {
+    const text = (result.content ?? []).map((c) => c.text ?? "").join("\n").trim();
+    try {
+      data = JSON.parse(text) as Payload;
+    } catch {
+      if (text) return { url, title: "", content: text }; // plain text / markdown answer
+    }
+  }
+  const row = data?.results?.find((r) => r.url === url) ?? data?.results?.[0];
+  const body = row ? (row.full_content || row.content || (row.excerpts ?? []).join("\n\n") || "").trim() : "";
+  if (row && body) return { url: row.url || url, title: (row.title ?? "").trim(), content: body };
+  const err = data?.errors?.[0];
+  throw new ProviderError(
+    err ? `Parallel tidak bisa membaca halaman (${err.error_type ?? "error"}${err.http_status_code ? ` ${err.http_status_code}` : ""}).` : "Parallel tidak mengembalikan isi halaman."
+  );
 }
 
 async function searchParallelApi(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {

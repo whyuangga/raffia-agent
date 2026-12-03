@@ -1,7 +1,7 @@
 import type { ToolResult } from "@rune/shared";
 import type { ToolContext } from "./tools.js";
 import { getSettings } from "./settings.js";
-import { decodeEntities, hostBlocked } from "./web_search.js";
+import { decodeEntities, fetchViaParallel, hostBlocked } from "./web_search.js";
 
 const UA = "Mozilla/5.0 (compatible; RuneAgent/0.1; +https://github.com/whyuangga/rune-agent)";
 
@@ -49,34 +49,60 @@ export async function webFetchTool(
     return { output: `Domain ${parsed.hostname} diblokir di Settings → Plugins → Pencarian & ambil web.` };
   }
 
+  const max = s.fetchMaxChars;
+  const clip = (text: string) => (text.length > max ? `${text.slice(0, max)}\n…[dipotong, ${text.length - max} karakter lagi]` : text);
+
+  /** Direct request; `fallback` says why Parallel may do better (null = the direct answer is good). */
+  const direct = async (): Promise<{ output: string; fallback: string | null }> => {
+    try {
+      const timeoutSignal = AbortSignal.timeout(s.fetchTimeoutMs);
+      const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeoutSignal]) : timeoutSignal;
+      const res = await fetchImpl(parsed.toString(), {
+        headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5" },
+        signal,
+        redirect: "follow",
+      });
+      const type = (res.headers.get("content-type") ?? "").toLowerCase();
+      if (/application\/(pdf|msword|vnd\.openxmlformats|vnd\.ms-)/.test(type)) {
+        return { output: `Status ${res.status}\nKonten ${type} tidak bisa dibaca sebagai teks (${res.url || parsed.href}).`, fallback: "dokumen PDF/Office" };
+      }
+      if (/^(image|audio|video)\/|application\/(zip|octet-stream)/.test(type)) {
+        return { output: `Status ${res.status}\nKonten ${type} tidak bisa dibaca sebagai teks (${res.url || parsed.href}).`, fallback: null };
+      }
+      const raw = await res.text();
+      let title = "";
+      let text: string;
+      const looksHtml = type.includes("html") || /^\s*<(!doctype html|html|head|body)\b/i.test(raw);
+      if (!looksHtml && (type.includes("json") || type.startsWith("text/") || type.includes("markdown"))) {
+        text = raw.trim();
+      } else {
+        ({ title, text } = htmlToText(raw));
+      }
+      const finalUrl = res.url && res.url !== parsed.href ? `\nURL akhir: ${res.url}` : "";
+      const output = `Status ${res.status}${title ? ` · ${title}` : ""}${finalUrl}\n\n${clip(text) || "(halaman kosong)"}`;
+      let fallback: string | null = null;
+      if ([401, 403, 407, 429, 451, 999].includes(res.status) || res.status >= 500) fallback = `HTTP ${res.status}`;
+      else if (looksHtml && text.length < 1500 && /captcha|enable javascript|aktifkan javascript|just a moment|are you a robot|access denied/i.test(raw))
+        fallback = "diblokir / butuh JavaScript";
+      else if (looksHtml && text.length < 250 && /<script\b/i.test(raw)) fallback = "halaman hampir kosong (butuh JavaScript)";
+      return { output, fallback };
+    } catch (e: unknown) {
+      const err = e as Error;
+      if (err?.name === "TimeoutError")
+        return { output: `Gagal mengambil URL: timeout ${Math.round(s.fetchTimeoutMs / 1000)} detik.`, fallback: "timeout" };
+      return { output: `Gagal mengambil URL: ${err?.message ?? String(e)}`, fallback: ctx.signal?.aborted ? null : "gagal terhubung" };
+    }
+  };
+
+  const first = await direct();
+  if (!first.fallback || !s.fetchFallback || ctx.signal?.aborted) return { output: first.output };
   try {
-    const timeoutSignal = AbortSignal.timeout(s.fetchTimeoutMs);
-    const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeoutSignal]) : timeoutSignal;
-    const res = await fetchImpl(parsed.toString(), {
-      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5" },
-      signal,
-      redirect: "follow",
-    });
-    const type = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (/^(image|audio|video)\/|application\/(pdf|zip|octet-stream)/.test(type)) {
-      return { output: `Status ${res.status}\nKonten ${type} tidak bisa dibaca sebagai teks (${res.url || parsed.href}).` };
-    }
-    const raw = await res.text();
-    const max = s.fetchMaxChars;
-    let title = "";
-    let text: string;
-    const looksHtml = type.includes("html") || /^\s*<(!doctype html|html|head|body)\b/i.test(raw);
-    if (!looksHtml && (type.includes("json") || type.startsWith("text/") || type.includes("markdown"))) {
-      text = raw.trim();
-    } else {
-      ({ title, text } = htmlToText(raw));
-    }
-    const finalUrl = res.url && res.url !== parsed.href ? `\nURL akhir: ${res.url}` : "";
-    const cut = text.length > max ? `${text.slice(0, max)}\n…[dipotong, ${text.length - max} karakter lagi]` : text;
-    return { output: `Status ${res.status}${title ? ` · ${title}` : ""}${finalUrl}\n\n${cut || "(halaman kosong)"}` };
-  } catch (e: unknown) {
-    const err = e as Error;
-    if (err?.name === "TimeoutError") return { output: `Gagal mengambil URL: timeout ${Math.round(s.fetchTimeoutMs / 1000)} detik.` };
-    return { output: `Gagal mengambil URL: ${err?.message ?? String(e)}` };
+    const page = await fetchViaParallel(parsed.href, fetchImpl, ctx.signal);
+    const finalUrl = page.url && page.url !== parsed.href ? `\nURL akhir: ${page.url}` : "";
+    return {
+      output: `Dibaca lewat Parallel (gratis) karena akses langsung ${first.fallback}${page.title ? ` · ${page.title}` : ""}${finalUrl}\n\n${clip(page.content)}`,
+    };
+  } catch (e) {
+    return { output: `${first.output}\n\n(Cadangan Parallel juga gagal: ${(e as Error)?.message ?? String(e)})` };
   }
 }

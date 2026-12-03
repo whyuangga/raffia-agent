@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     searxngUrl: "",
     fetchTimeoutMs: 15_000,
     fetchMaxChars: 12_000,
+    fetchFallback: true,
   },
   shell: {
     timeoutMs: 60_000,
@@ -134,6 +135,7 @@ export function normalizeWeb(v: Partial<WebSettings> | undefined, base: WebSetti
     searxngUrl: httpUrl(x.searxngUrl, base.searxngUrl),
     fetchTimeoutMs: int(x.fetchTimeoutMs, base.fetchTimeoutMs, 2_000, 120_000),
     fetchMaxChars: int(x.fetchMaxChars, base.fetchMaxChars, 1_000, 100_000),
+    fetchFallback: bool(x.fetchFallback, base.fetchFallback),
   };
 }
 

@@ -420,6 +420,8 @@ export interface WebSettings {
   searxngUrl: string;
   fetchTimeoutMs: number;
   fetchMaxChars: number;
+  /** web_fetch: when the direct request fails (blocked, JS-only page, PDF), read the page through Parallel's free MCP */
+  fetchFallback: boolean;
 }
 
 export interface WebSettingsPublic extends WebSettings {

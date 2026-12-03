@@ -281,6 +281,7 @@ interface WebDraft {
   searxngUrl: string;
   fetchTimeout: string;
   fetchMaxChars: string;
+  fetchFallback: boolean;
   braveApiKey: string;
   tavilyApiKey: string;
   parallelApiKey: string;
@@ -300,6 +301,7 @@ function webDraft(w: WebSettings): WebDraft {
     searxngUrl: w.searxngUrl,
     fetchTimeout: String(Math.round(w.fetchTimeoutMs / 1000)),
     fetchMaxChars: String(w.fetchMaxChars),
+    fetchFallback: w.fetchFallback,
     braveApiKey: "",
     tavilyApiKey: "",
     parallelApiKey: "",
@@ -392,6 +394,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       searxngUrl: d.searxngUrl.trim(),
       fetchTimeoutMs: num(d.fetchTimeout, w.fetchTimeoutMs / 1000) * 1000,
       fetchMaxChars: num(d.fetchMaxChars, w.fetchMaxChars),
+      fetchFallback: d.fetchFallback,
       ...(d.braveApiKey.trim() ? { braveApiKey: d.braveApiKey.trim() } : d.clearBrave ? { braveApiKey: null } : {}),
       ...(d.tavilyApiKey.trim() ? { tavilyApiKey: d.tavilyApiKey.trim() } : d.clearTavily ? { tavilyApiKey: null } : {}),
       ...(d.parallelApiKey.trim() ? { parallelApiKey: d.parallelApiKey.trim() } : d.clearParallel ? { parallelApiKey: null } : {}),
@@ -639,6 +642,12 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             <NumberField value={d.fetchMaxChars} min={1000} max={100000} step={1000} suffix="karakter" onChange={(v) => set("fetchMaxChars", v)} />
           </Field>
         </div>
+        <Toggle
+          label="Cadangan lewat Parallel (gratis)"
+          hint="Kalau halaman menolak bot, butuh JavaScript, atau berupa PDF, Rune membacanya lewat server MCP gratis Parallel (tanpa key, tanpa biaya)."
+          checked={d.fetchFallback}
+          onChange={(v) => set("fetchFallback", v)}
+        />
       </section>
 
       <section className="pane-card">

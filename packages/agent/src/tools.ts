@@ -74,7 +74,8 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "web_fetch",
       description:
-        "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS (judul + teks utama halaman, JSON/teks apa adanya). Cocok setelah web_search.",
+        "Ambil isi teks bersih dari sebuah URL HTTP/HTTPS (judul + teks utama halaman, JSON/teks apa adanya). Cocok setelah web_search. " +
+        "Halaman yang menolak bot, butuh JavaScript, atau berupa PDF otomatis dibaca lewat cadangan Parallel (gratis) bila aktif.",
       parameters: {
         type: "object",
         properties: {
