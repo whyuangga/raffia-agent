@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
-import type { ChangedFile, WorkspaceEntry, WorkspaceFileContent } from "@rune/shared";
+import type { ChangedFile, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
 import { safeResolve } from "./fs_tools.js";
 
 // Read-only workspace browser used by the right-hand "Files" panel in the web UI.

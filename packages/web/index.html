@@ -20,7 +20,7 @@
       // Terapkan accent tersimpan sebelum render agar favicon & logo tidak berkedip.
       (function () {
         try {
-          var a = localStorage.getItem("rune.accent.v2");
+          var a = localStorage.getItem("raffia.accent.v2");
           if (a !== "abyssal" && a !== "chaos") a = "primal";
           document.documentElement.dataset.accent = a;
           if (a === "primal") return;
@@ -31,7 +31,7 @@
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Rune</title>
+    <title>Raffia Agent</title>
   </head>
   <body>
     <div id="root"></div>

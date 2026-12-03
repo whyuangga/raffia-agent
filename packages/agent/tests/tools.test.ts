@@ -11,7 +11,7 @@ import { resetSettings, updateSettings } from "../src/settings.js";
 
 describe("shell tool", () => {
   it("read-only mode without an approval channel denies file-changing commands but runs reads", async () => {
-    const r = await runShell("touch rune-should-not-exist.txt", { mode: "read-only" });
+    const r = await runShell("touch raffia-should-not-exist.txt", { mode: "read-only" });
     expect(r.output).toContain("ditolak oleh mode Read-only");
     const ok = await runShell("echo hello", { mode: "read-only" });
     expect(ok.output).toContain("hello");
@@ -26,8 +26,8 @@ describe("shell tool", () => {
   });
 
   it("executes a safe command inside workspaceDir when trusted", async () => {
-    const r = await runShell("echo rune-magic", { trusted: true });
-    expect(r.output).toContain("rune-magic");
+    const r = await runShell("echo raffia-magic", { trusted: true });
+    expect(r.output).toContain("raffia-magic");
   });
 });
 
@@ -35,11 +35,11 @@ describe("fs_tools (read_file & search_files)", () => {
   let tmpDir = "";
 
   beforeEach(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), "rune-test-"));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), "raffia-test-"));
     await mkdir(path.join(tmpDir, "notes"), { recursive: true });
     await writeFile(
       path.join(tmpDir, "notes", "spellbook.md"),
-      "# Rune Spellbook\nChaos palette uses #38BDF8\n",
+      "# Raffia Spellbook\nChaos palette uses #38BDF8\n",
       "utf8"
     );
   });
@@ -91,12 +91,12 @@ describe("web_fetch tool", () => {
   it("strips scripts and HTML tags from response", async () => {
     const fakeFetch: typeof fetch = async () =>
       new Response(
-        "<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><h1>Rune</h1><p>Modern magic</p></body></html>",
+        "<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><h1>Raffia</h1><p>Modern magic</p></body></html>",
         { status: 200 }
       );
     const r = await webFetchTool("https://example.com", { trusted: false }, fakeFetch);
     expect(r.output).toContain("Status 200");
-    expect(r.output).toContain("Rune\nModern magic");
+    expect(r.output).toContain("Raffia\nModern magic");
     expect(r.output).not.toContain("alert(1)");
   });
 });

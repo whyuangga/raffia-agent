@@ -6,7 +6,7 @@
  *   app/dist/               Electron main process (this package, compiled)
  *   app/web/                built web UI
  *   app/assets/             icons (bronze)
- *   app/node_modules/       production install of @rune/agent (+ shared, dsh-browser)
+ *   app/node_modules/       production install of @raffia/agent (+ shared, dsh-browser)
  *
  * Native modules (better-sqlite3) are installed without scripts here; electron-builder rebuilds them
  * for the bundled Electron version.
@@ -27,20 +27,20 @@ const vendor = path.join(out, "vendor");
 // better-sqlite3 version used inside the desktop app (must support the bundled Electron).
 const BETTER_SQLITE3 = "^13.2.0";
 
-// RUNE_APP_VERSION (set by CI: <major>.<minor>.<run number>) overrides the repo version.
+// RAFFIA_APP_VERSION (set by CI: <major>.<minor>.<run number>) overrides the repo version.
 const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-const appVersion = (process.env.RUNE_APP_VERSION || rootPkg.version).trim().replace(/^v/, "");
+const appVersion = (process.env.RAFFIA_APP_VERSION || rootPkg.version).trim().replace(/^v/, "");
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(appVersion)) {
   console.error(`✗ versi aplikasi tidak valid: "${appVersion}" (contoh: 0.1.7)`);
   process.exit(1);
 }
 
 const need = [
-  ["packages/shared/dist/index.js", "@rune/shared"],
-  ["packages/plugin-browser/lib/index.js", "@rune/dsh-browser"],
-  ["packages/agent/dist/index.js", "@rune/agent"],
-  ["packages/web/dist/index.html", "@rune/web"],
-  ["packages/desktop/dist/main.js", "@rune/desktop"],
+  ["packages/shared/dist/index.js", "@raffia/shared"],
+  ["packages/plugin-browser/lib/index.js", "@raffia/dsh-browser"],
+  ["packages/agent/dist/index.js", "@raffia/agent"],
+  ["packages/web/dist/index.html", "@raffia/web"],
+  ["packages/desktop/dist/main.js", "@raffia/desktop"],
 ];
 for (const [file, pkg] of need) {
   if (!fs.existsSync(path.join(root, file))) {
@@ -64,12 +64,12 @@ for (const dir of ["packages/shared", "packages/plugin-browser", "packages/agent
 
 // 2) App manifest.
 const appPkg = {
-  name: "rune-desktop",
-  productName: "Rune",
+  name: "raffia-desktop",
+  productName: "Raffia Agent",
   version: appVersion,
-  description: "Rune — personal AI agent",
+  description: "Raffia Agent — personal AI agent",
   author: { name: "whyuangga" },
-  homepage: "https://github.com/whyuangga/rune-agent",
+  homepage: "https://github.com/whyuangga/raffia-agent",
   private: true,
   main: "dist/main.js",
   dependencies: packed,
@@ -91,12 +91,12 @@ for (const f of ["favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-256
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(out, "assets", f));
 }
 
-const agent = path.join(out, "node_modules/@rune/agent/dist/index.js");
-const builtin = path.join(out, "node_modules/@rune/dsh-browser/cordis.patch.yml");
+const agent = path.join(out, "node_modules/@raffia/agent/dist/index.js");
+const builtin = path.join(out, "node_modules/@raffia/dsh-browser/cordis.patch.yml");
 for (const f of [agent, builtin]) {
   if (!fs.existsSync(f)) {
     console.error(`✗ hasil staging tidak lengkap: ${path.relative(desk, f)}`);
     process.exit(1);
   }
 }
-console.log(`✓ staged Rune ${appVersion} → ${path.relative(root, out)}`);
+console.log(`✓ staged Raffia ${appVersion} → ${path.relative(root, out)}`);

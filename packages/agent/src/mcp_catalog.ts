@@ -4,7 +4,7 @@
  *
  * Every Indonesian text here has an English sibling (descriptionEn / labelEn / noteEn); the web UI picks one.
  */
-import type { McpCatalogItem, McpKeyValue, McpRegistryItem, McpRegistryResult, McpTemplate, McpTemplateField, McpTransport } from "@rune/shared";
+import type { McpCatalogItem, McpKeyValue, McpRegistryItem, McpRegistryResult, McpTemplate, McpTemplateField, McpTransport } from "@raffia/shared";
 
 type CatalogEntry = Omit<McpCatalogItem, "added">;
 
@@ -329,9 +329,9 @@ export function searchCatalog(query: string): CatalogEntry[] {
 
 export const MCP_REGISTRY_URL = "https://registry.modelcontextprotocol.io";
 
-/** RUNE_MCP_REGISTRY_URL points the search at another registry with the same API (a company sub-registry or a mirror). */
+/** RAFFIA_MCP_REGISTRY_URL points the search at another registry with the same API (a company sub-registry or a mirror). */
 export function registryBase(): string {
-  const env = process.env.RUNE_MCP_REGISTRY_URL?.trim();
+  const env = process.env.RAFFIA_MCP_REGISTRY_URL?.trim();
   return env && /^https?:\/\//i.test(env) ? env : MCP_REGISTRY_URL;
 }
 
@@ -532,7 +532,7 @@ export function shortName(name: string): string {
   return name.split("/").pop() || name;
 }
 
-/** Map one registry entry to something Rune can add (remote servers first, then npm / PyPI / Docker packages). */
+/** Map one registry entry to something Raffia can add (remote servers first, then npm / PyPI / Docker packages). */
 export function registryItem(s: RegServer): Omit<McpRegistryItem, "added"> {
   const base = {
     id: s.name ?? "",

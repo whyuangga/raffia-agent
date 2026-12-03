@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PROVIDER_PRESETS } from "@rune/shared";
+import { PROVIDER_PRESETS } from "@raffia/shared";
 import { en } from "../src/i18n/en";
 import { getLang, locale, setLangPref, t, tMaybe } from "../src/i18n";
 
@@ -58,7 +58,7 @@ describe("en.ts dictionary", () => {
     expect(missing).toEqual([]);
   });
 
-  it("translates data that arrives from @rune/shared and the agent", () => {
+  it("translates data that arrives from @raffia/shared and the agent", () => {
     const hints = PROVIDER_PRESETS.map((p) => p.hint).filter((h): h is string => Boolean(h));
     const ID_WORD = /\b(dan|atau|untuk|dengan|gratis|lokal|tanpa|bawaan|lewat|model|banyak)\b/i;
     expect(hints.filter((h) => ID_WORD.test(h) && !(h in en))).toEqual([]);

@@ -1,5 +1,5 @@
 {
-  "name": "@rune/web",
+  "name": "@raffia/web",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -16,7 +16,7 @@
     "@capacitor/core": "^7.6.11",
     "@fontsource-variable/pliant": "^5.3.0",
     "@fontsource/noto-sans-runic": "^5.3.0",
-    "@rune/shared": "*",
+    "@raffia/shared": "*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1",

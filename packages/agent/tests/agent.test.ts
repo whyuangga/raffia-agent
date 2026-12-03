@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import type { ChatEvent } from "@rune/shared";
+import type { ChatEvent } from "@raffia/shared";
 import { runAgent } from "../src/agent.js";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 
 describe("agent loop & HTTP+SSE server", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
   });
 
   afterEach(() => {
@@ -21,12 +21,12 @@ describe("agent loop & HTTP+SSE server", () => {
     const mockStream: StreamChatFn = async function* () {
       callCount++;
       if (callCount === 1) {
-        yield { type: "tool_call", name: "shell", args: { command: "echo rune-loop-ok" } };
+        yield { type: "tool_call", name: "shell", args: { command: "echo raffia-loop-ok" } };
         yield { type: "done", text: "" };
       } else {
         yield { type: "text", text: "Hasil: " };
-        yield { type: "text", text: "rune-loop-ok" };
-        yield { type: "done", text: "Hasil: rune-loop-ok" };
+        yield { type: "text", text: "raffia-loop-ok" };
+        yield { type: "done", text: "Hasil: raffia-loop-ok" };
       }
     };
 
@@ -39,10 +39,10 @@ describe("agent loop & HTTP+SSE server", () => {
       onEvent: (e) => events.push(e),
     });
 
-    expect(final).toBe("Hasil: rune-loop-ok");
+    expect(final).toBe("Hasil: raffia-loop-ok");
     expect(events.some((e) => e.type === "tool_call" && e.name === "shell")).toBe(true);
     expect(
-      events.some((e) => e.type === "tool_result" && e.output.includes("rune-loop-ok"))
+      events.some((e) => e.type === "tool_result" && e.output.includes("raffia-loop-ok"))
     ).toBe(true);
   });
 
@@ -51,8 +51,8 @@ describe("agent loop & HTTP+SSE server", () => {
     delete process.env.LLM_MODEL;
 
     const mockStream: StreamChatFn = async function* () {
-      yield { type: "text", text: "Halo dari Rune!" };
-      yield { type: "done", text: "Halo dari Rune!" };
+      yield { type: "text", text: "Halo dari Raffia!" };
+      yield { type: "done", text: "Halo dari Raffia!" };
     };
 
     const app = createServer({ store, streamFn: mockStream, plugins: null });
@@ -78,22 +78,22 @@ describe("agent loop & HTTP+SSE server", () => {
       });
       expect(okRes.status).toBe(200);
       const bodyText = await okRes.text();
-      expect(bodyText).toContain("Halo dari Rune!");
+      expect(bodyText).toContain("Halo dari Raffia!");
 
       const convs = store.listConversations(null);
       expect(convs).toHaveLength(1);
       const msgs = store.getDisplayMessages(convs[0].id);
       expect(msgs).toHaveLength(2);
-      expect(msgs[1].content).toBe("Halo dari Rune!");
+      expect(msgs[1].content).toBe("Halo dari Raffia!");
     } finally {
       server.close();
       if (prevModel !== undefined) process.env.LLM_MODEL = prevModel;
     }
   });
 
-  it("exposes /api/health publicly and enforces RUNE_AUTH_TOKEN when configured", async () => {
-    const prevToken = process.env.RUNE_AUTH_TOKEN;
-    process.env.RUNE_AUTH_TOKEN = "secret-lan-token";
+  it("exposes /api/health publicly and enforces RAFFIA_AUTH_TOKEN when configured", async () => {
+    const prevToken = process.env.RAFFIA_AUTH_TOKEN;
+    process.env.RAFFIA_AUTH_TOKEN = "secret-lan-token";
 
     const app = createServer({ store, plugins: null });
     const server = app.listen(0);
@@ -122,9 +122,9 @@ describe("agent loop & HTTP+SSE server", () => {
     } finally {
       server.close();
       if (prevToken === undefined) {
-        delete process.env.RUNE_AUTH_TOKEN;
+        delete process.env.RAFFIA_AUTH_TOKEN;
       } else {
-        process.env.RUNE_AUTH_TOKEN = prevToken;
+        process.env.RAFFIA_AUTH_TOKEN = prevToken;
       }
     }
   });

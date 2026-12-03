@@ -22,7 +22,7 @@ export interface DesktopConfig {
   token: string;
   /** Folder the agent works in (shell cwd, Workspace-mode boundary). */
   workspace: string;
-  /** Closing the window keeps Rune running in the system tray. */
+  /** Closing the window keeps Raffia running in the system tray. */
   closeToTray: boolean;
   trayHintShown: boolean;
   window?: WindowState;
@@ -37,7 +37,7 @@ export function defaultConfig(documentsDir: string): DesktopConfig {
     port: DEFAULT_PORT,
     lan: false,
     token: "",
-    workspace: path.join(documentsDir, "Rune"),
+    workspace: path.join(documentsDir, "Raffia"),
     closeToTray: true,
     trayHintShown: false,
   };

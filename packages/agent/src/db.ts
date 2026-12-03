@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import type { AccessMode, ChatMessage, Conversation, Folder, ToolActivity } from "@rune/shared";
+import type { AccessMode, ChatMessage, Conversation, Folder, ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -15,7 +15,7 @@ export interface MessageRow {
   created_at: number;
 }
 
-export interface RuneStore {
+export interface RaffiaStore {
   listFolders(): Folder[];
   createFolder(name: string): Folder;
   renameFolder(id: string, name: string): void;
@@ -91,7 +91,7 @@ export interface PluginRow {
   ref: string | null;
 }
 
-export function createRuneDb(dbPath: string = config.dbPath): RuneStore {
+export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   const db = new Database(dbPath);
   if (dbPath !== ":memory:") {
     db.pragma("journal_mode = WAL");
@@ -455,10 +455,10 @@ export function rowToAgentMessage(r: MessageRow): ChatMessage {
   return { role: r.role as ChatMessage["role"], content: r.content };
 }
 
-let defaultStore: RuneStore | null = null;
-export function getStore(): RuneStore {
+let defaultStore: RaffiaStore | null = null;
+export function getStore(): RaffiaStore {
   if (!defaultStore) {
-    defaultStore = createRuneDb(config.dbPath);
+    defaultStore = createRaffiaDb(config.dbPath);
   }
   return defaultStore;
 }

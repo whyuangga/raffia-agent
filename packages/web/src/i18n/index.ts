@@ -1,9 +1,9 @@
 import { Fragment, createElement, useSyncExternalStore, type ReactNode } from "react";
-import { parseUiLang, type UiLang } from "@rune/shared";
+import { parseUiLang, type UiLang } from "@raffia/shared";
 import { en } from "./en";
 
 /**
- * Rune UI translations, gettext style.
+ * Raffia UI translations, gettext style.
  *
  * Indonesian is the source language: the Indonesian text itself is the key, written
  * right where it is used — `t("Simpan")`. `en.ts` maps every key to English. `TKey` is
@@ -21,7 +21,7 @@ export type TKey = keyof typeof en;
 export type LangPref = "auto" | UiLang;
 type Params = Record<string, string | number>;
 
-const STORAGE_KEY = "rune.lang";
+const STORAGE_KEY = "raffia.lang";
 const listeners = new Set<() => void>();
 
 function readPref(): LangPref {
@@ -110,7 +110,7 @@ export function t(key: TKey, params?: Params): string {
   return fill(pick(key, params), params);
 }
 
-/** Translate text that may or may not be a known key (e.g. preset hints from @rune/shared); unknown text is returned as is. */
+/** Translate text that may or may not be a known key (e.g. preset hints from @raffia/shared); unknown text is returned as is. */
 export function tMaybe(text: string, params?: Params): string {
   return Object.prototype.hasOwnProperty.call(en, text) ? t(text as TKey, params) : fill(text, params);
 }

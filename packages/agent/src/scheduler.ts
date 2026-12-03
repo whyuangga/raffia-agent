@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { describeWhen, type AccessMode, type ScheduledTask, type ScheduledTaskInput, type ScheduleWhen, type ToolResult, type UiLang } from "@rune/shared";
+import { describeWhen, type AccessMode, type ScheduledTask, type ScheduledTaskInput, type ScheduleWhen, type ToolResult, type UiLang } from "@raffia/shared";
 import { contextMode, MODE_LABEL, normalizeAccessMode } from "./access.js";
-import type { RuneStore } from "./db.js";
+import type { RaffiaStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
 import { errMsg, pick } from "./i18n.js";
@@ -10,7 +10,7 @@ import { errMsg, pick } from "./i18n.js";
  * Scheduled tasks: a prompt the agent runs on its own ("tiap pagi jam 7 ringkas berita teknologi").
  * Each run becomes a new chat. Times are the server's local time (the desktop app = the user's PC).
  * Stored in the settings table (key "schedules"); the server ticks every 30 s while it is running.
- * Runs missed while Rune was off are caught up once if they are less than CATCH_UP_MS late.
+ * Runs missed while Raffia was off are caught up once if they are less than CATCH_UP_MS late.
  */
 
 const STORE_KEY = "schedules";
@@ -103,7 +103,7 @@ export function normalizeWhen(v: unknown): ScheduleWhen {
 export type ScheduleRunner = (task: ScheduledTask, signal: AbortSignal) => Promise<{ conversationId: string }>;
 
 export interface SchedulerOptions {
-  store?: RuneStore | null;
+  store?: RaffiaStore | null;
   run: ScheduleRunner;
   now?: () => number;
   /** Called after every run (ok or error) */
@@ -132,8 +132,8 @@ export class Scheduler {
       if (!Array.isArray(arr)) return;
       for (const t of arr) {
         if (!t || typeof t.id !== "string") continue;
-        // A run that was in progress when Rune stopped
-        if (t.lastStatus === "running") Object.assign(t, { lastStatus: "error", lastError: "Terputus: Rune berhenti saat tugas berjalan." });
+        // A run that was in progress when Raffia stopped
+        if (t.lastStatus === "running") Object.assign(t, { lastStatus: "error", lastError: "Terputus: Raffia berhenti saat tugas berjalan." });
         this.tasks.push(t);
       }
     } catch {
@@ -267,7 +267,7 @@ export class Scheduler {
         void this.enqueue(t.id);
       } else {
         t.lastStatus = "error";
-        t.lastError = `Terlewat (${localDateTime(t.nextRunAt).replace("T", " ")}) karena Rune tidak menyala.`;
+        t.lastError = `Terlewat (${localDateTime(t.nextRunAt).replace("T", " ")}) karena Raffia tidak menyala.`;
       }
       t.nextRunAt = nextRun(t.when, now);
       if (t.nextRunAt === null) t.enabled = false;
@@ -335,7 +335,7 @@ export const scheduleToolSchemas: ToolSchema[] = [
     function: {
       name: "schedule_task",
       description:
-        "Buat tugas otomatis: Rune menjalankan `prompt` sendiri pada jadwal, hasil tiap run masuk sebagai chat baru. " +
+        "Buat tugas otomatis: Raffia menjalankan `prompt` sendiri pada jadwal, hasil tiap run masuk sebagai chat baru. " +
         "Isi salah satu: `time` (+ `days` opsional) untuk harian/mingguan, `every_minutes` untuk interval, atau `at` untuk sekali jalan. " +
         "Waktu = jam lokal PC pengguna. Tugas memakai model dan mode akses chat ini. Tulis `prompt` lengkap & mandiri (run tidak melihat chat ini).",
       parameters: {

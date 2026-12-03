@@ -6,10 +6,10 @@ dist/
 .DS_Store
 
 # SQLite database
-rune.db
-rune.db-journal
-rune.db-wal
-rune.db-shm
+raffia.db
+raffia.db-journal
+raffia.db-wal
+raffia.db-shm
 
 coverage/
 .idea/
@@ -17,7 +17,7 @@ coverage/
 
 # Scratch UI mockups
 docs/mockup-*.png
-.rune/
+.raffia/
 
 # Desktop app staging / installers
 packages/desktop/app/

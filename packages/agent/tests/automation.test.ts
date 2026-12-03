@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import type { ScheduledTask } from "@rune/shared";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import type { ScheduledTask } from "@raffia/shared";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 import { addMemory, looksSecret, memoryPrompt, memoryState, runMemoryTool, setMemoryConfig, setMemoryStore } from "../src/memory.js";
@@ -16,9 +16,9 @@ async function listen(app: ReturnType<typeof createServer>) {
 }
 
 describe("memory", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
     setMemoryStore(store);
   });
   afterEach(() => {
@@ -123,9 +123,9 @@ describe("schedule math", () => {
 });
 
 describe("scheduler", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
   });
   afterEach(() => {
     setScheduler(null);
@@ -162,7 +162,7 @@ describe("scheduler", () => {
     expect(o.enabled).toBe(false);
     expect(o.nextRunAt).toBeNull();
 
-    // Rune was off for two days: the missed run is too old, so it is skipped (not run twice)
+    // Raffia was off for two days: the missed run is too old, so it is skipped (not run twice)
     now = new Date("2026-12-05T08:00:00").getTime();
     await s.tick();
     expect(ran).toEqual(["pagi", "sekali"]);
@@ -274,23 +274,23 @@ describe("scheduler", () => {
 });
 
 describe("update check", () => {
-  let store: RuneStore;
-  const prev = process.env.RUNE_APP_VERSION;
-  const prevTokens = { a: process.env.GITHUB_TOKEN, b: process.env.GH_TOKEN, c: process.env.RUNE_GITHUB_TOKEN };
+  let store: RaffiaStore;
+  const prev = process.env.RAFFIA_APP_VERSION;
+  const prevTokens = { a: process.env.GITHUB_TOKEN, b: process.env.GH_TOKEN, c: process.env.RAFFIA_GITHUB_TOKEN };
   beforeEach(() => {
-    store = createRuneDb(":memory:");
-    process.env.RUNE_APP_VERSION = "0.1.9";
+    store = createRaffiaDb(":memory:");
+    process.env.RAFFIA_APP_VERSION = "0.1.9";
     delete process.env.GITHUB_TOKEN;
     delete process.env.GH_TOKEN;
-    delete process.env.RUNE_GITHUB_TOKEN;
+    delete process.env.RAFFIA_GITHUB_TOKEN;
     setUpdateStore(store);
   });
   afterEach(() => {
-    if (prev === undefined) delete process.env.RUNE_APP_VERSION;
-    else process.env.RUNE_APP_VERSION = prev;
+    if (prev === undefined) delete process.env.RAFFIA_APP_VERSION;
+    else process.env.RAFFIA_APP_VERSION = prev;
     if (prevTokens.a !== undefined) process.env.GITHUB_TOKEN = prevTokens.a;
     if (prevTokens.b !== undefined) process.env.GH_TOKEN = prevTokens.b;
-    if (prevTokens.c !== undefined) process.env.RUNE_GITHUB_TOKEN = prevTokens.c;
+    if (prevTokens.c !== undefined) process.env.RAFFIA_GITHUB_TOKEN = prevTokens.c;
     store.close();
   });
 
@@ -309,9 +309,9 @@ describe("update check", () => {
       if (!h.Authorization) return new Response("{}", { status: 404 });
       return Response.json({
         tag_name: "v0.1.12",
-        html_url: "https://github.com/whyuangga/rune-agent/releases/tag/v0.1.12",
+        html_url: "https://github.com/whyuangga/raffia-agent/releases/tag/v0.1.12",
         body: "Perubahan",
-        assets: [{ name: "latest.yml" }, { name: "Rune-Setup-0.1.12.exe", browser_download_url: "https://github.com/x/Rune-Setup-0.1.12.exe" }],
+        assets: [{ name: "latest.yml" }, { name: "Raffia-Setup-0.1.12.exe", browser_download_url: "https://github.com/x/Raffia-Setup-0.1.12.exe" }],
       });
     }) as typeof fetch;
 
@@ -327,6 +327,6 @@ describe("update check", () => {
     const ok = await checkForUpdate({ force: true, fetchImpl: f });
     expect(auth.at(-1)).toBe("Bearer github_pat_test");
     expect(ok).toMatchObject({ current: "0.1.9", latest: "0.1.12", available: true, hasToken: true, error: null });
-    expect(ok.downloadUrl).toBe("https://github.com/x/Rune-Setup-0.1.12.exe");
+    expect(ok.downloadUrl).toBe("https://github.com/x/Raffia-Setup-0.1.12.exe");
   });
 });

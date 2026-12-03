@@ -13,9 +13,9 @@ import type {
   ProviderTestRequest,
   PublicConfig,
   WebSearchProvider,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { config } from "./config.js";
-import { getStore, type RuneStore } from "./db.js";
+import { getStore, type RaffiaStore } from "./db.js";
 import { runAgent } from "./agent.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
@@ -45,10 +45,10 @@ import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
-import type { McpServerInfo, McpTemplate } from "@rune/shared";
+import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 
 export interface ServerDeps {
-  store?: RuneStore;
+  store?: RaffiaStore;
   streamFn?: StreamChatFn;
   /** Pass null to disable plugins (tests); omitted = default manager when enabled in config */
   plugins?: PluginManager | null;
@@ -57,7 +57,7 @@ export interface ServerDeps {
   fetchImpl?: typeof fetch;
   /** Pass null to disable scheduled tasks (tests); omitted = started with the server */
   scheduler?: Scheduler | null;
-  /** Pass null to turn MCP off (tests); omitted = default manager (connects enabled servers) unless RUNE_DISABLE_MCP */
+  /** Pass null to turn MCP off (tests); omitted = default manager (connects enabled servers) unless RAFFIA_DISABLE_MCP */
   mcp?: McpManager | null;
 }
 
@@ -133,7 +133,7 @@ export function createServer(deps: ServerDeps = {}) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     if (!mcp) {
-      res.status(404).send(oauthResultPage(false, localize("MCP dimatikan di server (RUNE_DISABLE_MCP).", lang), lang));
+      res.status(404).send(oauthResultPage(false, localize("MCP dimatikan di server (RAFFIA_DISABLE_MCP).", lang), lang));
       return;
     }
     if (q.error) {
@@ -146,7 +146,7 @@ export function createServer(deps: ServerDeps = {}) {
     }
     try {
       const name = await mcp.finishAuth(String(q.state), String(q.code));
-      res.send(oauthResultPage(true, localize(`${name} sudah terhubung ke Rune.`, lang), lang));
+      res.send(oauthResultPage(true, localize(`${name} sudah terhubung ke Raffia.`, lang), lang));
     } catch (e) {
       res.status(400).send(oauthResultPage(false, localize((e as Error)?.message ?? String(e), lang), lang));
     }
@@ -163,7 +163,7 @@ export function createServer(deps: ServerDeps = {}) {
     const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     if (!provided || !tokenMatches(provided, required)) {
       res.status(401).json({
-        error: "Token akses tidak valid atau kosong. Isi Access Token (RUNE_AUTH_TOKEN) di Settings.",
+        error: "Token akses tidak valid atau kosong. Isi Access Token (RAFFIA_AUTH_TOKEN) di Settings.",
       });
       return;
     }
@@ -259,7 +259,7 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Settings → Plugins (DeepSeek Harness plugins: npm, GitHub, local folders) ----------
   const pluginGuard = (res: Response): PluginManager | null => {
     if (!plugins) {
-      res.status(503).json({ error: "Sistem plugin dimatikan di server (RUNE_DISABLE_PLUGINS)." });
+      res.status(503).json({ error: "Sistem plugin dimatikan di server (RAFFIA_DISABLE_PLUGINS)." });
       return null;
     }
     return plugins;
@@ -325,7 +325,7 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   app.post("/api/settings/web-search/test", async (req: Request, res: Response) => {
-    const query = String(req.body?.query ?? "").trim() || "Rune AI agent";
+    const query = String(req.body?.query ?? "").trim() || "Raffia AI agent";
     const provider = WEB_SEARCH_PROVIDERS.includes(req.body?.provider) ? (req.body.provider as WebSearchProvider) : undefined;
     try {
       res.json(await webSearch(query, { provider }, deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}));
@@ -443,7 +443,7 @@ export function createServer(deps: ServerDeps = {}) {
 
   // ---------- Settings → MCP servers ----------
   const mcpGuard = (res: Response): McpManager | null => {
-    if (!mcp) res.status(503).json({ error: "MCP dimatikan di server (RUNE_DISABLE_MCP)." });
+    if (!mcp) res.status(503).json({ error: "MCP dimatikan di server (RAFFIA_DISABLE_MCP)." });
     return mcp;
   };
   const mcpError = (res: Response, e: unknown) => {
@@ -565,7 +565,7 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
-  // ---------- Settings → Skills (SKILL.md: GitHub, local folders, written in Rune) ----------
+  // ---------- Settings → Skills (SKILL.md: GitHub, local folders, written in Raffia) ----------
   if (deps.skills) setSkills(deps.skills);
   const skills = () => getSkills();
   const skillError = (res: Response, e: unknown) => {

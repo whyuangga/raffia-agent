@@ -4,9 +4,9 @@ import type {
   ProviderInput,
   ProviderStatus,
   ProviderTestResult,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { config } from "./config.js";
-import type { ProviderRow, RuneStore } from "./db.js";
+import type { ProviderRow, RaffiaStore } from "./db.js";
 
 /** Synthetic, read-only provider backed by LLM_API_KEY / LLM_BASE_URL in .env */
 export const ENV_PROVIDER_ID = "env";
@@ -96,13 +96,13 @@ function envProviderInfo(): ProviderInfo | null {
   };
 }
 
-export function listProviders(store: RuneStore): ProviderInfo[] {
+export function listProviders(store: RaffiaStore): ProviderInfo[] {
   const env = envProviderInfo();
   const rows = store.listProviderRows().map(rowToInfo);
   return env ? [env, ...rows] : rows;
 }
 
-export function getProviderInfo(store: RuneStore, id: string): ProviderInfo | undefined {
+export function getProviderInfo(store: RaffiaStore, id: string): ProviderInfo | undefined {
   if (id === ENV_PROVIDER_ID) return envProviderInfo() ?? undefined;
   const row = store.getProviderRow(id);
   return row ? rowToInfo(row) : undefined;
@@ -110,7 +110,7 @@ export function getProviderInfo(store: RuneStore, id: string): ProviderInfo | un
 
 export class ProviderInputError extends Error {}
 
-export function createProvider(store: RuneStore, input: ProviderInput): ProviderInfo {
+export function createProvider(store: RaffiaStore, input: ProviderInput): ProviderInfo {
   const name = (input.name ?? "").trim();
   const baseUrl = normalizeBaseUrl(input.baseUrl ?? "");
   if (!name) throw new ProviderInputError("Nama provider wajib diisi.");
@@ -127,7 +127,7 @@ export function createProvider(store: RuneStore, input: ProviderInput): Provider
   return rowToInfo(row);
 }
 
-export function updateProvider(store: RuneStore, id: string, input: ProviderInput): ProviderInfo | undefined {
+export function updateProvider(store: RaffiaStore, id: string, input: ProviderInput): ProviderInfo | undefined {
   if (id === ENV_PROVIDER_ID) throw new ProviderInputError("Provider .env hanya bisa diubah lewat file .env.");
   const existing = store.getProviderRow(id);
   if (!existing) return undefined;
@@ -158,13 +158,13 @@ export function updateProvider(store: RuneStore, id: string, input: ProviderInpu
   return row ? rowToInfo(row) : undefined;
 }
 
-export function deleteProvider(store: RuneStore, id: string): void {
+export function deleteProvider(store: RaffiaStore, id: string): void {
   if (id === ENV_PROVIDER_ID) throw new ProviderInputError("Provider .env tidak bisa dihapus dari UI.");
   store.deleteProviderRow(id);
 }
 
 /** Resolve the endpoint + secret used for a chat request. */
-export function resolveProvider(store: RuneStore, providerId?: string): ResolvedProvider {
+export function resolveProvider(store: RaffiaStore, providerId?: string): ResolvedProvider {
   const id = (providerId ?? "").trim();
   if (!id || id === ENV_PROVIDER_ID) {
     if (!config.llmApiKey) {
@@ -238,7 +238,7 @@ export async function testProviderEndpoint(
   }
 }
 
-export function recordProviderStatus(store: RuneStore, id: string, result: ProviderTestResult): void {
+export function recordProviderStatus(store: RaffiaStore, id: string, result: ProviderTestResult): void {
   if (id === ENV_PROVIDER_ID) return;
   store.updateProviderRow(id, {
     status: result.ok ? "ok" : "error",

@@ -1,5 +1,5 @@
 # Jalankan Microsoft Edge / Chrome dengan remote debugging agar tool `browser`
-# Rune bisa menyambung via Chrome DevTools Protocol (CDP).
+# Raffia bisa menyambung via Chrome DevTools Protocol (CDP).
 #
 # Penggunaan (PowerShell):
 #   .\scripts\launch-chrome.ps1
@@ -13,7 +13,7 @@ if (-not $CHROME_BIN) {
   }
 }
 
-$PROFILE_DIR = if ($env:RUNE_CHROME_PROFILE) { $env:RUNE_CHROME_PROFILE } else { "$env:USERPROFILE\.rune-chrome-profile" }
+$PROFILE_DIR = if ($env:RAFFIA_CHROME_PROFILE) { $env:RAFFIA_CHROME_PROFILE } else { "$env:USERPROFILE\.raffia-chrome-profile" }
 New-Item -ItemType Directory -Force -Path $PROFILE_DIR | Out-Null
 
 & $CHROME_BIN `

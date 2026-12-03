@@ -17,7 +17,7 @@ export interface LaunchOptions {
     /** How long to wait for the CDP endpoint to come up */
     timeoutMs?: number;
 }
-/** Start the browser detached (it keeps running after Rune exits) and wait until CDP answers. */
+/** Start the browser detached (it keeps running after Raffia exits) and wait until CDP answers. */
 export declare function launchBrowser(opts: LaunchOptions): Promise<{
     executable: string;
     version: string;

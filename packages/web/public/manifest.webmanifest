@@ -1,6 +1,6 @@
 {
-  "name": "Rune — Personal AI Agent",
-  "short_name": "Rune",
+  "name": "Raffia Agent — Personal AI Agent",
+  "short_name": "Raffia",
   "description": "Personal AI agent dengan akses shell, file, web, dan browser desktop.",
   "start_url": "/",
   "scope": "/",
@@ -34,7 +34,7 @@
       "purpose": "any maskable"
     },
     {
-      "src": "/assets/logo_rune_favicon_traced.svg",
+      "src": "/assets/logo_raffia_mark.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

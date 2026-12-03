@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@rune/shared": path.resolve(__dirname, "../shared/src/index.ts"),
+      "@raffia/shared": path.resolve(__dirname, "../shared/src/index.ts"),
     },
   },
   server: {

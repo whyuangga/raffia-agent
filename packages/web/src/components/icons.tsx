@@ -1,6 +1,6 @@
 import type { ReactNode, SVGProps } from "react";
 
-// Minimal lucide-style stroke icon set (1.75px stroke) used across the Rune UI.
+// Minimal lucide-style stroke icon set (1.75px stroke) used across the Raffia UI.
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 

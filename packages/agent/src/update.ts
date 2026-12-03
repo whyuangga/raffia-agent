@@ -1,16 +1,16 @@
 import { execFile } from "node:child_process";
-import type { UpdateInfo } from "@rune/shared";
-import type { RuneStore } from "./db.js";
+import type { UpdateInfo } from "@raffia/shared";
+import type { RaffiaStore } from "./db.js";
 
 /**
- * "New version available" for the desktop app: compares the installed version (RUNE_APP_VERSION, set by
+ * "New version available" for the desktop app: compares the installed version (RAFFIA_APP_VERSION, set by
  * the Electron shell) with the latest GitHub Release. The repo may be private, so the request can carry a
- * token: the one saved in Settings, else RUNE_GITHUB_TOKEN / GITHUB_TOKEN / GH_TOKEN, else `gh auth token`.
+ * token: the one saved in Settings, else RAFFIA_GITHUB_TOKEN / GITHUB_TOKEN / GH_TOKEN, else `gh auth token`.
  * Without a token a private repo answers 404, which is reported as such (no crash, no nagging).
  */
 
 const STORE_KEY = "update";
-export const DEFAULT_REPO = "whyuangga/rune-agent";
+export const DEFAULT_REPO = "whyuangga/raffia-agent";
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 interface UpdateConfig {
@@ -29,14 +29,14 @@ interface Cache {
   error: string | null;
 }
 
-let store: RuneStore | null = null;
+let store: RaffiaStore | null = null;
 let cfg: UpdateConfig = { repo: DEFAULT_REPO, token: "", autoCheck: true };
 let cache: Cache = { latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
 let inflight: Promise<UpdateInfo> | null = null;
 
-export function setUpdateStore(s: RuneStore | null): void {
+export function setUpdateStore(s: RaffiaStore | null): void {
   store = s;
-  cfg = { repo: (process.env.RUNE_UPDATE_REPO ?? "").trim() || DEFAULT_REPO, token: "", autoCheck: true };
+  cfg = { repo: (process.env.RAFFIA_UPDATE_REPO ?? "").trim() || DEFAULT_REPO, token: "", autoCheck: true };
   cache = { latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
   try {
     const raw = JSON.parse(s?.getSetting(STORE_KEY) ?? "{}") as Partial<UpdateConfig & { cache: Cache }>;
@@ -58,7 +58,7 @@ const validRepo = (r: string) => /^[\w.-]+\/[\w.-]+$/.test(r);
 export function setUpdateConfig(p: { repo?: string; token?: string | null; autoCheck?: boolean }): void {
   if (p.repo !== undefined) {
     const r = p.repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
-    if (r && !validRepo(r)) throw new Error("Repo harus berformat pemilik/nama, mis. whyuangga/rune-agent.");
+    if (r && !validRepo(r)) throw new Error("Repo harus berformat pemilik/nama, mis. whyuangga/raffia-agent.");
     cfg.repo = r || DEFAULT_REPO;
   }
   if (p.token !== undefined) cfg.token = (p.token ?? "").trim();
@@ -68,7 +68,7 @@ export function setUpdateConfig(p: { repo?: string; token?: string | null; autoC
 }
 
 export function currentVersion(): string | null {
-  const v = (process.env.RUNE_APP_VERSION ?? "").trim();
+  const v = (process.env.RAFFIA_APP_VERSION ?? "").trim();
   return v || null;
 }
 
@@ -104,7 +104,7 @@ function ghCliToken(): Promise<string> {
 
 async function resolveToken(): Promise<{ token: string; source: string }> {
   if (cfg.token) return { token: cfg.token, source: "settings" };
-  for (const k of ["RUNE_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]) {
+  for (const k of ["RAFFIA_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]) {
     const v = (process.env[k] ?? "").trim();
     if (v) return { token: v, source: k };
   }
@@ -145,7 +145,7 @@ export function checkForUpdate(opts: { force?: boolean; fetchImpl?: typeof fetch
         headers: {
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "rune-agent",
+          "User-Agent": "raffia-agent",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         signal: AbortSignal.timeout(15_000),

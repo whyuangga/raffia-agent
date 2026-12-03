@@ -18,13 +18,13 @@ function getLanUrls(port: number): string[] {
 const app = createServer();
 const host = config.host;
 const server = app.listen(config.port, host, () => {
-  console.log(`Rune agent listening on http://localhost:${config.port}`);
+  console.log(`Raffia agent listening on http://localhost:${config.port}`);
   const lan = host === "0.0.0.0" || host === "::";
   for (const url of lan ? getLanUrls(config.port) : []) {
     console.log(`Mobile / LAN URL: ${url}`);
   }
   if (!lan) {
-    console.log(`Hanya bisa diakses dari PC ini (RUNE_HOST=${host}).`);
+    console.log(`Hanya bisa diakses dari PC ini (RAFFIA_HOST=${host}).`);
   }
   if (!config.llmModel) {
     console.log("Info: LLM_MODEL kosong — pilih/ketik model di UI atau set LLM_MODEL di .env.");

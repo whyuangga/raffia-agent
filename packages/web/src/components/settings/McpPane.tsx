@@ -13,7 +13,7 @@ import type {
   McpTemplateField,
   McpToolApproval,
   McpTransport,
-} from "@rune/shared";
+} from "@raffia/shared";
 import {
   addMcpServer,
   connectMcpServer,
@@ -48,7 +48,7 @@ import type { BrandIcon } from "../../brandIcons";
 import { brandIconFor, glyphColor } from "../../mcpBrand";
 
 interface Props {
-  /** false when the server runs with RUNE_DISABLE_MCP */
+  /** false when the server runs with RAFFIA_DISABLE_MCP */
   enabled: boolean;
 }
 
@@ -241,7 +241,7 @@ export default function McpPane({ enabled }: Props) {
       setNotice({
         ok: true,
         text: opened
-          ? t("Halaman login {name} dibuka di browser. Setujui akses Rune di sana, lalu kembali ke sini.", { name: r.server.name })
+          ? t("Halaman login {name} dibuka di browser. Setujui akses Raffia di sana, lalu kembali ke sini.", { name: r.server.name })
           : t("Klik “Buka halaman login” di kartu {name} untuk login.", { name: r.server.name }),
       });
     } else if (r.server.status === "error") {
@@ -282,7 +282,7 @@ export default function McpPane({ enabled }: Props) {
     return (
       <div className="pane">
         <PaneHead />
-        <div className="pane-empty">{t("MCP dimatikan di server (RUNE_DISABLE_MCP=1).")}</div>
+        <div className="pane-empty">{t("MCP dimatikan di server (RAFFIA_DISABLE_MCP=1).")}</div>
       </div>
     );
   }
@@ -390,7 +390,7 @@ export default function McpPane({ enabled }: Props) {
               onLogout={() =>
                 run(s, t("Logout…"), async () => {
                   replaceServer(await logoutMcpServer(s.id));
-                  setNotice({ ok: true, text: t("Logout dari {name}. Token login dihapus dari Rune.", { name: s.name }) });
+                  setNotice({ ok: true, text: t("Logout dari {name}. Token login dihapus dari Raffia.", { name: s.name }) });
                 })
               }
               onEdit={() => setView({ kind: "edit", server: s })}
@@ -421,7 +421,7 @@ function PaneHead() {
       <h2>MCP</h2>
       <p>
         {tx(
-          "Sambungkan Rune ke aplikasi lain lewat {mcp} — Framer, GitHub, Notion, Figma, database, dan ribuan server lain. Tool-nya muncul sebagai {example}. Bisa juga lewat chat, mis. “tambahkan MCP Framer” — di mode Full access tanpa kartu izin.",
+          "Sambungkan Raffia ke aplikasi lain lewat {mcp} — Framer, GitHub, Notion, Figma, database, dan ribuan server lain. Tool-nya muncul sebagai {example}. Bisa juga lewat chat, mis. “tambahkan MCP Framer” — di mode Full access tanpa kartu izin.",
           { mcp: <strong>Model Context Protocol</strong>, example: <span className="mono-xs">framer__create_page</span> }
         )}{" "}
         <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer" className="inline-link">
@@ -464,7 +464,7 @@ function ServerCard({ s, color, icon, busy, authUrl, expanded, onExpand, onToggl
           <span className="state-chip">{t(TRANSPORT_LABEL[s.transport])}</span>
           <span className={`state-chip ${st.cls}`}>{t(st.label)}</span>
           {s.oauth && (
-            <span className="state-chip active" title={t("Token login disimpan di server Rune, tidak pernah dikirim ke browser.")}>
+            <span className="state-chip active" title={t("Token login disimpan di server Raffia, tidak pernah dikirim ke browser.")}>
               <IconKey size={11} /> OAuth
             </span>
           )}
@@ -503,7 +503,7 @@ function ServerCard({ s, color, icon, busy, authUrl, expanded, onExpand, onToggl
 
       {s.enabled && s.status === "needs_auth" && (
         <div className="plugin-hint mcp-auth">
-          <span>{t("Server ini butuh login. Klik Login, setujui akses Rune di browser, lalu kembali ke sini.")}</span>
+          <span>{t("Server ini butuh login. Klik Login, setujui akses Raffia di browser, lalu kembali ke sini.")}</span>
           {authUrl && (
             <a className="inline-link" href={authUrl} target="_blank" rel="noreferrer">
               {t("Buka halaman login")} <IconExternal size={11} />
@@ -673,7 +673,7 @@ function ExportBox({ onClose }: { onClose: () => void }) {
   return (
     <div className="pane-card mcp-export">
       <div className="mcp-tools-head">
-        <span>{t("Format mcpServers — bisa dipakai di Claude Desktop, Cursor, atau Rune lain.")}</span>
+        <span>{t("Format mcpServers — bisa dipakai di Claude Desktop, Cursor, atau Raffia lain.")}</span>
         <button type="button" className="text-btn" onClick={onClose}>
           {t("Tutup")}
         </button>
@@ -1009,7 +1009,7 @@ function TemplateCard(p: {
                 type={f.secret ? "password" : "text"}
                 autoComplete="off"
                 value={values[f.key] ?? (f.default && f.default !== "{workspace}" ? f.default : "")}
-                placeholder={f.default === "{workspace}" ? t("Kosong = folder workspace Rune") : f.placeholder ?? ""}
+                placeholder={f.default === "{workspace}" ? t("Kosong = folder workspace Raffia") : f.placeholder ?? ""}
                 onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
               />
             </label>
@@ -1199,7 +1199,7 @@ function ServerForm({
               <span>
                 {t("Folder kerja")} <em>{t("(opsional)")}</em>
               </span>
-              <input className="field mono-input" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={t("Kosong = folder workspace Rune")} />
+              <input className="field mono-input" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={t("Kosong = folder workspace Raffia")} />
             </label>
           </div>
           <label className="form-field">
@@ -1207,14 +1207,14 @@ function ServerForm({
             <textarea className="field mono-input" rows={3} value={args} onChange={(e) => setArgs(e.target.value)} placeholder={"-y\nchrome-devtools-mcp@latest"} spellCheck={false} />
           </label>
           <KvEditor label={t("Environment variable")} rows={env} onChange={setEnv} namePlaceholder="API_KEY" valuePlaceholder={t("nilai")} />
-          <div className="plugin-hint">{t("Server lokal menjalankan perintah ini di PC tempat Rune berjalan. Tambahkan hanya dari sumber yang kamu percaya.")}</div>
+          <div className="plugin-hint">{t("Server lokal menjalankan perintah ini di PC tempat Raffia berjalan. Tambahkan hanya dari sumber yang kamu percaya.")}</div>
         </>
       ) : (
         <>
           <label className="form-field">
             <span>{t("URL server")}</span>
             <input className="field mono-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" inputMode="url" />
-            <small>{t("Kalau server butuh login, tombol Login muncul setelah disimpan. Token login disimpan di server Rune.")}</small>
+            <small>{t("Kalau server butuh login, tombol Login muncul setelah disimpan. Token login disimpan di server Raffia.")}</small>
           </label>
           <KvEditor label={t("Header (opsional)")} rows={headers} onChange={setHeaders} namePlaceholder="Authorization" valuePlaceholder="Bearer …" />
         </>

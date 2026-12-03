@@ -1,7 +1,7 @@
 /**
  * Server-side message localization.
  *
- * Rune's server messages are written in Indonesian (the source language). For clients that ask for English
+ * Raffia's server messages are written in Indonesian (the source language). For clients that ask for English
  * (`Accept-Language: en`, sent by the web UI from its language setting), messages that reach the screen are
  * translated at the response boundary: JSON error/status fields, approval prompts and chat error events.
  *
@@ -12,7 +12,7 @@
  * Text that is not in the catalog (provider/OS error text, user content) passes through unchanged.
  * Tool output that the model reads stays in Indonesian; the model answers in the user's own language anyway.
  */
-import { parseUiLang, type UiLang } from "@rune/shared";
+import { parseUiLang, type UiLang } from "@raffia/shared";
 import { EN } from "./i18n_en.js";
 
 export type { UiLang };

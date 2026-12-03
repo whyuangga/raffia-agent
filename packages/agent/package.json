@@ -1,5 +1,5 @@
 {
-  "name": "@rune/agent",
+  "name": "@raffia/agent",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
@@ -15,8 +15,8 @@
   "dependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@rune/dsh-browser": "*",
-    "@rune/shared": "*",
+    "@raffia/dsh-browser": "*",
+    "@raffia/shared": "*",
     "better-sqlite3": "^11.3.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

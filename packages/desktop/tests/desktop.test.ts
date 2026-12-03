@@ -4,11 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultConfig, findFreePort, loadConfig, newToken, normalizeConfig, saveConfig } from "../src/config";
-import { RuneServer } from "../src/server";
+import { RaffiaServer } from "../src/server";
 import { getLang, L, langFromLocale, resolveLang, setLang } from "../src/i18n";
 import { errorPage, splashPage } from "../src/pages";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rune-desktop-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "raffia-desktop-"));
 const docs = path.join(tmp, "Documents");
 
 function fakeAgent(name: string, body: string): string {
@@ -18,10 +18,10 @@ function fakeAgent(name: string, body: string): string {
 }
 
 describe("desktop config", () => {
-  it("defaults: this PC only, workspace in Documents/Rune, close to tray", () => {
+  it("defaults: this PC only, workspace in Documents/Raffia, close to tray", () => {
     const c = defaultConfig(docs);
     expect(c).toMatchObject({ port: 8787, lan: false, token: "", closeToTray: true });
-    expect(c.workspace).toBe(path.join(docs, "Rune"));
+    expect(c.workspace).toBe(path.join(docs, "Raffia"));
   });
 
   it("drops invalid values and keeps valid ones", () => {
@@ -29,7 +29,7 @@ describe("desktop config", () => {
     expect(c.port).toBe(8787);
     expect(c.lan).toBe(false);
     expect(c.token).toBe("abc");
-    expect(c.workspace).toBe(path.join(docs, "Rune"));
+    expect(c.workspace).toBe(path.join(docs, "Raffia"));
     expect(c.window).toEqual({ width: 900, height: 700, x: 10, y: undefined, maximized: false });
   });
 
@@ -82,12 +82,12 @@ describe("desktop language", () => {
     expect(setLang("en")).toBe(true);
     expect(getLang()).toBe("en");
     expect(L("Keluar", "Quit")).toBe("Quit");
-    expect(decodeURIComponent(splashPage(false))).toContain("Starting Rune…");
+    expect(decodeURIComponent(splashPage(false))).toContain("Starting Raffia…");
     expect(decodeURIComponent(errorPage(true, "x", ""))).toContain("Restart server");
     expect(decodeURIComponent(errorPage(true, "x", ""))).toContain('lang="en"');
     expect(setLang("en")).toBe(false);
     setLang("id");
-    expect(decodeURIComponent(splashPage(false))).toContain("Menyalakan Rune…");
+    expect(decodeURIComponent(splashPage(false))).toContain("Menyalakan Raffia…");
   });
 
   it("keeps a valid uiLang in desktop.json and drops anything else", () => {
@@ -97,8 +97,8 @@ describe("desktop language", () => {
   });
 });
 
-describe("RuneServer (node mode)", () => {
-  const server = new RuneServer();
+describe("RaffiaServer (node mode)", () => {
+  const server = new RaffiaServer();
   afterEach(async () => {
     await server.stop();
   });
@@ -112,7 +112,7 @@ describe("RuneServer (node mode)", () => {
   it("resolves once the agent reports it is listening, passes env, and stops cleanly", async () => {
     const entry = fakeAgent(
       "ok.mjs",
-      `console.log("booting"); setTimeout(() => console.log("Rune agent listening on http://localhost:" + process.env.PORT), 50); setInterval(() => {}, 1000);`
+      `console.log("booting"); setTimeout(() => console.log("Raffia agent listening on http://localhost:" + process.env.PORT), 50); setInterval(() => {}, 1000);`
     );
     let unexpected = false;
     server.onUnexpectedExit = () => (unexpected = true);
@@ -132,7 +132,7 @@ describe("RuneServer (node mode)", () => {
   });
 
   it("reports a crash after start", async () => {
-    const entry = fakeAgent("crash.mjs", `console.log("Rune agent listening on x"); setTimeout(() => process.exit(3), 100);`);
+    const entry = fakeAgent("crash.mjs", `console.log("Raffia agent listening on x"); setTimeout(() => process.exit(3), 100);`);
     const crashed = new Promise<number | null>((r) => (server.onUnexpectedExit = (code) => r(code)));
     await server.start({ ...base, agentEntry: entry, env: process.env });
     expect(await crashed).toBe(3);

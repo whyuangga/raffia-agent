@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode } from "@rune/shared";
+import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode } from "@raffia/shared";
 import { IconCheck, IconChevronDown, IconEye, IconShieldAlert, IconShieldCheck } from "./icons";
 import { t } from "../i18n";
 
 /**
  * Workspace access modes (DSH vocabulary). Commands still run in the user's own shell;
- * Rune's command policy decides what needs a one-time approval.
+ * Raffia's command policy decides what needs a one-time approval.
  */
 export const ACCESS_MODE_INFO: Record<
   AccessMode,
@@ -31,19 +31,19 @@ export const ACCESS_MODE_INFO: Record<
   },
 };
 
-const STORAGE_KEY = "rune.sandboxMode";
+const STORAGE_KEY = "raffia.sandboxMode";
 
 export function isAccessMode(v: unknown): v is AccessMode {
   return typeof v === "string" && (ACCESS_MODES as string[]).includes(v);
 }
 
-/** Saved default for new chats; migrates the old Trusted toggle (rune.trusted). */
+/** Saved default for new chats; migrates the old Trusted toggle (raffia.trusted). */
 export function loadAccessMode(): AccessMode {
   const saved = localStorage.getItem(STORAGE_KEY);
   if (isAccessMode(saved)) return saved;
   // The old Trusted toggle was always persisted ("false" by default), so it says nothing about a
   // deliberate choice: drop it and start everyone on the default (Workspace).
-  localStorage.removeItem("rune.trusted");
+  localStorage.removeItem("raffia.trusted");
   return DEFAULT_ACCESS_MODE;
 }
 
@@ -51,7 +51,7 @@ export function saveAccessMode(mode: AccessMode) {
   localStorage.setItem(STORAGE_KEY, mode);
 }
 
-const FULL_ACK_KEY = "rune.fullAccessAck";
+const FULL_ACK_KEY = "raffia.fullAccessAck";
 
 /** The one-time Full access notice was already shown (or Full access was already in use before it existed). */
 export function fullAccessAcknowledged(): boolean {
@@ -143,7 +143,7 @@ export function AccessModeItems({
         );
       })}
       <div className="menu-foot">
-        {t("Perintah tetap jalan di shell kamu sendiri. Di luar mode, Rune minta izin sekali pakai.")}
+        {t("Perintah tetap jalan di shell kamu sendiri. Di luar mode, Raffia minta izin sekali pakai.")}
       </div>
     </>
   );

@@ -1,8 +1,8 @@
 {
-  "name": "@rune/desktop",
+  "name": "@raffia/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Rune desktop app (Electron): window + tray + bundled agent server, Windows installer",
+  "description": "Raffia desktop app (Electron): window + tray + bundled agent server, Windows installer",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",

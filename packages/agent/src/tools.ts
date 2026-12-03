@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult, UiLang } from "@rune/shared";
+import type { AccessMode, ToolResult, UiLang } from "@raffia/shared";
 import { contextMode } from "./access.js";
 
 export { contextMode };

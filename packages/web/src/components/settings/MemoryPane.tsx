@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { MemoryItem, MemoryState } from "@rune/shared";
+import type { MemoryItem, MemoryState } from "@raffia/shared";
 import { addMemory, clearMemory, deleteMemory, getMemory, setMemoryConfig, updateMemory } from "../../api";
 import { IconBrain, IconMessage, IconPencil, IconPlus, IconSearch, IconTrash } from "../icons";
 import { Toggle } from "./BuiltinSettings";
@@ -68,7 +68,7 @@ export default function MemoryPane() {
       <header className="pane-head">
         <h2>{t("Memori")}</h2>
         <p>
-          {t("Hal penting tentang kamu yang diingat Rune di semua chat: preferensi, perangkat, projek. Ingatan dikirim ke model bersama setiap pesan, jadi simpan yang singkat dan berguna. Password, token, dan API key otomatis ditolak.")}
+          {t("Hal penting tentang kamu yang diingat Raffia di semua chat: preferensi, perangkat, projek. Ingatan dikirim ke model bersama setiap pesan, jadi simpan yang singkat dan berguna. Password, token, dan API key otomatis ditolak.")}
         </p>
       </header>
 
@@ -85,7 +85,7 @@ export default function MemoryPane() {
           />
           <Toggle
             label={t("Agent boleh menyimpan sendiri")}
-            hint={t('Rune mencatat fakta yang tahan lama saat kamu menyebutkannya. Kalau mati, Rune hanya menyimpan saat kamu bilang "ingat …".')}
+            hint={t('Raffia mencatat fakta yang tahan lama saat kamu menyebutkannya. Kalau mati, Raffia hanya menyimpan saat kamu bilang "ingat …".')}
             checked={state.autoSave}
             onChange={(v) => act(() => setMemoryConfig({ autoSave: v }))}
           />
@@ -117,7 +117,7 @@ export default function MemoryPane() {
           <span className="spinner" /> {t("Memuat memori…")}
         </div>
       ) : state && state.items.length === 0 ? (
-        <div className="pane-empty">{t("Belum ada ingatan. Rune akan mulai mencatat saat kamu bercerita tentang dirimu atau setup-mu.")}</div>
+        <div className="pane-empty">{t("Belum ada ingatan. Raffia akan mulai mencatat saat kamu bercerita tentang dirimu atau setup-mu.")}</div>
       ) : (
         state && (
           <>

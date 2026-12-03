@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 function setup({ stored, reduce }: { stored?: string; reduce?: boolean } = {}) {
-  const store = new Map<string, string>(stored ? [["rune.motion", stored]] : []);
+  const store = new Map<string, string>(stored ? [["raffia.motion", stored]] : []);
   const html = { dataset: {} as Record<string, string> };
   const mq = { matches: Boolean(reduce), addEventListener: vi.fn() };
   vi.stubGlobal("localStorage", {
@@ -41,7 +41,7 @@ describe("motion preference", () => {
     const m = await import("../src/motion");
     m.setMotionPref("minimal");
     expect(html.dataset.motion).toBe("minimal");
-    expect(store.get("rune.motion")).toBe("minimal");
+    expect(store.get("raffia.motion")).toBe("minimal");
     expect(m.motionEnabled()).toBe(false);
 
     vi.resetModules();

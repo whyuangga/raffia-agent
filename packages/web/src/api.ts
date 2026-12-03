@@ -45,11 +45,11 @@ import type {
   WebSearchStatus,
   WorkspaceEntry,
   WorkspaceFileContent,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { getLang, t } from "./i18n";
 
-const SERVER_URL_KEY = "rune.serverUrl";
-const AUTH_TOKEN_KEY = "rune.authToken";
+const SERVER_URL_KEY = "raffia.serverUrl";
+const AUTH_TOKEN_KEY = "raffia.authToken";
 
 export function isNativeApp(): boolean {
   return Capacitor.isNativePlatform();
@@ -142,7 +142,7 @@ export async function testServerConnection(
       return {
         ok: false,
         authRequired: true,
-        error: t("Server membutuhkan Access Token (RUNE_AUTH_TOKEN)."),
+        error: t("Server membutuhkan Access Token (RAFFIA_AUTH_TOKEN)."),
       };
     }
     if (!cfgRes.ok) {
@@ -261,7 +261,7 @@ export const uninstallPlugin = (name: string) =>
   apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 // ---------- Settings → MCP servers ----------
-/** Base URL this browser reaches the Rune server at — the OAuth sign-in comes back here. */
+/** Base URL this browser reaches the Raffia server at — the OAuth sign-in comes back here. */
 export const mcpRedirectBase = () => getServerUrl() || window.location.origin;
 const mcpPath = (id: string) => `/api/mcp/${encodeURIComponent(id)}`;
 export const listMcp = () => apiFetch("/api/mcp").then(json<McpState>);

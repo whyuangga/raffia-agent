@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { MemoryConfigPatch, MemoryItem, MemoryState, ToolResult, UiLang } from "@rune/shared";
-import type { RuneStore } from "./db.js";
+import type { MemoryConfigPatch, MemoryItem, MemoryState, ToolResult, UiLang } from "@raffia/shared";
+import type { RaffiaStore } from "./db.js";
 import type { ToolSchema } from "./llm.js";
 import { errMsg, pick } from "./i18n.js";
 
@@ -16,7 +16,7 @@ export const MEMORY_MAX_CHARS = 500;
 /** Characters of memory text sent with every request (newest first when over budget). */
 const PROMPT_BUDGET = 4_000;
 
-let store: RuneStore | null = null;
+let store: RaffiaStore | null = null;
 let state: MemoryState = { enabled: true, autoSave: true, items: [] };
 
 export class MemoryError extends Error {}
@@ -49,7 +49,7 @@ function save(): void {
 }
 
 /** Load memories from the server store (null = in-memory only, for tests). */
-export function setMemoryStore(s: RuneStore | null): void {
+export function setMemoryStore(s: RaffiaStore | null): void {
   store = s;
   load();
 }

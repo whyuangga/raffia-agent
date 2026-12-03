@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult, UiLang } from "@rune/shared";
+import type { AccessMode, ToolResult, UiLang } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
 
 export interface ExternalToolContext {
@@ -7,9 +7,9 @@ export interface ExternalToolContext {
   mode: AccessMode;
   /** mode !== "read-only" (kept for older plugin hosts / gates) */
   trusted: boolean;
-  /** Ask the user to approve a step (Rune's "Butuh izin" card) */
+  /** Ask the user to approve a step (Raffia's "Butuh izin" card) */
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
-  /** UI language of the chat, for Rune's own messages */
+  /** UI language of the chat, for Raffia's own messages */
   lang?: UiLang;
 }
 

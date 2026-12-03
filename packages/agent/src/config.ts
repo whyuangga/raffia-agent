@@ -35,40 +35,40 @@ export const config = {
     return Number(process.env.WEB_PORT || 5173);
   },
   get authToken(): string {
-    return (process.env.RUNE_AUTH_TOKEN ?? "").trim();
+    return (process.env.RAFFIA_AUTH_TOKEN ?? "").trim();
   },
   get workspaceDir(): string {
-    return process.env.RUNE_WORKSPACE ? path.resolve(process.env.RUNE_WORKSPACE) : repoRoot;
+    return process.env.RAFFIA_WORKSPACE ? path.resolve(process.env.RAFFIA_WORKSPACE) : repoRoot;
   },
   get dbPath(): string {
-    return process.env.RUNE_DB_PATH || path.join(repoRoot, "rune.db");
+    return process.env.RAFFIA_DB_PATH || path.join(repoRoot, "raffia.db");
   },
   /** Where DSH plugins are npm-installed (own package.json + node_modules). */
   get pluginsDir(): string {
-    return process.env.RUNE_PLUGINS_DIR
-      ? path.resolve(process.env.RUNE_PLUGINS_DIR)
-      : path.join(repoRoot, ".rune", "plugins");
+    return process.env.RAFFIA_PLUGINS_DIR
+      ? path.resolve(process.env.RAFFIA_PLUGINS_DIR)
+      : path.join(repoRoot, ".raffia", "plugins");
   },
   /** Agent Skills (SKILL.md folders) live here: <skillsDir>/<namespace>/<name>/SKILL.md */
   get skillsDir(): string {
-    return process.env.RUNE_SKILLS_DIR
-      ? path.resolve(process.env.RUNE_SKILLS_DIR)
-      : path.join(repoRoot, ".rune", "skills");
+    return process.env.RAFFIA_SKILLS_DIR
+      ? path.resolve(process.env.RAFFIA_SKILLS_DIR)
+      : path.join(repoRoot, ".raffia", "skills");
   },
-  /** RUNE_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
+  /** RAFFIA_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
   get pluginsEnabled(): boolean {
-    return !/^(1|true|yes|on)$/i.test(process.env.RUNE_DISABLE_PLUGINS ?? "");
+    return !/^(1|true|yes|on)$/i.test(process.env.RAFFIA_DISABLE_PLUGINS ?? "");
   },
-  /** RUNE_DISABLE_MCP=1 turns MCP servers off (nothing is started or connected). */
+  /** RAFFIA_DISABLE_MCP=1 turns MCP servers off (nothing is started or connected). */
   get mcpEnabled(): boolean {
-    return !/^(1|true|yes|on)$/i.test(process.env.RUNE_DISABLE_MCP ?? "");
+    return !/^(1|true|yes|on)$/i.test(process.env.RAFFIA_DISABLE_MCP ?? "");
   },
-  /** Built web UI served on the same port (RUNE_WEB_DIST overrides, used by the desktop app). */
+  /** Built web UI served on the same port (RAFFIA_WEB_DIST overrides, used by the desktop app). */
   get webDistDir(): string {
-    return process.env.RUNE_WEB_DIST ? path.resolve(process.env.RUNE_WEB_DIST) : path.join(repoRoot, "packages/web/dist");
+    return process.env.RAFFIA_WEB_DIST ? path.resolve(process.env.RAFFIA_WEB_DIST) : path.join(repoRoot, "packages/web/dist");
   },
   /** Interface to bind. 0.0.0.0 (default) = reachable from LAN/Tailscale; 127.0.0.1 = this PC only. */
   get host(): string {
-    return (process.env.RUNE_HOST ?? "").trim() || "0.0.0.0";
+    return (process.env.RAFFIA_HOST ?? "").trim() || "0.0.0.0";
   },
 };

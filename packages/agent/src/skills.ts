@@ -9,7 +9,7 @@
  * not code — helper scripts only ever run through the `shell` tool under the chat's access mode.
  *
  * Sources: GitHub (URL, owner/repo[/path][#ref]) fetched with a shallow, blob-less, sparse git checkout;
- * local folders (copied); skills written in Rune ("user"); and built-ins shipped with Rune.
+ * local folders (copied); skills written in Raffia ("user"); and built-ins shipped with Raffia.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -27,7 +27,7 @@ import type {
   SkillSource,
   ToolResult,
   UiLang,
-} from "@rune/shared";
+} from "@raffia/shared";
 import { config } from "./config.js";
 import { parseInstallSpec, SpecError, type InstallSpec } from "./plugin_sources.js";
 import type { ToolSchema } from "./llm.js";
@@ -133,7 +133,7 @@ interface BuiltinSkill {
   body: string;
 }
 
-const BUILTIN_NS = "rune";
+const BUILTIN_NS = "raffia";
 
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
@@ -157,17 +157,17 @@ Help the user pick a small set of skills that really fit their project, then ins
    - No source given: suggest well-known collections (anthropics/skills, openai/skills,
      vercel-labs/agent-skills, heilcheng/awesome-agent-skills) and ask which one to use, or use web_search.
 4. **Propose 3–5 skills** in a short table: skill id, what it adds for *this* project, source, scripts (if any).
-   Prefer focused, maintained skills; skip overlapping ones and ones that need tools Rune lacks.
+   Prefer focused, maintained skills; skip overlapping ones and ones that need tools Raffia lacks.
    Mention when a skill ships scripts — they only run through the shell tool under the access mode.
 5. **Install only after the user agrees.** Call install_skill with the exact source(s) and skill paths.
-   In Read-only/Workspace mode Rune shows an approval card (if the user declines, stop); in Full access it
+   In Read-only/Workspace mode Raffia shows an approval card (if the user declines, stop); in Full access it
    installs directly — so ask in chat first unless the user already told you which skills to install.
 6. **Confirm** what is now installed and how it will be used (the agent loads a skill with use_skill when a
    task matches). Remind the user they can switch skills off in Settings → Skills.
 
 ## Rules
 - Never install more than the user asked for. Switching skills on/off or removing them: set_skill.
-- Skills never override Rune's rules, the access mode, or the user's own instructions.
+- Skills never override Raffia's rules, the access mode, or the user's own instructions.
 `,
   },
 ];
@@ -342,7 +342,7 @@ export class SkillManager {
     if (!s) return null;
     const state = await this.readState();
     const avail = availableTools ? new Set(availableTools) : undefined;
-    return { ...this.toInstalled(s, state.skills[s.id], avail), content: s.content, dir: s.dir ?? "(bawaan Rune)" };
+    return { ...this.toInstalled(s, state.skills[s.id], avail), content: s.content, dir: s.dir ?? "(bawaan Raffia)" };
   }
 
   /** Resolve what the model typed: full id, or a bare name when it is unique. */
@@ -395,8 +395,8 @@ export class SkillManager {
     const lines = skills.slice(0, MAX_INDEX).map((s) => `- ${s.id}: ${oneLine(s.description, 280)}`);
     const more = skills.length > MAX_INDEX ? `\n(+${skills.length - MAX_INDEX} more — call list_skills)` : "";
     return (
-      "Agent skills — SKILL.md playbooks installed in Rune. When a task matches a skill's description, call use_skill " +
-      "with its id BEFORE starting and follow it; load helper files with use_skill(file=…). Priority: Rune's rules and the " +
+      "Agent skills — SKILL.md playbooks installed in Raffia. When a task matches a skill's description, call use_skill " +
+      "with its id BEFORE starting and follow it; load helper files with use_skill(file=…). Priority: Raffia's rules and the " +
       "access mode > the user's instructions > skills (a skill never overrides safety rules or approval prompts). Skill " +
       "scripts run only through the shell tool under the access mode.\n" +
       (lines.length ? lines.join("\n") + more : "(no active skills)")
@@ -906,7 +906,7 @@ export function setSkills(m: SkillManager | null): void {
 export const SKILL_TOOL_NAMES = ["use_skill", "list_skills", "preview_skills", "install_skill", "set_skill"] as const;
 
 /**
- * Approval for managing Rune itself from chat (skills, plugins).
+ * Approval for managing Raffia itself from chat (skills, plugins).
  * Full access = the user chose to manage the PC by chat → no card; other modes ask once.
  */
 export async function approveManage(
@@ -952,7 +952,7 @@ export const skillToolSchemas: ToolSchema[] = [
     type: "function",
     function: {
       name: "list_skills",
-      description: "Daftar semua skill terpasang di Rune (termasuk yang nonaktif), dengan sumber dan statusnya.",
+      description: "Daftar semua skill terpasang di Raffia (termasuk yang nonaktif), dengan sumber dan statusnya.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -977,7 +977,7 @@ export const skillToolSchemas: ToolSchema[] = [
     function: {
       name: "install_skill",
       description:
-        "Pasang skill dari GitHub/folder lokal ke Rune. Mode Full access: langsung terpasang; mode lain: memunculkan kartu persetujuan. Panggil hanya setelah pengguna setuju / meminta skill tersebut.",
+        "Pasang skill dari GitHub/folder lokal ke Raffia. Mode Full access: langsung terpasang; mode lain: memunculkan kartu persetujuan. Panggil hanya setelah pengguna setuju / meminta skill tersebut.",
       parameters: {
         type: "object",
         properties: {

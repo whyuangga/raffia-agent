@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolActivity } from "@rune/shared";
+import type { ChatMessage, ToolActivity } from "@raffia/shared";
 
 // Compact relative time used in the session list: "now", "34m", "4h", "1d", "3w".
 export function formatRelative(ts: number, now = Date.now()): string {

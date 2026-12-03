@@ -12,7 +12,7 @@ function page(dark: boolean, body: string): string {
   const fg = dark ? "#E8E6E1" : "#1D1B18";
   const muted = dark ? "#8D8A84" : "#6B6862";
   const card = dark ? "#151820" : "#FFFFFF";
-  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Rune</title><style>
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Raffia</title><style>
   html,body{height:100%;margin:0}
   body{display:flex;align-items:center;justify-content:center;background:${bg};color:${fg};
     font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none}
@@ -29,17 +29,17 @@ function page(dark: boolean, body: string): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-export function splashPage(dark: boolean, note = L("Menyalakan Rune…", "Starting Rune…")): string {
-  return page(dark, `<div class="mark">Rune</div><div class="sub">${esc(note)}</div><div class="spin"></div>`);
+export function splashPage(dark: boolean, note = L("Menyalakan Raffia…", "Starting Raffia…")): string {
+  return page(dark, `<div class="mark">Raffia</div><div class="sub">${esc(note)}</div><div class="spin"></div>`);
 }
 
 export function errorPage(dark: boolean, message: string, tail: string): string {
   return page(
     dark,
-    `<div class="mark">Rune</div><h2>${esc(message)}</h2>
+    `<div class="mark">Raffia</div><h2>${esc(message)}</h2>
      <div class="sub">${L(
-       "Pilih <b>Mulai ulang server</b> dari ikon Rune di system tray (atau menu Rune), atau buka log untuk detailnya.",
-       "Choose <b>Restart server</b> from the Rune icon in the system tray (or the Rune menu), or open the log for details."
+       "Pilih <b>Mulai ulang server</b> dari ikon Raffia di system tray (atau menu Raffia), atau buka log untuk detailnya.",
+       "Choose <b>Restart server</b> from the Raffia icon in the system tray (or the Raffia menu), or open the log for details."
      )}</div>
      ${tail.trim() ? `<pre>${esc(tail)}</pre>` : ""}`
   );

@@ -8,7 +8,7 @@ import { checkShellCommand } from "../src/access.js";
 import { normalizeWhen } from "../src/scheduler.js";
 import { addMemory, MemoryError, setMemoryStore } from "../src/memory.js";
 import { resolveShell } from "../src/shells.js";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import { runShell } from "../src/shell.js";
 import { readFileTool } from "../src/fs_tools.js";
@@ -50,18 +50,18 @@ describe("server message catalog", () => {
   });
 
   it("translates real access-policy reasons inside the shell approval prompt", () => {
-    const ws = mkdtempSync(path.join(os.tmpdir(), "rune-i18n-"));
-    const r = checkShellCommand("echo hi > /etc/rune-test.txt", "workspace-write", ws, { platform: "linux" });
+    const ws = mkdtempSync(path.join(os.tmpdir(), "raffia-i18n-"));
+    const r = checkShellCommand("echo hi > /etc/raffia-test.txt", "workspace-write", ws, { platform: "linux" });
     expect(r.ok).toBe(false);
     const reason = (r as { reason: string }).reason;
     const en = localize(reason, "en");
     expect(en).not.toBe(reason);
     expect(en).toMatch(/outside the workspace/);
 
-    const prompt = `Mode Workspace: ${reason}. Izinkan sekali untuk perintah ini?\necho hi > /etc/rune-test.txt`;
+    const prompt = `Mode Workspace: ${reason}. Izinkan sekali untuk perintah ini?\necho hi > /etc/raffia-test.txt`;
     const enPrompt = localize(prompt, "en");
     expect(enPrompt.startsWith("Workspace mode: ")).toBe(true);
-    expect(enPrompt).toContain("Allow it once for this command?\necho hi > /etc/rune-test.txt");
+    expect(enPrompt).toContain("Allow it once for this command?\necho hi > /etc/raffia-test.txt");
     expect(enPrompt).not.toMatch(/Izinkan|menulis/);
 
     const ro = checkShellCommand("touch notes.txt", "read-only", ws, { platform: "linux" });
@@ -73,7 +73,7 @@ describe("server message catalog", () => {
     expect(localize(errorOf(() => normalizeWhen({ kind: "daily", time: "jam tujuh" })), "en")).toBe(
       "The time must look like HH:MM, e.g. 07:00."
     );
-    const store = createRuneDb(":memory:");
+    const store = createRaffiaDb(":memory:");
     setMemoryStore(store);
     try {
       const msg = errorOf(() => addMemory("   "));
@@ -122,15 +122,15 @@ describe("server message catalog", () => {
 });
 
 describe("HTTP responses follow Accept-Language", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   beforeEach(() => {
-    store = createRuneDb(":memory:");
+    store = createRaffiaDb(":memory:");
   });
   afterEach(() => store.close());
 
   it("localizes API errors for English clients and keeps Indonesian by default", async () => {
-    const prevToken = process.env.RUNE_AUTH_TOKEN;
-    process.env.RUNE_AUTH_TOKEN = "tok";
+    const prevToken = process.env.RAFFIA_AUTH_TOKEN;
+    process.env.RAFFIA_AUTH_TOKEN = "tok";
     const app = createServer({ store, plugins: null });
     const server = app.listen(0);
     const addr = server.address();
@@ -145,7 +145,7 @@ describe("HTTP responses follow Accept-Language", () => {
 
       const plugins = await fetch(`${base}/api/plugins`, { headers: { "Accept-Language": "en", Authorization: "Bearer tok" } });
       expect(plugins.status).toBe(503);
-      expect((await plugins.json()).error).toBe("The plugin system is turned off on the server (RUNE_DISABLE_PLUGINS).");
+      expect((await plugins.json()).error).toBe("The plugin system is turned off on the server (RAFFIA_DISABLE_PLUGINS).");
 
       const post = (p: string, lang: string) =>
         fetch(`${base}${p}`, { method: "POST", headers: { "Accept-Language": lang, Authorization: "Bearer tok", "Content-Type": "application/json" }, body: "{}" });
@@ -154,22 +154,22 @@ describe("HTTP responses follow Accept-Language", () => {
       expect((await (await post("/api/conversations", "en")).json()).title).toBe("New conversation");
     } finally {
       server.close();
-      if (prevToken === undefined) delete process.env.RUNE_AUTH_TOKEN;
-      else process.env.RUNE_AUTH_TOKEN = prevToken;
+      if (prevToken === undefined) delete process.env.RAFFIA_AUTH_TOKEN;
+      else process.env.RAFFIA_AUTH_TOKEN = prevToken;
     }
   });
 });
 
 describe("tool results follow the chat language", () => {
-  it("writes Rune's own tool messages in English for English chats", async () => {
-    const ws = mkdtempSync(path.join(os.tmpdir(), "rune-i18n-tools-"));
+  it("writes Raffia's own tool messages in English for English chats", async () => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "raffia-i18n-tools-"));
     expect((await runShell("   ", { mode: "workspace-write", workspaceDir: ws, lang: "en" })).output).toBe("Empty shell command.");
     expect((await runShell("   ", { mode: "workspace-write", workspaceDir: ws })).output).toBe("Perintah shell kosong.");
     expect((await readFileTool("nope.txt", { mode: "workspace-write", workspaceDir: ws, lang: "en" })).output).toBe("File not found: nope.txt");
     const outside = await readFileTool("../x", { mode: "workspace-write", workspaceDir: ws, lang: "en" });
     expect(outside.output).toBe("Error: Path outside the workspace refused: ../x");
 
-    // Read-only refusal without an approval UI: Rune's text and the policy reason are both English.
+    // Read-only refusal without an approval UI: Raffia's text and the policy reason are both English.
     const ro = await runShell("echo hi > out.txt", { mode: "read-only", workspaceDir: ws, lang: "en" });
     expect(ro.output).toMatch(/^Command refused by Read-only mode: /);
     expect(ro.output).not.toMatch(/ditolak|menulis|Minta pengguna/);

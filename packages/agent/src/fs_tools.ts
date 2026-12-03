@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { ToolResult } from "@rune/shared";
+import type { ToolResult } from "@raffia/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
 import { errMsg, pick } from "./i18n.js";

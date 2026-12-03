@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ChatMessage, ToolActivity } from "@rune/shared";
+import type { ChatMessage, ToolActivity } from "@raffia/shared";
 import type { ConfirmPrompt } from "../App";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";

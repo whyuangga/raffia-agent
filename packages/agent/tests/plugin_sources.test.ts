@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { PluginManager, parsePatchRows, parsePatchYaml, isRowDisabled } from "../src/plugins.js";
 import { parseInstallSpec } from "../src/plugin_sources.js";
 import { externalTools } from "../src/external_tools.js";
@@ -92,15 +92,15 @@ for (const spec of pkgs) {
 `;
 
 describe("installing a plugin from a local folder", () => {
-  let store: RuneStore;
+  let store: RaffiaStore;
   let root: string;
   let dir: string;
   let src: string;
   let pm: PluginManager;
 
   beforeEach(() => {
-    store = createRuneDb(":memory:");
-    root = mkdtempSync(path.join(os.tmpdir(), "rune-local-"));
+    store = createRaffiaDb(":memory:");
+    root = mkdtempSync(path.join(os.tmpdir(), "raffia-local-"));
     dir = path.join(root, "plugins");
     src = path.join(root, "my-plugin");
     // Runtime already present (skips the network install) + a peer only the runtime has.

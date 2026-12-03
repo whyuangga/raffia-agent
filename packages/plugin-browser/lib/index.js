@@ -1,10 +1,10 @@
 /**
- * @rune/dsh-browser — Rune's browser tool as a DeepSeek Harness (Cordis) plugin.
+ * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
  * click, type, press, close_tab) are gated through the standard DSH
- * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Rune
+ * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
  * shows its "Butuh izin" card. Read-only actions (status, list_tabs, get_text,
  * screenshot) run without asking.
  *
@@ -14,13 +14,13 @@
 import { ACTIONS, BrowserController, isRiskyAction, normalizeConfig, } from "./controller.js";
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
 export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
-export const name = "rune-browser";
+export const name = "raffia-browser";
 export const inject = ["tools"];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */
 export const Config = {
     "~standard": {
         version: 1,
-        vendor: "rune",
+        vendor: "raffia",
         validate: (input) => ({ value: normalizeConfig(input) }),
     },
 };
@@ -92,8 +92,8 @@ export function createBrowserTool(controller) {
             },
         },
         async execute(args, exec) {
-            // Inline image bytes only for hosts that understand them (Rune); DSH uses attachment refs instead.
-            return controller.run((args ?? {}), { signal: exec?.signal, withImage: exec?.agent?.id === "rune" });
+            // Inline image bytes only for hosts that understand them (Raffia); DSH uses attachment refs instead.
+            return controller.run((args ?? {}), { signal: exec?.signal, withImage: exec?.agent?.id === "raffia" });
         },
         // Pure reads may overlap; snapshot/scroll/screenshot touch page state (refs, scroll, focus) and stay serial.
         isConcurrencySafe: (args) => ["status", "list_tabs", "get_text"].includes(String(args?.action ?? "")) &&

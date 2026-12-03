@@ -1,9 +1,9 @@
 /**
- * DeepSeek Harness (DSH) plugin host for Rune.
+ * DeepSeek Harness (DSH) plugin host for Raffia.
  *
  * DSH plugins are Cordis plugins published as npm packages whose package.json
  * declares `dsh.bundle.patch` (a cordis.patch.yml that inserts plugin rows).
- * Rune runs them on the real Cordis runtime and provides the `tools` service,
+ * Raffia runs them on the real Cordis runtime and provides the `tools` service,
  * so plugins that register model-facing tools via `ctx.tools.register(...)`
  * work as-is. Plugins that inject other DSH services (sessions, agents, llm,
  * client UI, ...) stay "pending" and are reported as needing those services.
@@ -27,14 +27,14 @@ import type {
   ToolImage,
   ToolResult,
   UiLang,
-} from "@rune/shared";
-import type { PluginRow, RuneStore } from "./db.js";
+} from "@raffia/shared";
+import type { PluginRow, RaffiaStore } from "./db.js";
 import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
 import { externalTools, type ExternalToolContext } from "./external_tools.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
 import { errMsg, learn, pick } from "./i18n.js";
 
-/** Services Rune offers to DSH plugins (Cordis itself provides the rest of this list). */
+/** Services Raffia offers to DSH plugins (Cordis itself provides the rest of this list). */
 export const PROVIDED_SERVICES = ["tools", "events", "logger", "reflect", "registry"];
 
 /** Packages DSH plugins usually expect the host to provide (peer/dev deps). */
@@ -125,8 +125,8 @@ export function parsePatchYaml(text: string): unknown {
 }
 
 /**
- * Rune has no DSH loader to evaluate `!!js` expressions: a dynamic `disabled` is a double-mount
- * guard in practice (Rune mounts each bundle once) so only a literal `true` disables a row, and
+ * Raffia has no DSH loader to evaluate `!!js` expressions: a dynamic `disabled` is a double-mount
+ * guard in practice (Raffia mounts each bundle once) so only a literal `true` disables a row, and
  * expression-valued config keys are dropped so the plugin's Config schema supplies defaults.
  */
 export function isRowDisabled(row: PatchRow): boolean {
@@ -166,7 +166,7 @@ export function parsePatchRows(doc: unknown): PatchRow[] {
   return rows;
 }
 
-/** Turn DSH tool output blocks into the plain text Rune feeds back to the model. */
+/** Turn DSH tool output blocks into the plain text Raffia feeds back to the model. */
 export function renderToolContent(def: DshToolDefinition, args: unknown, value: unknown): string {
   return renderToolResult(def, args, value).output;
 }
@@ -247,7 +247,7 @@ function sanitizeConfig(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 }
 
-/** A plugin that ships with Rune (pre-built, cannot be uninstalled, enabled by default). */
+/** A plugin that ships with Raffia (pre-built, cannot be uninstalled, enabled by default). */
 export interface BuiltinPlugin {
   name: string;
   /** Package directory containing package.json + cordis.patch.yml + lib/ */
@@ -258,7 +258,7 @@ export interface BuiltinPlugin {
 export function defaultBuiltins(): BuiltinPlugin[] {
   const req = createRequire(import.meta.url);
   const out: BuiltinPlugin[] = [];
-  for (const name of ["@rune/dsh-browser"]) {
+  for (const name of ["@raffia/dsh-browser"]) {
     try {
       out.push({ name, dir: path.dirname(req.resolve(`${name}/package.json`)) });
     } catch {
@@ -269,11 +269,11 @@ export function defaultBuiltins(): BuiltinPlugin[] {
 }
 
 export interface PluginManagerOptions {
-  store: RuneStore;
+  store: RaffiaStore;
   dir: string;
   npmCommand?: string;
   gitCommand?: string;
-  /** Pre-built plugins shipped with Rune (defaults to defaultBuiltins()) */
+  /** Pre-built plugins shipped with Raffia (defaults to defaultBuiltins()) */
   builtins?: BuiltinPlugin[];
   /** Override for tests (defaults to global fetch) */
   fetchImpl?: typeof fetch;
@@ -282,7 +282,7 @@ export interface PluginManagerOptions {
 export class PluginManager {
   private loaded = new Map<string, LoadedPlugin>();
   private busy = new Set<string>();
-  private readonly store: RuneStore;
+  private readonly store: RaffiaStore;
   readonly dir: string;
   private readonly npm: string;
   private readonly git: string;
@@ -308,7 +308,7 @@ export class PluginManager {
     if (!existsSync(pkg)) {
       await writeFile(
         pkg,
-        JSON.stringify({ name: "rune-plugins", private: true, type: "module", dependencies: {} }, null, 2)
+        JSON.stringify({ name: "raffia-plugins", private: true, type: "module", dependencies: {} }, null, 2)
       );
     }
   }
@@ -355,7 +355,7 @@ export class PluginManager {
     }
     if (res.code !== 0 && /ENOENT|is not recognized|tidak dikenali|command not found/i.test(res.output)) {
       throw new PluginError(
-        "npm tidak ditemukan di PC ini. Pasang Node.js (https://nodejs.org) lalu buka ulang Rune agar bisa menambah plugin dari npm/GitHub. Plugin bawaan tetap jalan.",
+        "npm tidak ditemukan di PC ini. Pasang Node.js (https://nodejs.org) lalu buka ulang Raffia agar bisa menambah plugin dari npm/GitHub. Plugin bawaan tetap jalan.",
         502
       );
     }
@@ -423,7 +423,7 @@ export class PluginManager {
 
   private createToolsService(owner: string, record: LoadedPlugin) {
     const ownerTools = record;
-    return class RuneToolsService extends Service {
+    return class RaffiaToolsService extends Service {
       constructor(ctx: Context) {
         super(ctx, "tools");
       }
@@ -458,7 +458,7 @@ export class PluginManager {
               signal: ac.signal,
               token: Symbol(name),
               agent: {
-                id: "rune",
+                id: "raffia",
                 inject: () => undefined,
               },
             };
@@ -488,7 +488,7 @@ export class PluginManager {
 
       /**
        * DSH approval contract: run the `tools/pre-execute` waterfall (plugins return allow, deny,
-       * cancel or ask). `ask` becomes Rune's "Butuh izin" card. Returns a refusal text, or null to run.
+       * cancel or ask). `ask` becomes Raffia's "Butuh izin" card. Returns a refusal text, or null to run.
        */
       async preExecute(
         exec: Record<string, unknown>,
@@ -565,7 +565,7 @@ export class PluginManager {
     for (const r of rows) {
       const entry = this.resolveEntry(r.name);
       if (!entry) {
-        // Rows may mount DSH built-ins (e.g. @deepseek-ai/dsh-*) that Rune cannot provide.
+        // Rows may mount DSH built-ins (e.g. @deepseek-ai/dsh-*) that Raffia cannot provide.
         missing.add(r.name);
         pending = true;
         continue;
@@ -908,7 +908,7 @@ export class PluginManager {
       );
     }
     if (path.resolve(dir).startsWith(path.resolve(this.dir) + path.sep)) {
-      throw new PluginError("Folder plugin tidak boleh berada di dalam folder plugin Rune.");
+      throw new PluginError("Folder plugin tidak boleh berada di dalam folder plugin Raffia.");
     }
     await this.npmInstall([`file:${toPosix(dir)}`]);
     return this.register(raw.name, raw.version ?? "0.0.0", "local", dir, null);
@@ -998,7 +998,7 @@ export class PluginManager {
     const row = this.store.getPluginRow(name);
     if (!row) return false;
     if (row.source === "builtin") {
-      throw new PluginError("Plugin bawaan Rune tidak bisa dicopot. Matikan saja lewat toggle.", 400);
+      throw new PluginError("Plugin bawaan Raffia tidak bisa dicopot. Matikan saja lewat toggle.", 400);
     }
     return this.withLock(name, async () => {
       await this.unload(name);
@@ -1006,7 +1006,7 @@ export class PluginManager {
       if (existsSync(path.join(this.dir, "package.json"))) {
         await this.runNpm(["uninstall", name, "--no-audit", "--no-fund", "--legacy-peer-deps"]);
       }
-      // GitHub checkouts are Rune's own copies; local folders belong to the user and are never touched.
+      // GitHub checkouts are Raffia's own copies; local folders belong to the user and are never touched.
       if (row.source === "github" && row.spec) {
         try {
           const spec = parseInstallSpec(row.spec);
@@ -1075,7 +1075,7 @@ export class PluginManager {
     const url = `https://api.github.com/search/repositories?q=${text}&sort=stars&order=desc&per_page=${perPage}&page=${page}`;
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
-      "User-Agent": "rune-agent",
+      "User-Agent": "raffia-agent",
       "X-GitHub-Api-Version": "2022-11-28",
     };
     const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;

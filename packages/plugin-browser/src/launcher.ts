@@ -1,7 +1,7 @@
 /**
  * Find and start a desktop Chromium browser with remote debugging enabled.
  *
- * Chrome 136+ refuses --remote-debugging-port on the *default* profile, so Rune
+ * Chrome 136+ refuses --remote-debugging-port on the *default* profile, so Raffia
  * always uses a dedicated profile directory (same default as scripts/launch-chrome.*).
  * Log in to your sites once in that window; the session is kept for next time.
  */
@@ -11,7 +11,7 @@ import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export const DEFAULT_PROFILE_DIR = path.join(os.homedir(), ".rune-chrome-profile");
+export const DEFAULT_PROFILE_DIR = path.join(os.homedir(), ".raffia-chrome-profile");
 
 function candidates(): string[] {
   const env = process.env;
@@ -91,7 +91,7 @@ export interface LaunchOptions {
   timeoutMs?: number;
 }
 
-/** Start the browser detached (it keeps running after Rune exits) and wait until CDP answers. */
+/** Start the browser detached (it keeps running after Raffia exits) and wait until CDP answers. */
 export async function launchBrowser(opts: LaunchOptions): Promise<{ executable: string; version: string }> {
   const { host, port } = cdpPort(opts.cdpUrl);
   if (!isLocalHost(host)) {

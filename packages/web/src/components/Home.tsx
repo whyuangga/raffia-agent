@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { AccessMode, Folder, PublicConfig } from "@rune/shared";
+import type { AccessMode, Folder, PublicConfig } from "@raffia/shared";
 import { isNativeApp, testServerConnection } from "../api";
 import { IconCheck, IconChevronDown, IconFolder, IconMonitor } from "./icons";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
@@ -35,7 +35,7 @@ export default function Home(p: Props) {
     <div className="home">
       <div className="home-inner">
         <div className="hero">
-          <span role="img" aria-label="Rune" className="rune-logo hero-logo" />
+          <span role="img" aria-label="Raffia" className="raffia-logo hero-logo" />
           <ScrambleText className="hero-title" text="What should we do?" />
         </div>
 
@@ -216,7 +216,7 @@ function ConnectCard({
 
   return (
     <form className="connect-card" onSubmit={submit}>
-      <div className="connect-title">{t("Hubungkan ke server Rune di PC")}</div>
+      <div className="connect-title">{t("Hubungkan ke server Raffia di PC")}</div>
       <p className="connect-desc">
         {tx("Jalankan {dev} / {start} di PC pada Wi-Fi atau Tailscale yang sama, lalu masukkan alamatnya.", {
           dev: <code>npm run dev</code>,

@@ -4,9 +4,9 @@
  */
 import { pathToFileURL } from "node:url";
 
-const entry = process.env.RUNE_AGENT_ENTRY;
+const entry = process.env.RAFFIA_AGENT_ENTRY;
 if (!entry) {
-  console.error("RUNE_AGENT_ENTRY kosong — tidak tahu file server yang harus dijalankan.");
+  console.error("RAFFIA_AGENT_ENTRY kosong — tidak tahu file server yang harus dijalankan.");
   process.exit(1);
 }
 

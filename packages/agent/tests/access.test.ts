@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AccessMode } from "@rune/shared";
+import type { AccessMode } from "@raffia/shared";
 import { checkShellCommand, normalizeAccessMode, parseCommand, modePrompt } from "../src/access.js";
 import { runShell } from "../src/shell.js";
 
@@ -138,7 +138,7 @@ describe("shell tool + access mode", () => {
 
   it("runs workspace writes, and asks once for writes outside the workspace", async () => {
     // not under os.tmpdir(): temp is writable in workspace-write mode
-    dir = await mkdtemp(path.join(process.cwd(), ".rune-access-"));
+    dir = await mkdtemp(path.join(process.cwd(), ".raffia-access-"));
     const ws = path.join(dir, "ws");
     const outsideFile = path.join(dir, "outside.txt");
     await runShell(`mkdir -p ws`, { mode: "danger-full-access", workspaceDir: dir });
@@ -171,8 +171,8 @@ describe("shell tool + access mode", () => {
 
   it("read-only mode lets reads run without asking", async () => {
     let asked = 0;
-    const r = await runShell("echo rune-read", { mode: "read-only", confirm: async () => (asked++, false) });
+    const r = await runShell("echo raffia-read", { mode: "read-only", confirm: async () => (asked++, false) });
     expect(asked).toBe(0);
-    expect(r.output).toContain("rune-read");
+    expect(r.output).toContain("raffia-read");
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentLoopSettings, ChatEvent, ChatMessage, WebSettings } from "@rune/shared";
+import type { AgentLoopSettings, ChatEvent, ChatMessage, WebSettings } from "@raffia/shared";
 import { LIMIT_PROMPT, runAgent } from "../src/agent.js";
-import { createRuneDb, type RuneStore } from "../src/db.js";
+import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { externalTools } from "../src/external_tools.js";
 import { toOpenAIMessages, type StreamChatFn } from "../src/llm.js";
 import { renderToolResult } from "../src/plugins.js";
@@ -76,7 +76,7 @@ describe("settings", () => {
   });
 
   it("persists to the store, masks API keys and clears them with null", () => {
-    const store: RuneStore = createRuneDb(":memory:");
+    const store: RaffiaStore = createRaffiaDb(":memory:");
     try {
       updateSettings(store, { web: { searchProvider: "brave", braveApiKey: "BSA-secret-123456" }, agent: { maxSteps: 7 } });
       const pub = publicSettings();
@@ -129,7 +129,7 @@ describe("web_search", () => {
       <a class="result__a" href="https://example.com/a?x=1#frag">Duplikat</a>
     </div>
     <div class="result results_links web-result ">
-      <a class="result__a" href="https://rune.dev/docs">Rune docs</a>
+      <a class="result__a" href="https://raffia.dev/docs">Raffia docs</a>
       <div class="result__snippet">Dokumentasi</div>
     </div>`;
 
@@ -155,9 +155,9 @@ describe("web_search", () => {
       calls.push(String(url));
       return new Response(DDG_HTML, { headers: { "content-type": "text/html" } });
     }) as typeof fetch;
-    const r = await webSearch("rune", { maxResults: 5 }, { fetchImpl, settings: web({ blockedDomains: ["pinterest.com"] }) });
+    const r = await webSearch("raffia", { maxResults: 5 }, { fetchImpl, settings: web({ blockedDomains: ["pinterest.com"] }) });
     expect(r.provider).toBe("duckduckgo");
-    expect(r.results.map((x) => x.url)).toEqual(["https://example.com/a?x=1", "https://rune.dev/docs"]);
+    expect(r.results.map((x) => x.url)).toEqual(["https://example.com/a?x=1", "https://raffia.dev/docs"]);
     expect(calls[0]).toContain("duckduckgo.com");
     expect(formatSearch(r)).toContain("via DuckDuckGo");
   });
@@ -243,7 +243,7 @@ describe("web_search", () => {
   });
 
   it("counts monthly usage per provider and keeps Brave's remaining quota", async () => {
-    const db = createRuneDb(":memory:");
+    const db = createRaffiaDb(":memory:");
     setSearchStatusStore(db);
     const fetchImpl = (async () =>
       Response.json(
@@ -260,7 +260,7 @@ describe("web_search", () => {
   });
 
   it("reads Tavily's real quota from GET /usage (cached), and counts Parallel searches made with the key", async () => {
-    const db = createRuneDb(":memory:");
+    const db = createRaffiaDb(":memory:");
     setSearchStatusStore(db);
     let usageCalls = 0;
     const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
@@ -360,14 +360,14 @@ describe("web_search", () => {
       expect(msg.method).toBe("tools/call");
       expect(msg.params.name).toBe("web_search");
       ids.push(msg.params.arguments.session_id);
-      const payload = { search_id: "x", results: [{ url: "https://r.dev/", title: "Rune", publish_date: null, excerpts: ["Agent AI pribadi"] }] };
+      const payload = { search_id: "x", results: [{ url: "https://r.dev/", title: "Raffia", publish_date: null, excerpts: ["Agent AI pribadi"] }] };
       return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } });
     }) as typeof fetch;
     const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } };
-    const r = await webSearch("rune agent", { provider: "parallel" }, deps);
-    await webSearch("rune lagi", { provider: "parallel" }, deps);
+    const r = await webSearch("raffia agent", { provider: "parallel" }, deps);
+    await webSearch("raffia lagi", { provider: "parallel" }, deps);
     expect(r.provider).toBe("parallel");
-    expect(r.results).toEqual([{ title: "Rune", url: "https://r.dev/", snippet: "Agent AI pribadi" }]);
+    expect(r.results).toEqual([{ title: "Raffia", url: "https://r.dev/", snippet: "Agent AI pribadi" }]);
     expect(ids).toHaveLength(2);
     expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
     expect(ids[1]).toBe(ids[0]);
@@ -393,11 +393,11 @@ describe("web_search", () => {
         expireOnce = false;
         return new Response("session not found", { status: 404 });
       }
-      const payload = { results: [{ url: "https://r.dev/", title: "Rune", excerpts: ["ok"] }] };
+      const payload = { results: [{ url: "https://r.dev/", title: "Raffia", excerpts: ["ok"] }] };
       const sse = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } })}\n\n`;
       return new Response(sse, { headers: { "content-type": "text/event-stream" } });
     }) as typeof fetch;
-    const r = await webSearch("rune agent", { provider: "parallel" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
+    const r = await webSearch("raffia agent", { provider: "parallel" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
     expect(r.provider).toBe("parallel");
     expect(r.results[0].url).toBe("https://r.dev/");
     expect(seen.map((x) => x.method)).toEqual([

@@ -15,9 +15,9 @@ import type {
   VoiceSettings,
   WebSearchProvider,
   WebSettings,
-} from "@rune/shared";
-import { SHELL_CHOICES, VOICE_MODELS } from "@rune/shared";
-import type { RuneStore } from "./db.js";
+} from "@raffia/shared";
+import { SHELL_CHOICES, VOICE_MODELS } from "@raffia/shared";
+import type { RaffiaStore } from "./db.js";
 import { maskKey } from "./providers.js";
 
 const STORE_KEY = "builtin";
@@ -255,7 +255,7 @@ export function getSearxngUrl(): string {
   return current.web.searxngUrl || httpUrl(process.env.SEARXNG_URL ?? "", "");
 }
 
-export function loadSettings(store: RuneStore): BuiltinSettings {
+export function loadSettings(store: RaffiaStore): BuiltinSettings {
   let raw: StoredShape = {};
   try {
     raw = JSON.parse(store.getSetting(STORE_KEY) ?? "{}") as StoredShape;
@@ -283,7 +283,7 @@ function secretPatch(v: unknown, prev: string): string {
   return typeof v === "string" ? v.trim().slice(0, 500) : prev;
 }
 
-export function updateSettings(store: RuneStore | null, patch: BuiltinSettingsPatch): BuiltinSettingsPublic {
+export function updateSettings(store: RaffiaStore | null, patch: BuiltinSettingsPatch): BuiltinSettingsPublic {
   const p = patch ?? {};
   const next: BuiltinSettings = {
     web: p.web ? normalizeWeb({ ...current.web, ...p.web }, current.web) : current.web,

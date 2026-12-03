@@ -1,7 +1,7 @@
-# Rune desktop installer. Build with `npm run desktop:dist` at the repo root (or the GitHub workflow).
+# Raffia desktop installer. Build with `npm run desktop:dist` at the repo root (or the GitHub workflow).
 # The app folder is assembled by scripts/stage.mjs.
-appId: com.whyuangga.rune
-productName: Rune
+appId: com.whyuangga.raffia
+productName: Raffia Agent
 copyright: Copyright © 2026 whyuangga
 
 directories:
@@ -23,8 +23,8 @@ files:
 
 win:
   icon: app/assets/favicon.ico
-  executableName: Rune
-  artifactName: Rune-Setup-${version}.${ext}
+  executableName: Raffia
+  artifactName: Raffia-Agent-Setup-${version}.${ext}
   target:
     - target: nsis
       arch: [x64]
@@ -35,9 +35,9 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  shortcutName: Rune
+  shortcutName: Raffia Agent
   runAfterFinish: true
   deleteAppDataOnUninstall: false
   installerIcon: app/assets/favicon.ico
   uninstallerIcon: app/assets/favicon.ico
-  uninstallDisplayName: Rune
+  uninstallDisplayName: Raffia Agent

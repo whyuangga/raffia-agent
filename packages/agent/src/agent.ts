@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult, UiLang } from "@rune/shared";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSkills } from "./skills.js";
@@ -39,7 +39,7 @@ export interface RunOptions {
   chat?: ToolContext["chat"];
   /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
   settings?: AgentLoopSettings;
-  /** UI language for messages Rune writes itself (default Indonesian) */
+  /** UI language for messages Raffia writes itself (default Indonesian) */
   lang?: UiLang;
   onEvent: (e: ChatEvent) => void;
   onStep?: (step: StepRecord) => void;
@@ -55,7 +55,7 @@ interface PendingCall {
 }
 
 export const LIMIT_PROMPT = (n: number) =>
-  `[Rune] Batas ${n} langkah tool untuk jawaban ini sudah tercapai. Jangan memanggil tool lagi. ` +
+  `[Raffia] Batas ${n} langkah tool untuk jawaban ini sudah tercapai. Jangan memanggil tool lagi. ` +
   "Tulis jawaban akhir sekarang berdasarkan hasil yang sudah ada, dan sebutkan singkat apa yang belum selesai " +
   "(pengguna bisa meminta lanjut).";
 

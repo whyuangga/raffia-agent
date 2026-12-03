@@ -1,6 +1,6 @@
 /**
  * Drives the user's own desktop browser through the Chrome DevTools Protocol.
- * Rune connects to a browser that is already running (or launches one with a
+ * Raffia connects to a browser that is already running (or launches one with a
  * dedicated profile) — it never downloads its own Chromium.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -24,7 +24,7 @@ export function normalizeConfig(input) {
         readOnly: c.readOnly === true,
         browserPath: str(c.browserPath, ""),
         userDataDir: str(c.userDataDir, DEFAULT_PROFILE_DIR),
-        screenshotDir: str(c.screenshotDir, path.join(os.homedir(), ".rune", "screenshots")),
+        screenshotDir: str(c.screenshotDir, path.join(os.homedir(), ".raffia", "screenshots")),
         maxTextChars: num(c.maxTextChars, 8000, 500, 100_000),
         timeoutMs: num(c.timeoutMs, 20_000, 1000, 120_000),
         maxSnapshotElements: num(c.maxSnapshotElements, 150, 20, 1000),
@@ -112,10 +112,10 @@ export class BrowserController {
     help(reason) {
         return (`Browser tidak terhubung ke ${this.config.cdpUrl}: ${reason}\n` +
             "Cara menyambungkan:\n" +
-            "• Minta aku menjalankan aksi browser \"launch\" (membuka Chrome/Edge/Brave dengan profil khusus Rune), atau\n" +
+            "• Minta aku menjalankan aksi browser \"launch\" (membuka Chrome/Edge/Brave dengan profil khusus Raffia), atau\n" +
             "• Jalankan sendiri: scripts/launch-chrome.sh (macOS/Linux) atau scripts/launch-chrome.ps1 (Windows), atau\n" +
-            "  chrome --remote-debugging-port=9222 --user-data-dir=~/.rune-chrome-profile\n" +
-            "• Atau aktifkan autoLaunch di Settings → Plugins → Rune Browser → Konfigurasi.");
+            "  chrome --remote-debugging-port=9222 --user-data-dir=~/.raffia-chrome-profile\n" +
+            "• Atau aktifkan autoLaunch di Settings → Plugins → Raffia Browser → Konfigurasi.");
     }
     async connect() {
         if (this.browser?.isConnected())

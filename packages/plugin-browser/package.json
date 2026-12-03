@@ -1,7 +1,7 @@
 {
-  "name": "@rune/dsh-browser",
+  "name": "@raffia/dsh-browser",
   "version": "0.1.0",
-  "description": "Browser tool for Rune / DeepSeek Harness: control your own desktop Chrome, Edge or Brave over CDP (open, list tabs, navigate, click, type, read text, screenshot). Risky actions ask for approval.",
+  "description": "Browser tool for Raffia / DeepSeek Harness: control your own desktop Chrome, Edge or Brave over CDP (open, list tabs, navigate, click, type, read text, screenshot). Risky actions ask for approval.",
   "keywords": [
     "dsh",
     "dsh-plugin",
