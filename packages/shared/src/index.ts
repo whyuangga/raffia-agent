@@ -578,6 +578,8 @@ export interface WebSearchProviderStatus {
   /** Monthly quota left, when the provider reports it (Brave) */
   remaining: number | null;
   lastError: string | null;
+  /** Parallel: the API key is paused (credit used up, limit, bad key) and the free keyless route is used meanwhile */
+  keyPaused?: { until: number; reason: string } | null;
 }
 
 export interface WebSearchStatus {

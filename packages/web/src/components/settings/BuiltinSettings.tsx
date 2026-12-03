@@ -484,7 +484,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             {[...status.providers]
               .sort((x, y) => PROVIDERS.findIndex((p) => p.id === x.provider) - PROVIDERS.findIndex((p) => p.id === y.provider))
               .map((p) => {
-              const st = !p.configured ? "off" : p.cooldown ? "cool" : "ok";
+              const st = !p.configured ? "off" : p.cooldown || p.keyPaused ? "cool" : "ok";
               return (
                 <div key={p.provider} className={`prov-status-row ${st}`}>
                   <span className="prov-dot" />
@@ -495,18 +495,22 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                         ? p.provider === "searxng"
                           ? "Belum ada URL"
                           : "Belum ada API key"
-                        : st === "cool"
-                          ? `Dijeda sampai ${clock(p.cooldown!.until)} — ${p.cooldown!.reason}`
-                          : p.provider === "parallel" && !w.hasParallelKey
-                            ? "Siap · mode gratis tanpa key"
-                            : "Siap"}
+                        : p.cooldown
+                          ? `Dijeda sampai ${clock(p.cooldown.until)} — ${p.cooldown.reason}`
+                          : p.keyPaused
+                            ? `${p.keyPaused.reason} Memakai mode gratis tanpa key sampai ${clock(p.keyPaused.until)}.`
+                            : p.provider === "parallel"
+                              ? w.hasParallelKey
+                                ? "Siap · Search API (pakai key)"
+                                : "Siap · mode gratis tanpa key"
+                              : "Siap"}
                     </small>
                   </div>
                   <span className="prov-usage" title="Dihitung Rune sejak awal bulan (UTC)">
                     {p.usage.ok + p.usage.failed > 0 ? `${p.usage.ok} berhasil · ${p.usage.failed} gagal` : "belum dipakai"}
                     {p.remaining != null && <> · sisa {p.remaining.toLocaleString("id-ID")}</>}
                   </span>
-                  {p.cooldown && (
+                  {(p.cooldown || p.keyPaused) && (
                     <button type="button" className="text-btn" onClick={() => resetCooldown(p.provider)}>
                       Coba lagi
                     </button>
@@ -536,8 +540,9 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         />
         <p className="pane-note">
           Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Rune memakai Search API
-          mode fast ($1 per 1.000 pencarian): akun dengan kartu terdaftar dapat kredit gratis $5 tiap bulan (±5.000 pencarian),
-          tapi kelebihannya langsung ditagih ke kartu karena batas belanja Parallel hanya mengirim email, tidak memblokir.
+          mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat
+          kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key
+          bermasalah, Rune otomatis kembali ke mode gratis tanpa key.
         </p>
         <SecretField
           label="Tavily API key"

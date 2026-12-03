@@ -21,11 +21,13 @@ import { runTool } from "../src/tools.js";
 import {
   activeCooldown,
   applyCooldowns,
+  clearCooldowns,
   clearSearchCache,
   coolDown,
   formatSearch,
   hostBlocked,
   PARALLEL_MCP,
+  parallelKeyPaused,
   parallelLocation,
   parseDdgHtml,
   parseDdgLite,
@@ -281,6 +283,30 @@ describe("web_search", () => {
     expect(r.results).toEqual([{ title: "Judul A", url: "https://p.id/a", snippet: "X isi satu … dua" }]);
     expect(parallelLocation("uk-en")).toBe("gb");
     expect(parallelLocation("wt-wt")).toBeUndefined();
+  });
+
+  it("Parallel falls back to the free MCP when the API key's credit is used up, and pauses the key", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push(u.includes("api.parallel.ai") ? "api" : "mcp");
+      if (u.includes("api.parallel.ai")) return new Response('{"error":"insufficient credits"}', { status: 402 });
+      const msg = JSON.parse(String(init?.body));
+      const payload = { results: [{ url: "https://gratis.id/", title: "Gratis", excerpts: ["mcp"] }] };
+      return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } });
+    }) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "pk" } };
+    const r1 = await webSearch("satu", { provider: "parallel" }, deps);
+    expect(r1.provider).toBe("parallel");
+    expect(r1.results[0].url).toBe("https://gratis.id/");
+    expect(activeCooldown("parallel")).toBeNull();
+    const paused = parallelKeyPaused();
+    expect(paused?.reason).toMatch(/Kredit/);
+    expect(paused!.until - Date.now()).toBeGreaterThan(5 * 60 * 60_000);
+    await webSearch("dua", { provider: "parallel" }, deps);
+    expect(calls).toEqual(["api", "mcp", "mcp"]); // key skipped while paused
+    clearCooldowns("parallel");
+    expect(parallelKeyPaused()).toBeNull();
   });
 
   it("Parallel without a key calls the free Search MCP statelessly", async () => {

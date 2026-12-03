@@ -255,7 +255,7 @@ async function searchSearxng(q: string, o: SearchOptions, f: typeof fetch, base:
 }
 
 // ---------- Parallel ----------
-// With a key: the Search API (POST /v1/search, mode "fast", $1 per 1,000 requests; card-on-file orgs get $5/month free).
+// With a key: the Search API (POST /v1/search, mode "fast", $1 per 1,000 requests; prepaid credits — signup credit without a card, +$5/month with one).
 // Without a key: Parallel's public MCP server, whose web_search tool is free at lower rate limits.
 
 const PARALLEL_API = "https://api.parallel.ai/v1/search";
@@ -487,15 +487,36 @@ async function searchParallelApi(q: string, o: SearchOptions, f: typeof fetch, k
     signal: withTimeout(o.signal, 20_000),
   });
   if (res.status === 401 || res.status === 403) throw new ProviderError("API key Parallel ditolak.", "auth");
-  if (res.status === 402) throw new ProviderError("Saldo Parallel habis.", "limit");
+  if (res.status === 402) throw new ProviderError("Kredit Parallel API habis.", "limit");
   if (res.status === 429) throw new ProviderError("Parallel rate limit.", "limit");
   if (!res.ok) throw new ProviderError(`Parallel HTTP ${res.status}`);
   const j = (await res.json()) as { results?: unknown };
   return mapParallelHits(j.results);
 }
 
+/** When the API key can't be used (credit used up, rate limit, bad key) Parallel keeps working on the free keyless route. */
+let parallelKeyPause: { until: number; reason: string } | null = null;
+const KEY_PAUSE_MS = { credit: 6 * 60 * 60_000, limit: 10 * 60_000, auth: 30 * 60_000 };
+
+export function parallelKeyPaused(now = Date.now()): { until: number; reason: string } | null {
+  if (parallelKeyPause && parallelKeyPause.until <= now) parallelKeyPause = null;
+  return parallelKeyPause;
+}
+
 async function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {
-  return key ? searchParallelApi(q, o, f, key) : searchParallelMcp(q, o, f);
+  if (key && !parallelKeyPaused()) {
+    try {
+      const hits = await searchParallelApi(q, o, f, key);
+      parallelKeyPause = null;
+      return hits;
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.kind === "other") throw e;
+      const credit = /saldo|kredit/i.test(e.message);
+      parallelKeyPause = { until: Date.now() + KEY_PAUSE_MS[credit ? "credit" : e.kind], reason: e.message };
+      // fall through to the free keyless route
+    }
+  }
+  return searchParallelMcp(q, o, f);
 }
 
 // ---------- cooldown + usage ----------
@@ -564,6 +585,7 @@ export function activeCooldown(p: WebSearchProvider, now = Date.now()): WebSearc
 
 /** Forget cooldowns (all, or one provider) — e.g. after the user changed a key. */
 export function clearCooldowns(p?: WebSearchProvider): void {
+  if (!p || p === "parallel") parallelKeyPause = null;
   if (p) {
     cooldowns.delete(p);
     lastErrors.delete(p);
@@ -595,6 +617,7 @@ export function searchStatus(): WebSearchStatus {
       usage: usage[p]?.month === m ? { ...usage[p]! } : { month: m, ok: 0, failed: 0 },
       remaining: remaining[p] ?? null,
       lastError: lastErrors.get(p) ?? null,
+      ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? parallelKeyPaused() : null } : {}),
     })),
   };
 }
@@ -680,7 +703,8 @@ export async function webSearch(
         .slice(0, o.maxResults)
         .map((r) => ({ ...r, title: r.title || r.url, snippet: r.snippet.slice(0, 400) }));
       tried.push({ provider, ms: Date.now() - t0 });
-      clearCooldowns(provider);
+      cooldowns.delete(provider); // success: drop the provider's pause (a paused Parallel key stays paused)
+      lastErrors.delete(provider);
       countUse(provider, true);
       const still = cooling.filter((c) => c.provider !== provider);
       const value: WebSearchResponse = { query: q, provider, results: clean, tried, ...(still.length ? { coolingDown: still } : {}) };
