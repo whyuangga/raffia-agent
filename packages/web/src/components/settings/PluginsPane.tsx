@@ -28,6 +28,8 @@ import { locale, t, tMaybe, tk, tx, type TKey } from "../../i18n";
 interface Props {
   /** false when the server runs with RUNE_DISABLE_PLUGINS */
   enabled: boolean;
+  /** Open this built-in plugin's settings right away */
+  initialDetail?: BuiltinId;
 }
 
 const STATE_LABEL: Record<PluginState, TKey> = {
@@ -48,7 +50,7 @@ function compact(n?: number) {
   return new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
-export default function PluginsPane({ enabled }: Props) {
+export default function PluginsPane({ enabled, initialDetail }: Props) {
   const [tab, setTab] = useState<Tab>("installed");
   const [browseSource, setBrowseSource] = useState<BrowseSource>("npm");
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null);
@@ -56,7 +58,7 @@ export default function PluginsPane({ enabled }: Props) {
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [builtin, setBuiltin] = useState<BuiltinSettingsPublic | null>(null);
-  const [detail, setDetail] = useState<BuiltinId | null>(null);
+  const [detail, setDetail] = useState<BuiltinId | null>(initialDetail ?? null);
 
   const reload = useCallback(async () => {
     try {

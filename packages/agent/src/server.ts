@@ -34,11 +34,12 @@ import {
   ENV_PROVIDER_ID,
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
-import { getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { getSecrets, getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
 import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
 import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunner } from "./scheduler.js";
+import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames } from "./tools.js";
 import { setChatPluginManager } from "./plugin_tools.js";
@@ -142,6 +143,7 @@ export function createServer(deps: ServerDeps = {}) {
       hostName: os.hostname(),
       contextWindow: config.contextWindow,
       pluginsEnabled: Boolean(plugins),
+      voice: getSecrets().groqApiKey ? "groq" : "browser",
     };
     res.json(pub);
   });
@@ -234,13 +236,41 @@ export function createServer(deps: ServerDeps = {}) {
   app.patch("/api/settings/builtin", (req: Request, res: Response) => {
     const body = (req.body ?? {}) as BuiltinSettingsPatch;
     if (typeof body !== "object" || Array.isArray(body)) {
-      res.status(400).json({ error: "body harus objek { web?, shell?, agent? }" });
+      res.status(400).json({ error: "body harus objek { web?, shell?, agent?, voice? }" });
       return;
     }
     // New keys / URL: give every provider a fresh chance.
     if (body.web) clearCooldowns();
     res.json(updateSettings(store, body));
   });
+
+  // ---------- Voice input: raw audio (MediaRecorder blob) → text via Groq Whisper ----------
+  const rawAudio = express.raw({ type: () => true, limit: MAX_AUDIO_BYTES });
+  app.post(
+    "/api/transcribe",
+    (req: Request, res: Response, next: NextFunction) => {
+      // Body-parser errors (too large / aborted upload) → JSON like every other route, not Express's HTML page
+      rawAudio(req, res, (err?: unknown) => {
+        if (!err) return next();
+        const e = err as { type?: string; status?: number };
+        if (e.type === "entity.too.large" || e.status === 413) {
+          res.status(413).json({ error: "Rekaman terlalu besar (maks 25 MB)." });
+        } else {
+          res.status(e.status && e.status >= 400 && e.status < 500 ? e.status : 400).json({ error: "Upload rekaman gagal." });
+        }
+      });
+    },
+    async (req: Request, res: Response) => {
+      const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      try {
+        const text = await transcribe(audio, String(req.headers["content-type"] ?? "audio/webm"), { fetchImpl: deps.fetchImpl });
+        res.json({ text });
+      } catch (e) {
+        const status = e instanceof TranscribeError ? e.status : 500;
+        res.status(status).json({ error: (e as Error)?.message ?? String(e) });
+      }
+    }
+  );
 
   // Shell templates detected on this machine (+ what "auto" resolves to)
   app.get("/api/settings/shells", (req: Request, res: Response) => {

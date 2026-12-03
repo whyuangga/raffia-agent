@@ -4,6 +4,7 @@ import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t } from "../i18n";
+import { transcribeAudio } from "../api";
 
 interface Props {
   variant: "hero" | "thread";
@@ -17,7 +18,33 @@ interface Props {
   modelSelector: ModelSelectorProps;
   /** Access-mode picker shown in the toolbar (thread composer; Home has its own chip) */
   accessMode?: { mode: AccessMode; workspaceName: string; onChange: (m: AccessMode) => void };
+  /** Voice input engine from /api/config: "groq" = record + server transcription, else the browser's Web Speech API */
+  voice?: "groq" | "browser";
+  /** Opens Settings where the Groq key for voice input is set */
+  onVoiceSetup?: () => void;
 }
+
+type VoiceState = "idle" | "listening" | "recording" | "transcribing";
+
+/** Hard stop for a single recording (Groq accepts up to 25 MB; 10 min of opus is ~2–5 MB). */
+const MAX_RECORD_MS = 10 * 60_000;
+
+function pickRecorderMime(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/aac"];
+  return candidates.find((m) => MediaRecorder.isTypeSupported?.(m)) ?? "";
+}
+
+function canRecord(): boolean {
+  return typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
+const mmss = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const joinText = (base: string, extra: string) => (base.trim() ? `${base.replace(/\s+$/, "")} ${extra}` : extra);
 
 // Minimal typing for the (prefixed) Web Speech API used for dictation.
 interface SpeechRecognitionLike {
@@ -26,7 +53,9 @@ interface SpeechRecognitionLike {
   continuous: boolean;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onstart: (() => void) | null;
+  abort?: () => void;
+  onerror: ((e: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
 }
@@ -42,8 +71,15 @@ export default function Composer(p: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
-  const [listening, setListening] = useState(false);
-  const speechSupported = Boolean(getSpeechCtor());
+  const mediaRef = useRef<MediaRecorder | null>(null);
+  const inputRef = useRef(p.input);
+  inputRef.current = p.input;
+  const [voiceState, setVoiceState] = useState<VoiceState>("idle");
+  const [voiceNote, setVoiceNote] = useState<{ text: string; err?: boolean; setup?: boolean } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const useGroq = p.voice === "groq";
+  const voiceSupported = useGroq ? true : Boolean(getSpeechCtor());
+  const busy = voiceState !== "idle";
 
   // Auto-grow textarea
   useLayoutEffect(() => {
@@ -57,7 +93,39 @@ export default function Composer(p: Props) {
     taRef.current?.focus();
   }, [p.variant]);
 
-  useEffect(() => () => recRef.current?.stop(), []);
+  useEffect(
+    () => () => {
+      recRef.current?.stop();
+      const m = mediaRef.current;
+      if (m) {
+        m.ondataavailable = null;
+        m.onstop = null;
+        if (m.state !== "inactive") m.stop();
+        m.stream.getTracks().forEach((tr) => tr.stop());
+      }
+    },
+    []
+  );
+
+  // Recording timer + hard stop
+  useEffect(() => {
+    if (voiceState !== "recording") return;
+    const start = Date.now();
+    setElapsed(0);
+    const id = window.setInterval(() => {
+      const ms = Date.now() - start;
+      setElapsed(ms);
+      if (ms >= MAX_RECORD_MS && mediaRef.current?.state === "recording") mediaRef.current.stop();
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [voiceState]);
+
+  // Errors / hints fade out on their own
+  useEffect(() => {
+    if (!voiceNote) return;
+    const id = window.setTimeout(() => setVoiceNote(null), voiceNote.setup ? 12_000 : 7_000);
+    return () => window.clearTimeout(id);
+  }, [voiceNote]);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -74,31 +142,175 @@ export default function Composer(p: Props) {
     if (fileRef.current) fileRef.current.value = "";
   };
 
-  const toggleDictation = () => {
-    if (listening) {
-      recRef.current?.stop();
+  const insertTranscript = (text: string) => {
+    const clean = text.trim();
+    if (!clean) {
+      setVoiceNote({ text: t("Tidak ada suara yang dikenali."), err: true });
       return;
     }
+    p.setInput(joinText(inputRef.current, clean));
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  };
+
+  // Groq Whisper: record with MediaRecorder, upload on stop
+  const startRecording = async () => {
+    if (!canRecord()) {
+      setVoiceNote({
+        text: window.isSecureContext
+          ? t("Perekaman suara tidak didukung di sini.")
+          : t("Mikrofon hanya bisa dipakai lewat HTTPS atau localhost. Pakai aplikasi desktop/APK, atau buka Rune lewat HTTPS."),
+        err: true,
+      });
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      const name = (e as DOMException)?.name;
+      setVoiceNote({
+        text:
+          name === "NotAllowedError" || name === "SecurityError"
+            ? t("Izin mikrofon ditolak. Izinkan mikrofon untuk Rune lalu coba lagi.")
+            : name === "NotFoundError"
+              ? t("Mikrofon tidak ditemukan.")
+              : t("Tidak bisa membuka mikrofon: {error}", { error: (e as Error)?.message ?? String(e) }),
+        err: true,
+      });
+      return;
+    }
+    const mime = pickRecorderMime();
+    let rec: MediaRecorder;
+    try {
+      rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      setVoiceNote({ text: t("Tidak bisa membuka mikrofon: {error}", { error: (e as Error)?.message ?? String(e) }), err: true });
+      return;
+    }
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+    rec.onstop = async () => {
+      stream.getTracks().forEach((tr) => tr.stop());
+      mediaRef.current = null;
+      const blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
+      if (blob.size < 1000) {
+        setVoiceState("idle");
+        setVoiceNote({ text: t("Rekaman terlalu pendek."), err: true });
+        return;
+      }
+      setVoiceState("transcribing");
+      try {
+        const { text } = await transcribeAudio(blob);
+        insertTranscript(text);
+      } catch (e) {
+        setVoiceNote({ text: (e as Error)?.message ?? String(e), err: true });
+      } finally {
+        setVoiceState("idle");
+      }
+    };
+    mediaRef.current = rec;
+    setVoiceNote(null);
+    rec.start(1000);
+    setVoiceState("recording");
+  };
+
+  // No Groq key: the browser's own speech recognition (works in Chrome/Edge; not in the desktop app or APK WebView)
+  const startBrowserDictation = () => {
     const Ctor = getSpeechCtor();
-    if (!Ctor) return;
+    if (!Ctor) {
+      setVoiceNote({ text: t("Input suara di sini butuh API key Groq."), err: true, setup: true });
+      return;
+    }
     const rec = new Ctor();
     rec.lang = navigator.language || "id-ID";
     rec.interimResults = false;
     rec.continuous = false;
-    const base = p.input;
     rec.onresult = (e) => {
       const transcript = Array.from(e.results)
         .map((r) => r[0]?.transcript ?? "")
         .join(" ")
         .trim();
-      if (transcript) p.setInput(base ? `${base} ${transcript}` : transcript);
+      if (transcript) insertTranscript(transcript);
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onend = () => setVoiceState("idle");
+    rec.onerror = (e) => {
+      setVoiceState("idle");
+      if (e?.error === "no-speech" || e?.error === "aborted") return;
+      setVoiceNote(
+        e?.error === "not-allowed" || e?.error === "service-not-allowed"
+          ? { text: t("Izin mikrofon ditolak. Izinkan mikrofon untuk Rune lalu coba lagi."), err: true }
+          : { text: t("Pengenal suara browser tidak tersedia di sini."), err: true, setup: true }
+      );
+    };
+    // Some embedded Chromium builds expose the API but never start (no speech service): give up after a few seconds.
+    let started = false;
+    const watchdog = window.setTimeout(() => {
+      if (started || recRef.current !== rec) return;
+      rec.onend = null;
+      rec.onerror = null;
+      (rec.abort ?? rec.stop).call(rec);
+      recRef.current = null;
+      setVoiceState("idle");
+      setVoiceNote({ text: t("Pengenal suara browser tidak tersedia di sini."), err: true, setup: true });
+    }, 10_000);
+    rec.onstart = () => {
+      started = true;
+    };
+    const done = rec.onend;
+    rec.onend = () => {
+      window.clearTimeout(watchdog);
+      done?.();
+    };
+    const failed = rec.onerror;
+    rec.onerror = (e) => {
+      window.clearTimeout(watchdog);
+      failed?.(e);
+    };
     recRef.current = rec;
-    setListening(true);
-    rec.start();
+    setVoiceNote(null);
+    setVoiceState("listening");
+    try {
+      rec.start();
+    } catch {
+      window.clearTimeout(watchdog);
+      setVoiceState("idle");
+    }
   };
+
+  const toggleVoice = () => {
+    if (voiceState === "transcribing") return;
+    if (voiceState === "recording") {
+      mediaRef.current?.stop();
+      return;
+    }
+    if (voiceState === "listening") {
+      recRef.current?.stop();
+      return;
+    }
+    if (useGroq) void startRecording();
+    else startBrowserDictation();
+  };
+
+  const micTitle =
+    voiceState === "recording"
+      ? t("Berhenti merekam & ubah jadi teks")
+      : voiceState === "listening"
+        ? t("Berhenti dikte")
+        : voiceState === "transcribing"
+          ? t("Mengubah suara jadi teks…")
+          : voiceSupported
+            ? useGroq
+              ? t("Input suara (Groq Whisper) — klik untuk mulai, klik lagi untuk selesai")
+              : t("Dikte suara")
+            : t("Input suara: isi API key Groq di Settings");
 
   const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
   const placeholder = !p.modelSelector.model.trim()
@@ -156,14 +368,32 @@ export default function Composer(p: Props) {
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => handleFiles(e.target.files)} />
           <button
             type="button"
-            className={`ghost-icon ${listening ? "listening" : ""}`}
-            title={speechSupported ? (listening ? t("Berhenti dikte") : t("Dikte suara")) : t("Dikte suara tidak didukung di browser ini")}
-            aria-label={t("Dikte suara")}
-            disabled={!speechSupported}
-            onClick={toggleDictation}
+            className={`ghost-icon ${busy ? "listening" : ""} ${voiceState === "recording" ? "recording" : ""}`}
+            title={micTitle}
+            aria-label={t("Input suara")}
+            aria-pressed={voiceState === "recording" || voiceState === "listening"}
+            disabled={voiceState === "transcribing"}
+            onClick={toggleVoice}
           >
-            <IconMic size={17} />
+            {voiceState === "transcribing" ? <span className="mic-spinner" /> : <IconMic size={17} />}
           </button>
+          {voiceState === "recording" && (
+            <span className="voice-status rec">
+              <span className="rec-dot" />
+              {mmss(elapsed)}
+            </span>
+          )}
+          {voiceState === "transcribing" && <span className="voice-status">{t("Mengubah jadi teks…")}</span>}
+          {voiceState === "idle" && voiceNote && (
+            <span className={`voice-status ${voiceNote.err ? "err" : ""}`} title={voiceNote.text}>
+              <span className="voice-status-text">{voiceNote.text}</span>
+              {voiceNote.setup && p.onVoiceSetup && (
+                <button type="button" className="text-btn" onClick={p.onVoiceSetup}>
+                  {t("Isi API key Groq")}
+                </button>
+              )}
+            </span>
+          )}
           {p.accessMode && (
             <AccessModePicker
               mode={p.accessMode.mode}

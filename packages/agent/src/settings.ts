@@ -11,10 +11,12 @@ import type {
   ShellChoice,
   ShellSettings,
   VisionMode,
+  VoiceModel,
+  VoiceSettings,
   WebSearchProvider,
   WebSettings,
 } from "@rune/shared";
-import { SHELL_CHOICES } from "@rune/shared";
+import { SHELL_CHOICES, VOICE_MODELS } from "@rune/shared";
 import type { RuneStore } from "./db.js";
 import { maskKey } from "./providers.js";
 
@@ -55,25 +57,33 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     visionModels: [],
     maxImages: 2,
   },
+  voice: {
+    model: "whisper-large-v3-turbo",
+    language: "",
+    vocabulary: [],
+  },
 };
 
 export interface Secrets {
   braveApiKey: string;
   tavilyApiKey: string;
   parallelApiKey: string;
+  groqApiKey: string;
 }
 
 interface StoredShape {
   web?: Partial<WebSettings>;
   shell?: Partial<ShellSettings>;
   agent?: Partial<AgentLoopSettings>;
+  voice?: Partial<VoiceSettings>;
   secrets?: Partial<Secrets>;
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 let current: BuiltinSettings = clone(DEFAULT_SETTINGS);
-let secrets: Secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" };
+const EMPTY_SECRETS: Secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "", groqApiKey: "" };
+let secrets: Secrets = { ...EMPTY_SECRETS };
 
 // ---------- normalisation ----------
 
@@ -185,6 +195,44 @@ export function normalizeAgent(
   };
 }
 
+/** Whisper reads at most ~224 prompt tokens: keep the list short and the joined prompt under VOCAB_MAX_CHARS. */
+export const VOCAB_MAX_TERMS = 100;
+export const VOCAB_MAX_CHARS = 600;
+
+function vocabList(v: unknown, d: string[]): string[] {
+  if (!Array.isArray(v)) return d;
+  const out: string[] = [];
+  let chars = 0;
+  for (const x of v) {
+    if (typeof x !== "string") continue;
+    // one term per entry; commas/newlines inside an entry split it
+    for (const part of x.split(/[\n,;]+/)) {
+      const t = part.replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!t || out.some((o) => o.toLowerCase() === t.toLowerCase())) continue;
+      if (out.length >= VOCAB_MAX_TERMS || chars + t.length + 2 > VOCAB_MAX_CHARS) return out;
+      out.push(t);
+      chars += t.length + 2;
+    }
+  }
+  return out;
+}
+
+export function normalizeVoice(v: Partial<VoiceSettings> | undefined, base: VoiceSettings = DEFAULT_SETTINGS.voice): VoiceSettings {
+  const x = (v ?? {}) as Record<string, unknown>;
+  let language = base.language;
+  if (typeof x.language === "string") {
+    const l = x.language.trim().toLowerCase();
+    // Whisper takes ISO-639-1 (2 letters); a few 3-letter codes exist (haw, yue)
+    if (l === "" || l === "auto") language = "";
+    else if (/^[a-z]{2,3}$/.test(l)) language = l;
+  }
+  return {
+    model: pick<VoiceModel>(x.model, VOICE_MODELS, base.model),
+    language,
+    vocabulary: vocabList(x.vocabulary, base.vocabulary),
+  };
+}
+
 // ---------- access ----------
 
 /** Current settings (defaults until loadSettings() ran). */
@@ -192,12 +240,13 @@ export function getSettings(): BuiltinSettings {
   return current;
 }
 
-/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY from .env. */
+/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY / GROQ_API_KEY from .env. */
 export function getSecrets(): Secrets {
   return {
     braveApiKey: secrets.braveApiKey || (process.env.BRAVE_API_KEY ?? "").trim(),
     tavilyApiKey: secrets.tavilyApiKey || (process.env.TAVILY_API_KEY ?? "").trim(),
     parallelApiKey: secrets.parallelApiKey || (process.env.PARALLEL_API_KEY ?? "").trim(),
+    groqApiKey: secrets.groqApiKey || (process.env.GROQ_API_KEY ?? "").trim(),
   };
 }
 
@@ -217,11 +266,13 @@ export function loadSettings(store: RuneStore): BuiltinSettings {
     web: normalizeWeb(raw.web),
     shell: normalizeShell(raw.shell),
     agent: normalizeAgent(raw.agent),
+    voice: normalizeVoice(raw.voice),
   };
   secrets = {
     braveApiKey: typeof raw.secrets?.braveApiKey === "string" ? raw.secrets.braveApiKey : "",
     tavilyApiKey: typeof raw.secrets?.tavilyApiKey === "string" ? raw.secrets.tavilyApiKey : "",
     parallelApiKey: typeof raw.secrets?.parallelApiKey === "string" ? raw.secrets.parallelApiKey : "",
+    groqApiKey: typeof raw.secrets?.groqApiKey === "string" ? raw.secrets.groqApiKey : "",
   };
   return current;
 }
@@ -238,11 +289,13 @@ export function updateSettings(store: RuneStore | null, patch: BuiltinSettingsPa
     web: p.web ? normalizeWeb({ ...current.web, ...p.web }, current.web) : current.web,
     shell: p.shell ? normalizeShell({ ...current.shell, ...p.shell }, current.shell) : current.shell,
     agent: p.agent ? normalizeAgent({ ...current.agent, ...p.agent }, current.agent) : current.agent,
+    voice: p.voice ? normalizeVoice({ ...current.voice, ...p.voice }, current.voice) : current.voice,
   };
   const nextSecrets: Secrets = {
     braveApiKey: secretPatch(p.web?.braveApiKey, secrets.braveApiKey),
     tavilyApiKey: secretPatch(p.web?.tavilyApiKey, secrets.tavilyApiKey),
     parallelApiKey: secretPatch(p.web?.parallelApiKey, secrets.parallelApiKey),
+    groqApiKey: secretPatch(p.voice?.groqApiKey, secrets.groqApiKey),
   };
   current = next;
   secrets = nextSecrets;
@@ -271,6 +324,11 @@ export function publicSettings(): BuiltinSettingsPublic {
     },
     shell: current.shell,
     agent: current.agent,
+    voice: {
+      ...current.voice,
+      hasGroqKey: Boolean(s.groqApiKey),
+      groqKeyHint: hint(secrets.groqApiKey, "GROQ_API_KEY"),
+    },
     defaults: DEFAULT_SETTINGS,
   };
 }
@@ -278,7 +336,7 @@ export function publicSettings(): BuiltinSettingsPublic {
 /** Tests: back to defaults. */
 export function resetSettings(): void {
   current = clone(DEFAULT_SETTINGS);
-  secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" };
+  secrets = { ...EMPTY_SECRETS };
 }
 
 /** Override in-memory settings without a store (tests / embedding). */

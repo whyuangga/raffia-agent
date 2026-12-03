@@ -5,6 +5,7 @@ import { IconBook, IconBrain, IconClock, IconDatabase, IconPuzzle, IconSettings,
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
+import type { BuiltinId } from "./settings/BuiltinSettings";
 import SkillsPane from "./settings/SkillsPane";
 import MemoryPane from "./settings/MemoryPane";
 import SchedulesPane from "./settings/SchedulesPane";
@@ -23,6 +24,8 @@ interface Props {
   authToken: string;
   onSaveConnection: (serverUrl: string, authToken: string) => void;
   initialTab?: SettingsTab;
+  /** Plugins tab: open this built-in plugin's settings right away (e.g. "voice" from the composer mic) */
+  initialBuiltin?: BuiltinId;
   providers: ProviderInfo[];
   onProvidersChanged: () => Promise<void> | void;
   canInstallPwa: boolean;
@@ -107,7 +110,12 @@ export default function Settings(p: Props) {
               />
             )}
             {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
-            {tab === "plugins" && <PluginsPane enabled={p.serverConfig?.pluginsEnabled !== false} />}
+            {tab === "plugins" && (
+              <PluginsPane
+                enabled={p.serverConfig?.pluginsEnabled !== false}
+                initialDetail={p.initialTab === "plugins" ? p.initialBuiltin : undefined}
+              />
+            )}
             {tab === "skills" && <SkillsPane />}
             {tab === "memory" && <MemoryPane />}
             {tab === "schedules" && (

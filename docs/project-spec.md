@@ -90,7 +90,7 @@ event: error          data: {"message": "..."}
 | File | Tugas |
 |---|---|
 | `index.ts` | entry point, menjalankan server |
-| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `/api/conversations`, `/api/folders`, `/api/providers`, `/api/plugins`, `/api/skills`, `/api/settings/*`, `/api/memory`, `/api/schedules`, `/api/update`, CORS, auth token, hosting web build |
+| `server.ts` | HTTP + endpoint `POST /api/chat` (SSE), `/api/conversations`, `/api/folders`, `/api/providers`, `/api/plugins`, `/api/skills`, `/api/settings/*`, `/api/transcribe`, `/api/memory`, `/api/schedules`, `/api/update`, CORS, auth token, hosting web build |
 | `agent.ts` | **loop agent**: prompt → LLM → tool → ulang |
 | `llm.ts` | client OpenRouter + streaming |
 | `tools.ts` | registry tool + dispatch |
@@ -100,7 +100,8 @@ event: error          data: {"message": "..."}
 | `fs_tools.ts` | tool: read_file, search_files |
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) + cadangan `web_fetch` MCP gratis Parallel untuk halaman yang diblokir / butuh JS / PDF (bukan untuk alamat lokal/LAN) |
 | `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Tavily / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
-| `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop) di tabel `settings` + normalisasi + deteksi model vision |
+| `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop, input suara) di tabel `settings` + normalisasi + deteksi model vision |
+| `transcribe.ts` | input suara: audio rekaman → teks lewat Groq Whisper (`POST /api/transcribe`, multipart ke `api.groq.com/openai/v1/audio/transcriptions`), kamus istilah dikirim sebagai `prompt` Whisper, pesan error 401/429/413 yang jelas |
 | `memory.ts` | memori antar-chat (`settings.memory`): tool `memory`, blok system prompt, tolak rahasia, maks 200 item |
 | `scheduler.ts` | tugas terjadwal (`settings.schedules`): hitung jadwal harian/mingguan/interval/sekali, tick 30 dtk, antrean satu run, catch-up < 12 jam, tool `schedule_task` / `list_tasks` / `cancel_task` |
 | `update.ts` | cek GitHub Releases untuk aplikasi desktop (`RUNE_APP_VERSION`), token dari Settings / env / `gh auth token`, cache 6 jam |
@@ -204,6 +205,7 @@ PARALLEL_API_KEY=          # opsional, Parallel Search API (kredit pendaftaran t
 BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
 TAVILY_API_KEY=            # opsional, web_search via Tavily
 SEARXNG_URL=               # opsional, instance SearXNG sendiri
+GROQ_API_KEY=              # opsional, input suara (Groq Whisper) — atau isi di Settings → Plugins → Input suara
 PORT=3000
 WEB_PORT=5173
 RUNE_HOST=0.0.0.0          # 127.0.0.1 = hanya PC ini
@@ -248,6 +250,7 @@ CI: `.github/workflows/desktop.yml` (windows-latest) build + smoke test server d
   test loop agent dengan **LLM di-mock**, test `db.ts` (SQLite in-memory), pencarian web (provider, jeda, kuota),
   skills, plugin, akses, shell, serta `automation.test.ts` (memori, jadwal, scheduler, run terjadwal end-to-end, cek versi).
 - `packages/agent/tests/i18n.test.ts`: katalog pesan server (`i18n.ts` + `i18n_en.ts`) — placeholder sinkron, alasan izin/error modul asli diterjemahkan, respons HTTP ikut `Accept-Language`, hasil tool (shell, file, web, memori, skill, plugin, jadwal) ikut bahasa chat.
+- `packages/agent/tests/transcribe.test.ts`: input suara — normalisasi setting, Groq key sebagai rahasia (+ cadangan `.env`), request multipart ke Groq (model, bahasa, kamus istilah → `prompt`, nama file per tipe audio), pesan error, route `POST /api/transcribe` + `voice` di `/api/config`.
 - `packages/agent/tests/i18n_scan.test.ts`: memindai semua teks Indonesia di `packages/agent/src` — harus dua bahasa (`pick`), ada di katalog, atau tercatat sebagai teks khusus model.
 - `packages/web/tests/i18n.test.ts`: kelengkapan `en.ts` (placeholder, plural `one|other`, semua `t/tk/tx/tMaybe` di source, hint preset & shell). Juga dijalankan di CI.
 - Pakai **vitest** / `node:test`.

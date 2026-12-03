@@ -31,6 +31,7 @@ import type {
   ProviderTestRequest,
   ProviderTestResult,
   PublicConfig,
+  TranscribeResponse,
   WebSearchProvider,
   WebSearchResponse,
   WebSearchStatus,
@@ -267,6 +268,14 @@ export const refreshSkill = (id: string) =>
   apiFetch(`${skillPath(id)}/refresh`, jsonBody("POST", {})).then(json<InstalledSkill>);
 export const uninstallSkill = (id: string) =>
   apiFetch(skillPath(id), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+// Voice input: recorded audio → text (Groq Whisper on the server; the key never reaches the browser)
+export const transcribeAudio = (audio: Blob) =>
+  apiFetch("/api/transcribe", {
+    method: "POST",
+    headers: { "Content-Type": audio.type || "audio/webm" },
+    body: audio,
+  }).then(json<TranscribeResponse>);
 
 // Settings → Plugins → built-in plugin settings
 export const getBuiltinSettings = () => apiFetch("/api/settings/builtin").then(json<BuiltinSettingsPublic>);
