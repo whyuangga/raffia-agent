@@ -119,6 +119,10 @@ export interface PublicConfig {
   contextWindow: number;
   // false when the server runs with RUNE_DISABLE_PLUGINS
   pluginsEnabled?: boolean;
+  // false when the server runs with RUNE_DISABLE_MCP
+  mcpEnabled?: boolean;
+  /** Tokens the enabled MCP tools add to every request (shown in the context ring) */
+  mcpTokens?: number;
   // "groq" when a Groq API key is set (mic records audio → POST /api/transcribe), else "browser" (Web Speech API)
   voice?: "groq" | "browser";
 }
@@ -758,4 +762,194 @@ export interface UpdateInfo {
   hasToken: boolean;
   autoCheck: boolean;
   repo: string;
+}
+
+// ---------- MCP (Model Context Protocol) servers ----------
+
+/** http = Streamable HTTP (current spec), sse = legacy HTTP+SSE, stdio = a local command */
+export type McpTransport = "http" | "sse" | "stdio";
+export const MCP_TRANSPORTS: McpTransport[] = ["http", "sse", "stdio"];
+
+/**
+ * When a server's tools need the user's approval:
+ * - mode: follow the chat's access mode (Full access runs everything; Read-only / Workspace ask before tools that can change something)
+ * - always: always show the approval card
+ * - never: never ask (trusted server)
+ */
+export type McpApproval = "mode" | "always" | "never";
+export const MCP_APPROVALS: McpApproval[] = ["mode", "always", "never"];
+/** Per-tool override of the server rule */
+export type McpToolApproval = "default" | "ask" | "auto";
+export const MCP_TOOL_APPROVALS: McpToolApproval[] = ["default", "ask", "auto"];
+
+export type McpStatus = "disabled" | "idle" | "connecting" | "connected" | "needs_auth" | "error";
+
+/** A header or environment variable. Secret values are never sent back to the browser (`value` = "", `set` = true). */
+export interface McpKeyValue {
+  name: string;
+  value: string;
+  secret?: boolean;
+  /** Public view only: a secret value is stored */
+  set?: boolean;
+}
+
+export interface McpToolInfo {
+  /** Tool name on the MCP server */
+  name: string;
+  /** Name the model calls (mcp__<server>__<tool>) */
+  callName: string;
+  title?: string;
+  description: string;
+  enabled: boolean;
+  approval: McpToolApproval;
+  /** annotations.readOnlyHint */
+  readOnly: boolean;
+  /** annotations.destructiveHint */
+  destructive: boolean;
+  /** Rough size of the tool definition in the prompt (~4 chars per token) */
+  tokens: number;
+}
+
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  transport: McpTransport;
+  url: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  headers: McpKeyValue[];
+  env: McpKeyValue[];
+  enabled: boolean;
+  approval: McpApproval;
+  /** Added from the built-in catalog (id) or the MCP Registry (server name) */
+  catalogId?: string;
+  registryName?: string;
+  description?: string;
+  homepage?: string;
+  createdAt: number;
+  status: McpStatus;
+  error?: string;
+  /** Last lines the local process printed (stdio), for troubleshooting */
+  stderr?: string;
+  serverName?: string;
+  serverVersion?: string;
+  /** Signed in with OAuth (tokens stored on the Rune server) */
+  oauth: boolean;
+  tools: McpToolInfo[];
+  /** Tokens of the enabled tools (what this server adds to every request) */
+  tokens: number;
+  connectedAt?: number;
+}
+
+export interface McpServerInput {
+  name?: string;
+  transport?: McpTransport;
+  url?: string;
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  headers?: McpKeyValue[];
+  env?: McpKeyValue[];
+  enabled?: boolean;
+  approval?: McpApproval;
+  tools?: Record<string, { enabled?: boolean; approval?: McpToolApproval }>;
+  catalogId?: string;
+  registryName?: string;
+  description?: string;
+  homepage?: string;
+}
+
+/** A value the user fills in when adding a server from the catalog / registry. */
+export interface McpTemplateField {
+  key: string;
+  /** header / env: sets that header or variable; arg: replaces {key} in the args (or url) */
+  kind: "header" | "env" | "arg";
+  /** Header or variable name */
+  name: string;
+  label: string;
+  labelEn?: string;
+  placeholder?: string;
+  /** e.g. "Bearer {value}" (default "{value}") */
+  template?: string;
+  secret?: boolean;
+  required?: boolean;
+  /** Pre-filled value; "{workspace}" = the Rune workspace folder */
+  default?: string;
+  helpUrl?: string;
+}
+
+/** How to create a server (built-in catalog item or MCP Registry entry). */
+export interface McpTemplate {
+  name: string;
+  transport: McpTransport;
+  url?: string;
+  command?: string;
+  args?: string[];
+  /** Fixed headers / env (no user input) */
+  headers?: McpKeyValue[];
+  env?: McpKeyValue[];
+  fields?: McpTemplateField[];
+  description?: string;
+  homepage?: string;
+  catalogId?: string;
+  registryName?: string;
+}
+
+export type McpCatalogAuth = "oauth" | "token" | "optional" | "none";
+
+export interface McpCatalogItem extends McpTemplate {
+  id: string;
+  category: "design" | "work" | "dev" | "docs" | "local";
+  description: string;
+  descriptionEn: string;
+  auth: McpCatalogAuth;
+  /** Short extra note (requirements) */
+  note?: string;
+  noteEn?: string;
+  /** Brand colour for the letter badge */
+  color: string;
+  /** Already configured */
+  added: boolean;
+}
+
+export interface McpRegistryItem {
+  /** Registry server name, e.g. com.notion/mcp */
+  id: string;
+  title: string;
+  description: string;
+  version: string;
+  websiteUrl?: string;
+  repositoryUrl?: string;
+  /** null = cannot be added automatically (see `reason`) */
+  template: McpTemplate | null;
+  reason?: string;
+  /** e.g. needs Node.js (npx), Python (uvx) or Docker */
+  runtime?: "node" | "python" | "docker";
+  added: boolean;
+}
+
+export interface McpRegistryResult {
+  items: McpRegistryItem[];
+  nextCursor?: string;
+  error?: string;
+}
+
+export interface McpState {
+  /** false when the server runs with RUNE_DISABLE_MCP */
+  enabled: boolean;
+  servers: McpServerInfo[];
+  /** Tokens all enabled tools add to every request */
+  tokens: number;
+}
+
+export interface McpConnectResult {
+  server: McpServerInfo;
+  /** Open this page to sign in (OAuth) */
+  authUrl?: string;
+}
+
+export interface McpImportResult {
+  added: string[];
+  skipped: { name: string; reason: string }[];
 }

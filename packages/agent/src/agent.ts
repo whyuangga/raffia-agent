@@ -9,6 +9,7 @@ import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
 import { pick } from "./i18n.js";
+import { getMcp } from "./mcp.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -102,6 +103,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     shellPrompt(resolveShell(getSettings().shell)),
     skillsIndex,
     memory,
+    getMcp()?.prompt() ?? "",
     nowPrompt(),
     opts.systemNote ?? "",
   ]

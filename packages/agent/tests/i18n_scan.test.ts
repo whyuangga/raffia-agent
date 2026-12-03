@@ -51,6 +51,12 @@ const ALLOW: Array<[string, string]> = [
   ["skills.ts", "pilihkan skill untuk projek ini"], // trigger phrase inside the built-in skill-finder description
   ["web_search.ts", "initialize gagal"],
   ["config.ts", ""], // startup console hints
+  ["mcp_catalog.ts", ""], // catalog texts all have an English sibling (descriptionEn / noteEn / labelEn, checked in mcp.test.ts); reasons are in the catalog
+  ["mcp_tools.ts", "Server lokal menjalankan KODE"], // tool descriptions (model-only)
+  ["mcp_tools.ts", "Server yang butuh login (OAuth)"],
+  ["mcp_tools.ts", "belum tersambung"], // Indonesian half of the STATUS_ID / STATUS_EN maps
+  ["mcp_tools.ts", "Tambah server MCP {} ({})?"], // approval reasons: catalog has the joined sentences
+  ["mcp_tools.ts", "Tambah server MCP {}? Server lokal"],
   ["index.ts", ""],
 ];
 

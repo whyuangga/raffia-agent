@@ -302,6 +302,30 @@ export const IconX = (p: IconProps) => (
   </Icon>
 );
 
+// MCP: two plugs
+export const IconPlug = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 2v4M15 2v4" />
+    <path d="M6 6h12v4a6 6 0 0 1-12 0V6Z" />
+    <path d="M12 16v6" />
+  </Icon>
+);
+
+export const IconKey = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="7.5" cy="15.5" r="4.5" />
+    <path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2" />
+  </Icon>
+);
+
+export const IconUpload = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 20V9" />
+    <path d="m7.5 13.5 4.5-4.5 4.5 4.5" />
+    <path d="M5 4.5h14" />
+  </Icon>
+);
+
 export const IconPlus = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

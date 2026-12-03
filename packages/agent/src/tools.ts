@@ -13,6 +13,8 @@ import { approveManage, runSkillTool, SKILL_TOOLS_CONCURRENCY_SAFE, skillToolSch
 import { runScheduleTool, SCHEDULE_TOOLS_CONCURRENCY_SAFE, scheduleToolSchemas, getScheduler } from "./scheduler.js";
 import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.js";
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
+import { getMcp } from "./mcp.js";
+import { MCP_TOOLS_CONCURRENCY_SAFE, mcpToolSchemas, runMcpTool } from "./mcp_tools.js";
 
 export interface ToolContext {
   /** Workspace access mode of the chat (default workspace-write) */
@@ -114,10 +116,12 @@ export const toolSchemas: ToolSchema[] = [
 ];
 
 /** Built-in tools that only read, so several calls may run at the same time. */
-const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE, ...SCHEDULE_TOOLS_CONCURRENCY_SAFE]);
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE, ...SCHEDULE_TOOLS_CONCURRENCY_SAFE, ...MCP_TOOLS_CONCURRENCY_SAFE]);
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
+  const mcp = getMcp();
+  if (mcp?.has(name)) return mcp.isConcurrencySafe(name);
   const ext = externalTools.get(name);
   if (!ext?.isConcurrencySafe) return false;
   try {
@@ -127,17 +131,20 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas].map((t) => t.function.name);
 
-/** Built-in tools, Agent Skills tools, plugin-management tools (when plugins are on), plus tools from active plugins. */
+/** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
+  const mcp = getMcp();
   return [
     ...toolSchemas,
     ...skillToolSchemas,
     ...(chatPluginManager() ? pluginToolSchemas : []),
     ...(memoryToolsEnabled() ? memoryToolSchemas : []),
     ...(getScheduler() ? scheduleToolSchemas : []),
+    ...(mcp ? mcpToolSchemas : []),
     ...externalTools.schemas(),
+    ...(mcp ? mcp.schemas() : []),
   ];
 }
 
@@ -178,7 +185,16 @@ export async function runTool(
     case "install_plugin":
     case "set_plugin":
       return runPluginTool(name, args, ctx);
+    case "find_mcp_servers":
+    case "add_mcp_server":
+    case "set_mcp_server":
+      return runMcpTool(name, args, ctx);
     default: {
+      const mcp = getMcp();
+      if (mcp?.has(name)) {
+        const mode = contextMode(ctx);
+        return mcp.call(name, args, { mode, signal: ctx.signal, lang: ctx.lang, confirm: ctx.confirm });
+      }
       const ext = externalTools.get(name);
       if (ext) {
         try {

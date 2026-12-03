@@ -1,5 +1,13 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  McpCatalogItem,
+  McpConnectResult,
+  McpImportResult,
+  McpRegistryResult,
+  McpServerInfo,
+  McpServerInput,
+  McpState,
+  McpTemplate,
   MemoryConfigPatch,
   MemoryItem,
   MemoryState,
@@ -251,6 +259,30 @@ export const updatePlugin = (name: string, patch: { enabled?: boolean; config?: 
   apiFetch(pluginPath(name), jsonBody("PATCH", patch)).then(json<InstalledPlugin>);
 export const uninstallPlugin = (name: string) =>
   apiFetch(pluginPath(name), { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+// ---------- Settings → MCP servers ----------
+/** Base URL this browser reaches the Rune server at — the OAuth sign-in comes back here. */
+export const mcpRedirectBase = () => getServerUrl() || window.location.origin;
+const mcpPath = (id: string) => `/api/mcp/${encodeURIComponent(id)}`;
+export const listMcp = () => apiFetch("/api/mcp").then(json<McpState>);
+export const getMcpCatalog = () => apiFetch("/api/mcp/catalog").then(json<McpCatalogItem[]>);
+export const searchMcpRegistry = (q: string, cursor?: string) =>
+  apiFetch(`/api/mcp/registry?q=${encodeURIComponent(q)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`).then(json<McpRegistryResult>);
+export const addMcpServer = (
+  body: { server: McpServerInput } | { catalogId: string; values?: Record<string, string>; name?: string } | { template: McpTemplate; values?: Record<string, string>; name?: string }
+) => apiFetch("/api/mcp", jsonBody("POST", { ...body, redirectBase: mcpRedirectBase() })).then(json<McpConnectResult>);
+export const updateMcpServer = (id: string, patch: McpServerInput) =>
+  apiFetch(mcpPath(id), jsonBody("PATCH", { ...patch, redirectBase: mcpRedirectBase() })).then(json<McpConnectResult>);
+export const connectMcpServer = (id: string) =>
+  apiFetch(`${mcpPath(id)}/connect`, jsonBody("POST", { redirectBase: mcpRedirectBase() })).then(json<McpConnectResult>);
+export const logoutMcpServer = (id: string) => apiFetch(`${mcpPath(id)}/logout`, jsonBody("POST", {})).then(json<McpServerInfo>);
+export const removeMcpServer = async (id: string) => {
+  const res = await apiFetch(mcpPath(id), { method: "DELETE" });
+  if (!res.ok) await json(res);
+};
+export const importMcpConfig = (text: string) => apiFetch("/api/mcp/import", jsonBody("POST", { text })).then(json<McpImportResult>);
+export const exportMcpConfig = (secrets = false) =>
+  apiFetch(`/api/mcp/export${secrets ? "?secrets=1" : ""}`).then(json<{ mcpServers: Record<string, unknown> }>);
 
 // ---------- Settings → Skills ----------
 const skillPath = (id: string) => `/api/skills/${id.split("/").map(encodeURIComponent).join("/")}`;
