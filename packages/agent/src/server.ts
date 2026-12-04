@@ -110,6 +110,7 @@ export function createServer(deps: ServerDeps = {}) {
   setMcp(mcp);
   if (mcp && deps.mcp === undefined) mcp.start();
   const app = express();
+  catchAsyncErrors(app);
   app.use(
     cors({
       origin: true,
@@ -134,7 +135,7 @@ export function createServer(deps: ServerDeps = {}) {
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
   /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
-  const runningChats = new Set<string>();
+  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -1229,8 +1230,29 @@ export function createServer(deps: ServerDeps = {}) {
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
 
     if (!rawMessage && attachments.length === 0) {
-      res.status(400).json({ error: "message required" });
+      res.status(400).json({ error: "Pesan kosong." });
       return;
+    }
+
+    // One turn at a time per session (two tabs / PC + phone would interleave the history). A turn that was just
+    // stopped is still winding down for a moment: wait for it before refusing.
+    const convKey = typeof body.conversationId === "string" ? body.conversationId : "";
+    if (convKey && runningChats.has(convKey)) {
+      // The stop of the previous turn may still be on its way (closed connection not noticed yet): give it 1 s
+      // to arrive, then up to 5 s to wind down.
+      const started = Date.now();
+      for (;;) {
+        const cur = runningChats.get(convKey);
+        if (!cur) break;
+        const waited = Date.now() - started;
+        if (waited > 5_000 || (!cur.signal.aborted && waited > 1_000)) break;
+        await Promise.race([cur.done, new Promise((r) => setTimeout(r, 100))]);
+      }
+      // Everything from here to registering the turn is synchronous, so no other request can slip in between.
+      if (runningChats.has(convKey)) {
+        res.status(409).json({ error: "Sesi ini masih menjalankan pesan sebelumnya. Tunggu selesai atau hentikan dulu." });
+        return;
+      }
     }
 
     // Code editors (ACP) send their project folder: it must be an existing absolute folder on this PC
@@ -1277,6 +1299,7 @@ export function createServer(deps: ServerDeps = {}) {
 
     const abortController = new AbortController();
     let runningId: string | null = null;
+    let finishTurn = () => {};
     res.on("close", () => {
       if (!res.writableEnded) {
         abortController.abort();
@@ -1343,7 +1366,7 @@ export function createServer(deps: ServerDeps = {}) {
       store.clearRestoreUndo(conv.id);
       send({ type: "turn", turnId });
       runningId = conv.id;
-      runningChats.add(conv.id);
+      runningChats.set(conv.id, { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)) });
       const history = store.getAgentMessages(conv.id);
 
       const confirm = (
@@ -1400,6 +1423,7 @@ export function createServer(deps: ServerDeps = {}) {
       }
     } finally {
       if (runningId) runningChats.delete(runningId);
+      finishTurn();
       if (!res.writableEnded) {
         res.end();
       }
@@ -1419,5 +1443,58 @@ export function createServer(deps: ServerDeps = {}) {
     });
   }
 
+  // Unknown API routes and failures answer JSON (the UI shows `error`), never Express's HTML page.
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ error: "Endpoint API tidak ditemukan." });
+  });
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    // Body-parser errors happen before the language middleware: localize here as well (English is left as is).
+    res.status(errorStatus(err)).json({ error: localize(errorMessage(err), reqLang(req)) });
+  });
+
   return app;
+}
+
+/**
+ * Express 4 does not catch rejected promises from async route handlers: without this a single failing `await`
+ * becomes an unhandled rejection that kills the whole server. Route handlers are wrapped so rejections and throws
+ * reach the JSON error handler instead.
+ */
+export function catchAsyncErrors(app: express.Express): void {
+  const wrap = (fn: unknown): unknown => {
+    if (typeof fn !== "function" || fn.length === 4) return fn;
+    const handler = fn as (req: Request, res: Response, next: NextFunction) => unknown;
+    return (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const out = handler(req, res, next);
+        if (out && typeof (out as Promise<unknown>).catch === "function") (out as Promise<unknown>).catch(next);
+      } catch (e) {
+        next(e);
+      }
+    };
+  };
+  const target = app as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const method of ["get", "post", "put", "patch", "delete", "all"]) {
+    const original = target[method]!.bind(app);
+    // `app.get("setting")` (one argument) reads a setting: left untouched.
+    target[method] = (...args: unknown[]) => (args.length < 2 ? original(...args) : original(...args.map(wrap)));
+  }
+}
+
+function errorStatus(err: unknown): number {
+  const status = (err as { status?: unknown; statusCode?: unknown } | null)?.status ?? (err as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === "number" && status >= 400 && status < 600 ? status : 500;
+}
+
+function errorMessage(err: unknown): string {
+  const type = (err as { type?: unknown } | null)?.type;
+  if (type === "entity.parse.failed") return "Isi permintaan bukan JSON yang valid.";
+  if (type === "entity.too.large") return "Isi permintaan terlalu besar.";
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  console.error("Raffia server error:", err);
+  return message ? `Terjadi kesalahan di server: ${message}` : "Terjadi kesalahan di server.";
 }

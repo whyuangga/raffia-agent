@@ -37,13 +37,13 @@ export default function Home(p: Props) {
       <div className="home-inner">
         <div className="hero">
           <span role="img" aria-label="Raffia" className="raffia-logo hero-logo" />
-          <ScrambleText className="hero-title" text="What should we do?" />
+          <ScrambleText className="hero-title" text={t("Apa yang mau kita kerjakan?")} />
         </div>
 
         {p.composer}
 
         <div className="chips">
-          <Chip icon={<IconMonitor size={15} />} label={needsServer ? "Not connected" : host}>
+          <Chip icon={<IconMonitor size={15} />} label={needsServer ? t("Tidak terhubung") : host}>
             {(close) => (
               <>
                 <div className="menu-label">{t("Server agent")}</div>
@@ -70,7 +70,7 @@ export default function Home(p: Props) {
             )}
           </Chip>
 
-          <Chip icon={<IconFolder size={15} />} label={folderName ?? "No folder"}>
+          <Chip icon={<IconFolder size={15} />} label={folderName ?? t("Tanpa folder")}>
             {(close) => (
               <>
                 <div className="menu-label">{t("Simpan sesi di folder")}</div>
@@ -82,7 +82,7 @@ export default function Home(p: Props) {
                     close();
                   }}
                 >
-                  <span>No folder</span>
+                  <span>{t("Tanpa folder")}</span>
                   {p.selectedFolderId === null && <IconCheck size={14} />}
                 </button>
                 {p.folders.map((f) => (

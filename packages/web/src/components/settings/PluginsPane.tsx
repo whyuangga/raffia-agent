@@ -556,7 +556,7 @@ function InstallConfirm({
           {t("Batal")}
         </button>
         <button type="button" className="btn-primary" onClick={onConfirm}>
-          Pasang
+          {t("Pasang")}
         </button>
       </div>
     </div>

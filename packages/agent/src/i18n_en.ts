@@ -275,6 +275,7 @@ export const EN: Record<string, string> = {
     'Not a DSH plugin: package.json needs "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }.',
   "{file} bukan file.": "{file} is not a file.",
   "Path adalah direktori": "The path is a directory",
+  "Bukan file biasa": "Not a regular file",
   "Parallel tidak bisa membaca halaman ({detail}).": "Parallel could not read the page ({detail}).",
   "Parallel tidak mengembalikan isi halaman.": "Parallel returned no page content.",
   // ----- transcribe.ts (voice input) -----
@@ -356,4 +357,12 @@ export const EN: Record<string, string> = {
     "Your data was restored, but the skills folder could not be written: {error}",
   "Backup tidak aktif.": "Backups are not available.",
   "File backup kosong.": "The backup file is empty.",
+  "Endpoint API tidak ditemukan.": "API endpoint not found.",
+  "Isi permintaan bukan JSON yang valid.": "The request body is not valid JSON.",
+  "Isi permintaan terlalu besar.": "The request body is too large.",
+  "Terjadi kesalahan di server: {error}": "Server error: {error}",
+  "Terjadi kesalahan di server.": "Server error.",
+  "Pesan kosong.": "The message is empty.",
+  "Sesi ini masih menjalankan pesan sebelumnya. Tunggu selesai atau hentikan dulu.":
+    "This session is still working on the previous message. Wait for it to finish or stop it first.",
 };

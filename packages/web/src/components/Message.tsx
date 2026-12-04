@@ -180,7 +180,7 @@ export function ToolSteps({ activities, live }: { activities: ToolActivity[]; li
     <div className={`steps ${live ? "live" : ""} ${expandedAll ? "expanded" : ""}`}>
       <button type="button" className="steps-toggle" onClick={() => setExpandedAll((v) => !v)}>
         <IconChevronRight size={12} className={`caret ${expandedAll ? "down" : ""}`} />
-        <span>{expandedAll ? "Hide steps" : `See ${activities.length} steps`}</span>
+        <span>{expandedAll ? t("Sembunyikan langkah") : t("Lihat {n} langkah", { n: activities.length })}</span>
       </button>
       <div className="steps-list">
         {visible.map((a, idx) => (

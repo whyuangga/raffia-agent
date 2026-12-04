@@ -2779,10 +2779,16 @@ body.is-resizing .sidebar {
     height: 46px;
   }
 
+  .hero-logo {
+    flex-shrink: 0;
+  }
+
   .hero-title {
-    /* Expanded width: shrink a little on very narrow phones instead of wrapping */
+    /* Expanded width: shrink a little on narrow phones; a longer translation wraps onto a balanced 2nd line */
     font-size: clamp(17px, 5.9vw, 23px);
-    white-space: nowrap;
+    min-width: 0;
+    line-height: 1.2;
+    text-wrap: balance;
   }
 
   .chips {

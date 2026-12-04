@@ -23,3 +23,13 @@ describe("edit tool labels", () => {
     expect(toolLabel({ name: "delete_file", args: { path: "old.txt" }, status: "done" })).toBe("Delete(old.txt)");
   });
 });
+
+describe("attachment binary detection", () => {
+  it("accepts text and rejects binary content", async () => {
+    const { looksBinary } = await import("../src/format");
+    expect(looksBinary("halo\nini catatan biasa — dengan emoji 🎉")).toBe(false);
+    expect(looksBinary("")).toBe(false);
+    expect(looksBinary("%PDF-1.7\u0000\u0001")).toBe(true);
+    expect(looksBinary("\uFFFD\uFFFDPNG\uFFFD\uFFFD\uFFFD")).toBe(true);
+  });
+});

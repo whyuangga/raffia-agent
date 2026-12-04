@@ -69,10 +69,10 @@ export default function GeneralPane(p: Props) {
           </div>
           <div className="seg">
             <button type="button" className={`seg-btn ${p.theme === "light" ? "active" : ""}`} onClick={() => p.setTheme("light")}>
-              <IconSun size={14} /> Light
+              <IconSun size={14} /> {t("Terang")}
             </button>
             <button type="button" className={`seg-btn ${p.theme === "dark" ? "active" : ""}`} onClick={() => p.setTheme("dark")}>
-              <IconMoon size={14} /> Dark
+              <IconMoon size={14} /> {t("Gelap")}
             </button>
           </div>
         </div>
@@ -152,7 +152,7 @@ export default function GeneralPane(p: Props) {
 
       {p.serverConfig && (
         <section className="pane-card">
-          <div className="pane-card-title">Info server</div>
+          <div className="pane-card-title">{t("Info server")}</div>
           <div className="kv">
             <span>Host</span>
             <span className="mono-xs">{p.serverConfig.hostName}</span>
@@ -182,7 +182,7 @@ export default function GeneralPane(p: Props) {
               <div className="pane-card-sub">{t("Pasang Raffia sebagai aplikasi (PWA) di perangkat ini.")}</div>
             </div>
             <button type="button" className="btn-secondary" onClick={p.onInstallPwa}>
-              Install
+              {t("Pasang")}
             </button>
           </div>
         </section>

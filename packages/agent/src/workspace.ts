@@ -1,4 +1,4 @@
-import { readFile, readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import type { ChangedFile, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
@@ -61,13 +61,23 @@ export async function readWorkspaceFile(root: string, relPath: string): Promise<
   if (st.isDirectory()) {
     throw new Error("Path adalah direktori");
   }
-  const buf = await readFile(abs);
-  const slice = buf.subarray(0, MAX_PREVIEW_BYTES);
+  // A pipe or device would block the read forever
+  if (!st.isFile()) throw new Error("Bukan file biasa");
+  // Only the preview part is read: a huge log or video must not be loaded into memory whole
+  const fh = await open(abs, "r");
+  let slice: Buffer;
+  try {
+    const buf = Buffer.alloc(Math.min(st.size, MAX_PREVIEW_BYTES));
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    slice = buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
   const binary = slice.includes(0);
   return {
     path: toPosix(path.relative(path.resolve(root), abs)),
     content: binary ? "" : slice.toString("utf8"),
-    truncated: buf.length > MAX_PREVIEW_BYTES,
+    truncated: st.size > MAX_PREVIEW_BYTES,
     binary,
   };
 }
