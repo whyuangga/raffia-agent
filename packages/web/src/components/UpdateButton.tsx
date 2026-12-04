@@ -73,7 +73,16 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
       onToast(title);
     } else if (kind === "available") {
       const url = info?.downloadUrl ?? info?.url;
-      if (url) window.open(url, "_blank", "noopener");
+      if (url) {
+        // A real link click, like the banner's "Download" (opens the system browser in the phone app too)
+        const a = document.createElement("a");
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noreferrer";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
     } else {
       await check();
     }
