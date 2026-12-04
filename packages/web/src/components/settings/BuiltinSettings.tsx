@@ -41,7 +41,9 @@ export const BROWSER_PLUGIN = "@raffia/dsh-browser";
 const PROVIDERS: { id: WebSearchProvider; name: string; hint: TKey }[] = [
   { id: "duckduckgo", name: "DuckDuckGo", hint: tk("Gratis, tanpa API key") },
   { id: "parallel", name: "Parallel", hint: tk("Gratis tanpa key (batas lebih rendah) · key opsional") },
+  { id: "keenable", name: "Keenable", hint: tk("Gratis tanpa key · key opsional: 100.000 permintaan/bulan") },
   { id: "tavily", name: "Tavily", hint: tk("API key · paket gratis, khusus agent AI") },
+  { id: "exa", name: "Exa", hint: tk("API key · kredit gratis $10/bulan tanpa kartu") },
   { id: "brave", name: "Brave Search", hint: tk("API key · kredit gratis butuh kartu kredit") },
   { id: "searxng", name: "SearXNG", hint: tk("Self-hosted · cukup isi URL") },
 ];
@@ -298,9 +300,13 @@ interface WebDraft {
   braveApiKey: string;
   tavilyApiKey: string;
   parallelApiKey: string;
+  keenableApiKey: string;
+  exaApiKey: string;
   clearBrave: boolean;
   clearTavily: boolean;
   clearParallel: boolean;
+  clearKeenable: boolean;
+  clearExa: boolean;
 }
 
 function webDraft(w: WebSettings): WebDraft {
@@ -318,9 +324,13 @@ function webDraft(w: WebSettings): WebDraft {
     braveApiKey: "",
     tavilyApiKey: "",
     parallelApiKey: "",
+    keenableApiKey: "",
+    exaApiKey: "",
     clearBrave: false,
     clearTavily: false,
     clearParallel: false,
+    clearKeenable: false,
+    clearExa: false,
   };
 }
 
@@ -411,6 +421,8 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       ...(d.braveApiKey.trim() ? { braveApiKey: d.braveApiKey.trim() } : d.clearBrave ? { braveApiKey: null } : {}),
       ...(d.tavilyApiKey.trim() ? { tavilyApiKey: d.tavilyApiKey.trim() } : d.clearTavily ? { tavilyApiKey: null } : {}),
       ...(d.parallelApiKey.trim() ? { parallelApiKey: d.parallelApiKey.trim() } : d.clearParallel ? { parallelApiKey: null } : {}),
+      ...(d.keenableApiKey.trim() ? { keenableApiKey: d.keenableApiKey.trim() } : d.clearKeenable ? { keenableApiKey: null } : {}),
+      ...(d.exaApiKey.trim() ? { exaApiKey: d.exaApiKey.trim() } : d.clearExa ? { exaApiKey: null } : {}),
     },
   });
 
@@ -446,6 +458,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
   const needsKey =
     (d.searchProvider === "brave" && !w.hasBraveKey && !d.braveApiKey.trim()) ||
     (d.searchProvider === "tavily" && !w.hasTavilyKey && !d.tavilyApiKey.trim()) ||
+    (d.searchProvider === "exa" && !w.hasExaKey && !d.exaApiKey.trim()) ||
     (d.searchProvider === "searxng" && !d.searxngUrl.trim());
 
   return (
@@ -482,7 +495,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
         )}
         <Toggle
           label={t("Pakai provider cadangan kalau gagal")}
-          hint={t("Urutan cadangan: DuckDuckGo → Parallel → SearXNG → Tavily → Brave (yang sudah dikonfigurasi). Provider yang baru gagal dijeda sebentar dan dicoba paling akhir.")}
+          hint={t("Urutan cadangan: DuckDuckGo → Parallel → SearXNG → Tavily → Keenable → Exa → Brave (yang sudah dikonfigurasi). Provider yang baru gagal dijeda sebentar dan dicoba paling akhir.")}
           checked={d.fallback}
           onChange={(v) => set("fallback", v)}
         />
@@ -519,7 +532,11 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                               ? w.hasParallelKey
                                 ? t("Siap · Search API (pakai key)")
                                 : t("Siap · mode gratis tanpa key")
-                              : t("Siap")}
+                              : p.provider === "keenable"
+                                ? w.hasKeenableKey
+                                  ? t("Siap · pakai key (100.000 gratis/bulan)")
+                                  : t("Siap · mode gratis tanpa key")
+                                : t("Siap")}
                     </small>
                   </div>
                   <span className="prov-usage" title={t("Dihitung Raffia sejak awal bulan (UTC)")}>
@@ -531,10 +548,17 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
                         {p.limit != null && <> {t("dari {n}", { n: p.limit.toLocaleString(locale()) })}</>}
                       </span>
                     )}
-                    {!!p.usage.keyed && (
+                    {!!p.usage.keyed && p.provider === "parallel" && (
                       <span title={t("Perkiraan Raffia: mode fast $1 per 1.000 pencarian. Saldo pastinya di platform.parallel.ai")}>
                         {" "}
                         {t("· {n} via key ≈ ${cost}", { n: p.usage.keyed.toLocaleString(locale()), cost: (p.usage.keyed / 1000).toFixed(2) })}
+                      </span>
+                    )}
+                    {!!p.usage.keyed && p.provider !== "parallel" && <> {t("· {n} via key", { n: p.usage.keyed.toLocaleString(locale()) })}</>}
+                    {p.usage.costUsd != null && p.usage.costUsd > 0 && (
+                      <span title={t("Biaya yang dilaporkan Exa untuk tiap pencarian. Kredit gratis $10/bulan; saldo pastinya di dashboard.exa.ai")}>
+                        {" "}
+                        {t("· ≈ ${cost} bulan ini", { cost: p.usage.costUsd.toFixed(3) })}
                       </span>
                     )}
                   </span>
@@ -548,7 +572,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
             })}
           </div>
           <p className="pane-note">
-            {t("Jumlah pemakaian bulan ini dihitung oleh Raffia. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya, Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang). Parallel tidak punya API saldo, jadi Raffia menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.")}
+            {t("Jumlah pemakaian bulan ini dihitung oleh Raffia. Sisa kuota dibaca dari provider: Brave dari jawaban pencariannya, Tavily dari API usage-nya (diperbarui tiap 5 menit, atau klik Muat ulang), Keenable dari jawaban pencarian lewat key. Exa melaporkan biaya tiap pencarian, jadi Raffia menjumlahkannya. Parallel tidak punya API saldo, jadi Raffia menampilkan perkiraan biaya pencarian lewat key; saldo pastinya ada di platform.parallel.ai.")}
           </p>
         </section>
       )}
@@ -570,6 +594,20 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           {t("Tanpa key, Parallel memakai server MCP gratisnya (mode fast, batas lebih rendah). Dengan key, Raffia memakai Search API mode fast ($1 per 1.000 pencarian). Paket Build tanpa kartu dapat kredit pendaftaran dan permintaan berhenti saat kreditnya habis (tidak ada tagihan); menambah kartu membuka kredit gratis $5 tiap bulan. Kalau kredit habis atau key bermasalah, Raffia otomatis kembali ke mode gratis tanpa key.")}
         </p>
         <SecretField
+          label={t("Keenable API key (opsional)")}
+          hint={w.keenableKeyHint}
+          has={w.hasKeenableKey}
+          value={d.keenableApiKey}
+          cleared={d.clearKeenable}
+          link="https://app.keenable.ai/console"
+          optional={t("Kosongkan untuk mode gratis tanpa key")}
+          onChange={(v) => set("keenableApiKey", v)}
+          onClear={() => set("clearKeenable", true)}
+        />
+        <p className="pane-note">
+          {t("Tanpa key, Keenable memakai jalur publik gratis (sekitar 1.000 permintaan per jam per IP, dibagi dengan pengguna lain di jaringan yang sama). Dengan key gratis tanpa kartu, kamu dapat 100.000 permintaan per bulan dan batas sendiri. Kalau jatah habis atau key bermasalah, Raffia otomatis kembali ke jalur gratis tanpa key.")}
+        </p>
+        <SecretField
           label="Tavily API key"
           hint={w.tavilyKeyHint}
           has={w.hasTavilyKey}
@@ -579,6 +617,19 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
           onChange={(v) => set("tavilyApiKey", v)}
           onClear={() => set("clearTavily", true)}
         />
+        <SecretField
+          label="Exa API key"
+          hint={w.exaKeyHint}
+          has={w.hasExaKey}
+          value={d.exaApiKey}
+          cleared={d.clearExa}
+          link="https://dashboard.exa.ai/api-keys"
+          onChange={(v) => set("exaApiKey", v)}
+          onClear={() => set("clearExa", true)}
+        />
+        <p className="pane-note">
+          {t("Exa memberi kredit gratis $10 per bulan tanpa kartu. Raffia memakai mode lite ($4 per 1.000 pencarian, sekitar 2.500 pencarian per bulan). Kalau kreditnya habis, Exa dijeda 6 jam dan Raffia memakai provider lain.")}
+        </p>
         <SecretField
           label="Brave Search API key"
           hint={w.braveKeyHint}
@@ -702,7 +753,7 @@ function WebDetail({ settings, onBack, onSave }: DetailProps) {
       <Footer
         dirty={dirty}
         saving={saving}
-        onReset={() => setD({ ...webDraft(settings.defaults.web), braveApiKey: "", tavilyApiKey: "", parallelApiKey: "" })}
+        onReset={() => setD({ ...webDraft(settings.defaults.web), braveApiKey: "", tavilyApiKey: "", parallelApiKey: "", keenableApiKey: "", exaApiKey: "" })}
         onSave={save}
       />
     </div>

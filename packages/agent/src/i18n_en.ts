@@ -259,6 +259,15 @@ export const EN: Record<string, string> = {
   "Parallel MCP tidak bisa dihubungi (HTTP 400/404).": "Parallel MCP could not be reached (HTTP 400/404).",
   "API key Parallel ditolak.": "The Parallel API key was rejected.",
   "Kredit Parallel API habis.": "Parallel API credit used up.",
+  "API key Keenable ditolak.": "The Keenable API key was rejected.",
+  "Keenable menolak akses (HTTP {status}).": "Keenable refused access (HTTP {status}).",
+  "Kredit Keenable habis.": "Keenable credit used up.",
+  "Keenable butuh API key untuk mencari di situs ini.": "Keenable needs an API key to search this site.",
+  "Keenable (gratis) sedang membatasi permintaan. Isi API key untuk batas lebih tinggi.":
+    "Keenable (free) is limiting requests. Add an API key for higher limits.",
+  "API key Exa belum diisi.": "No Exa API key yet.",
+  "API key Exa ditolak.": "The Exa API key was rejected.",
+  "Kredit Exa habis.": "Exa credit used up.",
   "tidak bisa terhubung": "could not connect",
   "tidak bisa terhubung ({code})": "could not connect ({code})",
   // added with the tool-output pass
