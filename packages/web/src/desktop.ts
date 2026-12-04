@@ -24,6 +24,11 @@ interface RaffiaDesktopBridge {
   acp?: {
     info(): Promise<DesktopAcpInfo | null>;
   };
+  /** Right panel: open a workspace file in its own program / show it in the folder (absent in older builds) */
+  files?: {
+    open(rel: string): Promise<boolean>;
+    show(rel: string): Promise<boolean>;
+  };
 }
 
 /** The command a code editor runs to use Raffia as its ACP agent (`Raffia acp`). */

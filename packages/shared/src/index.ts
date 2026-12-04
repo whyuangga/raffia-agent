@@ -31,6 +31,8 @@ export interface ChatMessage {
   stoppedAtLimit?: boolean;
   /** stoppedAtLimit: the model said the whole request was finished anyway (a quiet "Continue" link instead of the button) */
   limitDone?: boolean;
+  /** role === "assistant": files this reply created or changed (workspace-relative, newest first) — chips that open them */
+  files?: string[];
 }
 
 export interface ToolActivity {
@@ -228,6 +230,8 @@ export type ChatEvent =
   /** The tool-step limit was reached: the reply stops here and the UI offers "Continue" */
   | { type: "limit"; steps: number; /** the model said the request is finished anyway */ done?: boolean }
   | { type: "message_end" }
+  /** After the reply: files the turn created or changed (workspace-relative, newest first); the panel may open one */
+  | { type: "files"; files: string[] }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -313,6 +317,11 @@ export interface ChangedFile {
   path: string;
   // git porcelain status code, e.g. "M", "A", "D", "??"
   status: string;
+}
+
+/** GET /api/workspace/preview: base URL of the live website preview (`<base><path>`) */
+export interface WorkspacePreview {
+  base: string;
 }
 
 export interface WorkspaceFileContent {

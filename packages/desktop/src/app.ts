@@ -569,6 +569,34 @@ ipcMain.handle("raffia:update:restart", (e) => (fromApp(e) ? updater.restart() :
 ipcMain.handle("raffia:phone:get", (e) => (fromApp(e) ? { lan: cfg.lan, token: activeToken, port: activePort } : null));
 ipcMain.handle("raffia:phone:set-lan", (e, on: unknown) => (fromApp(e) ? setLan(on === true, true) : false));
 ipcMain.handle("raffia:phone:reset-token", (e) => (fromApp(e) ? resetToken(true) : false));
+// Right panel: open a result file in its own program, or show it in the file manager
+/** Programs and scripts are never started from the panel (a click must not run what the agent wrote); they can be shown in the folder. */
+const NO_OPEN_EXT = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|msi|msp|scr|pif|cpl|lnk|reg|jar|sh|bash|zsh|command|appimage|desktop|run|bin|py|pyw|rb|pl|php|app|deb|rpm|apk|dll|so|dylib)$/i;
+function workspaceFile(rel: unknown): string | null {
+  if (typeof rel !== "string" || !rel || rel.includes("\0")) return null;
+  const root = path.resolve(ensureWorkspace());
+  const abs = path.resolve(root, rel);
+  const r = path.relative(root, abs);
+  if (!r || r.startsWith("..") || path.isAbsolute(r) || !fs.existsSync(abs)) return null;
+  // A symlink may not lead out of the work folder
+  const real = path.relative(fs.realpathSync(root), fs.realpathSync(abs));
+  return real && !real.startsWith("..") && !path.isAbsolute(real) ? abs : null;
+}
+/** Only the Raffia page itself, never a frame inside it (website previews run in an iframe) */
+function fromAppTop(e: Electron.IpcMainInvokeEvent): boolean {
+  return fromApp(e) && e.senderFrame?.parent === null;
+}
+ipcMain.handle("raffia:file:open", async (e, rel: unknown) => {
+  const abs = fromAppTop(e) ? workspaceFile(rel) : null;
+  if (!abs || NO_OPEN_EXT.test(abs) || fs.statSync(abs).isDirectory()) return false;
+  return (await shell.openPath(abs)) === "";
+});
+ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
+  const abs = fromAppTop(e) ? workspaceFile(rel) : null;
+  if (!abs) return false;
+  shell.showItemInFolder(abs);
+  return true;
+});
 // Settings → Editor (ACP): the command code editors run to use Raffia as their agent
 ipcMain.handle("raffia:acp:info", (e) => (fromApp(e) ? { ...acpCommand(process.execPath, APPIMAGE), platform: process.platform, packaged: app.isPackaged } : null));
 

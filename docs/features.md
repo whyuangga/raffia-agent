@@ -51,6 +51,15 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
 - Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
 
+## File hasil & pratinjau website
+
+- Setelah Raffia membuat atau mengubah file, file utamanya langsung tampil di panel kanan, dan semua file hasilnya muncul sebagai tombol kecil di bawah jawaban. Klik untuk membukanya lagi.
+- **Website** (file `.html`) tampil hidup dan ikut diperbarui setiap kali Raffia mengubahnya. Tombol `</>` menampilkan kodenya.
+- Markdown, teks, kode, gambar, audio, dan video tampil langsung di panel.
+- **Excel, Word, PDF**: di aplikasi PC ada tombol **Buka di aplikasi**; di browser dan HP ada tombol **Unduh**.
+- Matikan di **Settings → General → Buka file hasil otomatis**. Tombol file di bawah jawaban tetap ada.
+- Website di pratinjau berjalan terkunci: tidak bisa memakai server Raffia, dan data yang disimpannya hilang saat dimuat ulang. Program dan skrip tidak pernah dijalankan dari panel.
+
 ## Kartu pilihan
 
 Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya, sasaran), Raffia bertanya lewat kartu pilihan: klik salah satu, tekan angka **1–9**, atau pilih **Tulis sendiri…**. **Lewati** membuat Raffia memilih sendiri yang paling masuk akal. Tidak dijawab 10 menit = dilewati. Di Zed, tiap pertanyaan muncul sebagai kotak izin dengan pilihan yang sama.

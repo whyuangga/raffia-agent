@@ -26,6 +26,8 @@ interface Props {
   compacting?: boolean;
   /** "Continue" under the last reply when it stopped at the tool-step limit */
   onContinue?: () => void;
+  /** Result file chips: show the file in the right panel */
+  onOpenFile?: (path: string) => void;
 }
 
 export default function Thread({
@@ -43,6 +45,7 @@ export default function Thread({
   loadSeq,
   compacting,
   onContinue,
+  onOpenFile,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -157,6 +160,7 @@ export default function Thread({
                       : undefined
                   }
                   enter={idx >= enterFrom}
+                  onOpenFile={onOpenFile}
                   onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
                 />
               </Fragment>

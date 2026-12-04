@@ -112,3 +112,140 @@ export function getChangedFiles(root: string): Promise<ChangedFile[]> {
     );
   });
 }
+
+// ---------- Result files of a chat turn (right panel opens them, chips under the reply) ----------
+
+/** Folders never scanned for result files (dependencies, caches, VCS). Other dot-folders are skipped too. */
+const SCAN_SKIP = new Set(["node_modules", "__pycache__", "venv", "env", "site-packages", "dist-packages", "target", "vendor"]);
+const SCAN_MAX_FILES = 5000;
+const SCAN_MAX_DEPTH = 8;
+/** At most this many result files are reported per turn. */
+export const MAX_RESULT_FILES = 20;
+
+export interface FileStamp {
+  mtimeMs: number;
+  size: number;
+}
+
+/**
+ * mtime/size of the files in the workspace (relative POSIX paths), to see afterwards what a turn created or changed.
+ * Returns null when the workspace is too big to scan quickly (then only the edit tools' changes count).
+ */
+export async function snapshotFiles(root: string): Promise<Map<string, FileStamp> | null> {
+  const absRoot = path.resolve(root);
+  const out = new Map<string, FileStamp>();
+  const walk = async (dir: string, depth: number): Promise<boolean> => {
+    let dirents;
+    try {
+      dirents = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return true;
+    }
+    for (const d of dirents) {
+      const full = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        if (d.name.startsWith(".") || SCAN_SKIP.has(d.name) || depth >= SCAN_MAX_DEPTH) continue;
+        if (!(await walk(full, depth + 1))) return false;
+      } else if (d.isFile()) {
+        if (out.size >= SCAN_MAX_FILES) return false;
+        try {
+          const st = await stat(full);
+          out.set(toPosix(path.relative(absRoot, full)), { mtimeMs: st.mtimeMs, size: st.size });
+        } catch {
+          // vanished meanwhile
+        }
+      }
+    }
+    return true;
+  };
+  return (await walk(absRoot, 0)) ? out : null;
+}
+
+/**
+ * Files created or changed during a turn: what differs between the two snapshots plus the files the edit tools
+ * reported (`extra`, relative paths). Only existing, non-secret files inside the workspace; newest first.
+ */
+export async function resultFiles(
+  root: string,
+  before: Map<string, FileStamp> | null,
+  after: Map<string, FileStamp> | null,
+  extra: Iterable<string> = []
+): Promise<string[]> {
+  const candidates = new Set<string>();
+  if (before && after) {
+    for (const [rel, s] of after) {
+      const b = before.get(rel);
+      if (!b || b.mtimeMs !== s.mtimeMs || b.size !== s.size) candidates.add(rel);
+    }
+  }
+  for (const rel of extra) candidates.add(toPosix(rel));
+  const found: { rel: string; mtimeMs: number }[] = [];
+  for (const rel of candidates) {
+    if (!rel || isSecretPath(rel)) continue;
+    try {
+      const abs = safeResolve(root, rel);
+      const st = await stat(abs);
+      if (st.isFile()) found.push({ rel: toPosix(path.relative(path.resolve(root), abs)), mtimeMs: st.mtimeMs });
+    } catch {
+      // outside the workspace, deleted or moved away
+    }
+  }
+  found.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
+  return found.slice(0, MAX_RESULT_FILES).map((f) => f.rel);
+}
+
+const MIME: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  htm: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  bmp: "image/bmp",
+  pdf: "application/pdf",
+  txt: "text/plain; charset=utf-8",
+  md: "text/plain; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  xml: "application/xml; charset=utf-8",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  wasm: "application/wasm",
+};
+
+/** Content type for serving a workspace file (unknown types download as bytes). */
+export function mimeOf(file: string): string {
+  return MIME[path.extname(file).slice(1).toLowerCase()] ?? "application/octet-stream";
+}
+
+/**
+ * Absolute path of a workspace file that may be served raw (preview / image / download).
+ * Folders resolve to their index.html. Throws for secrets, paths outside the workspace and missing files.
+ */
+export async function servableFile(root: string, relPath: string): Promise<string> {
+  if (isSecretPath(relPath)) throw new Error("File rahasia (.env / key) tidak ditampilkan di UI.");
+  // Dot-folders and dotfiles (.git, .ssh, .npmrc, …) are never served raw
+  if (relPath.split(/[\\/]/).some((seg) => seg.startsWith(".") && seg !== "." && seg !== "..")) throw new Error("Bukan file biasa");
+  let abs = safeResolve(root, relPath);
+  let st = await stat(abs);
+  if (st.isDirectory()) {
+    abs = path.join(abs, "index.html");
+    st = await stat(abs);
+  }
+  if (!st.isFile()) throw new Error("Bukan file biasa");
+  return abs;
+}

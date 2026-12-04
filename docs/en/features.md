@@ -51,6 +51,15 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - A **forked** session keeps the restore points of the messages it copied.
 - Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
 
+## Result files & website preview
+
+- After Raffia creates or changes files, the main one shows up in the right panel, and all result files appear as small buttons under the reply. Click one to open it again.
+- **Websites** (`.html` files) run live and refresh every time Raffia changes them. The `</>` button shows the code.
+- Markdown, text, code, pictures, audio and video show right in the panel.
+- **Excel, Word, PDF**: the PC app has an **Open in app** button; the browser and phone get a **Download** button.
+- Turn it off in **Settings → General → Open result files automatically**. The file buttons under replies stay.
+- Previewed websites run locked down: they can't use the Raffia server, and the data they store is gone on reload. Programs and scripts are never run from the panel.
+
 ## Choice cards
 
 When your request is unclear and the choice changes the result (file format, style, audience), Raffia asks with a choice card: click an option, press **1–9**, or pick **Write my own…**. **Skip** lets Raffia pick the most sensible option itself. No answer within 10 minutes counts as skipped. In Zed, each question shows up as a permission prompt with the same options.
