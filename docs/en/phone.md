@@ -25,7 +25,7 @@ That page shows whether Tailscale is installed and connected, with step-by-step 
 
 ## Without the APK: PWA
 
-Scan the QR with the phone camera, then in Chrome choose menu → **Install app** / **Add to Home screen**. Note: voice input needs the APK or HTTPS, so it does not work in the PWA over an `http://` address.
+Scan the QR with the phone camera, then in Chrome choose menu ⋮ → **Add to Home screen**. Over an `http://` address Raffia runs like a regular website: voice input and the full app mode (*Install app*) need the APK or HTTPS.
 
 ## From source
 

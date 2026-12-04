@@ -25,7 +25,7 @@ Halaman itu menunjukkan apakah Tailscale terpasang dan tersambung, lengkap denga
 
 ## Tanpa APK: PWA
 
-Pindai QR dengan kamera HP, lalu di Chrome pilih menu → **Install app** / **Add to Home screen**. Catatan: input suara butuh APK atau HTTPS, jadi tidak jalan di PWA lewat alamat `http://`.
+Pindai QR dengan kamera HP, lalu di Chrome pilih menu ⋮ → **Add to Home screen**. Lewat alamat `http://`, Raffia berjalan seperti website biasa: input suara dan mode aplikasi penuh (*Install app*) butuh APK atau HTTPS.
 
 ## Dari kode sumber
 
