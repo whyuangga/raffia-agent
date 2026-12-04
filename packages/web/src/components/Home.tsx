@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccessMode, Folder, PublicConfig } from "@raffia/shared";
 import { isNativeApp, testServerConnection } from "../api";
-import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconQr } from "./icons";
+import { IconCheck, IconChevronDown, IconClock, IconFile, IconFolder, IconFolderOpen, IconGlobe, IconMonitor, IconQr, IconX } from "./icons";
+import { EXAMPLE_TASKS, setExamplesHidden, useExamplesHidden, type ExampleIcon } from "../examples";
 import QrScanner from "./QrScanner";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
 import { t, tx } from "../i18n";
@@ -23,6 +24,12 @@ interface Props {
   onOpenSettings: () => void;
   onOpenModels: () => void;
   hasProviders: boolean;
+  /** An example task was clicked: fill the composer with it (not sent) */
+  onPickExample?: (text: string) => void;
+  /** The examples were hidden from Home */
+  onHideExamples?: () => void;
+  /** What is in the composer now (own text hides the examples, so a click never overwrites it) */
+  composerText?: string;
 }
 
 export default function Home(p: Props) {
@@ -120,6 +127,8 @@ export default function Home(p: Props) {
           </Chip>
         </div>
 
+        {!needsServer && p.onPickExample && <ExampleTasks onPick={p.onPickExample} onHide={p.onHideExamples} current={p.composerText} />}
+
         {needsServer && (
           <ConnectCard
             serverUrl={p.serverUrl}
@@ -144,6 +153,51 @@ export default function Home(p: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+const EXAMPLE_ICONS: Record<ExampleIcon, (size: number) => ReactNode> = {
+  file: (s) => <IconFile size={s} />,
+  globe: (s) => <IconGlobe size={s} />,
+  folder: (s) => <IconFolderOpen size={s} />,
+  clock: (s) => <IconClock size={s} />,
+};
+
+/** Clickable example tasks under the composer: a click fills the composer, the user still presses Send. */
+export function ExampleTasks({ onPick, onHide, current = "" }: { onPick: (text: string) => void; onHide?: () => void; current?: string }) {
+  const hidden = useExamplesHidden();
+  if (hidden) return null;
+  // The user is typing their own text: step aside (an example may still be swapped for another one)
+  const typed = current.trim();
+  if (typed && !EXAMPLE_TASKS.some((ex) => t(ex.prompt) === typed)) return null;
+  return (
+    <section className="home-examples" aria-label={t("Contoh tugas")}>
+      <div className="home-examples-head">
+        <span>{t("Coba contoh")}</span>
+        <button
+          type="button"
+          className="home-examples-hide"
+          title={t("Sembunyikan contoh (bisa ditampilkan lagi di Settings → General)")}
+          aria-label={t("Sembunyikan contoh")}
+          onClick={() => {
+            setExamplesHidden(true);
+            onHide?.();
+          }}
+        >
+          <IconX size={13} />
+        </button>
+      </div>
+      <div className="home-examples-list">
+        {EXAMPLE_TASKS.map((ex) => (
+          <button key={ex.id} type="button" className="home-example" title={t(ex.prompt)} onClick={() => onPick(t(ex.prompt))}>
+            <span className="home-example-icon" aria-hidden="true">
+              {EXAMPLE_ICONS[ex.icon](15)}
+            </span>
+            <span className="home-example-title">{t(ex.title)}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
