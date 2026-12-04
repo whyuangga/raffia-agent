@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccessMode, Folder, PublicConfig } from "@raffia/shared";
 import { isNativeApp, testServerConnection } from "../api";
-import { IconCheck, IconChevronDown, IconFolder, IconMonitor } from "./icons";
+import { IconCheck, IconChevronDown, IconFolder, IconMonitor, IconQr } from "./icons";
+import QrScanner from "./QrScanner";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
 import { t, tx } from "../i18n";
 import ScrambleText from "./ScrambleText";
@@ -204,25 +205,49 @@ function ConnectCard({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [scanning, setScanning] = useState(false);
+
+  const connect = async (nextUrl: string, nextToken: string) => {
     setBusy(true);
     setMsg(null);
-    const res = await testServerConnection(url, token);
+    const res = await testServerConnection(nextUrl, nextToken);
     setBusy(false);
-    if (res.ok) onSave(url, token);
+    if (res.ok) onSave(nextUrl, nextToken);
     else setMsg(res.error ?? t("Server tidak dapat dijangkau"));
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void connect(url, token);
   };
 
   return (
     <form className="connect-card" onSubmit={submit}>
       <div className="connect-title">{t("Hubungkan ke server Raffia di PC")}</div>
       <p className="connect-desc">
-        {tx("Jalankan {dev} / {start} di PC pada Wi-Fi atau Tailscale yang sama, lalu masukkan alamatnya.", {
-          dev: <code>npm run dev</code>,
-          start: <code>npm start</code>,
-        })}
+        {isNativeApp()
+          ? t("Di PC: buka Raffia → Settings → Akses dari HP, lalu pindai QR code-nya. Atau isi alamat dan token-nya di bawah.")
+          : tx("Jalankan {dev} / {start} di PC pada Wi-Fi atau Tailscale yang sama, lalu masukkan alamatnya.", {
+              dev: <code>npm run dev</code>,
+              start: <code>npm start</code>,
+            })}
       </p>
+      {isNativeApp() && (
+        <button type="button" className="btn-primary connect-scan" disabled={busy} onClick={() => setScanning(true)}>
+          <IconQr size={16} /> {t("Pindai QR")}
+        </button>
+      )}
+      {scanning && (
+        <QrScanner
+          onClose={() => setScanning(false)}
+          onResult={(r) => {
+            setScanning(false);
+            setUrl(r.url);
+            setToken(r.token);
+            void connect(r.url, r.token);
+          }}
+        />
+      )}
       {(msg || serverError) && <div className="connect-err">{msg ?? serverError}</div>}
       <div className="connect-row">
         <input className="field" type="url" value={url} placeholder="http://192.168.1.10:3000" onChange={(e) => setUrl(e.target.value)} />

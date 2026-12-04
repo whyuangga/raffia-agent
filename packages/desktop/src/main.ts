@@ -337,9 +337,11 @@ async function phoneInfo(): Promise<void> {
     detail:
       L(
         `Di HP, buka Raffia → isi Server URL dengan salah satu alamat ini (Wi-Fi yang sama atau Tailscale):\n\n${list}\n\n` +
-          `Access Token:\n${cfg.token}\n\nJangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
+          `Access Token:\n${cfg.token}\n\nLebih mudah: buka Settings → Akses dari HP, lalu pindai QR code-nya dari aplikasi Raffia di HP.\n\n` +
+          `Jangan bagikan token ini — siapa pun yang punya token bisa menjalankan perintah di PC kamu.`,
         `On your phone, open Raffia → set Server URL to one of these addresses (same Wi-Fi or Tailscale):\n\n${list}\n\n` +
-          `Access Token:\n${cfg.token}\n\nDon't share this token — anyone who has it can run commands on your PC.`
+          `Access Token:\n${cfg.token}\n\nEasier: open Settings → Phone access and scan its QR code from the Raffia app on your phone.\n\n` +
+          `Don't share this token — anyone who has it can run commands on your PC.`
       ),
     buttons: [L("Salin alamat & token", "Copy address & token"), L("Tutup", "Close")],
     defaultId: 0,
@@ -348,7 +350,8 @@ async function phoneInfo(): Promise<void> {
   if (r.response === 0) clipboard.writeText(`Server URL: ${urls[0] ?? ""}\nAccess Token: ${cfg.token}`);
 }
 
-async function setLan(on: boolean): Promise<void> {
+/** Settings → Phone access: the window reloads after the server restarts, so no extra dialog afterwards. */
+async function setLan(on: boolean, fromSettings = false): Promise<boolean> {
   if (on) {
     const r = await dialog.showMessageBox({
       type: "question",
@@ -367,16 +370,17 @@ async function setLan(on: boolean): Promise<void> {
     });
     if (r.response !== 0) {
       buildTray();
-      return;
+      return false;
     }
   }
   cfg.lan = on;
   save();
   await restartServer(on ? L("Membuka akses dari HP…", "Opening phone access…") : L("Menutup akses dari HP…", "Closing phone access…"));
-  if (on && origin) await phoneInfo();
+  if (on && origin && !fromSettings) await phoneInfo();
+  return true;
 }
 
-async function resetToken(): Promise<void> {
+async function resetToken(fromSettings = false): Promise<boolean> {
   const r = await dialog.showMessageBox({
     type: "warning",
     title: L("Ganti Access Token", "Change Access Token"),
@@ -386,13 +390,14 @@ async function resetToken(): Promise<void> {
     defaultId: 0,
     cancelId: 1,
   });
-  if (r.response !== 0) return;
+  if (r.response !== 0) return false;
   cfg.token = newToken();
   save();
   if (cfg.lan) {
     await restartServer(L("Memasang token baru…", "Applying the new token…"));
-    if (origin) await phoneInfo();
+    if (origin && !fromSettings) await phoneInfo();
   }
+  return true;
 }
 
 // ---------- work folder ----------
@@ -535,6 +540,10 @@ ipcMain.handle("raffia:update:refresh", async (e) => {
   return updater.get();
 });
 ipcMain.handle("raffia:update:restart", (e) => (fromApp(e) ? updater.restart() : false));
+// Settings → Phone access (QR code): the token only goes to the Raffia page itself
+ipcMain.handle("raffia:phone:get", (e) => (fromApp(e) ? { lan: cfg.lan, token: activeToken, port: activePort } : null));
+ipcMain.handle("raffia:phone:set-lan", (e, on: unknown) => (fromApp(e) ? setLan(on === true, true) : false));
+ipcMain.handle("raffia:phone:reset-token", (e) => (fromApp(e) ? resetToken(true) : false));
 
 // ---------- tray & menu ----------
 function buildTray(): void {

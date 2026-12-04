@@ -14,6 +14,20 @@ interface RaffiaDesktopBridge {
     restart(): Promise<boolean>;
     onState(cb: (s: DesktopUpdateState) => void): () => void;
   };
+  /** Settings → Phone access (absent in desktop builds older than this feature) */
+  phone?: {
+    get(): Promise<DesktopPhoneState | null>;
+    setLan(on: boolean): Promise<boolean>;
+    resetToken(): Promise<boolean>;
+  };
+}
+
+export interface DesktopPhoneState {
+  /** Phones may connect (server listens on every network) */
+  lan: boolean;
+  /** Access Token the running server requires ("" while phone access is off) */
+  token: string;
+  port: number;
 }
 
 declare global {
@@ -56,3 +70,8 @@ export const desktopUpdate = {
   refresh: () => desktopBridge()?.update.refresh().catch(() => null) ?? Promise.resolve(null),
   restart: () => desktopBridge()?.update.restart().catch(() => false) ?? Promise.resolve(false),
 };
+
+/** Phone-access controls of the desktop app; null outside it. */
+export function desktopPhone(): NonNullable<RaffiaDesktopBridge["phone"]> | null {
+  return desktopBridge()?.phone ?? null;
+}

@@ -73,7 +73,7 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Tutup jendela | Raffia tetap jalan di **system tray** (matikan opsi **Tutup jendela = tetap jalan di tray** di menu tray untuk mengubahnya) — klik kanan ikon → **Keluar** untuk benar-benar menutup |
 | Folder kerja | default `Documents\Raffia` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** → **Ganti folder…** |
 | Data | `%APPDATA%\Raffia Agent` — `raffia.db` (chat, provider, setelan, memori, tugas terjadwal), `plugins\`, `skills\`, `backups\` (backup otomatis, lihat [Backup & restore](#backup--restore-settings--data)), `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
-| Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). Tray → **Akses dari HP (LAN/Tailscale)** membuka server ke jaringan dengan **Access Token** acak; **Info koneksi HP…** menampilkan alamat + token untuk APK. Windows akan minta izin Firewall → *Allow* untuk Private |
+| Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). **Settings → Akses dari HP → Nyalakan** (atau tray → **Akses dari HP (LAN/Tailscale)**) membuka server ke jaringan dengan **Access Token** acak. Halaman itu menampilkan status **Tailscale** (terpasang/tersambung, alamat 100.x + nama MagicDNS), daftar alamat PC, dan **QR code** (alamat + token) yang dipindai dari APK (**Pindai QR**). Windows akan minta izin Firewall → *Allow* untuk Private |
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |
 | Plugin dari npm/GitHub | butuh [Node.js](https://nodejs.org) terpasang (plugin bawaan `@raffia/dsh-browser` jalan tanpa Node) |
 | Update | Raffia mengecek GitHub Releases tiap 6 jam dan menampilkan banner **"Versi x tersedia · Unduh"** (Settings → General → **Pembaruan**: cek sekarang, cek otomatis, token untuk repo privat). Pasangnya manual: jalankan installer baru di atas versi lama, data tetap aman |
@@ -210,6 +210,15 @@ Skill = **instruksi siap pakai** dalam folder berisi `SKILL.md` (frontmatter `na
 - GitHub diambil dengan `git` (shallow + sparse checkout: hanya folder skill yang dipilih yang diunduh), jadi butuh `git` di mesin agent.
 
 ## Cara pakai di HP Android (Phase 2)
+
+### Cara termudah — APK dari rilis + Pindai QR
+1. Download **Raffia-Agent-<versi>.apk** dari GitHub Release terbaru (dibuat otomatis oleh CI bersama installer desktop), pasang di HP (izinkan *Instal aplikasi tidak dikenal*).
+2. Di PC: **Settings → Akses dari HP** → **Nyalakan** → pilih alamat → **Tampilkan QR code**.
+3. Di HP: buka Raffia → **Pindai QR** (layar awal, atau Settings → General). Alamat + token terisi dan langsung dites. Tanpa kamera: **Salin tautan** di PC, lalu tempel di layar pindai.
+4. **Tailscale** (gratis, pemakaian pribadi): pasang di PC dan HP, login dengan akun yang sama → pilih alamat *Tailscale* di langkah 2 → HP bisa terhubung dari mana saja (data seluler juga). Raffia mendeteksi Tailscale lewat CLI `tailscale status --json` (juga di `C:\Program Files\Tailscale` walau tidak ada di PATH; ganti dengan `RAFFIA_TAILSCALE_BIN`) atau adapter jaringan bernama Tailscale. Panduan langkah demi langkah ada di halaman yang sama.
+5. QR code juga bisa dipindai dengan kamera HP biasa: Raffia terbuka di browser HP dan token tersimpan otomatis (token ada di bagian `#` alamat, tidak terkirim ke server/log). Input suara tetap butuh APK atau HTTPS.
+
+**Kunci tanda tangan APK:** CI menandatangani APK dengan secret `ANDROID_KEYSTORE_B64` (file `.p12` dalam base64) + `ANDROID_KEYSTORE_PASSWORD` (alias `raffia`). Tanpa secret itu APK ditandatangani kunci debug sementara — tetap bisa dipasang, tapi tiap versi baru harus uninstall dulu.
 
 ### Opsi A — Install instan sebagai PWA (Tanpa Android Studio)
 1. Di PC, build lalu jalankan server satu port:

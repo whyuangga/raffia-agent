@@ -41,6 +41,7 @@ import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
+import { REOPEN_KEY } from "./components/settings/PhonePane";
 import type { BuiltinId } from "./components/settings/BuiltinSettings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
@@ -113,8 +114,18 @@ export default function App() {
     const saved = localStorage.getItem("raffia.rightPanel");
     return window.innerWidth > PANEL_BP && saved !== "closed";
   });
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  // The desktop app reloads this window after turning phone access on/off: reopen Settings where it was
+  const [reopenTab] = useState<SettingsTab | null>(() => {
+    try {
+      const v = sessionStorage.getItem(REOPEN_KEY);
+      sessionStorage.removeItem(REOPEN_KEY);
+      return v === "phone" ? "phone" : null;
+    } catch {
+      return null;
+    }
+  });
+  const [settingsOpen, setSettingsOpen] = useState(reopenTab !== null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(reopenTab ?? "general");
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);

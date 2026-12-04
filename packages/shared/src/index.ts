@@ -105,6 +105,43 @@ export interface HealthStatus {
   version: string;
 }
 
+// ---------- Phone access / Tailscale (GET /api/network) ----------
+/** One address a phone can use to reach this server. */
+export interface NetworkAddress {
+  /** tailscale = Tailscale IP (works anywhere), tailscale-dns = MagicDNS name, lan = same Wi-Fi/LAN */
+  kind: "tailscale" | "tailscale-dns" | "lan";
+  host: string;
+  /** http://host:port (no trailing slash) */
+  url: string;
+  /** Network adapter name (e.g. "Wi-Fi", "tailscale0"); absent for the MagicDNS name */
+  iface?: string;
+}
+
+export interface TailscaleInfo {
+  /** The Tailscale app / CLI / network adapter exists on this PC */
+  installed: boolean;
+  /** Logged in and connected (has a 100.x address) */
+  running: boolean;
+  /** Raw backend state from `tailscale status` (Running, Stopped, NeedsLogin, …) when the CLI answered */
+  state?: string;
+  /** Tailscale IPv4 of this PC (100.64.0.0/10) */
+  ip?: string;
+  /** MagicDNS name, e.g. my-pc.tail1234.ts.net */
+  dnsName?: string;
+}
+
+export interface NetworkInfo {
+  port: number;
+  /** Interface the server listens on (0.0.0.0 = every network, 127.0.0.1 = this PC only) */
+  bind: string;
+  /** Other devices can connect (bound beyond loopback) */
+  reachable: boolean;
+  authRequired: boolean;
+  /** Best first: Tailscale IP, MagicDNS name, then Wi-Fi/LAN */
+  addresses: NetworkAddress[];
+  tailscale: TailscaleInfo;
+}
+
 // Safe runtime configuration exposed by GET /api/config (never contains secrets)
 export interface PublicConfig {
   hasApiKey: boolean;

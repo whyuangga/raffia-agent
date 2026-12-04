@@ -43,4 +43,7 @@
     <!-- Voice input (mic button in the composer → MediaRecorder / getUserMedia in the WebView) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- "Scan QR" on the connect screen (QR code from the PC's Settings → Phone access; getUserMedia in the WebView) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

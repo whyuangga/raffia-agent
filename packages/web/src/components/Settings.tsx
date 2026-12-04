@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { tk, t, type TKey } from "../i18n";
-import { IconArchive, IconBook, IconBrain, IconClock, IconDatabase, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconArchive, IconBook, IconBrain, IconClock, IconDatabase, IconPhone, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
+import { isNativeApp } from "../api";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
@@ -10,13 +11,14 @@ import SkillsPane from "./settings/SkillsPane";
 import MemoryPane from "./settings/MemoryPane";
 import SchedulesPane from "./settings/SchedulesPane";
 import DataPane from "./settings/DataPane";
+import PhonePane from "./settings/PhonePane";
 
 // Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
 const McpPane = lazy(() => import("./settings/McpPane"));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "data";
+export type SettingsTab = "general" | "phone" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "data";
 
 interface Props {
   theme: "light" | "dark";
@@ -47,6 +49,7 @@ interface Props {
 
 const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
   { id: "general", label: tk("General"), Icon: IconSettings },
+  { id: "phone", label: tk("Akses dari HP"), Icon: IconPhone },
   { id: "models", label: tk("Models"), Icon: IconDatabase },
   { id: "plugins", label: tk("Plugins"), Icon: IconPuzzle },
   { id: "mcp", label: tk("MCP"), Icon: IconPlug },
@@ -81,7 +84,8 @@ export default function Settings(p: Props) {
         <nav className="settings-nav" aria-label={t("Kategori settings")}>
           <div className="settings-title">Settings</div>
           <div className="settings-tabs" role="tablist">
-            {TABS.map(({ id, label, Icon }) => (
+            {/* The phone app is the phone: "Phone access" belongs to the PC */}
+            {TABS.filter((x) => x.id !== "phone" || !isNativeApp()).map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -117,6 +121,7 @@ export default function Settings(p: Props) {
                 onUpdateInfo={p.onUpdateInfo}
               />
             )}
+            {tab === "phone" && <PhonePane />}
             {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
             {tab === "plugins" && (
               <PluginsPane

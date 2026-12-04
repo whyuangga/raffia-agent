@@ -1,6 +1,7 @@
-# Builds the Raffia desktop installers and publishes them in one GitHub Release:
+# Builds the Raffia desktop installers + the Android app and publishes them in one GitHub Release:
 #   Windows  Raffia-Agent-Setup-<version>.exe (+ .blockmap, latest.yml)
 #   Linux    Raffia-Agent-<version>.AppImage, Raffia-Agent-<version>.deb (+ latest-linux.yml)
+#   Android  Raffia-Agent-<version>.apk (signed with the ANDROID_KEYSTORE_B64 secret, else the debug key)
 # latest*.yml are the feeds of the in-app updater (electron-updater): installed apps download new versions
 # from the latest release by themselves.
 #
@@ -224,9 +225,87 @@ jobs:
             packages/desktop/release/latest-linux.yml
           if-no-files-found: error
 
-  # One release with every installer + both update feeds (only after both platforms built fine)
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        run: |
+          BASE=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(echo "$BASE" | cut -d. -f1-2).${GITHUB_RUN_NUMBER}"
+          fi
+          echo "RAFFIA_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "RAFFIA_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "Raffia $VERSION"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # Capacitor 7 needs JDK 21; the Android SDK comes with the runner image
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build web app
+        run: |
+          npm -w @raffia/shared run build
+          npm -w @raffia/web run build
+
+      - name: Sync Capacitor
+        working-directory: packages/web
+        run: npx cap sync android
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/raffia-release.p12"
+            echo "RAFFIA_KEYSTORE_FILE=$RUNNER_TEMP/raffia-release.p12" >> "$GITHUB_ENV"
+            echo "RAFFIA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Release key: yes"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD not set: the APK is signed with a throwaway debug key (updating needs an uninstall)."
+          fi
+
+      - name: Build APK
+        working-directory: packages/web/android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Check APK
+        run: |
+          mkdir -p apk
+          cp packages/web/android/app/build/outputs/apk/release/app-release.apk "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          "$BT/aapt2" dump badging "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk" | grep -E "^package:|uses-permission: name='android.permission.CAMERA'"
+          ls -la apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raffia-Android
+          path: apk/*.apk
+          if-no-files-found: error
+
+  # One release with every installer + both update feeds (only after every platform built fine)
   publish:
-    needs: [windows, linux]
+    needs: [windows, linux, android]
     if: >-
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
       (github.event_name == 'workflow_dispatch' && inputs.publish)
@@ -255,7 +334,7 @@ jobs:
             TAG="v$VERSION"
           fi
           cat > notes.md <<'NOTES'
-          ## Raffia Agent untuk Windows & Linux
+          ## Raffia Agent untuk Windows, Linux & Android
 
           **Windows**
           1. Download **Raffia-Agent-Setup-*.exe** di bawah, lalu jalankan.
@@ -264,6 +343,10 @@ jobs:
           **Linux (x64)**
           - **AppImage** (disarankan, bisa update otomatis): download **Raffia-Agent-*.AppImage**, lalu `chmod +x Raffia-Agent-*.AppImage` dan jalankan. Ubuntu 22.04+ butuh `libfuse2` (`sudo apt install libfuse2`, di 24.04: `libfuse2t64`).
           - **.deb** (Ubuntu/Debian): `sudo apt install ./Raffia-Agent-*.deb`. Versi .deb diperbarui manual dengan .deb baru.
+
+          **Android (HP)**
+          - Download **Raffia-Agent-*.apk** di HP, buka file-nya, izinkan **Instal aplikasi tidak dikenal** bila diminta.
+          - Hubungkan ke PC: di PC buka **Settings → Akses dari HP** → **Tampilkan QR code**, lalu di HP ketuk **Pindai QR**. Pakai Tailscale agar bisa dari mana saja.
 
           Setelah terpasang: buka Raffia → **Settings → Models** → tambahkan provider + API key kamu.
           Versi berikutnya diunduh otomatis di latar belakang (Windows & AppImage) — tinggal pilih **Restart sekarang**. Bisa dimatikan di **Settings → General → Pembaruan**.

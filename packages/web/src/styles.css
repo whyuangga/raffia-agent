@@ -5337,3 +5337,208 @@ button.update-link .spinner {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+
+/* ---------- Settings → Phone access ---------- */
+.phone-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.phone-status .status-dot {
+  margin: 0;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+.phone-kv {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.phone-kv .ghost-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.phone-addrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.phone-addr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--field-border);
+  background: var(--card);
+  color: var(--muted);
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.phone-addr:hover {
+  background: var(--hover);
+}
+
+.phone-addr.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.phone-addr-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.phone-connect {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.phone-qr {
+  width: 200px;
+  height: 200px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  background: var(--hover);
+}
+
+.phone-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.phone-qr-reveal {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.phone-qr-reveal:hover {
+  color: var(--text);
+  background: var(--active);
+}
+
+.phone-connect-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.phone-steps {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.phone-warn {
+  color: var(--amber);
+}
+
+.phone-guide summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.phone-guide[open] summary {
+  margin-bottom: 8px;
+}
+
+.phone-guide-sub {
+  margin-top: 10px;
+  font-size: 13.5px;
+}
+
+@media (max-width: 640px) {
+  .phone-connect {
+    grid-template-columns: 1fr;
+  }
+  .phone-qr {
+    margin: 0 auto;
+  }
+}
+
+/* Phone app: QR scanner */
+.qr-scan {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qr-scan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qr-scan-view {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+}
+
+.qr-scan-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qr-scan-frame {
+  position: absolute;
+  inset: 16%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 14px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35);
+}
+
+.qr-scan-paste .btn-secondary {
+  flex: none;
+}
+
+.connect-scan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.connect-card > .connect-scan {
+  align-self: flex-start;
+  margin: 2px 0 12px;
+}
+
+.kv:has(> .phone-kv) {
+  align-items: center;
+}

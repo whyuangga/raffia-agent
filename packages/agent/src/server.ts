@@ -46,6 +46,7 @@ import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
 import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
+import { networkInfo } from "./network.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 
 export interface ServerDeps {
@@ -193,6 +194,22 @@ export function createServer(deps: ServerDeps = {}) {
       voice: getSecrets().groqApiKey ? "groq" : "browser",
     };
     res.json(pub);
+  });
+
+  // ---------- Settings → Phone access: addresses of this PC + Tailscale status (behind the token guard) ----------
+  app.get("/api/network", async (req: Request, res: Response) => {
+    try {
+      res.json(
+        await networkInfo({
+          port: config.port,
+          bind: config.host,
+          authRequired: Boolean(config.authToken),
+          refresh: req.query.refresh === "1",
+        })
+      );
+    } catch (e) {
+      res.status(500).json({ error: localize((e as Error)?.message ?? String(e), reqLang(req)) });
+    }
   });
 
   // ---------- Settings → Models (providers; API keys never leave the server) ----------
