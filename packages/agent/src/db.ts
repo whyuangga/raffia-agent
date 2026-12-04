@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import type { AccessMode, ChatMessage, Conversation, Folder, ToolActivity } from "@raffia/shared";
+import type { AccessMode, ChatMessage, Conversation, FileDiff, Folder, ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -12,6 +12,8 @@ export interface MessageRow {
   tool_args: string | null;
   tool_result: string | null;
   tool_call_id: string | null;
+  /** JSON extras of a tool result, e.g. {"diffs":[…]} (file changes of the edit tools) */
+  tool_meta?: string | null;
   created_at: number;
 }
 
@@ -42,7 +44,8 @@ export interface RaffiaStore {
     toolName?: string | null,
     toolArgs?: string | null,
     toolResult?: string | null,
-    toolCallId?: string | null
+    toolCallId?: string | null,
+    toolMeta?: string | null
   ): void;
   // Settings → Models
   listProviderRows(): ProviderRow[];
@@ -192,6 +195,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   );
   if (!convCols.has("access_mode")) db.exec("ALTER TABLE conversations ADD COLUMN access_mode TEXT");
   if (!convCols.has("workspace_dir")) db.exec("ALTER TABLE conversations ADD COLUMN workspace_dir TEXT");
+  const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
+  if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
 
   const CONV_COLS =
     "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir";
@@ -297,8 +302,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null, source.workspaceDir ?? null);
       const insert = db.prepare(
         `INSERT INTO messages
-          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const tx = db.transaction((items: MessageRow[]) => {
         for (const r of items) {
@@ -310,6 +315,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             r.tool_args,
             r.tool_result,
             r.tool_call_id,
+            r.tool_meta ?? null,
             r.created_at
           );
         }
@@ -357,6 +363,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
           if (last) {
             last.output = r.tool_result ?? "";
             last.status = "done";
+            const diffs = metaDiffs(r.tool_meta);
+            if (diffs) last.diffs = diffs;
             if (lastToolStartedAt) {
               last.durationMs = Math.max(0, r.created_at - lastToolStartedAt);
             }
@@ -380,14 +388,15 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       toolName: string | null = null,
       toolArgs: string | null = null,
       toolResult: string | null = null,
-      toolCallId: string | null = null
+      toolCallId: string | null = null,
+      toolMeta: string | null = null
     ): void {
       const now = Date.now();
       db.prepare(
         `INSERT INTO messages
-          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(convId, role, content, toolName, toolArgs, toolResult, toolCallId, now);
+          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(convId, role, content, toolName, toolArgs, toolResult, toolCallId, toolMeta, now);
       db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(now, convId);
     },
 
@@ -515,6 +524,17 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       db.close();
     },
   };
+}
+
+/** File diffs stored in a tool row's `tool_meta` (ignores malformed JSON). */
+export function metaDiffs(meta: string | null | undefined): FileDiff[] | undefined {
+  if (!meta) return undefined;
+  try {
+    const v = JSON.parse(meta) as { diffs?: unknown };
+    return Array.isArray(v.diffs) && v.diffs.length ? (v.diffs as FileDiff[]) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function rowToAgentMessage(r: MessageRow): ChatMessage {

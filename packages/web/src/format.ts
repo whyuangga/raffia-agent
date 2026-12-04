@@ -34,6 +34,10 @@ export function formatBytes(size?: number): string {
 const TOOL_LABELS: Record<string, string> = {
   shell: "Shell",
   read_file: "Read",
+  edit_file: "Edit",
+  write_file: "Write",
+  move_file: "Move",
+  delete_file: "Delete",
   search_files: "Search",
   web_fetch: "Fetch",
   browser: "Browser",
@@ -60,6 +64,9 @@ function primaryArg(a: ToolActivity): string {
   const args = a.args ?? {};
   if (a.name === "set_mcp_server" && typeof args.name === "string") {
     return typeof args.action === "string" ? `${args.action} ${args.name}` : args.name;
+  }
+  if (a.name === "move_file" && typeof args.from === "string" && typeof args.to === "string") {
+    return `${args.from} → ${args.to}`;
   }
   if (a.name === "add_mcp_server") {
     for (const key of ["catalog_id", "registry_name", "name", "url", "command"]) {

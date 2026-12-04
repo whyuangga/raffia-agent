@@ -33,6 +33,12 @@ const ALLOW: Array<[string, string]> = [
   ["scheduler.ts", "Waktu = jam lokal PC pengguna"],
   ["tools.ts", "Halaman yang menolak bot"],
   ["tools.ts", "Pakai untuk info terbaru"],
+  ["tools.ts", "lanjutkan dengan start_line/end_line"], // edit/read tool descriptions (model-only)
+  ["tools.ts", "Tiap edit: old_text"],
+  ["tools.ts", "new_text = penggantinya"],
+  ["tools.ts", "Untuk menghapus teks, isi new_text kosong"],
+  ["tools.ts", "Perubahan tampil sebagai diff"],
+  ["tools.ts", "Isi content dengan isi file LENGKAP"],
   ["memory.ts", "Ingatan tentang pengguna"],
   ["memory.ts", "Simpan hanya fakta"],
   ["external_tools.ts", "Butuh izin"],

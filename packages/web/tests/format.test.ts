@@ -14,3 +14,12 @@ describe("MCP tool labels", () => {
     expect(toolLabel({ id: "3", name: "set_mcp_server", args: { name: "Notion", action: "disable" }, status: "done" } as never)).toBe("SetMCP(disable Notion)");
   });
 });
+
+describe("edit tool labels", () => {
+  it("labels the file edit tools", () => {
+    expect(toolLabel({ name: "edit_file", args: { path: "src/a.ts", edits: [] }, status: "done" })).toBe("Edit(src/a.ts)");
+    expect(toolLabel({ name: "write_file", args: { path: "b.md", content: "x" }, status: "done" })).toBe("Write(b.md)");
+    expect(toolLabel({ name: "move_file", args: { from: "a", to: "b/a" }, status: "done" })).toBe("Move(a → b/a)");
+    expect(toolLabel({ name: "delete_file", args: { path: "old.txt" }, status: "done" })).toBe("Delete(old.txt)");
+  });
+});

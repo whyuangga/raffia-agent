@@ -13,6 +13,7 @@ import {
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
+import { DiffCounts, DiffView, diffTotals } from "./DiffView";
 
 interface Props {
   message: ChatMessage;
@@ -182,8 +183,12 @@ export function ToolSteps({ activities, live }: { activities: ToolActivity[]; li
 }
 
 function StepRow({ activity, single }: { activity: ToolActivity; single?: boolean }) {
-  const [open, setOpen] = useState(false);
+  // null = untouched: file changes start expanded so the diff is visible right away
+  const [openState, setOpen] = useState<boolean | null>(null);
   const running = activity.status === "running";
+  const diffs = activity.diffs?.length ? activity.diffs : undefined;
+  const args = JSON.stringify(activity.args);
+  const open = openState ?? Boolean(diffs);
   return (
     <div className={`step ${single ? "single" : ""} ${running ? "running" : "done"} ${open ? "open" : ""}`}>
       <button type="button" className="step-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -197,14 +202,20 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
           )}
         </span>
         <span className="step-label">{toolLabel(activity)}</span>
+        {diffs && <DiffCounts {...diffTotals(diffs)} />}
         {!single && activity.durationMs !== undefined && (
           <span className="step-time">{formatDuration(activity.durationMs)}</span>
         )}
         <IconChevronRight size={13} className={`step-caret ${open ? "down" : ""}`} />
       </button>
-      {open && (
+      {open && diffs && (
+        <div className="step-detail diff-detail">
+          <DiffView diffs={diffs} />
+        </div>
+      )}
+      {open && !diffs && (
         <div className="step-detail">
-          <code className="step-args">{JSON.stringify(activity.args)}</code>
+          <code className="step-args">{args.length > 1200 ? `${args.slice(0, 1200)}…` : args}</code>
           {activity.output ? (
             <pre className="step-out">{activity.output.slice(0, 4000)}</pre>
           ) : (

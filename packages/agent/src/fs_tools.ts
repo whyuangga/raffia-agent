@@ -1,10 +1,12 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { ToolResult } from "@raffia/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
 import { errMsg, pick } from "./i18n.js";
+import { contextMode } from "./access.js";
 
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".next", ".vite"]);
 const MAX_FILE_BYTES = 512 * 1024;
@@ -19,10 +21,26 @@ export function safeResolve(root: string, targetPath: string): string {
   return abs;
 }
 
-export async function readFileTool(targetPath: string, ctx: ToolContext): Promise<ToolResult> {
+const READ_MAX_CHARS = 12_000;
+
+/** Path for read_file: inside the workspace, or anywhere in Full access mode. */
+function readTarget(root: string, targetPath: string, ctx: ToolContext): string {
+  if (contextMode(ctx) === "danger-full-access") {
+    let t = targetPath.trim();
+    if (t === "~" || t.startsWith("~/") || t.startsWith("~\\")) t = path.join(os.homedir(), t.slice(1));
+    return path.resolve(root, t || ".");
+  }
+  return safeResolve(root, targetPath);
+}
+
+export async function readFileTool(
+  targetPath: string,
+  ctx: ToolContext,
+  range: { startLine?: number; endLine?: number } = {}
+): Promise<ToolResult> {
   const root = ctx.workspaceDir ?? config.workspaceDir;
   try {
-    const abs = safeResolve(root, targetPath);
+    const abs = readTarget(root, targetPath, ctx);
     if (!existsSync(abs)) {
       return { output: pick(ctx.lang, `File tidak ditemukan: ${targetPath}`, `File not found: ${targetPath}`) };
     }
@@ -30,8 +48,39 @@ export async function readFileTool(targetPath: string, ctx: ToolContext): Promis
     if (st.isDirectory()) {
       return { output: pick(ctx.lang, `Path adalah direktori, bukan file: ${targetPath}`, `The path is a directory, not a file: ${targetPath}`) };
     }
-    const content = await readFile(abs, "utf8");
-    return { output: content.slice(0, 12_000) };
+    if (st.size > 20 * 1024 * 1024) {
+      return { output: pick(ctx.lang, `File terlalu besar untuk read_file (> 20 MB): ${targetPath}. Pakai shell (mis. head/tail/Select-String).`, `File too large for read_file (> 20 MB): ${targetPath}. Use the shell (e.g. head/tail/Select-String).`) };
+    }
+    const buf = await readFile(abs);
+    if (buf.subarray(0, 8000).includes(0)) {
+      return { output: pick(ctx.lang, `File biner (${st.size} byte), tidak bisa dibaca sebagai teks: ${targetPath}`, `Binary file (${st.size} bytes), cannot be read as text: ${targetPath}`) };
+    }
+    const content = buf.toString("utf8").replace(/^\uFEFF/, "");
+    const ranged = range.startLine !== undefined || range.endLine !== undefined;
+    if (!ranged && content.length <= READ_MAX_CHARS) return { output: content };
+
+    // A window of whole lines: the requested range, cut to READ_MAX_CHARS, with a note on how to read on.
+    const lines = content.split(/\r?\n/);
+    if (lines[lines.length - 1] === "") lines.pop();
+    const total = lines.length;
+    const from = Math.min(Math.max(1, Math.floor(range.startLine ?? 1)), Math.max(1, total));
+    const to = Math.min(total, Math.max(from, Math.floor(range.endLine ?? total)));
+    const out: string[] = [];
+    let len = 0;
+    let last = from - 1;
+    for (let i = from - 1; i < to; i++) {
+      if (len + lines[i].length + 1 > READ_MAX_CHARS && out.length) break;
+      out.push(lines[i]);
+      len += lines[i].length + 1;
+      last = i + 1;
+    }
+    const more = last < total;
+    const note = pick(
+      ctx.lang,
+      `[Baris ${from}–${last} dari ${total}${more ? `. Lanjutkan dengan start_line=${last + 1}` : ""}]`,
+      `[Lines ${from}–${last} of ${total}${more ? `. Continue with start_line=${last + 1}` : ""}]`
+    );
+    return { output: `${out.join("\n")}\n${note}` };
   } catch (e: unknown) {
     return { output: `Error: ${errMsg(e, ctx.lang)}` };
   }

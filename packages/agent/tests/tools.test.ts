@@ -55,8 +55,31 @@ describe("fs_tools (read_file & search_files)", () => {
     const r2 = await searchFilesTool("Chaos", "", { mode: "read-only", workspaceDir: tmpDir });
     expect(r2.output).toContain("notes/spellbook.md:2:");
 
-    const r3 = await readFileTool("../../etc/passwd", { mode: "danger-full-access", workspaceDir: tmpDir });
+    const r3 = await readFileTool("../../etc/passwd", { mode: "workspace-write", workspaceDir: tmpDir });
     expect(r3.output).toContain("di luar workspace");
+  });
+
+  it("read_file reads outside the workspace only in Full access", async () => {
+    const outside = await mkdtemp(path.join(os.tmpdir(), "raffia-out-"));
+    try {
+      await writeFile(path.join(outside, "x.txt"), "outside-ok\n", "utf8");
+      const target = path.join(outside, "x.txt");
+      expect((await readFileTool(target, { mode: "read-only", workspaceDir: tmpDir })).output).toContain("di luar workspace");
+      expect((await readFileTool(target, { mode: "danger-full-access", workspaceDir: tmpDir })).output).toContain("outside-ok");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("read_file returns line windows with a note on how to continue", async () => {
+    const lines = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join("\n");
+    await writeFile(path.join(tmpDir, "long.txt"), lines + "\n", "utf8");
+    const r = await readFileTool("long.txt", { workspaceDir: tmpDir }, { startLine: 10, endLine: 12 });
+    expect(r.output).toBe("line 10\nline 11\nline 12\n[Baris 10–12 dari 50. Lanjutkan dengan start_line=13]");
+    const tail = await runTool("read_file", { path: "long.txt", start_line: "49" }, { workspaceDir: tmpDir, lang: "en" });
+    expect(tail.output).toBe("line 49\nline 50\n[Lines 49–50 of 50]");
+    await writeFile(path.join(tmpDir, "bin.dat"), Buffer.from([1, 0, 2]));
+    expect((await readFileTool("bin.dat", { workspaceDir: tmpDir })).output).toContain("biner");
   });
 
   it("blocks path traversal outside workspaceDir", async () => {
