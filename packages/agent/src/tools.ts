@@ -99,7 +99,7 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "web_search",
       description:
-        "Cari di web (DuckDuckGo/Parallel/Tavily/Brave/SearXNG sesuai pengaturan) → daftar judul, URL, dan cuplikan. " +
+        "Cari di web (DuckDuckGo/Parallel/Keenable/Tavily/Exa/Brave/SearXNG sesuai pengaturan) → daftar judul, URL, dan cuplikan. " +
         "Pakai untuk info terbaru, berita, harga, dokumentasi, atau saat kamu tidak tahu URL-nya; lalu baca halamannya dengan web_fetch.",
       parameters: {
         type: "object",

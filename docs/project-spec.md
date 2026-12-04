@@ -99,7 +99,7 @@ event: error          data: {"message": "..."}
 | `access.ts` | mode akses `read-only` / `workspace-write` / `danger-full-access`: parser perintah + kebijakan (izin sekali pakai di luar mode) |
 | `fs_tools.ts` | tool: read_file, search_files |
 | `web_fetch.ts` | tool: ambil isi URL (timeout, batas teks, domain diblokir dari settings) + cadangan `web_fetch` MCP gratis Parallel untuk halaman yang diblokir / butuh JS / PDF (bukan untuk alamat lokal/LAN) |
-| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Tavily / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
+| `web_search.ts` | tool: cari di web — DuckDuckGo (default) / Parallel (MCP gratis atau Search API) / Keenable (publik gratis atau key) / Tavily / Exa / Brave / SearXNG + cadangan, jeda (cooldown) per provider, statistik pemakaian bulanan, cache 5 menit |
 | `settings.ts` | pengaturan plugin bawaan (web, shell, agent loop, input suara) di tabel `settings` + normalisasi + deteksi model vision |
 | `transcribe.ts` | input suara: audio rekaman → teks lewat Groq Whisper (`POST /api/transcribe`, multipart ke `api.groq.com/openai/v1/audio/transcriptions`), kamus istilah dikirim sebagai `prompt` Whisper, pesan error 401/429/413 yang jelas |
 | `memory.ts` | memori antar-chat (`settings.memory`): tool `memory`, blok system prompt, tolak rahasia, maks 200 item |
@@ -149,7 +149,7 @@ event: error          data: {"message": "..."}
 | `shell` | jalankan perintah (timeout ~30s) | ⚠️ blokir pola destroy (`rm -rf /`, `mkfs`, dst) + mode akses (Read-only / Workspace / Full access, lihat README → Keamanan) |
 | `read_file` | baca isi file | hanya dalam direktori kerja (sandbox path) |
 | `search_files` | cari pola teks (grep sederhana) | batasi ukuran hasil |
-| `web_search` | cari di web (DuckDuckGo & Parallel tanpa key; Tavily/Brave/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
+| `web_search` | cari di web (DuckDuckGo, Parallel & Keenable tanpa key; Tavily/Exa/Brave/SearXNG opsional) | read-only, hasil dari domain diblokir dibuang |
 | `web_fetch` | ambil isi URL jadi teks (markdown/plain), cadangan Parallel gratis | batasi ukuran, strip HTML berlebih, tolak domain diblokir & file biner, alamat lokal/LAN tidak dikirim ke Parallel |
 | `memory` | simpan/ubah/hapus fakta tentang pengguna lintas chat | rahasia ditolak, bisa dimatikan |
 | `schedule_task` / `list_tasks` / `cancel_task` | tugas otomatis, hasil jadi chat baru | Full access langsung, mode lain kartu izin; run terjadwal tidak bisa membuat jadwal & kartu izinnya otomatis ditolak |
@@ -210,6 +210,8 @@ CDP_TARGET=http://127.0.0.1:9222
 PARALLEL_API_KEY=          # opsional, Parallel Search API (kredit pendaftaran tanpa kartu, +$5/bln dgn kartu; tanpa key = MCP gratis)
 BRAVE_API_KEY=             # opsional, web_search via Brave (atau isi di Settings)
 TAVILY_API_KEY=            # opsional, web_search via Tavily
+KEENABLE_API_KEY=          # opsional, Keenable dengan key (100.000 permintaan/bln gratis; tanpa key = jalur publik gratis)
+EXA_API_KEY=               # opsional, web_search via Exa (kredit gratis $10/bln tanpa kartu, mode lite)
 SEARXNG_URL=               # opsional, instance SearXNG sendiri
 GROQ_API_KEY=              # opsional, input suara (Groq Whisper) — atau isi di Settings → Plugins → Input suara
 PORT=3000

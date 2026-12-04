@@ -1,7 +1,8 @@
 /**
  * web_search: keyword → titles, URLs and snippets.
  * Providers: DuckDuckGo (free, no key, default), Parallel (free without a key via its MCP server,
- * paid Search API with a key), Brave Search API, Tavily, SearXNG.
+ * paid Search API with a key), Keenable (free without a key via its public pool, 100k free requests a month
+ * with a key), Tavily, Exa (free monthly credit, key needed), Brave Search API, SearXNG.
  * The preferred provider runs first; with `fallback` the other configured ones follow.
  * A provider that just failed (captcha, quota, rejected key…) cools down and moves to the back of
  * the line, so the next searches don't waste time on it.
@@ -43,15 +44,27 @@ export interface SearchSecrets {
   braveApiKey: string;
   tavilyApiKey: string;
   parallelApiKey?: string;
+  keenableApiKey?: string;
+  exaApiKey?: string;
 }
 
 export const PROVIDER_LABEL: Record<WebSearchProvider, string> = {
   duckduckgo: "DuckDuckGo",
   parallel: "Parallel",
+  keenable: "Keenable",
   brave: "Brave Search",
   tavily: "Tavily",
+  exa: "Exa",
   searxng: "SearXNG",
 };
+
+/** What one provider call reports back besides the hits (filled in by the provider function). */
+interface CallMeta {
+  /** The search went through the API key (Parallel / Keenable; both also have a keyless route) */
+  keyed?: boolean;
+  /** Cost the provider reported for this call, in USD (Exa `costDollars.total`) */
+  costUsd?: number;
+}
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
@@ -62,10 +75,36 @@ type FailKind = "limit" | "auth" | "other";
 class ProviderError extends Error {
   constructor(
     message: string,
-    readonly kind: FailKind = "other"
+    readonly kind: FailKind = "other",
+    /** Overrides the default pause for this failure (e.g. credit used up → hours, Retry-After → seconds) */
+    readonly cooldownMs?: number
   ) {
     super(message);
   }
+}
+
+/** Short reason from a JSON error body ({error:{message}}, {error:"…"}, {message:"…"}), for logs and the status card. */
+async function errorDetail(res: Response): Promise<string> {
+  try {
+    const j = JSON.parse((await res.text()).slice(0, 4000)) as { error?: { message?: unknown } | string; message?: unknown };
+    const m = typeof j.error === "string" ? j.error : (j.error?.message ?? j.message);
+    return typeof m === "string" && m.trim() ? `: ${m.trim().slice(0, 200)}` : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Retry-After (seconds) → pause length, clamped to 1 minute … 1 hour. */
+function retryAfterMs(h: Headers): number | undefined {
+  const v = Number(h.get("retry-after"));
+  return Number.isFinite(v) && v > 0 ? Math.min(60 * 60_000, Math.max(60_000, v * 1000)) : undefined;
+}
+
+/** Raffia regions are DuckDuckGo style ("id-id", "uk-en", "wt-wt"); returns the ISO country code, if any. */
+export function regionCountry(region: string): string | undefined {
+  const c = region.split("-")[0]?.toLowerCase();
+  if (!c || c === "wt" || !/^[a-z]{2}$/.test(c)) return undefined;
+  return c === "uk" ? "gb" : c;
 }
 
 // ---------- helpers ----------
@@ -545,34 +584,157 @@ async function searchParallelApi(q: string, o: SearchOptions, f: typeof fetch, k
   return mapParallelHits(j.results);
 }
 
-/** When the API key can't be used (credit used up, rate limit, bad key) Parallel keeps working on the free keyless route. */
-let parallelKeyPause: { until: number; reason: string } | null = null;
-/** Which route the last successful Parallel search used (for the "via key" usage count). */
-let parallelLastRoute: "api" | "mcp" = "mcp";
+// ---------- key + keyless providers (Parallel, Keenable) ----------
+// When the API key can't be used (credit used up, rate limit, bad key) the provider keeps working on its free
+// keyless route, and the key is skipped for a while.
+
+type KeyedProvider = "parallel" | "keenable";
+const keyPauses = new Map<KeyedProvider, { until: number; reason: string }>();
 const KEY_PAUSE_MS = { credit: 6 * 60 * 60_000, limit: 10 * 60_000, auth: 30 * 60_000 };
 
-export function parallelKeyPaused(now = Date.now()): { until: number; reason: string } | null {
-  if (parallelKeyPause && parallelKeyPause.until <= now) parallelKeyPause = null;
-  return parallelKeyPause;
+export function keyPaused(p: KeyedProvider, now = Date.now()): { until: number; reason: string } | null {
+  const k = keyPauses.get(p);
+  if (k && k.until <= now) keyPauses.delete(p);
+  return keyPauses.get(p) ?? null;
 }
 
-async function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {
-  if (key && !parallelKeyPaused()) {
+export function parallelKeyPaused(now = Date.now()): { until: number; reason: string } | null {
+  return keyPaused("parallel", now);
+}
+
+/** Try the keyed route first (unless its key is paused), else / then the keyless one. */
+async function keyedOrFree(
+  p: KeyedProvider,
+  key: string,
+  meta: CallMeta,
+  keyed: () => Promise<WebSearchResult[]>,
+  free: () => Promise<WebSearchResult[]>
+): Promise<WebSearchResult[]> {
+  if (key && !keyPaused(p)) {
     try {
-      const hits = await searchParallelApi(q, o, f, key);
-      parallelKeyPause = null;
-      parallelLastRoute = "api";
+      const hits = await keyed();
+      keyPauses.delete(p);
+      meta.keyed = true;
       return hits;
     } catch (e) {
       if (!(e instanceof ProviderError) || e.kind === "other") throw e;
       const credit = /saldo|kredit/i.test(e.message);
-      parallelKeyPause = { until: Date.now() + KEY_PAUSE_MS[credit ? "credit" : e.kind], reason: e.message };
+      keyPauses.set(p, { until: Date.now() + KEY_PAUSE_MS[credit ? "credit" : e.kind], reason: e.message });
       // fall through to the free keyless route
     }
   }
-  const hits = await searchParallelMcp(q, o, f);
-  parallelLastRoute = "mcp";
-  return hits;
+  return free();
+}
+
+function searchParallel(q: string, o: SearchOptions, f: typeof fetch, key: string, meta: CallMeta): Promise<WebSearchResult[]> {
+  return keyedOrFree(
+    "parallel",
+    key,
+    meta,
+    () => searchParallelApi(q, o, f, key),
+    () => searchParallelMcp(q, o, f)
+  );
+}
+
+// ---------- Keenable ----------
+// Own index, built for agents. Without a key: POST /v1/search/public (shared per-IP limit, free, needs an
+// X-Keenable-Title app name). With a key: POST /v1/search, 100,000 free requests a month, then $4 per 1,000
+// from a prepaid balance (no card needed for the allowance). Keyed responses carry `usage.credits_remaining`.
+
+export const KEENABLE_API = "https://api.keenable.ai/v1/search";
+export const KEENABLE_PUBLIC = "https://api.keenable.ai/v1/search/public";
+const KEENABLE_RANGE: Record<TimeRange, string> = { day: "1d", week: "7d", month: "30d", year: "365d" };
+
+async function searchKeenableRoute(q: string, o: SearchOptions, f: typeof fetch, key: string): Promise<WebSearchResult[]> {
+  const body: Record<string, unknown> = { query: q, max_results: Math.min(20, o.maxResults), snippet_max_length: 400 };
+  if (o.timeRange) body.published_after = KEENABLE_RANGE[o.timeRange];
+  const res = await f(key ? KEENABLE_API : KEENABLE_PUBLIC, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(key ? { "X-API-Key": key } : { "X-Keenable-Title": "Raffia Agent" }),
+    },
+    body: JSON.stringify(body),
+    signal: withTimeout(o.signal, 20_000),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new ProviderError(key ? "API key Keenable ditolak." : `Keenable menolak akses (HTTP ${res.status}).`, "auth");
+  }
+  if (res.status === 402) throw new ProviderError("Kredit Keenable habis.", "limit");
+  if (res.status === 429) {
+    throw new ProviderError(
+      key ? "Keenable rate limit." : "Keenable (gratis) sedang membatasi permintaan. Isi API key untuk batas lebih tinggi.",
+      "limit",
+      retryAfterMs(res.headers)
+    );
+  }
+  if (!res.ok) throw new ProviderError(`Keenable HTTP ${res.status}${await errorDetail(res)}`);
+  const j = (await res.json()) as {
+    results?: { title?: string; url?: string; snippet?: string | null; description?: string | null }[];
+    usage?: { credits_remaining?: number };
+  };
+  const left = j.usage?.credits_remaining;
+  if (key && typeof left === "number" && Number.isFinite(left)) {
+    quota.keenable = { remaining: Math.max(0, Math.floor(left)), limit: null, at: Date.now(), source: "header" };
+  }
+  return (j.results ?? [])
+    .filter((r) => r.url)
+    .map((r) => ({ title: stripTags(r.title ?? ""), url: String(r.url), snippet: stripTags(r.snippet || r.description || "") }));
+}
+
+function searchKeenable(q: string, o: SearchOptions, f: typeof fetch, key: string, meta: CallMeta): Promise<WebSearchResult[]> {
+  return keyedOrFree(
+    "keenable",
+    key,
+    meta,
+    () => searchKeenableRoute(q, o, f, key),
+    () => searchKeenableRoute(q, o, f, "")
+  );
+}
+
+// ---------- Exa ----------
+// Key needed. Free plan: $10 of credit a month without a card; type "lite" costs $4 per 1,000 searches
+// (up to 10 results, page excerpts from Exa's cache). 402 = credit used up → pause for hours, not minutes.
+
+export const EXA_API = "https://api.exa.ai/search";
+const RANGE_MS: Record<TimeRange, number> = { day: 86_400_000, week: 7 * 86_400_000, month: 31 * 86_400_000, year: 366 * 86_400_000 };
+
+async function searchExa(q: string, o: SearchOptions, f: typeof fetch, key: string, meta: CallMeta): Promise<WebSearchResult[]> {
+  if (!key) throw new ProviderError("API key Exa belum diisi.");
+  const body: Record<string, unknown> = {
+    query: q,
+    type: "lite",
+    numResults: Math.min(10, o.maxResults), // more than 10 costs extra on lite
+    contents: { highlights: { maxCharacters: 500 } },
+  };
+  const country = regionCountry(o.region);
+  if (country) body.userLocation = country.toUpperCase();
+  if (o.timeRange) body.startPublishedDate = new Date(Date.now() - RANGE_MS[o.timeRange]).toISOString();
+  if (o.safeSearch === "strict") body.moderation = true;
+  const res = await f(EXA_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json", "x-api-key": key },
+    body: JSON.stringify(body),
+    signal: withTimeout(o.signal, 20_000),
+  });
+  if (res.status === 401 || res.status === 403) throw new ProviderError("API key Exa ditolak.", "auth");
+  if (res.status === 402) throw new ProviderError("Kredit Exa habis.", "limit", KEY_PAUSE_MS.credit);
+  if (res.status === 429) throw new ProviderError("Exa rate limit.", "limit", retryAfterMs(res.headers));
+  if (!res.ok) throw new ProviderError(`Exa HTTP ${res.status}${await errorDetail(res)}`);
+  const j = (await res.json()) as {
+    results?: { title?: string | null; url?: string; highlights?: string[] | null; text?: string | null; summary?: string | null }[];
+    costDollars?: { total?: number };
+  };
+  const cost = j.costDollars?.total;
+  if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) meta.costUsd = cost;
+  return (j.results ?? [])
+    .filter((r) => r.url)
+    .map((r) => ({
+      title: stripTags(r.title ?? ""),
+      url: String(r.url),
+      snippet: stripMarkdown((r.highlights ?? []).join(" … ") || r.summary || r.text || "").slice(0, 600),
+    }));
 }
 
 // ---------- cooldown + usage ----------
@@ -581,7 +743,7 @@ const COOLDOWN_MS: Record<FailKind, number> = { limit: 10 * 60_000, auth: 30 * 6
 
 const cooldowns = new Map<WebSearchProvider, WebSearchCooldown>();
 const lastErrors = new Map<WebSearchProvider, string>();
-type Usage = { month: string; ok: number; failed: number; keyed?: number };
+type Usage = { month: string; ok: number; failed: number; keyed?: number; costUsd?: number };
 type Quota = { remaining: number; limit: number | null; at: number; source: "header" | "api" };
 let usage: Partial<Record<WebSearchProvider, Usage>> = {};
 let quota: Partial<Record<WebSearchProvider, Quota>> = {};
@@ -609,12 +771,13 @@ function saveStatus(): void {
   statusStore?.setSetting(STATUS_KEY, JSON.stringify({ usage, quota }));
 }
 
-function countUse(p: WebSearchProvider, ok: boolean, keyed = false): void {
+function countUse(p: WebSearchProvider, ok: boolean, meta: CallMeta = {}): void {
   const m = monthNow();
   const u: Usage = usage[p]?.month === m ? usage[p]! : { month: m, ok: 0, failed: 0 };
   if (ok) u.ok++;
   else u.failed++;
-  if (ok && keyed) u.keyed = (u.keyed ?? 0) + 1;
+  if (ok && meta.keyed) u.keyed = (u.keyed ?? 0) + 1;
+  if (meta.costUsd) u.costUsd = Math.round(((u.costUsd ?? 0) + meta.costUsd) * 1e6) / 1e6;
   const q = quota[p];
   if (ok && q && q.source === "api") q.remaining = Math.max(0, q.remaining - 1); // Tavily basic search = 1 credit
   usage[p] = u;
@@ -665,8 +828,8 @@ export async function refreshQuotas(opts: { force?: boolean; fetchImpl?: typeof 
   }
 }
 
-export function coolDown(p: WebSearchProvider, kind: FailKind, reason: string, now = Date.now()): WebSearchCooldown {
-  const c = { provider: p, until: now + COOLDOWN_MS[kind], reason };
+export function coolDown(p: WebSearchProvider, kind: FailKind, reason: string, now = Date.now(), ms?: number): WebSearchCooldown {
+  const c = { provider: p, until: now + (ms ?? COOLDOWN_MS[kind]), reason };
   cooldowns.set(p, c);
   return c;
 }
@@ -683,7 +846,8 @@ export function activeCooldown(p: WebSearchProvider, now = Date.now()): WebSearc
 
 /** Forget cooldowns (all, or one provider) — e.g. after the user changed a key. */
 export function clearCooldowns(p?: WebSearchProvider): void {
-  if (!p || p === "parallel") parallelKeyPause = null;
+  if (!p) keyPauses.clear();
+  else if (p === "parallel" || p === "keenable") keyPauses.delete(p);
   if (p) {
     cooldowns.delete(p);
     lastErrors.delete(p);
@@ -697,8 +861,10 @@ function isConfigured(p: WebSearchProvider, secrets: SearchSecrets, searxngUrl: 
   return (
     p === "duckduckgo" ||
     p === "parallel" ||
+    p === "keenable" ||
     (p === "brave" && Boolean(secrets.braveApiKey)) ||
     (p === "tavily" && Boolean(secrets.tavilyApiKey)) ||
+    (p === "exa" && Boolean(secrets.exaApiKey)) ||
     (p === "searxng" && Boolean(searxngUrl))
   );
 }
@@ -717,15 +883,19 @@ export function searchStatus(): WebSearchStatus {
       limit: quota[p]?.limit ?? null,
       quotaAt: quota[p]?.at ?? null,
       lastError: lastErrors.get(p) ?? null,
-      ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? parallelKeyPaused() : null } : {}),
+      ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? keyPaused("parallel") : null } : {}),
+      ...(p === "keenable" ? { keyPaused: secrets.keenableApiKey ? keyPaused("keenable") : null } : {}),
     })),
   };
 }
 
 // ---------- orchestration ----------
 
-/** Fallback order: free ones first, then the ones with a monthly quota. */
-export const FALLBACK_ORDER: WebSearchProvider[] = ["duckduckgo", "parallel", "searxng", "tavily", "brave"];
+/**
+ * Fallback order: free ones first, then the ones with a monthly quota. Keenable works keyless, so it is always
+ * part of the chain; Exa (monthly credit) and Brave (needs a card) come last.
+ */
+export const FALLBACK_ORDER: WebSearchProvider[] = ["duckduckgo", "parallel", "searxng", "tavily", "keenable", "exa", "brave"];
 
 /** Providers to try, preferred first; fallback adds the other configured ones (free ones first). */
 export function providerOrder(s: WebSettings, secrets: SearchSecrets, searxngUrl: string, only?: WebSearchProvider): WebSearchProvider[] {
@@ -784,12 +954,15 @@ export async function webSearch(
   const tried: WebSearchResponse["tried"] = [];
   for (const provider of order) {
     const t0 = Date.now();
+    const meta: CallMeta = {};
     try {
       let results: WebSearchResult[];
       if (provider === "duckduckgo") results = await searchDuckDuckGo(q, o, f);
-      else if (provider === "parallel") results = await searchParallel(q, o, f, secrets.parallelApiKey ?? "");
+      else if (provider === "parallel") results = await searchParallel(q, o, f, secrets.parallelApiKey ?? "", meta);
+      else if (provider === "keenable") results = await searchKeenable(q, o, f, secrets.keenableApiKey ?? "", meta);
       else if (provider === "brave") results = await searchBrave(q, o, f, secrets.braveApiKey);
       else if (provider === "tavily") results = await searchTavily(q, o, f, secrets.tavilyApiKey);
+      else if (provider === "exa") results = await searchExa(q, o, f, secrets.exaApiKey ?? "", meta);
       else results = await searchSearxng(q, o, f, searx);
       const seen = new Set<string>();
       const clean = results
@@ -803,9 +976,9 @@ export async function webSearch(
         .slice(0, o.maxResults)
         .map((r) => ({ ...r, title: r.title || r.url, snippet: r.snippet.slice(0, 400) }));
       tried.push({ provider, ms: Date.now() - t0 });
-      cooldowns.delete(provider); // success: drop the provider's pause (a paused Parallel key stays paused)
+      cooldowns.delete(provider); // success: drop the provider's pause (a paused Parallel / Keenable key stays paused)
       lastErrors.delete(provider);
-      countUse(provider, true, provider === "parallel" && parallelLastRoute === "api");
+      countUse(provider, true, meta);
       const still = cooling.filter((c) => c.provider !== provider);
       const value: WebSearchResponse = { query: q, provider, results: clean, tried, ...(still.length ? { coolingDown: still } : {}) };
       cache.set(key, { at: Date.now(), value });
@@ -824,9 +997,9 @@ export async function webSearch(
       tried.push({ provider, error: msg, ms: Date.now() - t0 });
       const kind: FailKind = e instanceof ProviderError ? e.kind : "other";
       // A missing key / URL is a setting, not an outage: no cooldown for it.
-      if (!/belum diisi/.test(msg)) coolDown(provider, kind, msg);
+      if (!/belum diisi/.test(msg)) coolDown(provider, kind, msg, Date.now(), e instanceof ProviderError ? e.cooldownMs : undefined);
       lastErrors.set(provider, msg);
-      countUse(provider, false);
+      countUse(provider, false, meta);
     }
   }
   return { query: q, provider: null, results: [], tried };

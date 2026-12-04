@@ -22,7 +22,7 @@ import { maskKey } from "./providers.js";
 
 const STORE_KEY = "builtin";
 
-export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "parallel", "brave", "tavily", "searxng"];
+export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "parallel", "keenable", "brave", "tavily", "exa", "searxng"];
 
 export const DEFAULT_SETTINGS: BuiltinSettings = {
   web: {
@@ -68,6 +68,8 @@ export interface Secrets {
   braveApiKey: string;
   tavilyApiKey: string;
   parallelApiKey: string;
+  keenableApiKey: string;
+  exaApiKey: string;
   groqApiKey: string;
 }
 
@@ -82,7 +84,7 @@ interface StoredShape {
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 let current: BuiltinSettings = clone(DEFAULT_SETTINGS);
-const EMPTY_SECRETS: Secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "", groqApiKey: "" };
+const EMPTY_SECRETS: Secrets = { braveApiKey: "", tavilyApiKey: "", parallelApiKey: "", keenableApiKey: "", exaApiKey: "", groqApiKey: "" };
 let secrets: Secrets = { ...EMPTY_SECRETS };
 
 // ---------- normalisation ----------
@@ -240,12 +242,14 @@ export function getSettings(): BuiltinSettings {
   return current;
 }
 
-/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY / GROQ_API_KEY from .env. */
+/** API keys: stored value, else BRAVE_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY / KEENABLE_API_KEY / EXA_API_KEY / GROQ_API_KEY from .env. */
 export function getSecrets(): Secrets {
   return {
     braveApiKey: secrets.braveApiKey || (process.env.BRAVE_API_KEY ?? "").trim(),
     tavilyApiKey: secrets.tavilyApiKey || (process.env.TAVILY_API_KEY ?? "").trim(),
     parallelApiKey: secrets.parallelApiKey || (process.env.PARALLEL_API_KEY ?? "").trim(),
+    keenableApiKey: secrets.keenableApiKey || (process.env.KEENABLE_API_KEY ?? "").trim(),
+    exaApiKey: secrets.exaApiKey || (process.env.EXA_API_KEY ?? "").trim(),
     groqApiKey: secrets.groqApiKey || (process.env.GROQ_API_KEY ?? "").trim(),
   };
 }
@@ -272,6 +276,8 @@ export function loadSettings(store: RaffiaStore): BuiltinSettings {
     braveApiKey: typeof raw.secrets?.braveApiKey === "string" ? raw.secrets.braveApiKey : "",
     tavilyApiKey: typeof raw.secrets?.tavilyApiKey === "string" ? raw.secrets.tavilyApiKey : "",
     parallelApiKey: typeof raw.secrets?.parallelApiKey === "string" ? raw.secrets.parallelApiKey : "",
+    keenableApiKey: typeof raw.secrets?.keenableApiKey === "string" ? raw.secrets.keenableApiKey : "",
+    exaApiKey: typeof raw.secrets?.exaApiKey === "string" ? raw.secrets.exaApiKey : "",
     groqApiKey: typeof raw.secrets?.groqApiKey === "string" ? raw.secrets.groqApiKey : "",
   };
   return current;
@@ -295,6 +301,8 @@ export function updateSettings(store: RaffiaStore | null, patch: BuiltinSettings
     braveApiKey: secretPatch(p.web?.braveApiKey, secrets.braveApiKey),
     tavilyApiKey: secretPatch(p.web?.tavilyApiKey, secrets.tavilyApiKey),
     parallelApiKey: secretPatch(p.web?.parallelApiKey, secrets.parallelApiKey),
+    keenableApiKey: secretPatch(p.web?.keenableApiKey, secrets.keenableApiKey),
+    exaApiKey: secretPatch(p.web?.exaApiKey, secrets.exaApiKey),
     groqApiKey: secretPatch(p.voice?.groqApiKey, secrets.groqApiKey),
   };
   current = next;
@@ -321,6 +329,10 @@ export function publicSettings(): BuiltinSettingsPublic {
       tavilyKeyHint: hint(secrets.tavilyApiKey, "TAVILY_API_KEY"),
       hasParallelKey: Boolean(s.parallelApiKey),
       parallelKeyHint: hint(secrets.parallelApiKey, "PARALLEL_API_KEY"),
+      hasKeenableKey: Boolean(s.keenableApiKey),
+      keenableKeyHint: hint(secrets.keenableApiKey, "KEENABLE_API_KEY"),
+      hasExaKey: Boolean(s.exaApiKey),
+      exaKeyHint: hint(secrets.exaApiKey, "EXA_API_KEY"),
     },
     shell: current.shell,
     agent: current.agent,

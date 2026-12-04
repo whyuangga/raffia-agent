@@ -409,7 +409,7 @@ export interface SkillCreateRequest {
 
 // ---------- Settings → Plugins → built-in plugin settings ----------
 
-export type WebSearchProvider = "duckduckgo" | "parallel" | "brave" | "tavily" | "searxng";
+export type WebSearchProvider = "duckduckgo" | "parallel" | "keenable" | "brave" | "tavily" | "exa" | "searxng";
 
 export interface WebSettings {
   /** Preferred search provider */
@@ -438,6 +438,11 @@ export interface WebSettingsPublic extends WebSettings {
   /** Parallel works without a key (free MCP); a key switches to the paid Search API */
   hasParallelKey: boolean;
   parallelKeyHint: string;
+  /** Keenable works without a key (public pool, limited per IP); a key gives 100,000 free requests a month */
+  hasKeenableKey: boolean;
+  keenableKeyHint: string;
+  hasExaKey: boolean;
+  exaKeyHint: string;
 }
 
 export interface WebSettingsPatch extends Partial<WebSettings> {
@@ -445,6 +450,8 @@ export interface WebSettingsPatch extends Partial<WebSettings> {
   braveApiKey?: string | null;
   tavilyApiKey?: string | null;
   parallelApiKey?: string | null;
+  keenableApiKey?: string | null;
+  exaApiKey?: string | null;
 }
 
 export interface ShellSettings {
@@ -609,18 +616,21 @@ export interface WebSearchCooldown {
 /** Per-provider health, shown in Settings → Pencarian & ambil web. */
 export interface WebSearchProviderStatus {
   provider: WebSearchProvider;
-  /** Has the key / URL it needs (DuckDuckGo and Parallel always do) */
+  /** Has the key / URL it needs (DuckDuckGo, Parallel and Keenable always do) */
   configured: boolean;
   cooldown: WebSearchCooldown | null;
-  /** Requests this calendar month (UTC), counted by Raffia. `keyed`: Parallel searches that went through the paid API key */
-  usage: { month: string; ok: number; failed: number; keyed?: number };
-  /** Quota left / total, when the provider reports it (Brave: response headers, Tavily: GET /usage) */
+  /**
+   * Requests this calendar month (UTC), counted by Raffia. `keyed`: Parallel / Keenable searches that went through
+   * the API key. `costUsd`: what the provider reported the searches cost (Exa `costDollars`).
+   */
+  usage: { month: string; ok: number; failed: number; keyed?: number; costUsd?: number };
+  /** Quota left / total, when the provider reports it (Brave: response headers, Tavily: GET /usage, Keenable: `usage` in keyed responses) */
   remaining: number | null;
   limit: number | null;
   /** When the quota figure was last read (ms epoch) */
   quotaAt: number | null;
   lastError: string | null;
-  /** Parallel: the API key is paused (credit used up, limit, bad key) and the free keyless route is used meanwhile */
+  /** Parallel / Keenable: the API key is paused (credit used up, limit, bad key) and the free keyless route is used meanwhile */
   keyPaused?: { until: number; reason: string } | null;
 }
 

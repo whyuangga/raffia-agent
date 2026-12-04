@@ -25,7 +25,11 @@ import {
   clearSearchCache,
   coolDown,
   formatSearch,
+  EXA_API,
   hostBlocked,
+  KEENABLE_API,
+  KEENABLE_PUBLIC,
+  keyPaused,
   PARALLEL_MCP,
   parallelKeyPaused,
   parallelLocation,
@@ -36,6 +40,7 @@ import {
   providerOrder,
   readJsonRpc,
   refreshQuotas,
+  regionCountry,
   searchStatus,
   setSearchStatusStore,
   unwrapDdgHref,
@@ -94,6 +99,19 @@ describe("settings", () => {
 
       updateSettings(store, { web: { braveApiKey: null } });
       expect(publicSettings().web.hasBraveKey).toBe(false);
+
+      updateSettings(store, { web: { keenableApiKey: "keen_abcdef123456", exaApiKey: "exa-secret-987654" } });
+      resetSettings();
+      loadSettings(store);
+      const w2 = publicSettings().web;
+      expect(w2.hasKeenableKey).toBe(true);
+      expect(w2.keenableKeyHint).toMatch(/3456$/);
+      expect(w2.hasExaKey).toBe(true);
+      expect(w2.exaKeyHint).toMatch(/7654$/);
+      expect(JSON.stringify(w2)).not.toContain("secret-987654");
+      updateSettings(store, { web: { keenableApiKey: null, exaApiKey: "" } });
+      expect(publicSettings().web.hasKeenableKey).toBe(false);
+      expect(publicSettings().web.hasExaKey).toBe(false);
     } finally {
       store.close();
     }
@@ -191,6 +209,7 @@ describe("web_search", () => {
       "searxng",
       "duckduckgo",
       "parallel",
+      "keenable",
       "brave",
     ]);
     // Free ones first, Tavily (free plan) before Brave (needs a card)
@@ -199,7 +218,12 @@ describe("web_search", () => {
       "duckduckgo",
       "parallel",
       "tavily",
+      "keenable",
     ]);
+    // Keenable is always there (keyless); Exa only with a key, after Keenable and before Brave
+    expect(
+      providerOrder(web({ searchProvider: "duckduckgo" }), { braveApiKey: "b", tavilyApiKey: "t", exaApiKey: "e" }, "http://s")
+    ).toEqual(["duckduckgo", "parallel", "searxng", "tavily", "keenable", "exa", "brave"]);
   });
 
   it("cools a failing provider down, skips it next time and clears it on success", async () => {
@@ -435,6 +459,169 @@ describe("web_search", () => {
       { title: "Berita Satu", url: "https://satu.id/a", snippet: "Isi berita satu." },
       { title: "Dua", url: "https://dua.id/", snippet: "Excerpt dua." },
     ]);
+  });
+
+  it("Keenable without a key uses the free public endpoint with an app name", async () => {
+    let body: Record<string, any> = {};
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(KEENABLE_PUBLIC);
+      const h = init?.headers as Record<string, string>;
+      expect(h["X-Keenable-Title"]).toBe("Raffia Agent");
+      expect(h["X-API-Key"]).toBeUndefined();
+      body = JSON.parse(String(init?.body));
+      return Response.json({
+        query: body.query,
+        mode: "pro",
+        results: [
+          { title: "Harga <b>beras</b>", url: "https://k.id/a", description: "", snippet: "naik  lagi" },
+          { title: "Tanpa cuplikan", url: "https://k.id/b" },
+        ],
+      });
+    }) as typeof fetch;
+    const r = await webSearch("harga beras", { provider: "keenable", timeRange: "week", maxResults: 5 }, {
+      fetchImpl,
+      settings: web(),
+      secrets: { braveApiKey: "", tavilyApiKey: "" },
+    });
+    expect(body).toEqual({ query: "harga beras", max_results: 5, snippet_max_length: 400, published_after: "7d" });
+    expect(r.provider).toBe("keenable");
+    expect(r.results).toEqual([
+      { title: "Harga beras", url: "https://k.id/a", snippet: "naik lagi" },
+      { title: "Tanpa cuplikan", url: "https://k.id/b", snippet: "" },
+    ]);
+  });
+
+  it("Keenable with a key reads the remaining allowance, and falls back to the public route when the credit is used up", async () => {
+    const db = createRaffiaDb(":memory:");
+    setSearchStatusStore(db);
+    const calls: string[] = [];
+    let credit = true;
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      const h = init?.headers as Record<string, string>;
+      if (u === KEENABLE_API) {
+        calls.push("key");
+        expect(h["X-API-Key"]).toBe("keen_k");
+        if (!credit) return Response.json({ error: { code: "insufficient_credits", message: "No credits" } }, { status: 402 });
+        return Response.json({
+          results: [{ title: "K", url: "https://k.id/", snippet: "s" }],
+          usage: { sku: "search.pro", credits: 1, paid: false, credits_remaining: 99120 },
+        });
+      }
+      calls.push("public");
+      expect(u).toBe(KEENABLE_PUBLIC);
+      return Response.json({ results: [{ title: "P", url: "https://p.id/", snippet: "s" }] });
+    }) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "", keenableApiKey: "keen_k" } };
+    updateSettings(null, { web: { keenableApiKey: "keen_k" } }); // searchStatus() reads the saved keys
+    await webSearch("satu", { provider: "keenable" }, deps);
+    let st = searchStatus().providers.find((p) => p.provider === "keenable")!;
+    expect(st.configured).toBe(true);
+    expect(st.remaining).toBe(99120);
+    expect(st.usage.keyed).toBe(1);
+
+    credit = false;
+    const r = await webSearch("dua", { provider: "keenable" }, deps);
+    expect(r.results[0].url).toBe("https://p.id/");
+    expect(activeCooldown("keenable")).toBeNull();
+    expect(keyPaused("keenable")?.reason).toMatch(/Kredit Keenable/);
+    expect(keyPaused("keenable")!.until - Date.now()).toBeGreaterThan(5 * 60 * 60_000);
+    await webSearch("tiga", { provider: "keenable" }, deps);
+    expect(calls).toEqual(["key", "key", "public", "public"]); // key skipped while paused
+    st = searchStatus().providers.find((p) => p.provider === "keenable")!;
+    expect(st.usage.ok).toBe(3);
+    expect(st.usage.keyed).toBe(1);
+    expect(st.keyPaused?.reason).toMatch(/Kredit/);
+    expect(keyPaused("parallel")).toBeNull(); // pauses are per provider
+    clearCooldowns("keenable");
+    expect(keyPaused("keenable")).toBeNull();
+    setSearchStatusStore(null);
+  });
+
+  it("Keenable's free route: a 429 pauses it for Retry-After, other errors carry the API message", async () => {
+    let status = 429;
+    const fetchImpl = (async () =>
+      status === 429
+        ? new Response("{}", { status: 429, headers: { "retry-after": "120" } })
+        : Response.json({ error: { code: "invalid_parameter", message: "query is too long" } }, { status: 400 })) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } };
+    const r = await webSearch("x", { provider: "keenable" }, deps);
+    expect(r.provider).toBeNull();
+    expect(r.tried[0].error).toMatch(/Keenable \(gratis\) sedang membatasi/);
+    const left = activeCooldown("keenable")!.until - Date.now();
+    expect(left).toBeGreaterThan(100_000);
+    expect(left).toBeLessThanOrEqual(120_000);
+    status = 400;
+    const r2 = await webSearch("y", { provider: "keenable" }, deps);
+    expect(r2.tried[0].error).toBe("Keenable HTTP 400: query is too long");
+  });
+
+  it("Exa: needs a key, searches in lite mode and adds up the reported cost", async () => {
+    const db = createRaffiaDb(":memory:");
+    setSearchStatusStore(db);
+    let body: Record<string, any> = {};
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(EXA_API);
+      expect((init?.headers as Record<string, string>)["x-api-key"]).toBe("exa_k");
+      body = JSON.parse(String(init?.body));
+      return Response.json({
+        requestId: "r1",
+        results: [
+          { id: "1", title: "Exa <i>satu</i>", url: "https://e.id/1", highlights: ["**Penting** satu", "dua"] },
+          { id: "2", title: null, url: "https://e.id/2", text: "teks penuh" },
+        ],
+        costDollars: { total: 0.004 },
+      });
+    }) as typeof fetch;
+
+    const none = await webSearch("q", { provider: "exa" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
+    expect(none.tried[0].error).toMatch(/belum diisi/);
+    expect(activeCooldown("exa")).toBeNull(); // a missing key is a setting, not an outage
+    expect(searchStatus().providers.find((p) => p.provider === "exa")!.configured).toBe(false);
+
+    const secrets = { braveApiKey: "", tavilyApiKey: "", exaApiKey: "exa_k" };
+    updateSettings(null, { web: { exaApiKey: "exa_k" } }); // searchStatus() reads the saved keys
+    const r = await webSearch("berita AI", { provider: "exa", timeRange: "day", maxResults: 15 }, {
+      fetchImpl,
+      settings: web({ region: "id-id", safeSearch: "strict" }),
+      secrets,
+    });
+    expect(body.type).toBe("lite");
+    expect(body.numResults).toBe(10);
+    expect(body.userLocation).toBe("ID");
+    expect(body.moderation).toBe(true);
+    expect(body.contents).toEqual({ highlights: { maxCharacters: 500 } });
+    expect(Date.now() - Date.parse(body.startPublishedDate)).toBeLessThan(86_400_000 + 60_000);
+    expect(r.results).toEqual([
+      { title: "Exa satu", url: "https://e.id/1", snippet: "Penting satu … dua" },
+      { title: "https://e.id/2", url: "https://e.id/2", snippet: "teks penuh" },
+    ]);
+    await webSearch("lagi", { provider: "exa" }, { fetchImpl, settings: web({ region: "wt-wt" }), secrets });
+    expect(body.userLocation).toBeUndefined();
+    expect(body.moderation).toBeUndefined();
+    const st = searchStatus().providers.find((p) => p.provider === "exa")!;
+    expect(st.configured).toBe(true);
+    expect(st.usage.ok).toBe(2);
+    expect(st.usage.costUsd).toBeCloseTo(0.008, 6);
+    setSearchStatusStore(null);
+    expect(regionCountry("uk-en")).toBe("gb");
+    expect(regionCountry("wt-wt")).toBeUndefined();
+  });
+
+  it("Exa: used-up credit pauses it for hours, a rejected key for 30 minutes", async () => {
+    let status = 402;
+    const fetchImpl = (async () => Response.json({ error: "Insufficient credits", tag: "NO_MORE_CREDITS" }, { status })) as typeof fetch;
+    const deps = { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "", exaApiKey: "exa_k" } };
+    const r = await webSearch("q", { provider: "exa" }, deps);
+    expect(r.tried[0].error).toBe("Kredit Exa habis.");
+    expect(activeCooldown("exa")!.until - Date.now()).toBeGreaterThan(5 * 60 * 60_000);
+    clearCooldowns("exa");
+    status = 401;
+    const r2 = await webSearch("q2", { provider: "exa" }, deps);
+    expect(r2.tried[0].error).toBe("API key Exa ditolak.");
+    const left = activeCooldown("exa")!.until - Date.now();
+    expect(left).toBeGreaterThan(29 * 60_000);
+    expect(left).toBeLessThanOrEqual(30 * 60_000);
   });
 
   it("parses SearXNG json", async () => {
