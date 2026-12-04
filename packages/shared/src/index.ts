@@ -1,4 +1,7 @@
 // Shared types between the Raffia backend (agent) and frontend (web / mobile).
+import type { FileDiff } from "./diff.js";
+
+export * from "./diff.js";
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -29,6 +32,8 @@ export interface ToolActivity {
   status: "running" | "done";
   // wall-clock duration of the tool call in milliseconds (when known)
   durationMs?: number;
+  // files changed by this tool call (edit tools), shown as a diff
+  diffs?: FileDiff[];
 }
 
 /**
@@ -72,6 +77,8 @@ export interface ToolImage {
 export interface ToolResult {
   output: string;
   images?: ToolImage[];
+  /** Files this call changed (edit tools) */
+  diffs?: FileDiff[];
 }
 
 export interface Attachment {
@@ -85,7 +92,7 @@ export type ChatEvent =
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
-  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number }
+  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[] }
   | {
       type: "confirm_request";
       id: string;
@@ -94,6 +101,8 @@ export type ChatEvent =
       args: Record<string, unknown>;
       /** Human-readable approval prompt (e.g. from a DSH plugin's `ask` decision) */
       reason?: string;
+      /** File changes waiting for this approval (edit tools) */
+      diffs?: FileDiff[];
     }
   | { type: "message_end" }
   | { type: "error"; message: string };
@@ -506,6 +515,8 @@ export interface ShellSettings {
   blockedPatterns: string[];
   /** Ask for approval before every command, whatever the access mode */
   confirmEach: boolean;
+  /** Ask for approval (with a diff preview) before the edit tools change a file, whatever the access mode */
+  confirmEdits: boolean;
   /** Which shell runs commands; "auto" picks the best one found on the server machine */
   shell: ShellChoice;
   /** Executable for shell = "custom" */

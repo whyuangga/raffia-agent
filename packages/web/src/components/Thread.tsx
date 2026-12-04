@@ -3,6 +3,7 @@ import type { ChatMessage, ToolActivity } from "@raffia/shared";
 import type { ConfirmPrompt } from "../App";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
+import { DiffView } from "./DiffView";
 import { t, tx } from "../i18n";
 
 interface Props {
@@ -146,7 +147,11 @@ export default function Thread({
                     })}
                   </span>
                 )}
-                <code>{JSON.stringify(confirmPrompt.args)}</code>
+                {confirmPrompt.diffs?.length ? (
+                  <DiffView diffs={confirmPrompt.diffs} />
+                ) : (
+                  <code>{JSON.stringify(confirmPrompt.args)}</code>
+                )}
               </div>
               <div className="confirm-actions">
                 <button type="button" className="btn-secondary" onClick={() => onConfirm(confirmPrompt.id, false)}>

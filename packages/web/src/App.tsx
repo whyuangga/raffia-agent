@@ -6,6 +6,7 @@ import type {
   Attachment,
   ChatMessage,
   Conversation,
+  FileDiff,
   Folder,
   ProviderInfo,
   PublicConfig,
@@ -72,6 +73,8 @@ export interface ConfirmPrompt {
   action: string;
   args: Record<string, unknown>;
   reason?: string;
+  /** File changes waiting for this approval (edit tools) */
+  diffs?: FileDiff[];
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -537,11 +540,13 @@ export default function App() {
               output: ev.images ? `${ev.output}\n${t("[{n} gambar dikirim ke model]", { n: ev.images })}` : ev.output,
               status: "done",
               durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
+              // Full file texts are only for code editors (ACP): keep the hunks
+              ...(ev.diffs?.length ? { diffs: ev.diffs.map(({ oldText: _o, newText: _n, ...d }) => d) } : {}),
             };
           }
           setLiveActivities([...turnActivities]);
         } else if (ev.type === "confirm_request") {
-          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason });
+          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }

@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult, UiLang } from "@raffia/shared";
+import type { AccessMode, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import { contextMode } from "./access.js";
 
 export { contextMode };
@@ -6,6 +6,7 @@ import type { ToolSchema } from "./llm.js";
 import { runShell } from "./shell.js";
 import { errMsg, pick } from "./i18n.js";
 import { readFileTool, searchFilesTool } from "./fs_tools.js";
+import { deleteFileTool, editFileTool, moveFileTool, writeFileTool } from "./edit_tools.js";
 import { webFetchTool } from "./web_fetch.js";
 import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
@@ -23,8 +24,8 @@ export interface ToolContext {
   trusted?: boolean;
   workspaceDir?: string;
   signal?: AbortSignal;
-  /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt. */
-  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
+  /** Ask the user to approve a risky step; `reason` is an optional human-readable prompt, `extra.diffs` a file-change preview. */
+  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string, extra?: { diffs?: FileDiff[] }) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
   /** UI language of the user (approval prompts the user reads follow it) */
@@ -37,7 +38,7 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "shell",
       description:
-        "Jalankan perintah shell (shell milik pengguna) di direktori workspace. Mengikuti mode akses chat: Read-only = hanya perintah baca (ls, cat, grep, git status/log/diff, …); Workspace = boleh mengubah file hanya di dalam workspace; Full access = tanpa batas folder. Perintah di luar mode meminta izin pengguna. Perintah destruktif selalu diblokir.",
+        "Jalankan perintah shell (shell milik pengguna) di direktori workspace. Mengikuti mode akses chat: Read-only = hanya perintah baca (ls, cat, grep, git status/log/diff, …); Workspace = boleh mengubah file hanya di dalam workspace; Full access = tanpa batas folder. Perintah di luar mode meminta izin pengguna. Perintah destruktif selalu diblokir. Untuk membuat/mengubah file teks, pakai edit_file/write_file (bukan echo/sed/Set-Content).",
       parameters: {
         type: "object",
         properties: {
@@ -52,11 +53,93 @@ export const toolSchemas: ToolSchema[] = [
     function: {
       name: "read_file",
       description:
-        "Baca isi file teks di dalam direktori workspace (semua mode akses).",
+        "Baca isi file teks di dalam workspace (semua mode akses; Full access: path mana pun). File panjang dipotong per baris — " +
+        "lanjutkan dengan start_line/end_line sesuai catatan di akhir hasil. Baca file dulu sebelum mengeditnya.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string", description: "Path relatif terhadap workspace" },
+          start_line: { type: "integer", minimum: 1, description: "Baris awal (opsional, mulai dari 1)" },
+          end_line: { type: "integer", minimum: 1, description: "Baris akhir (opsional, ikut dibaca)" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "edit_file",
+      description:
+        "Ubah bagian file dengan cari → ganti persis (cara utama mengedit file; lebih aman daripada shell). " +
+        "Tiap edit: old_text = teks yang ada di file sekarang, disalin persis termasuk indentasi, cukup panjang agar unik (beberapa baris di sekitarnya); " +
+        "new_text = penggantinya. Boleh banyak edit sekaligus untuk satu file (diterapkan berurutan; satu gagal = tidak ada yang ditulis). " +
+        "Untuk menghapus teks, isi new_text kosong. replace_all: true mengganti semua kemunculan (mis. ganti nama variabel). " +
+        "Perubahan tampil sebagai diff ke pengguna. Mengikuti mode akses (Read-only/di luar workspace = minta izin).",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Path file (relatif terhadap workspace)" },
+          edits: {
+            type: "array",
+            description: "Daftar edit, diterapkan berurutan",
+            items: {
+              type: "object",
+              properties: {
+                old_text: { type: "string", description: "Teks lama yang persis ada di file (unik)" },
+                new_text: { type: "string", description: "Teks pengganti" },
+                replace_all: { type: "boolean", description: "Ganti semua kemunculan old_text (default false)" },
+              },
+              required: ["old_text", "new_text"],
+            },
+          },
+        },
+        required: ["path", "edits"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "write_file",
+      description:
+        "Buat file baru atau tulis ulang seluruh isi file (folder induk dibuat otomatis). Untuk mengubah sebagian file yang sudah ada, pakai edit_file. " +
+        "Isi content dengan isi file LENGKAP (tanpa ``` pembungkus, tanpa singkatan seperti \"... sisa kode ...\"). Mengikuti mode akses.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Path file (relatif terhadap workspace)" },
+          content: { type: "string", description: "Isi file lengkap" },
+        },
+        required: ["path", "content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "move_file",
+      description: "Pindahkan atau ganti nama file/folder (folder tujuan dibuat otomatis). Tidak menimpa tujuan yang sudah ada kecuali overwrite: true. Mengikuti mode akses.",
+      parameters: {
+        type: "object",
+        properties: {
+          from: { type: "string", description: "Path asal" },
+          to: { type: "string", description: "Path tujuan" },
+          overwrite: { type: "boolean", description: "Timpa file tujuan bila sudah ada (default false)" },
+        },
+        required: ["from", "to"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_file",
+      description: "Hapus satu file (atau folder kosong). Untuk folder berisi, pakai shell. Mengikuti mode akses.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Path file yang dihapus" },
         },
         required: ["path"],
       },
@@ -153,6 +236,12 @@ export function availableToolNames(): string[] {
   return getToolSchemas().map((t) => t.function.name);
 }
 
+/** Line number argument (models sometimes send "12") */
+function lineArg(v: unknown): number | undefined {
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) && n >= 1 ? n : undefined;
+}
+
 export async function runTool(
   name: string,
   args: Record<string, unknown>,
@@ -162,7 +251,15 @@ export async function runTool(
     case "shell":
       return runShell(String(args.command ?? ""), ctx);
     case "read_file":
-      return readFileTool(String(args.path ?? ""), ctx);
+      return readFileTool(String(args.path ?? ""), ctx, { startLine: lineArg(args.start_line), endLine: lineArg(args.end_line) });
+    case "write_file":
+      return writeFileTool(args, ctx);
+    case "edit_file":
+      return editFileTool(args, ctx);
+    case "move_file":
+      return moveFileTool(args, ctx);
+    case "delete_file":
+      return deleteFileTool(args, ctx);
     case "search_files":
       return searchFilesTool(String(args.pattern ?? ""), String(args.path ?? ""), ctx);
     case "web_fetch":

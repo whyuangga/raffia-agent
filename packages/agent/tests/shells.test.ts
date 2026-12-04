@@ -65,7 +65,7 @@ describe("shell templates", () => {
     expect(resolveShell({ shell: "auto", shellPath: "" }, mac)).toMatchObject({ id: "zsh", path: "/bin/zsh" });
     const fish = unixEnv(["/bin/bash", "/bin/sh", "/usr/local/bin/fish"], "/usr/local/bin/fish", "linux");
     expect(resolveShell({ shell: "auto", shellPath: "" }, fish)).toMatchObject({ id: "bash", path: "/bin/bash" });
-    const info = shellsInfo({ timeoutMs: 1, maxOutputChars: 1, blockedPatterns: [], confirmEach: false, shell: "sh", shellPath: "" }, mac);
+    const info = shellsInfo({ timeoutMs: 1, maxOutputChars: 1, blockedPatterns: [], confirmEach: false, confirmEdits: false, shell: "sh", shellPath: "" }, mac);
     expect(info.options.map((o) => o.id)).toEqual(["auto", "pwsh", "bash", "zsh", "sh", "system", "custom"]);
     expect(info.active).toMatchObject({ id: "sh", path: "/bin/sh" });
     expect(info.auto.id).toBe("zsh");

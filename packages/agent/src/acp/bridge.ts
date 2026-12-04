@@ -12,7 +12,16 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { ACCESS_MODES, type AccessMode, type Attachment, type ChatEvent, type ChatMessage, type Conversation } from "@raffia/shared";
+import {
+  ACCESS_MODES,
+  hunksToTexts,
+  type AccessMode,
+  type Attachment,
+  type ChatEvent,
+  type ChatMessage,
+  type Conversation,
+  type FileDiff,
+} from "@raffia/shared";
 import { pick, type UiLang } from "../i18n.js";
 import { RaffiaHttpError, type RaffiaApi } from "./client.js";
 import { RPC_INVALID_PARAMS, RPC_METHOD_NOT_FOUND, RpcError, type RpcPeer } from "./rpc.js";
@@ -113,15 +122,42 @@ export function samePath(a: string, b: string, platform: NodeJS.Platform = proce
   return norm(a) === norm(b);
 }
 
+type AcpToolKind = "read" | "edit" | "delete" | "move" | "search" | "execute" | "fetch" | "other";
+
+/** ACP `diff` content blocks of a tool's file changes (full texts when Raffia sent them, else excerpts from the hunks). */
+export function diffContent(diffs: FileDiff[] | undefined): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const d of diffs ?? []) {
+    if (d.kind === "move" && !d.hunks.length) continue;
+    const abs = d.kind === "move" ? (d.newAbsPath ?? d.absPath) : d.absPath;
+    if (d.newText !== undefined) {
+      out.push({ type: "diff", path: abs, oldText: d.oldText ?? null, newText: d.newText });
+    } else if (d.hunks.length) {
+      const t = hunksToTexts(d.hunks);
+      out.push({ type: "diff", path: abs, oldText: d.kind === "create" ? null : t.oldText, newText: t.newText });
+    }
+  }
+  return out;
+}
+
 /** Editor card title, kind and file location of a Raffia tool call. */
 export function describeTool(
   name: string,
   args: Record<string, unknown>,
   cwd: string,
   lang: UiLang
-): { title: string; kind: "read" | "search" | "execute" | "fetch" | "other"; locations?: { path: string }[] } {
+): { title: string; kind: AcpToolKind; locations?: { path: string }[] } {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : "");
+  const at = (p: string) => (p ? { locations: [{ path: path.resolve(cwd, p) }] } : {});
   switch (name) {
+    case "edit_file":
+      return { title: pick(lang, `Edit ${s("path") || "file"}`, `Edit ${s("path") || "file"}`), kind: "edit", ...at(s("path")) };
+    case "write_file":
+      return { title: pick(lang, `Tulis ${s("path") || "file"}`, `Write ${s("path") || "file"}`), kind: "edit", ...at(s("path")) };
+    case "delete_file":
+      return { title: pick(lang, `Hapus ${s("path") || "file"}`, `Delete ${s("path") || "file"}`), kind: "delete", ...at(s("path")) };
+    case "move_file":
+      return { title: pick(lang, `Pindahkan ${s("from")} → ${s("to")}`, `Move ${s("from")} → ${s("to")}`), kind: "move", ...at(s("to")) };
     case "shell":
       return { title: clip(s("command") || "shell", 200), kind: "execute" };
     case "read_file": {
@@ -384,11 +420,13 @@ export class RaffiaAcpAgent {
           }
           if (!id) break;
           const text = e.name === "shell" ? `\`\`\`\n${clip(e.output)}\n\`\`\`` : clip(e.output);
+          const diffs = diffContent(e.diffs);
           this.update(s.id, {
             sessionUpdate: "tool_call_update",
             toolCallId: id,
             status: "completed",
-            content: e.output.trim() ? [{ type: "content", content: { type: "text", text } }] : [],
+            // A file change shows as the editor's diff view; other tools as text
+            content: diffs.length ? diffs : e.output.trim() ? [{ type: "content", content: { type: "text", text } }] : [],
             rawOutput: { output: clip(e.output) },
           });
           break;
@@ -566,7 +604,9 @@ export class RaffiaAcpAgent {
           kind: d.kind,
           status: "pending",
           rawInput: e.args,
-          ...(why ? { content: [{ type: "content", content: { type: "text", text: why } }] } : {}),
+          ...(why || e.diffs?.length
+            ? { content: [...(why ? [{ type: "content", content: { type: "text", text: why } }] : []), ...diffContent(e.diffs)] }
+            : {}),
         },
         options: [
           { optionId: "allow", name: pick(this.lang, "Izinkan", "Allow"), kind: "allow_once" },
@@ -601,7 +641,11 @@ export class RaffiaAcpAgent {
           kind: d.kind,
           status: "completed",
           rawInput: a.args,
-          ...(out.trim() ? { content: [{ type: "content", content: { type: "text", text: a.name === "shell" ? `\`\`\`\n${clip(out)}\n\`\`\`` : clip(out) } }] } : {}),
+          ...(a.diffs?.length
+            ? { content: diffContent(a.diffs) }
+            : out.trim()
+              ? { content: [{ type: "content", content: { type: "text", text: a.name === "shell" ? `\`\`\`\n${clip(out)}\n\`\`\`` : clip(out) } }] }
+              : {}),
         });
       }
       if (m.content) this.say(s.id, m.content);

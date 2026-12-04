@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     maxOutputChars: 12_000,
     blockedPatterns: [],
     confirmEach: false,
+    confirmEdits: false,
     shell: "auto",
     shellPath: "",
   },
@@ -161,6 +162,7 @@ export function normalizeShell(
     maxOutputChars: int(x.maxOutputChars, base.maxOutputChars, 1_000, 200_000),
     blockedPatterns: strList(x.blockedPatterns, base.blockedPatterns, 50),
     confirmEach: bool(x.confirmEach, base.confirmEach),
+    confirmEdits: bool(x.confirmEdits, base.confirmEdits),
     // Settings saved before shell templates only had shellPath: a non-empty path means "custom".
     shell:
       typeof x.shell === "string" && (SHELL_CHOICES as string[]).includes(x.shell)

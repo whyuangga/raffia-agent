@@ -7,6 +7,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import type {
   ChatEvent,
   ChatRequest,
+  FileDiff,
   HealthStatus,
   ProviderInput,
   BuiltinSettingsPatch,
@@ -16,7 +17,8 @@ import type {
 } from "@raffia/shared";
 import { config } from "./config.js";
 import { getStore, type RaffiaStore } from "./db.js";
-import { runAgent } from "./agent.js";
+import { runAgent, type StepRecord } from "./agent.js";
+import { lightDiff } from "./edit_tools.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
@@ -809,11 +811,13 @@ export function createServer(deps: ServerDeps = {}) {
   /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
   const persistStep =
     (convId: string) =>
-    (step: { role: string; content: string; toolName?: string; toolArgs?: Record<string, unknown>; toolCallId?: string; toolResult?: string }) => {
+    (step: StepRecord) => {
       if (step.role === "assistant" && step.toolName) {
         store.addMessage(convId, "assistant", step.content, step.toolName, JSON.stringify(step.toolArgs ?? {}), null, step.toolCallId ?? null);
       } else if (step.role === "tool") {
-        store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null);
+        // Diffs are stored without the full file texts (hunks only)
+        const meta = step.diffs?.length ? JSON.stringify({ diffs: step.diffs.map(lightDiff) }) : null;
+        store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null, meta);
       } else {
         store.addMessage(convId, "assistant", step.content);
       }
@@ -1252,10 +1256,11 @@ export function createServer(deps: ServerDeps = {}) {
         tool: string,
         action: string,
         args: Record<string, unknown>,
-        reason?: string
+        reason?: string,
+        extra?: { diffs?: FileDiff[] }
       ): Promise<boolean> => {
         const id = randomUUID();
-        send({ type: "confirm_request", id, tool, action, args, ...(reason ? { reason } : {}) });
+        send({ type: "confirm_request", id, tool, action, args, ...(reason ? { reason } : {}), ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}) });
         return new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => {
             pendingConfirms.delete(id);

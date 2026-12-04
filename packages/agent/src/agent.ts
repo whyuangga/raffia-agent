@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, ToolResult, UiLang } from "@raffia/shared";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSkills } from "./skills.js";
@@ -18,6 +18,8 @@ export interface StepRecord {
   toolArgs?: Record<string, unknown>;
   toolResult?: string;
   toolCallId?: string;
+  /** Files the tool changed (edit tools), stored for the diff view */
+  diffs?: FileDiff[];
 }
 
 export interface RunOptions {
@@ -166,6 +168,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       output: result.output,
       callId: call.id,
       ...(result.images?.length ? { images: result.images.length } : {}),
+      ...(result.diffs?.length ? { diffs: result.diffs } : {}),
     });
   };
 
@@ -225,7 +228,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
         ...(vision && result.images?.length ? { images: result.images } : {}),
       });
       onStep?.({ role: "assistant", content: c.text, toolName: c.name, toolArgs: c.args, toolCallId: c.id });
-      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id });
+      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id, ...(result.diffs?.length ? { diffs: result.diffs } : {}) });
     }
     if (signal?.aborted) break;
   }

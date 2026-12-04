@@ -38,20 +38,25 @@ export function contextMode(ctx: { mode?: AccessMode; trusted?: boolean }): Acce
 /** One-line description for the model (system prompt). */
 export function modePrompt(mode: AccessMode, workspaceDir: string): string {
   const ws = workspaceDir;
+  const edits =
+    " To create or change text files use edit_file (exact search → replace; several edits per call) or write_file (new file / full rewrite), " +
+    "plus move_file and delete_file — not shell redirects, sed or Set-Content; the user sees each change as a diff. Read a file before editing it.";
   if (mode === "read-only") {
     return (
       `Workspace access mode: READ-ONLY (${ws}). read_file/search_files work; shell is for read-only commands ` +
-      "(ls, cat, grep, find, git status/log/diff, …). Commands that may change files need the user's approval — " +
-      "prefer reading, and suggest the user switch to Workspace mode when changes are needed."
+      "(ls, cat, grep, find, git status/log/diff, …). Commands and edit tools that change files need the user's approval — " +
+      "prefer reading, and suggest the user switch to Workspace mode when changes are needed." +
+      edits
     );
   }
   if (mode === "workspace-write") {
     return (
-      `Workspace access mode: WORKSPACE (${ws}). Shell may create/modify files only inside this folder. ` +
-      "Writing outside it, sudo, global installs (npm -g, pip install, brew/apt) need the user's approval."
+      `Workspace access mode: WORKSPACE (${ws}). Shell and the edit tools may create/modify files only inside this folder. ` +
+      "Writing outside it, sudo, global installs (npm -g, pip install, brew/apt) need the user's approval." +
+      edits
     );
   }
-  return `Workspace access mode: FULL ACCESS (${ws}). Shell runs without path restrictions; destructive commands are still blocked.`;
+  return `Workspace access mode: FULL ACCESS (${ws}). Shell and the edit tools run without path restrictions; destructive commands are still blocked.${edits}`;
 }
 
 // ---------------------------------------------------------------- lexer

@@ -781,6 +781,7 @@ function shellDraft(s: ShellSettings) {
     maxOutputChars: String(s.maxOutputChars),
     blockedPatterns: s.blockedPatterns.join("\n"),
     confirmEach: s.confirmEach,
+    confirmEdits: s.confirmEdits,
     shell: s.shell,
     shellPath: s.shellPath,
   };
@@ -953,6 +954,12 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
           checked={d.confirmEach}
           onChange={(v) => set("confirmEach", v)}
         />
+        <Toggle
+          label={t("Tanya dulu sebelum mengubah file")}
+          hint={t("Kartu Butuh izin menampilkan perubahan (diff) sebelum edit_file, write_file, move_file, atau delete_file menulis ke file, apa pun mode aksesnya.")}
+          checked={d.confirmEdits}
+          onChange={(v) => set("confirmEdits", v)}
+        />
       </section>
       <section className="pane-card">
         <Field
@@ -980,6 +987,7 @@ function ShellDetail({ settings, onBack, onSave }: DetailProps) {
               maxOutputChars: num(d.maxOutputChars, s.maxOutputChars),
               blockedPatterns: lines(d.blockedPatterns),
               confirmEach: d.confirmEach,
+              confirmEdits: d.confirmEdits,
               shell: d.shell,
               shellPath: d.shellPath.trim(),
             },
