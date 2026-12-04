@@ -649,7 +649,11 @@ export default function App() {
   }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
 
   /** "Continue" under a reply that stopped at the tool-step limit: asks the agent to go on (fresh step budget). */
-  const continueTask = useCallback(() => void send(t("Lanjutkan")), [send]);
+  const continueTask = useCallback(() => {
+    // Without a model nothing would be sent: say so instead of a dead button
+    if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
+    void send(t("Lanjutkan"));
+  }, [send, model]);
 
   const handleFork = useCallback(
     async (upToTurn: number, turnId?: number) => {
