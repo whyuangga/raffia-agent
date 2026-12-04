@@ -93,7 +93,13 @@ export interface RaffiaStore {
   /** Put removed chat rows and checkpoints back with their original ids. */
   reinsertRows(messages: MessageRow[], checkpoints: CheckpointRow[]): void;
   getDisplayMessages(convId: string): ChatMessage[];
+  /** What the model gets: the messages after the summary (when the chat was summarized) */
   getAgentMessages(convId: string): ChatMessage[];
+  // Summary of older messages (auto-summary near the context limit, see compact.ts)
+  getSummary(convId: string): ConversationSummary | undefined;
+  /** Messages up to and including `uptoId` are covered by `content` */
+  setSummary(convId: string, uptoId: number, content: string): void;
+  clearSummary(convId: string): void;
   addMessage(
     convId: string,
     role: string,
@@ -134,6 +140,12 @@ export interface RaffiaStore {
   replaceTables(tables: Partial<Record<BackupTable, BackupRow[]>>, keepSettings?: string[]): void;
 
   close(): void;
+}
+
+export interface ConversationSummary {
+  content: string;
+  /** Last message id the summary covers */
+  uptoId: number;
 }
 
 /** Tables in a backup, in insert order (parents before children). */
@@ -289,6 +301,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   );
   if (!convCols.has("access_mode")) db.exec("ALTER TABLE conversations ADD COLUMN access_mode TEXT");
   if (!convCols.has("workspace_dir")) db.exec("ALTER TABLE conversations ADD COLUMN workspace_dir TEXT");
+  if (!convCols.has("summary")) db.exec("ALTER TABLE conversations ADD COLUMN summary TEXT");
+  if (!convCols.has("summary_upto")) db.exec("ALTER TABLE conversations ADD COLUMN summary_upto INTEGER");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
 
@@ -405,7 +419,10 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
          SELECT ?, ?, op, path, to_path, before_kind, before, after_hash, created_at
          FROM checkpoints WHERE conversation_id = ? AND turn_id = ? ORDER BY id ASC`
       );
+      // A summary of copied messages comes along (re-keyed to the copied rows)
+      const summary = this.getSummary(id);
       const tx = db.transaction((items: MessageRow[]) => {
+        let summaryUpto = 0;
         for (const r of items) {
           const res = insert.run(
             forked.id,
@@ -419,7 +436,10 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             r.created_at
           );
           if (r.role === "user") copyCk.run(forked.id, Number(res.lastInsertRowid), id, r.id);
+          if (summary && r.id <= summary.uptoId) summaryUpto = Number(res.lastInsertRowid);
         }
+        // Only when the fork goes past the summarized part (otherwise it simply has the full messages)
+        if (summary && summaryUpto && items.some((r) => r.id > summary.uptoId)) this.setSummary(forked.id, summaryUpto, summary.content);
       });
       tx(copy);
       return forked;
@@ -432,6 +452,9 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     },
 
     truncateConversation(convId: string, fromMessageId: number): number {
+      // A summary that covers removed messages no longer matches the chat
+      const s = this.getSummary(convId);
+      if (s && s.uptoId >= fromMessageId) this.clearSummary(convId);
       const r = db.prepare("DELETE FROM messages WHERE conversation_id = ? AND id >= ?").run(convId, fromMessageId);
       db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(Date.now(), convId);
       return r.changes;
@@ -571,14 +594,35 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       })();
     },
 
-    // Full message history for OpenAI tool-call replay
+    // Message history for OpenAI tool-call replay (rows covered by the summary are left out)
     getAgentMessages(convId: string): ChatMessage[] {
-      return this.getMessageRows(convId).map(rowToAgentMessage);
+      const upto = this.getSummary(convId)?.uptoId ?? 0;
+      return this.getMessageRows(convId)
+        .filter((r) => r.id > upto)
+        .map(rowToAgentMessage);
+    },
+
+    getSummary(convId: string): ConversationSummary | undefined {
+      const r = db.prepare("SELECT summary, summary_upto FROM conversations WHERE id = ?").get(convId) as
+        | { summary: string | null; summary_upto: number | null }
+        | undefined;
+      if (!r?.summary || r.summary_upto === null) return undefined;
+      return { content: r.summary, uptoId: r.summary_upto };
+    },
+
+    setSummary(convId: string, uptoId: number, content: string): void {
+      db.prepare("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?").run(content, uptoId, convId);
+    },
+
+    clearSummary(convId: string): void {
+      db.prepare("UPDATE conversations SET summary = NULL, summary_upto = NULL WHERE id = ?").run(convId);
     },
 
     // Compact message list for UI display (collapses intermediate tool steps into activities on the assistant reply)
     getDisplayMessages(convId: string): ChatMessage[] {
       const rows = this.getMessageRows(convId);
+      const summary = this.getSummary(convId);
+      let marked = !summary;
       const display: ChatMessage[] = [];
       let pendingActivities: ToolActivity[] = [];
       let lastToolStartedAt = 0;
@@ -586,7 +630,9 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       for (const r of rows) {
         if (r.role === "user") {
           pendingActivities = [];
-          display.push({ role: "user", content: r.content, turnId: r.id });
+          const first = !marked && r.id > summary!.uptoId;
+          if (first) marked = true;
+          display.push({ role: "user", content: r.content, turnId: r.id, ...(first ? { compactedBefore: summary!.content.length } : {}) });
         } else if (r.role === "assistant" && r.tool_name) {
           let args: Record<string, unknown> = {};
           try {

@@ -51,6 +51,10 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 
 When your request is unclear and the choice changes the result (file format, style, audience), Raffia asks with a choice card: click an option, press **1–9**, or pick **Write my own…**. **Skip** lets Raffia pick the most sensible option itself. No answer within 10 minutes counts as skipped. In Zed, each question shows up as a permission prompt with the same options.
 
+## Long conversations
+
+When a chat nearly fills the model's limit (the **%** ring under the chat box, 80% by default), Raffia summarizes the older messages with the same model and carries on. Only the model's memory is summarized: every message stays visible, with a **📝 Earlier conversation summarized** marker. Click the **%** ring, then **Summarize now** to summarize at any time. Change or turn it off in **Settings → Agent loop → Long conversations**, including your model's context window size.
+
 ## Voice input
 
 Click the mic button in the chat box, speak, and click again: the text lands in the chat box. **Push-to-talk:** hold the mic button (or **Ctrl+Space** on a PC) while you speak, then let go: the text is sent right away.

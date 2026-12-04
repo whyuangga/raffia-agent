@@ -1013,6 +1013,9 @@ function agentDraft(a: AgentLoopSettings) {
     vision: a.vision,
     visionModels: a.visionModels.join("\n"),
     maxImages: String(a.maxImages),
+    autoCompact: a.autoCompact,
+    compactAt: String(a.compactAt),
+    contextWindow: a.contextWindow === null ? "" : String(a.contextWindow),
   };
 }
 
@@ -1067,6 +1070,24 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
           </Field>
           <Field label={t("Batas waktu per tool")} hint={t("Kosong = tanpa batas. Waktu menunggu izin tidak dihitung.")}>
             <NumberField value={d.toolTimeout} min={5} max={1800} placeholder={t("tanpa batas")} suffix={t("detik")} onChange={(v) => set("toolTimeout", v)} />
+          </Field>
+        </div>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Percakapan panjang")}</div>
+        <Toggle
+          label={t("Ringkas otomatis saat hampir penuh")}
+          hint={t("Pesan lama diringkas oleh model yang sama supaya percakapan bisa terus berlanjut. Riwayat di layar tetap utuh; hanya ingatan model yang diringkas.")}
+          checked={d.autoCompact}
+          onChange={(v) => set("autoCompact", v)}
+        />
+        <div className="field-grid">
+          <Field label={t("Ringkas saat konteks terpakai")} hint={t("Persen dari context window (50–95).")}>
+            <NumberField value={d.compactAt} min={50} max={95} suffix="%" onChange={(v) => set("compactAt", v)} />
+          </Field>
+          <Field label={t("Context window model")} hint={t("Kosong = LLM_CONTEXT_WINDOW atau 128.000 token. Isi sesuai model yang kamu pakai.")}>
+            <NumberField value={d.contextWindow} min={4000} step={1000} placeholder={t("bawaan")} suffix={t("token")} onChange={(v) => set("contextWindow", v)} />
           </Field>
         </div>
       </section>
@@ -1128,6 +1149,9 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               vision: d.vision,
               visionModels: lines(d.visionModels),
               maxImages: num(d.maxImages, a.maxImages),
+              autoCompact: d.autoCompact,
+              compactAt: num(d.compactAt, a.compactAt),
+              contextWindow: numOrNull(d.contextWindow),
             },
           });
           setSaving(false);

@@ -1516,6 +1516,11 @@ body.is-resizing .sidebar {
   padding: 0 14px;
 }
 
+.ctx-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .ctx-ring {
   display: inline-flex;
   align-items: center;
@@ -1523,6 +1528,69 @@ body.is-resizing .sidebar {
   font-size: 12.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ctx-ring:hover,
+.ctx-ring[aria-expanded="true"] {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+
+.ctx-ring.busy {
+  opacity: 0.6;
+}
+
+.ctx-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  width: min(280px, 80vw);
+  padding: 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ctx-pop-title {
+  font-weight: 600;
+}
+
+.ctx-pop-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ctx-pop-btn {
+  align-self: flex-start;
+}
+
+.compact-marker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.compact-marker::before,
+.compact-marker::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--line);
 }
 
 .ctx-track {

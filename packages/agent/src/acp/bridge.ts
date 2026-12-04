@@ -438,6 +438,9 @@ export class RaffiaAcpAgent {
         case "ask_request":
           approvals.push(this.askQuestions(s, e, turn));
           break;
+        case "compact":
+          if (e.status === "done") this.say(s.id, pick(this.lang, "📝 Percakapan sebelumnya diringkas supaya muat di context model.\n\n", "📝 Earlier conversation summarized to fit the model's context.\n\n"));
+          break;
         case "error":
           this.say(s.id, `\n\n⚠️ ${e.message}`);
           break;

@@ -113,6 +113,22 @@ export function estimateTokens(messages: ChatMessage[]): number {
   return Math.round(chars / 4);
 }
 
+/**
+ * What the model gets of a chat: after an auto-summary only the summary plus the messages from the marked
+ * user message on (`compactedBefore` = summary length). Used by the context ring.
+ */
+export function contextTokens(messages: ChatMessage[]): number {
+  let from = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].compactedBefore !== undefined) {
+      from = i;
+      break;
+    }
+  }
+  if (from < 0) return estimateTokens(messages);
+  return estimateTokens(messages.slice(from)) + Math.round((messages[from].compactedBefore ?? 0) / 4);
+}
+
 export function shortModelName(model: string): string {
   if (!model) return "";
   const last = model.includes("/") ? model.split("/").pop()! : model;

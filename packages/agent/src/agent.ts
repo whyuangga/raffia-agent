@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { compactBudget, summaryPrompt, tokensOf, trimToolOutput } from "./compact.js";
 import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
@@ -39,6 +40,8 @@ export interface RunOptions {
   streamFn?: StreamChatFn;
   /** Extra system context for this run (e.g. "this is an unattended scheduled task") */
   systemNote?: string;
+  /** Summary of the older messages of this chat (they are not in `messages`) */
+  summary?: string;
   /** Chat details tools may need (e.g. schedule_task copies the model) */
   chat?: ToolContext["chat"];
   /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
@@ -111,11 +114,15 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     memory,
     getMcp()?.prompt() ?? "",
     nowPrompt(),
+    opts.summary ? summaryPrompt(opts.summary) : "",
     opts.systemNote ?? "",
   ]
     .filter(Boolean)
     .join("\n");
-  const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
+  // A long tool loop may outgrow the context window: old tool output is trimmed for the model (not in storage)
+  const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(getToolSchemas()).length);
+  const toModel = (h: ChatMessage[]) =>
+    toOpenAIMessages(trimToolOutput(h, Math.max(1_000, compactBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
 

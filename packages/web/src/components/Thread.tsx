@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
 import type { AskPrompt, ConfirmPrompt } from "../App";
 import { AskCard } from "./AskCard";
@@ -22,6 +22,8 @@ interface Props {
   onRestore?: (turnId: number) => void;
   /** Bumped by the app whenever a conversation's history is (re)loaded: loaded messages don't animate in */
   loadSeq: number;
+  /** Older messages are being summarized right now (near the context limit) */
+  compacting?: boolean;
 }
 
 export default function Thread({
@@ -37,6 +39,7 @@ export default function Thread({
   restoreTurns,
   onRestore,
   loadSeq,
+  compacting,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -138,19 +141,21 @@ export default function Thread({
             const isLive = streaming && idx === lastIdx && m.role === "assistant";
             const myTurn = turn;
             return (
-              <Message
-                key={idx}
-                message={m}
-                streaming={isLive}
-                liveActivities={isLive ? liveActivities : undefined}
-                onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn, myTurnId) : undefined}
-                onRestore={
-                  canFork && onRestore && !isLive && lastOfTurn.has(idx) && myTurnId !== undefined && restoreTurns?.has(myTurnId)
-                    ? () => onRestore(myTurnId)
-                    : undefined
-                }
-                enter={idx >= enterFrom}
-              />
+              <Fragment key={idx}>
+                {m.compactedBefore !== undefined && <CompactMarker />}
+                <Message
+                  message={m}
+                  streaming={isLive}
+                  liveActivities={isLive ? liveActivities : undefined}
+                  onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn, myTurnId) : undefined}
+                  onRestore={
+                    canFork && onRestore && !isLive && lastOfTurn.has(idx) && myTurnId !== undefined && restoreTurns?.has(myTurnId)
+                      ? () => onRestore(myTurnId)
+                      : undefined
+                  }
+                  enter={idx >= enterFrom}
+                />
+              </Fragment>
             );
           })}
 
@@ -191,7 +196,7 @@ export default function Thread({
 
           {askPrompt && onAsk && <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />}
 
-          {streaming && !askPrompt && <WorkingIndicator />}
+          {streaming && !askPrompt && <WorkingIndicator {...(compacting ? { label: t("Meringkas percakapan sebelumnya…") } : {})} />}
           <div className="thread-end" />
         </div>
       </div>
@@ -204,6 +209,15 @@ export default function Thread({
           <IconChevronDown size={15} />
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Divider above the first message the model still sees word for word; everything above it is summarized. */
+export function CompactMarker() {
+  return (
+    <div className="compact-marker" role="note" title={t("Pesan di atas diringkas supaya muat di context model. Semuanya tetap tersimpan dan terlihat di sini.")}>
+      <span>📝 {t("Percakapan sebelumnya diringkas")}</span>
     </div>
   );
 }

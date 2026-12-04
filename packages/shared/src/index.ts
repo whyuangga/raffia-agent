@@ -25,6 +25,8 @@ export interface ChatMessage {
   activities?: ToolActivity[];
   /** role === "user": the stored message id (identifies the turn for "Restore") */
   turnId?: number;
+  /** The messages before this one were summarized (length of the summary in characters); the model sees the summary instead */
+  compactedBefore?: number;
 }
 
 export interface ToolActivity {
@@ -181,6 +183,13 @@ export interface AskResponse {
   skipped?: boolean;
 }
 
+/** POST /api/conversations/:id/compact ("Summarize now") */
+export interface CompactResponse {
+  compacted: boolean;
+  fromTurnId?: number;
+  summaryChars?: number;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
@@ -200,6 +209,15 @@ export type ChatEvent =
       reason?: string;
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
+    }
+  /** Older messages are being summarized (near the context limit) / were summarized */
+  | {
+      type: "compact";
+      status: "start" | "done" | "skipped" | "failed";
+      /** done: stored id of the first user message still sent word for word */
+      fromTurnId?: number;
+      summaryChars?: number;
+      message?: string;
     }
   /** The agent asks the user (ask_user): answered with POST /api/ask/:id */
   | { type: "ask_request"; id: string; questions: AskQuestion[] }
@@ -270,6 +288,8 @@ export interface PublicConfig {
   mcpEnabled?: boolean;
   /** Tokens the enabled MCP tools add to every request (shown in the context ring) */
   mcpTokens?: number;
+  /** Tokens the system prompt and the built-in tools add to every request (shown in the context ring) */
+  baseTokens?: number;
   // "groq" when a Groq API key is set (mic records audio → POST /api/transcribe), else "browser" (Web Speech API)
   voice?: "groq" | "browser";
 }
@@ -692,6 +712,12 @@ export interface AgentLoopSettings {
   visionModels: string[];
   /** Keep at most this many recent tool images in the request */
   maxImages: number;
+  /** Summarize older messages automatically when the chat nears the context limit */
+  autoCompact: boolean;
+  /** Context use (% of the window) that triggers the summary / trimming of old tool output */
+  compactAt: number;
+  /** Context window of the models in tokens; null = LLM_CONTEXT_WINDOW (.env, default 128 000) */
+  contextWindow: number | null;
 }
 
 // ---------- voice input (speech → text in the composer) ----------

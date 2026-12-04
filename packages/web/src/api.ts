@@ -57,6 +57,7 @@ import type {
   UndoRestoreResult,
   WorkspaceFileContent,
   AskResponse,
+  CompactResponse,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
@@ -224,6 +225,13 @@ export const forkConversation = (id: string, upToTurn?: number, upToTurnId?: num
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ upToTurn, upToTurnId }),
   }).then(json<Conversation>);
+
+export const compactConversation = (id: string, model: string, providerId?: string) =>
+  apiFetch(`/api/conversations/${id}/compact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, providerId }),
+  }).then(json<CompactResponse>);
 
 export const getCheckpoints = (id: string) =>
   apiFetch(`/api/conversations/${id}/checkpoints`).then(json<CheckpointTurn[]>);

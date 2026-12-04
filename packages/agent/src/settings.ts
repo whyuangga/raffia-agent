@@ -57,6 +57,9 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     vision: "auto",
     visionModels: [],
     maxImages: 2,
+    autoCompact: true,
+    compactAt: 80,
+    contextWindow: null,
   },
   voice: {
     model: "whisper-large-v3-turbo",
@@ -196,6 +199,9 @@ export function normalizeAgent(
     vision: pick<VisionMode>(x.vision, ["auto", "always", "never"], base.vision),
     visionModels: strList(x.visionModels, base.visionModels, 50),
     maxImages: int(x.maxImages, base.maxImages, 1, 10),
+    autoCompact: bool(x.autoCompact, base.autoCompact),
+    compactAt: int(x.compactAt, base.compactAt, 50, 95),
+    contextWindow: nullableNum(x.contextWindow, base.contextWindow, 4_000, 10_000_000, true),
   };
 }
 
