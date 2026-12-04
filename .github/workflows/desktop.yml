@@ -196,9 +196,12 @@ jobs:
       # The agent tests need better-sqlite3 for the CI's Node (the app itself uses its own prebuild)
       - name: Agent tests
         run: |
-          npm rebuild better-sqlite3
+          set -o pipefail
+          # On failure the last lines of the output become an annotation (readable without the job log)
+          report() { echo "::error title=$1::$(tail -n 40 "$2" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+          npm rebuild better-sqlite3 2>&1 | tee /tmp/rebuild.log || report "npm rebuild better-sqlite3 failed" /tmp/rebuild.log
           # github-actions reporter: failing tests show up as annotations on the check
-          npm -w @raffia/agent run test -- --reporter=default --reporter=github-actions
+          npm -w @raffia/agent run test -- --reporter=default --reporter=github-actions 2>&1 | tee /tmp/agent-tests.log || report "Agent tests failed" /tmp/agent-tests.log
 
       - name: Desktop tests
         run: npm -w @raffia/desktop run test
