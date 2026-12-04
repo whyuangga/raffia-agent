@@ -33,6 +33,7 @@ export function formatBytes(size?: number): string {
 
 const TOOL_LABELS: Record<string, string> = {
   shell: "Shell",
+  ask_user: "Ask",
   read_file: "Read",
   edit_file: "Edit",
   write_file: "Write",
@@ -64,6 +65,11 @@ function primaryArg(a: ToolActivity): string {
   const args = a.args ?? {};
   if (a.name === "set_mcp_server" && typeof args.name === "string") {
     return typeof args.action === "string" ? `${args.action} ${args.name}` : args.name;
+  }
+  if (a.name === "ask_user" && Array.isArray(args.questions)) {
+    const qs = args.questions as { question?: unknown }[];
+    const first = typeof qs[0]?.question === "string" ? (qs[0].question as string) : "";
+    return qs.length > 1 && first ? `${first} (+${qs.length - 1})` : first;
   }
   if (a.name === "move_file" && typeof args.from === "string" && typeof args.to === "string") {
     return `${args.from} → ${args.to}`;

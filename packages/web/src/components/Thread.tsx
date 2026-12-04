@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ChatMessage, ToolActivity } from "@raffia/shared";
-import type { ConfirmPrompt } from "../App";
+import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
+import type { AskPrompt, ConfirmPrompt } from "../App";
+import { AskCard } from "./AskCard";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { DiffView } from "./DiffView";
@@ -12,6 +13,8 @@ interface Props {
   streaming: boolean;
   confirmPrompt: ConfirmPrompt | null;
   onConfirm: (id: string, approved: boolean) => void;
+  askPrompt?: AskPrompt | null;
+  onAsk?: (id: string, body: AskResponse) => void;
   onFork: (upToTurn: number, turnId?: number) => void;
   canFork: boolean;
   /** Turn id (stored user message id) → number of files its edit tools changed (turns that can be restored) */
@@ -27,6 +30,8 @@ export default function Thread({
   streaming,
   confirmPrompt,
   onConfirm,
+  askPrompt,
+  onAsk,
   onFork,
   canFork,
   restoreTurns,
@@ -70,7 +75,7 @@ export default function Thread({
       el.scrollTop = el.scrollHeight;
     }
     updateScrollState();
-  }, [messages, liveActivities, streaming, confirmPrompt, updateScrollState]);
+  }, [messages, liveActivities, streaming, confirmPrompt, askPrompt, updateScrollState]);
 
   // Content also grows between renders (smooth text reveal, images, expanding steps): keep following the bottom
   useEffect(() => {
@@ -184,7 +189,9 @@ export default function Thread({
             </div>
           )}
 
-          {streaming && <WorkingIndicator />}
+          {askPrompt && onAsk && <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />}
+
+          {streaming && !askPrompt && <WorkingIndicator />}
           <div className="thread-end" />
         </div>
       </div>

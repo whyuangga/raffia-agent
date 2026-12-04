@@ -365,4 +365,5 @@ export const EN: Record<string, string> = {
   "Pesan kosong.": "The message is empty.",
   "Sesi ini masih menjalankan pesan sebelumnya. Tunggu selesai atau hentikan dulu.":
     "This session is still working on the previous message. Wait for it to finish or stop it first.",
+  "Pertanyaan ini sudah kedaluwarsa atau sudah dijawab.": "This question has expired or was already answered.",
 };

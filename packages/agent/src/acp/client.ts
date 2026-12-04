@@ -3,7 +3,7 @@
  * `npm run dev` / `npm start`), so editor sessions use the same models, MCP servers, skills, memory and access policy
  * as the app — and show up in its sidebar.
  */
-import type { ChatEvent, ChatRequest, ChatMessage, Conversation, ProviderInfo, PublicConfig } from "@raffia/shared";
+import type { AskResponse, ChatEvent, ChatRequest, ChatMessage, Conversation, ProviderInfo, PublicConfig } from "@raffia/shared";
 import { pick, type UiLang } from "../i18n.js";
 
 export interface RaffiaEndpoint {
@@ -105,6 +105,16 @@ export class RaffiaApi {
   async confirm(id: string, approved: boolean): Promise<boolean> {
     try {
       await this.call(`/api/confirm/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ approved }) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Answer the agent's questions (ask_user); false when they already expired. */
+  async answer(id: string, body: AskResponse): Promise<boolean> {
+    try {
+      await this.call(`/api/ask/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(body) });
       return true;
     } catch {
       return false;

@@ -21,7 +21,8 @@ class FakeEditor {
   readonly fromAgent = new PassThrough();
   readonly updates: any[] = [];
   readonly permissionRequests: any[] = [];
-  permissionAnswer: "allow" | "reject" | "cancel" = "allow";
+  /** optionId to pick ("allow", "reject", "o1", "skip", …) or "cancel" */
+  permissionAnswer = "allow";
   private id = 0;
   private readonly waiting = new Map<number, (m: Msg) => void>();
   private buf = "";
@@ -290,6 +291,41 @@ describe("Raffia as an ACP agent (bridge ↔ running server)", () => {
     expect(editor.permissionRequests).toHaveLength(2);
     // ran in the editor's project folder, not the app's work folder
     expect(existsSync(path.join(project, "made-by-raffia.txt"))).toBe(true);
+  });
+
+  it("asks the agent's questions (ask_user) as permission prompts with the choices", async () => {
+    let calls = 0;
+    let toolOutput = "";
+    stream = async function* (messages) {
+      calls += 1;
+      if (calls % 2 === 1) {
+        yield {
+          type: "tool_call",
+          name: "ask_user",
+          args: { questions: [{ question: "Which format?", options: [{ label: "Excel" }, { label: "PDF", description: "print-ready" }] }] },
+        };
+        yield { type: "done", text: "" };
+      } else {
+        const last = messages[messages.length - 1] as { role: string; content: string };
+        toolOutput = String(last.content);
+        yield { type: "done", text: "ok" };
+      }
+    };
+    await editor.call("initialize", { protocolVersion: 1 });
+    const s = await editor.call("session/new", { cwd: project, mcpServers: [] });
+
+    editor.permissionAnswer = "o1";
+    await editor.call("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text: "make a report" }] });
+    expect(editor.permissionRequests).toHaveLength(1);
+    const req = editor.permissionRequests[0];
+    expect(req.toolCall.title).toBe("Which format?");
+    expect(req.toolCall.content[0].content.text).toBe("1. Excel\n2. PDF — print-ready");
+    expect(req.options.map((o: any) => o.name)).toEqual(["Excel", "PDF", "Skip"]);
+    expect(toolOutput).toBe("The user's answers:\n- Which format? → PDF");
+
+    editor.permissionAnswer = "skip";
+    await editor.call("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text: "again" }] });
+    expect(toolOutput).toMatch(/skipped/);
   });
 
   it("session/cancel stops the turn", async () => {

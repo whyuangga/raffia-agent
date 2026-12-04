@@ -2115,6 +2115,130 @@ body.is-resizing .sidebar {
   gap: 8px;
 }
 
+/* ---------- Questions from the agent (ask_user) ---------- */
+.ask-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ask-q {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ask-question {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ask-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ask-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 13.5px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ask-option:hover {
+  background: var(--hover);
+}
+
+.ask-option.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ask-key {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ask-option.multi .ask-key {
+  border-radius: 5px;
+}
+
+.ask-option.selected .ask-key {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.ask-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ask-label {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.ask-desc {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ask-own-btn .ask-label {
+  font-weight: 450;
+  color: var(--muted);
+}
+
+.ask-own {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+}
+
 /* ---------- Right panel ---------- */
 .rpanel {
   width: var(--rp-w, 356px);

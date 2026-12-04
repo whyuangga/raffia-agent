@@ -5,6 +5,9 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type {
+  AskAnswer,
+  AskQuestion,
+  AskResponse,
   ChatEvent,
   ChatRequest,
   FileDiff,
@@ -19,6 +22,7 @@ import { config } from "./config.js";
 import { getStore, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { lightDiff } from "./edit_tools.js";
+import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
@@ -134,6 +138,8 @@ export function createServer(deps: ServerDeps = {}) {
 
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
+  /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
+  const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
   const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
@@ -895,6 +901,19 @@ export function createServer(deps: ServerDeps = {}) {
     res.json({ ok: true });
   });
 
+  // ---------- Questions from the agent (ask_user) ----------
+  app.post("/api/ask/:id", (req: Request, res: Response) => {
+    const pending = pendingAsks.get(req.params.id);
+    if (!pending) {
+      res.status(404).json({ error: "Pertanyaan ini sudah kedaluwarsa atau sudah dijawab." });
+      return;
+    }
+    pendingAsks.delete(req.params.id);
+    const body = (req.body ?? {}) as AskResponse;
+    pending.resolve(body.skipped ? null : normalizeAnswers(pending.questions, body.answers));
+    res.json({ ok: true });
+  });
+
   // ---------- Chat (SSE) ----------
   /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
   const persistStep =
@@ -1401,6 +1420,21 @@ export function createServer(deps: ServerDeps = {}) {
         });
       };
 
+      const ask = (questions: AskQuestion[]): Promise<AskAnswer[] | null> => {
+        const id = randomUUID();
+        send({ type: "ask_request", id, questions });
+        return new Promise((resolve) => {
+          const done = (answers: AskAnswer[] | null) => {
+            clearTimeout(timer);
+            pendingAsks.delete(id);
+            resolve(answers);
+          };
+          const timer = setTimeout(() => done(null), ASK_TIMEOUT_MS);
+          pendingAsks.set(id, { questions, resolve: done });
+          abortController.signal.addEventListener("abort", () => done(null), { once: true });
+        });
+      };
+
       const convId = conv.id;
       await runAgent({
         messages: history,
@@ -1410,6 +1444,7 @@ export function createServer(deps: ServerDeps = {}) {
         workspaceDir: workDir,
         signal: abortController.signal,
         confirm,
+        ask,
         streamFn: deps.streamFn,
         onEvent: send,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },

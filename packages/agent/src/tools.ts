@@ -13,6 +13,7 @@ import { webSearchTool } from "./web_search.js";
 import { externalTools } from "./external_tools.js";
 import { approveManage, runSkillTool, SKILL_TOOLS_CONCURRENCY_SAFE, skillToolSchemas } from "./skills.js";
 import { runScheduleTool, SCHEDULE_TOOLS_CONCURRENCY_SAFE, scheduleToolSchemas, getScheduler } from "./scheduler.js";
+import { askToolSchemas, askUserTool, type AskFn } from "./ask.js";
 import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.js";
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 import { getMcp } from "./mcp.js";
@@ -33,6 +34,8 @@ export interface ToolContext {
   lang?: UiLang;
   /** Saves the old state of files the edit tools change, so the turn can be undone ("Restore") */
   checkpoint?: CheckpointRecorder;
+  /** Ask the user multiple-choice questions (ask_user); absent when nobody is watching */
+  ask?: AskFn;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -217,13 +220,14 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
   const mcp = getMcp();
   return [
     ...toolSchemas,
+    ...askToolSchemas,
     ...skillToolSchemas,
     ...(chatPluginManager() ? pluginToolSchemas : []),
     ...(memoryToolsEnabled() ? memoryToolSchemas : []),
@@ -277,6 +281,8 @@ export async function runTool(
       return runSkillTool(name, args, ctx, availableToolNames());
     case "memory":
       return runMemoryTool(args, ctx.lang);
+    case "ask_user":
+      return askUserTool(args, ctx);
     case "schedule_task":
     case "list_tasks":
     case "cancel_task":

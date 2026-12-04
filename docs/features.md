@@ -47,6 +47,10 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
 - Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
 
+## Kartu pilihan
+
+Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya, sasaran), Raffia bertanya lewat kartu pilihan: klik salah satu, tekan angka **1–9**, atau pilih **Tulis sendiri…**. **Lewati** membuat Raffia memilih sendiri yang paling masuk akal. Tidak dijawab 10 menit = dilewati. Di Zed, tiap pertanyaan muncul sebagai kotak izin dengan pilihan yang sama.
+
 ## Input suara
 
 Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak chat. **Push-to-talk:** tahan tombol mic (atau **Ctrl+Space** di PC) sambil bicara, lalu lepas: teks langsung terkirim.

@@ -149,6 +149,38 @@ export interface UndoRestoreResult {
   prompt?: string;
 }
 
+// ---------- Questions from the agent (ask_user tool → choice cards) ----------
+export interface AskOption {
+  label: string;
+  description?: string;
+}
+
+export interface AskQuestion {
+  /** "q1", "q2", … */
+  id: string;
+  question: string;
+  options: AskOption[];
+  /** Several options may be picked */
+  multiple?: boolean;
+  /** A "write your own" answer is offered (default true) */
+  allowCustom?: boolean;
+}
+
+export interface AskAnswer {
+  id: string;
+  /** Labels of the picked options */
+  selected: string[];
+  /** The user's own answer (when allowed) */
+  custom?: string;
+}
+
+/** POST /api/ask/:id */
+export interface AskResponse {
+  answers?: AskAnswer[];
+  /** The user chose "Skip": the agent decides on its own */
+  skipped?: boolean;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
@@ -169,6 +201,8 @@ export type ChatEvent =
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
     }
+  /** The agent asks the user (ask_user): answered with POST /api/ask/:id */
+  | { type: "ask_request"; id: string; questions: AskQuestion[] }
   | { type: "message_end" }
   | { type: "error"; message: string };
 

@@ -3,6 +3,8 @@ import type { CSSProperties } from "react";
 import type {
   AccentTheme,
   AccessMode,
+  AskQuestion,
+  AskResponse,
   Attachment,
   ChatMessage,
   CheckpointTurn,
@@ -35,6 +37,7 @@ import {
   listConversations,
   listFolders,
   listProviders,
+  respondAsk,
   respondConfirmation,
   saveConnectionSettings,
   streamChat,
@@ -83,6 +86,11 @@ export interface ConfirmPrompt {
   reason?: string;
   /** File changes waiting for this approval (edit tools) */
   diffs?: FileDiff[];
+}
+
+export interface AskPrompt {
+  id: string;
+  questions: AskQuestion[];
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -156,6 +164,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
   const [refreshToken, setRefreshToken] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
@@ -447,6 +456,7 @@ export default function App() {
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
+    setAskPrompt(null);
   }, []);
 
   const handleConfirm = useCallback(async (id: string, approved: boolean) => {
@@ -455,6 +465,15 @@ export default function App() {
       await respondConfirmation(id, approved);
     } catch {
       // ignore
+    }
+  }, []);
+
+  const handleAsk = useCallback(async (id: string, body: AskResponse) => {
+    setAskPrompt(null);
+    try {
+      await respondAsk(id, body);
+    } catch {
+      // expired: the agent already went on without the answer
     }
   }, []);
 
@@ -565,6 +584,8 @@ export default function App() {
           setLiveActivities([...turnActivities]);
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
+        } else if (ev.type === "ask_request") {
+          setAskPrompt({ id: ev.id, questions: ev.questions });
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
@@ -589,6 +610,7 @@ export default function App() {
       setStreaming(false);
       setStreamingId(null);
       setConfirmPrompt(null);
+      setAskPrompt(null);
       if (convId && activeIdRef.current === convId) markSeen(convId);
       setRefreshToken((t) => t + 1);
       refresh();
@@ -1027,6 +1049,8 @@ export default function App() {
                 streaming={streaming}
                 confirmPrompt={confirmPrompt}
                 onConfirm={handleConfirm}
+                askPrompt={askPrompt}
+                onAsk={handleAsk}
                 onFork={handleFork}
                 canFork={Boolean(activeId) && !streaming}
                 restoreTurns={restoreTurns}

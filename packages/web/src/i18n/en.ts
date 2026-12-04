@@ -1016,4 +1016,12 @@ export const en = {
   "Shell": "Shells",
   "Bagikan": "Share",
   "Hanya file teks yang bisa dilampirkan. Dilewati: {names}": "Only text files can be attached. Skipped: {names}",
+  // ask_user choice cards
+  "Pertanyaan dari agent": "Question from the agent",
+  "Boleh pilih lebih dari satu.": "You can pick more than one.",
+  "Tulis jawabanmu…": "Type your answer…",
+  "Tulis sendiri…": "Write my own…",
+  "Agent memilih sendiri yang paling masuk akal": "The agent picks the most sensible option itself",
+  "Lewati": "Skip",
+  "Kirim jawaban": "Send answer",
 } as const satisfies Record<string, string>;

@@ -157,7 +157,8 @@
 }
 
 /* Confirmation card */
-:root[data-motion="full"] .confirm-card {
+:root[data-motion="full"] .confirm-card,
+:root[data-motion="full"] .ask-card {
   animation: m-confirm-in 0.42s var(--ease-soft-spring) backwards;
 }
 

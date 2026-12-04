@@ -34,6 +34,8 @@ export interface RunOptions {
   workspaceDir?: string;
   signal?: AbortSignal;
   confirm?: ToolContext["confirm"];
+  /** Questions to the user (ask_user); omitted = nobody to ask */
+  ask?: ToolContext["ask"];
   streamFn?: StreamChatFn;
   /** Extra system context for this run (e.g. "this is an unattended scheduled task") */
   systemNote?: string;
@@ -121,7 +123,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, ask: opts.ask, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -144,10 +146,21 @@ export async function runAgent(opts: RunOptions): Promise<string> {
           }
         }
       : undefined;
+    // Waiting for the user's answer does not count against the tool time limit either
+    const pausingAsk: ToolContext["ask"] = opts.ask
+      ? async (q) => {
+          clearTimeout(timer);
+          try {
+            return await opts.ask!(q);
+          } finally {
+            arm();
+          }
+        }
+      : undefined;
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, ask: pausingAsk, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
         timeout,
       ]);
     } finally {

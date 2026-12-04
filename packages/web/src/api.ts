@@ -56,6 +56,7 @@ import type {
   RestoreUndoInfo,
   UndoRestoreResult,
   WorkspaceFileContent,
+  AskResponse,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
@@ -254,6 +255,14 @@ export const respondConfirmation = (id: string, approved: boolean) =>
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ approved }),
+  }).then(json<{ ok: boolean }>);
+
+/** Answer (or skip) the agent's ask_user questions. */
+export const respondAsk = (id: string, body: AskResponse) =>
+  apiFetch(`/api/ask/${id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   }).then(json<{ ok: boolean }>);
 
 // ---------- Settings → Models ----------
