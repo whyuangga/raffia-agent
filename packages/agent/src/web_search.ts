@@ -100,10 +100,13 @@ function retryAfterMs(h: Headers): number | undefined {
   return Number.isFinite(v) && v > 0 ? Math.min(60 * 60_000, Math.max(60_000, v * 1000)) : undefined;
 }
 
+/** DuckDuckGo pseudo-regions that are not countries: no region, Arabia, Latin America, Catalonia. */
+const NON_COUNTRY_REGIONS = new Set(["wt", "xa", "xl", "ct"]);
+
 /** Raffia regions are DuckDuckGo style ("id-id", "uk-en", "wt-wt"); returns the ISO country code, if any. */
 export function regionCountry(region: string): string | undefined {
   const c = region.split("-")[0]?.toLowerCase();
-  if (!c || c === "wt" || !/^[a-z]{2}$/.test(c)) return undefined;
+  if (!c || NON_COUNTRY_REGIONS.has(c) || !/^[a-z]{2}$/.test(c)) return undefined;
   return c === "uk" ? "gb" : c;
 }
 
@@ -619,7 +622,8 @@ async function keyedOrFree(
     } catch (e) {
       if (!(e instanceof ProviderError) || e.kind === "other") throw e;
       const credit = /saldo|kredit/i.test(e.message);
-      keyPauses.set(p, { until: Date.now() + KEY_PAUSE_MS[credit ? "credit" : e.kind], reason: e.message });
+      const ms = credit ? KEY_PAUSE_MS.credit : (e.cooldownMs ?? KEY_PAUSE_MS[e.kind]);
+      keyPauses.set(p, { until: Date.now() + ms, reason: e.message });
       // fall through to the free keyless route
     }
   }
@@ -663,6 +667,11 @@ async function searchKeenableRoute(q: string, o: SearchOptions, f: typeof fetch,
   }
   if (res.status === 402) throw new ProviderError("Kredit Keenable habis.", "limit");
   if (res.status === 429) {
+    const body = await res.text().catch(() => "");
+    // A `site:` the keyless pool doesn't serve: not a rate limit, so no pause (other searches still work).
+    if (/public_domain_requires_api_key/.test(body)) {
+      throw new ProviderError("Keenable butuh API key untuk mencari di situs ini.", "other", 0);
+    }
     throw new ProviderError(
       key ? "Keenable rate limit." : "Keenable (gratis) sedang membatasi permintaan. Isi API key untuk batas lebih tinggi.",
       "limit",
@@ -874,18 +883,22 @@ export function searchStatus(): WebSearchStatus {
   const searx = getSearxngUrl();
   const m = monthNow();
   return {
-    providers: WEB_SEARCH_PROVIDERS.map((p) => ({
-      provider: p,
-      configured: isConfigured(p, secrets, searx),
-      cooldown: activeCooldown(p),
-      usage: usage[p]?.month === m ? { ...usage[p]! } : { month: m, ok: 0, failed: 0 },
-      remaining: quota[p]?.remaining ?? null,
-      limit: quota[p]?.limit ?? null,
-      quotaAt: quota[p]?.at ?? null,
-      lastError: lastErrors.get(p) ?? null,
-      ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? keyPaused("parallel") : null } : {}),
-      ...(p === "keenable" ? { keyPaused: secrets.keenableApiKey ? keyPaused("keenable") : null } : {}),
-    })),
+    providers: WEB_SEARCH_PROVIDERS.map((p) => {
+      // Keenable's allowance belongs to the key: hide it once the key is removed.
+      const q = p === "keenable" && !secrets.keenableApiKey ? undefined : quota[p];
+      return {
+        provider: p,
+        configured: isConfigured(p, secrets, searx),
+        cooldown: activeCooldown(p),
+        usage: usage[p]?.month === m ? { ...usage[p]! } : { month: m, ok: 0, failed: 0 },
+        remaining: q?.remaining ?? null,
+        limit: q?.limit ?? null,
+        quotaAt: q?.at ?? null,
+        lastError: lastErrors.get(p) ?? null,
+        ...(p === "parallel" ? { keyPaused: secrets.parallelApiKey ? keyPaused("parallel") : null } : {}),
+        ...(p === "keenable" ? { keyPaused: secrets.keenableApiKey ? keyPaused("keenable") : null } : {}),
+      };
+    }),
   };
 }
 

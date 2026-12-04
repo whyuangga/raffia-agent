@@ -556,6 +556,35 @@ describe("web_search", () => {
     expect(r2.tried[0].error).toBe("Keenable HTTP 400: query is too long");
   });
 
+  it("Keenable: a site the free pool doesn't serve is not a rate limit; key pauses follow Retry-After; the allowance hides without a key", async () => {
+    clearCooldowns();
+    const site = (async () =>
+      Response.json({ error: { code: "public_domain_requires_api_key", message: "This site needs an API key" } }, { status: 429 })) as typeof fetch;
+    const r = await webSearch("site:x.com berita", { provider: "keenable" }, { fetchImpl: site, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "" } });
+    expect(r.tried[0].error).toBe("Keenable butuh API key untuk mencari di situs ini.");
+    expect(activeCooldown("keenable")).toBeNull();
+
+    const db = createRaffiaDb(":memory:");
+    setSearchStatusStore(db);
+    const fetchImpl = (async (url: string | URL) =>
+      String(url) === KEENABLE_API
+        ? new Response("{}", { status: 429, headers: { "retry-after": "90" } })
+        : Response.json({ results: [{ title: "P", url: "https://p.id/" }] })) as typeof fetch;
+    await webSearch("q", { provider: "keenable" }, { fetchImpl, settings: web(), secrets: { braveApiKey: "", tavilyApiKey: "", keenableApiKey: "keen_k" } });
+    const left = keyPaused("keenable")!.until - Date.now();
+    expect(left).toBeGreaterThan(80_000);
+    expect(left).toBeLessThanOrEqual(90_000);
+
+    db.setSetting("web_search_status", JSON.stringify({ quota: { keenable: { remaining: 500, limit: null, at: 1, source: "header" } } }));
+    setSearchStatusStore(db);
+    expect(searchStatus().providers.find((p) => p.provider === "keenable")!.remaining).toBeNull(); // no key saved
+    updateSettings(null, { web: { keenableApiKey: "keen_k" } });
+    expect(searchStatus().providers.find((p) => p.provider === "keenable")!.remaining).toBe(500);
+    setSearchStatusStore(null);
+    expect(regionCountry("xa-ar")).toBeUndefined();
+    expect(regionCountry("xl-es")).toBeUndefined();
+  });
+
   it("Exa: needs a key, searches in lite mode and adds up the reported cost", async () => {
     const db = createRaffiaDb(":memory:");
     setSearchStatusStore(db);
