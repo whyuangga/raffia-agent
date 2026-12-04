@@ -197,7 +197,8 @@ jobs:
       - name: Agent tests
         run: |
           npm rebuild better-sqlite3
-          npm -w @raffia/agent run test
+          # github-actions reporter: failing tests show up as annotations on the check
+          npm -w @raffia/agent run test -- --reporter=default --reporter=github-actions
 
       - name: Desktop tests
         run: npm -w @raffia/desktop run test
