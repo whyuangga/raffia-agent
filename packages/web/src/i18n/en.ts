@@ -1015,4 +1015,5 @@ export const en = {
   "Agent": "Agents",
   "Shell": "Shells",
   "Bagikan": "Share",
+  "Hanya file teks yang bisa dilampirkan. Dilewati: {names}": "Only text files can be attached. Skipped: {names}",
 } as const satisfies Record<string, string>;

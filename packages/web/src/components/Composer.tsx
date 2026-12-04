@@ -1,3 +1,4 @@
+import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
@@ -30,6 +31,9 @@ type VoiceState = "idle" | "listening" | "recording" | "transcribing";
 
 /** Hard stop for a single recording (Groq accepts up to 25 MB; 10 min of opus is ~2–5 MB). */
 const MAX_RECORD_MS = 10 * 60_000;
+/** Attachments per message (20 000 characters each keeps the request well under the server's 2 MB limit). */
+const MAX_ATTACHMENTS = 20;
+
 
 function pickRecorderMime(): string {
   if (typeof MediaRecorder === "undefined") return "";
@@ -207,15 +211,24 @@ export default function Composer(p: Props) {
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const loaded: Attachment[] = [];
+    const skipped: string[] = [];
     for (const file of Array.from(files)) {
       try {
-        const text = await file.text();
+        // Only the start is used: never load a whole video/zip into memory
+        const text = await file.slice(0, 80_000).text();
+        if (looksBinary(text)) {
+          skipped.push(file.name);
+          continue;
+        }
         loaded.push({ name: file.name, content: text.slice(0, 20_000) });
       } catch {
-        // ignore unreadable file
+        skipped.push(file.name);
       }
     }
-    if (loaded.length) p.setAttachments((prev) => [...prev, ...loaded]);
+    if (loaded.length) p.setAttachments((prev) => [...prev, ...loaded].slice(-MAX_ATTACHMENTS));
+    if (skipped.length) {
+      setVoiceNote({ text: t("Hanya file teks yang bisa dilampirkan. Dilewati: {names}", { names: skipped.join(", ") }), err: true });
+    }
     if (fileRef.current) fileRef.current.value = "";
   };
 

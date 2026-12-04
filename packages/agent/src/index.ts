@@ -15,6 +15,12 @@ function getLanUrls(port: number): string[] {
   return urls;
 }
 
+// A forgotten promise somewhere (a plugin, an MCP callback, a timer) must not take the whole server down:
+// log it and keep serving. Real crashes (uncaught exceptions) still stop the process.
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection (server keeps running):", reason);
+});
+
 const app = createServer();
 const host = config.host;
 const server = app.listen(config.port, host, () => {

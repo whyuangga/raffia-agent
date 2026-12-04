@@ -112,3 +112,13 @@ export function shortModelName(model: string): string {
   const last = model.includes("/") ? model.split("/").pop()! : model;
   return last;
 }
+
+/** Images, PDFs, archives…: NUL bytes or many undecodable characters at the start. */
+export function looksBinary(text: string): boolean {
+  if (text.includes("\u0000")) return true;
+  const sample = text.slice(0, 4000);
+  if (!sample) return false;
+  let bad = 0;
+  for (const ch of sample) if (ch === "\uFFFD") bad++;
+  return bad / sample.length > 0.1;
+}
