@@ -1,5 +1,5 @@
 import { readFile, readdir, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ToolResult } from "@raffia/shared";
@@ -18,7 +18,28 @@ export function safeResolve(root: string, targetPath: string): string {
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(`Path di luar workspace ditolak: ${targetPath}`);
   }
+  // A symlink inside the workspace may not lead out of it unnoticed (same rule as the edit tools)
+  const realRel = path.relative(realNearest(absRoot), realNearest(abs));
+  if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+    throw new Error(`Path di luar workspace ditolak: ${targetPath}`);
+  }
   return abs;
+}
+
+/** Real path of `abs` or of its nearest existing parent (symlinks resolved), plus the missing tail. */
+function realNearest(abs: string): string {
+  let cur = abs;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return path.join(realpathSync.native(cur), ...tail.reverse());
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
 }
 
 const READ_MAX_CHARS = 12_000;

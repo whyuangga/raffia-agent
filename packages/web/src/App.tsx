@@ -845,8 +845,8 @@ export default function App() {
                 type="button"
                 className="ghost-icon"
                 onClick={() => setSidebarOpen(true)}
-                title="Expand sidebar"
-                aria-label="Expand sidebar"
+                title={t("Buka sidebar")}
+                aria-label={t("Buka sidebar")}
               >
                 <IconPanelLeftOpen size={18} />
               </button>
@@ -903,14 +903,14 @@ export default function App() {
               </div>
               <button type="button" className="share-btn" onClick={handleShare} disabled={!activeId}>
                 <IconShare size={15} />
-                <span>Share</span>
+                <span>{t("Bagikan")}</span>
               </button>
               <button
                 type="button"
                 className="ghost-icon"
                 onClick={toggleRight}
                 title={t("Buka panel")}
-                aria-label="Toggle panel"
+                aria-label={t("Buka panel")}
               >
                 <IconPanelRight size={18} />
               </button>

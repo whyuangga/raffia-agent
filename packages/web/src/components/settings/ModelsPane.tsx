@@ -60,7 +60,7 @@ export default function ModelsPane({ providers, onChanged }: Props) {
           <button type="button" className="back-link" onClick={() => setView({ kind: "list" })}>
             <IconChevronLeft size={15} /> Models
           </button>
-          <h2>Add provider</h2>
+          <h2>{t("Tambah provider")}</h2>
           <p>{t("Pilih layanan — base URL sudah terisi, tinggal tempel API key.")}</p>
         </header>
         <div className="preset-grid">
@@ -168,10 +168,10 @@ export default function ModelsPane({ providers, onChanged }: Props) {
                     {!prov.readOnly && (
                       <>
                         <button type="button" className="pill-btn" onClick={() => setView({ kind: "edit", provider: prov })}>
-                          Edit
+                          {t("Ubah")}
                         </button>
                         <button type="button" className="text-btn danger" onClick={() => setConfirmDelete(prov.id)}>
-                          Delete
+                          {t("Hapus")}
                         </button>
                       </>
                     )}
@@ -184,10 +184,10 @@ export default function ModelsPane({ providers, onChanged }: Props) {
 
         <div className="provider-add">
           <button type="button" className="dashed-btn" onClick={() => setView({ kind: "presets" })}>
-            <IconPlus size={15} /> Add provider
+            <IconPlus size={15} /> {t("Tambah provider")}
           </button>
           <button type="button" className="dashed-btn" onClick={() => setView({ kind: "edit" })}>
-            <IconPlus size={15} /> Add a custom provider
+            <IconPlus size={15} /> {t("Tambah provider custom")}
           </button>
         </div>
         {providers.some((x) => x.readOnly) && (
@@ -320,9 +320,9 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
     <form className="pane" onSubmit={save} ref={rootRef}>
       <header className="pane-head with-back">
         <button type="button" className="back-link" onClick={onBack}>
-          <IconChevronLeft size={15} /> {editing ? "Models" : effectivePreset ? "Add provider" : "Models"}
+          <IconChevronLeft size={15} /> {editing ? "Models" : effectivePreset ? t("Tambah provider") : "Models"}
         </button>
-        <h2>{editing ? `Edit ${provider!.name}` : isCustom ? "Add a custom provider" : t("Hubungkan {name}", { name: effectivePreset!.name })}</h2>
+        <h2>{editing ? t("Ubah {name}", { name: provider!.name }) : isCustom ? t("Tambah provider custom") : t("Hubungkan {name}", { name: effectivePreset!.name })}</h2>
         <p>
           {isCustom
             ? t("Endpoint apa pun yang OpenAI-compatible: vLLM, LiteLLM, oMLX, OmniRoute, server di LAN/Tailscale, dan lainnya.")

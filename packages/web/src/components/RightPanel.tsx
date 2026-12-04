@@ -41,16 +41,16 @@ export default function RightPanel(props: Props) {
       <div className="rp-tabs">
         <button type="button" className={`rp-tab ${tab === "files" ? "active" : ""}`} onClick={() => setTab("files")}>
           <IconFile size={15} />
-          <span>Files</span>
+          <span>{t("File")}</span>
         </button>
         <button type="button" className={`rp-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
           <IconBot size={15} />
-          <span>Agents</span>
+          <span>{t("Agent")}</span>
           <span className="rp-badge">1</span>
         </button>
         <button type="button" className={`rp-tab ${tab === "shells" ? "active" : ""}`} onClick={() => setTab("shells")}>
           <IconTerminal size={15} />
-          <span>Shells</span>
+          <span>{t("Shell")}</span>
           {props.shells.length > 0 && <span className="rp-badge">{props.shells.length}</span>}
         </button>
         <button
@@ -58,7 +58,7 @@ export default function RightPanel(props: Props) {
           className="ghost-icon rp-close"
           onClick={props.onClose}
           title={t("Tutup panel")}
-          aria-label="Toggle panel"
+          aria-label={t("Tutup panel")}
         >
           <IconPanelRight size={18} />
         </button>
@@ -193,7 +193,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
   return (
     <div className="rp-body">
       <div className="rp-folder-head">
-        <span className="rp-folder-title">Working folder</span>
+        <span className="rp-folder-title">{t("Folder kerja")}</span>
         <span className="mono-xs rp-folder-name">{workspaceName}</span>
         <button
           type="button"
@@ -208,21 +208,21 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
       <div className="rp-seg">
         <button type="button" className={`rp-seg-btn ${mode === "changed" ? "active" : ""}`} onClick={() => setMode("changed")}>
           <IconList size={14} />
-          <span>Changed</span>
+          <span>{t("Berubah")}</span>
           {changed.length > 0 && <span className="rp-count">{changed.length}</span>}
         </button>
         <button type="button" className={`rp-seg-btn ${mode === "all" ? "active" : ""}`} onClick={() => setMode("all")}>
           <IconTree size={14} />
-          <span>All</span>
+          <span>{t("Semua")}</span>
         </button>
       </div>
 
       <div className="rp-search-row">
         <label className="rp-search">
           <IconSearch size={14} />
-          <input type="text" value={query} placeholder="Search" onChange={(e) => setQuery(e.target.value)} />
+          <input type="text" value={query} placeholder={t("Cari")} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <button type="button" className="ghost-icon" onClick={reload} title="Refresh">
+        <button type="button" className="ghost-icon" onClick={reload} title={t("Muat ulang")} aria-label={t("Muat ulang")}>
           <IconRefresh size={15} />
         </button>
       </div>

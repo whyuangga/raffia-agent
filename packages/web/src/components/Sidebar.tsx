@@ -412,7 +412,7 @@ export default function Sidebar(props: Props) {
               </div>
             );
           })}
-          {query && workspaces.every((w) => w.items.length === 0) && <div className="sb-empty">Tidak ada hasil</div>}
+          {query && workspaces.every((w) => w.items.length === 0) && <div className="sb-empty">{t("Tidak ada hasil")}</div>}
         </div>
         <div className="sb-foot">
           <button type="button" className="sb-foot-btn" onClick={props.onOpenSettings}>
@@ -453,7 +453,7 @@ function WorkspaceMenu({
         <span>{t("Hapus workspace")}</span>
         <IconTrash size={14} />
       </button>
-      <div className="menu-hint">Sesi di dalamnya pindah ke {DEFAULT_WORKSPACE_NAME}.</div>
+      <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
     </div>
   );
 }
