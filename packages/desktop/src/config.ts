@@ -146,13 +146,14 @@ export function desktopExecQuote(p: string): string {
 }
 
 /** Autostart entry: starts Raffia hidden in the tray. `exec` = the AppImage file, or the installed binary. */
-export function linuxAutostartEntry(exec: string): string {
+/** `switches`: extra Chromium switches (AppImage: `--no-sandbox`, see acp-args.ts appImageSwitches) */
+export function linuxAutostartEntry(exec: string, switches: string[] = []): string {
   return [
     "[Desktop Entry]",
     "Type=Application",
     "Name=Raffia Agent",
     "Comment=Raffia Agent (tray)",
-    `Exec=${desktopExecQuote(exec)} --hidden`,
+    `Exec=${[desktopExecQuote(exec), "--hidden", ...switches].join(" ")}`,
     "Terminal=false",
     "X-GNOME-Autostart-enabled=true",
     "",

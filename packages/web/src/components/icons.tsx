@@ -498,6 +498,14 @@ export const IconPhone = (p: IconProps) => (
   </Icon>
 );
 
+/** Code editor (Settings → Editor) */
+export const IconCode = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8.5 7 3.5 12l5 5" />
+    <path d="m15.5 7 5 5-5 5" />
+  </Icon>
+);
+
 export const IconQr = (p: IconProps) => (
   <Icon {...p}>
     <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" />

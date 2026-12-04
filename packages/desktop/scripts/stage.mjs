@@ -101,7 +101,10 @@ const agent = path.join(out, "node_modules/@raffia/agent/dist/index.js");
 const builtin = path.join(out, "node_modules/@raffia/dsh-browser/cordis.patch.yml");
 const updaterLib = path.join(out, "node_modules/electron-updater/out/main.js");
 const preload = path.join(out, "dist/preload.js");
-for (const f of [agent, builtin, updaterLib, preload]) {
+// `Raffia acp` (code editors): host + entry of the main process, ACP bridge of the agent
+const acpEntry = path.join(out, "dist/acp-entry.js");
+const acpBridge = path.join(out, "node_modules/@raffia/agent/dist/acp/main.js");
+for (const f of [agent, builtin, updaterLib, preload, acpEntry, acpBridge]) {
   if (!fs.existsSync(f)) {
     console.error(`✗ hasil staging tidak lengkap: ${path.relative(desk, f)}`);
     process.exit(1);

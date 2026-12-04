@@ -23,10 +23,11 @@ export interface RaffiaStore {
 
   listConversations(folderId?: string | null): Conversation[];
   getConversation(id: string): Conversation | undefined;
-  createConversation(folderId: string | null, title: string, accessMode?: AccessMode | null): Conversation;
+  /** `id`: a caller-chosen UUID (ACP session ids); default a new one */
+  createConversation(folderId: string | null, title: string, accessMode?: AccessMode | null, workspaceDir?: string | null, id?: string): Conversation;
   updateConversation(
     id: string,
-    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null }
+    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
@@ -116,6 +117,8 @@ export interface PluginRow {
   ref: string | null;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   const db = new Database(dbPath);
   if (dbPath !== ":memory:") {
@@ -188,6 +191,10 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     (db.prepare("PRAGMA table_info(conversations)").all() as { name: string }[]).map((c) => c.name)
   );
   if (!convCols.has("access_mode")) db.exec("ALTER TABLE conversations ADD COLUMN access_mode TEXT");
+  if (!convCols.has("workspace_dir")) db.exec("ALTER TABLE conversations ADD COLUMN workspace_dir TEXT");
+
+  const CONV_COLS =
+    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir";
 
   return {
     listFolders(): Folder[] {
@@ -215,14 +222,14 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       if (folderId) {
         return db
           .prepare(
-            `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
+            `SELECT ${CONV_COLS}
              FROM conversations WHERE folder_id = ? ORDER BY updated_at DESC`
           )
           .all(folderId) as Conversation[];
       }
       return db
         .prepare(
-          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
+          `SELECT ${CONV_COLS}
            FROM conversations ORDER BY updated_at DESC`
         )
         .all() as Conversation[];
@@ -231,35 +238,42 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     getConversation(id: string): Conversation | undefined {
       return db
         .prepare(
-          `SELECT id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode
+          `SELECT ${CONV_COLS}
            FROM conversations WHERE id = ?`
         )
         .get(id) as Conversation | undefined;
     },
 
-    createConversation(folderId: string | null, title: string, accessMode: AccessMode | null = null): Conversation {
-      const id = randomUUID();
+    createConversation(
+      folderId: string | null,
+      title: string,
+      accessMode: AccessMode | null = null,
+      workspaceDir: string | null = null,
+      wantedId?: string
+    ): Conversation {
+      const id = wantedId && UUID_RE.test(wantedId) ? wantedId.toLowerCase() : randomUUID();
       const now = Date.now();
       db.prepare(
-        "INSERT INTO conversations (id, folder_id, title, created_at, updated_at, access_mode) VALUES (?, ?, ?, ?, ?, ?)"
-      ).run(id, folderId ?? null, title, now, now, accessMode);
-      return { id, folderId: folderId ?? null, title, createdAt: now, updatedAt: now, accessMode };
+        "INSERT INTO conversations (id, folder_id, title, created_at, updated_at, access_mode, workspace_dir) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(id, folderId ?? null, title, now, now, accessMode, workspaceDir || null);
+      return { id, folderId: folderId ?? null, title, createdAt: now, updatedAt: now, accessMode, workspaceDir: workspaceDir || null };
     },
 
     updateConversation(
       id: string,
-      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null }
+      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null }
     ): Conversation | undefined {
       const existing = this.getConversation(id);
       if (!existing) return undefined;
       const nextTitle = patch.title !== undefined ? patch.title : existing.title;
       const nextFolder = patch.folderId !== undefined ? patch.folderId : existing.folderId;
       const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
+      const nextDir = patch.workspaceDir !== undefined ? patch.workspaceDir || null : existing.workspaceDir ?? null;
       const now = Date.now();
       db.prepare(
-        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, updated_at = ? WHERE id = ?"
-      ).run(nextTitle, nextFolder ?? null, nextMode, now, id);
-      return { ...existing, title: nextTitle, folderId: nextFolder ?? null, accessMode: nextMode, updatedAt: now };
+        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, updated_at = ? WHERE id = ?"
+      ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, now, id);
+      return { ...existing, title: nextTitle, folderId: nextFolder ?? null, accessMode: nextMode, workspaceDir: nextDir, updatedAt: now };
     },
 
     deleteConversation(id: string): void {
@@ -280,7 +294,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         }
         copy.push(r);
       }
-      const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null);
+      const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null, source.workspaceDir ?? null);
       const insert = db.prepare(
         `INSERT INTO messages
           (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, created_at)

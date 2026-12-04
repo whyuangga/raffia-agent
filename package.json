@@ -10,6 +10,7 @@
     "dev": "npm -w @raffia/shared run build && npm -w @raffia/dsh-browser run build && concurrently -k -n shared,agent,web -c gray,cyan,blue \"npm -w @raffia/shared run dev\" \"npm -w @raffia/agent run dev\" \"npm -w @raffia/web run dev\"",
     "build": "npm -w @raffia/shared run build && npm -w @raffia/dsh-browser run build && npm -w @raffia/agent run build && npm -w @raffia/web run build && npm -w @raffia/desktop run build",
     "start": "npm -w @raffia/agent run start",
+    "acp": "node packages/agent/dist/acp_cli.js",
     "test": "npm -w @raffia/agent run test && npm -w @raffia/web run test && npm -w @raffia/desktop run test",
     "typecheck": "npm -w @raffia/shared run build && npm -w @raffia/dsh-browser run build && npm -w @raffia/agent run build && npm -w @raffia/web run typecheck && npm -w @raffia/desktop run typecheck",
     "desktop": "npm run build && npm -w @raffia/desktop start",

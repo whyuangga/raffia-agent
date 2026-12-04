@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
+  "bin": {
+    "raffia-acp": "dist/acp_cli.js"
+  },
   "files": [
     "dist"
   ],

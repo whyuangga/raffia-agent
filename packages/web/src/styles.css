@@ -5542,3 +5542,46 @@ button.update-link .spinner {
 .kv:has(> .phone-kv) {
   align-items: center;
 }
+
+/* ---------- Settings → Editor kode (ACP) ---------- */
+.editor-snippet {
+  position: relative;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--hover);
+}
+
+.editor-snippet pre {
+  margin: 0;
+  padding: 12px 14px;
+  padding-right: 96px;
+  overflow-x: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: normal;
+  word-spacing: normal;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.editor-snippet .editor-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-pane code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+/* Sidebar: a session started from a code editor (ACP) */
+.sb-row-editor {
+  flex-shrink: 0;
+  margin-right: 6px;
+  color: var(--muted);
+}

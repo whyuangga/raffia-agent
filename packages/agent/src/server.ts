@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -48,6 +48,14 @@ import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBack
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
+
+function isDirectory(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 export interface ServerDeps {
   store?: RaffiaStore;
@@ -1133,6 +1141,17 @@ export function createServer(deps: ServerDeps = {}) {
       return;
     }
 
+    // Code editors (ACP) send their project folder: it must be an existing absolute folder on this PC
+    let requestedDir: string | null = null;
+    if (typeof body.workspaceDir === "string" && body.workspaceDir.trim()) {
+      const raw = body.workspaceDir.trim();
+      if (!path.isAbsolute(raw) || !isDirectory(raw)) {
+        res.status(400).json({ error: pick(reqLang(req), `Folder proyek tidak ditemukan: ${raw}`, `Project folder not found: ${raw}`) });
+        return;
+      }
+      requestedDir = path.resolve(raw);
+    }
+
     const providerId = (body.providerId ?? "").trim();
     const effectiveModel =
       (body.model ?? "").trim() || (!providerId || providerId === ENV_PROVIDER_ID ? config.llmModel.trim() : "");
@@ -1195,15 +1214,36 @@ export function createServer(deps: ServerDeps = {}) {
       const accessMode = normalizeAccessMode(body.accessMode, body.trusted);
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
       if (!conv) {
-        conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode);
+        // An unknown UUID keeps its id: code editors (ACP) pick the session id before the first message
+        conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode, requestedDir, body.conversationId);
       } else {
         const retitle = NEW_CHAT_TITLES.has(conv.title) && store.getMessageRows(conv.id).length === 0;
-        if (retitle || conv.accessMode !== accessMode) {
-          conv = store.updateConversation(conv.id, { ...(retitle ? { title: titleSeed } : {}), accessMode }) ?? conv;
+        const moveDir = requestedDir !== null && conv.workspaceDir !== requestedDir;
+        if (retitle || conv.accessMode !== accessMode || moveDir) {
+          conv =
+            store.updateConversation(conv.id, {
+              ...(retitle ? { title: titleSeed } : {}),
+              accessMode,
+              ...(moveDir ? { workspaceDir: requestedDir } : {}),
+            }) ?? conv;
         }
       }
 
       send({ type: "conversation", conversation: conv });
+
+      // A session started from a code editor keeps working in its project folder (also when continued in the app)
+      const workDir = conv.workspaceDir || config.workspaceDir;
+      if (conv.workspaceDir && !isDirectory(conv.workspaceDir)) {
+        send({
+          type: "error",
+          message: pick(
+            lang,
+            `Folder proyek sesi ini tidak ada lagi: ${conv.workspaceDir}. Buka lagi proyeknya di editor, atau mulai sesi baru.`,
+            `This session's project folder no longer exists: ${conv.workspaceDir}. Reopen the project in the editor, or start a new session.`
+          ),
+        });
+        return;
+      }
 
       store.addMessage(conv.id, "user", composedUserMessage);
       const history = store.getAgentMessages(conv.id);
@@ -1245,7 +1285,7 @@ export function createServer(deps: ServerDeps = {}) {
         model: effectiveModel,
         endpoint,
         mode: accessMode,
-        workspaceDir: config.workspaceDir,
+        workspaceDir: workDir,
         signal: abortController.signal,
         confirm,
         streamFn: deps.streamFn,

@@ -4,6 +4,7 @@ import { formatRelative } from "../format";
 import {
   IconSettings,
   IconChevronRight,
+  IconCode,
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
@@ -507,7 +508,13 @@ function SessionRow({
 
   return (
     <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""}`}>
-      <button type="button" className="sb-row-main" onClick={onSelect} title={conv.title}>
+      <button
+        type="button"
+        className="sb-row-main"
+        onClick={onSelect}
+        title={conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}
+      >
+        {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
         <span className="sb-row-title">{conv.title}</span>
       </button>
       <span className="sb-row-meta">{meta}</span>

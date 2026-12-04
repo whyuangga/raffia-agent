@@ -1,7 +1,7 @@
 /**
  * Preload of the Raffia window (sandboxed): the only bridge between the page and the main process.
- * It exposes in-app updates and phone access as `window.raffiaDesktop`; the main process answers only to the Raffia page
- * itself (see the IPC handlers in main.ts).
+ * It exposes in-app updates, phone access and the editor (ACP) command as `window.raffiaDesktop`; the main process answers only to the Raffia page
+ * itself (see the IPC handlers in app.ts).
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
@@ -31,5 +31,10 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     setLan: (on: boolean): Promise<boolean> => ipcRenderer.invoke("raffia:phone:set-lan", on),
     /** New Access Token (asks for confirmation; connected phones must scan again) */
     resetToken: (): Promise<boolean> => ipcRenderer.invoke("raffia:phone:reset-token"),
+  },
+  /** Settings → Editor (ACP) */
+  acp: {
+    /** The command + args a code editor runs (`Raffia acp`); null outside the Raffia window */
+    info: (): Promise<{ command: string; args: string[]; platform: string; packaged: boolean } | null> => ipcRenderer.invoke("raffia:acp:info"),
   },
 });
