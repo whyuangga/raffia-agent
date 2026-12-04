@@ -290,10 +290,17 @@ jobs:
       - name: Check APK
         run: |
           mkdir -p apk
-          cp packages/web/android/app/build/outputs/apk/release/app-release.apk "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk"
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
-          "$BT/aapt2" dump badging "apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk" | grep -E "^package:|uses-permission: name='android.permission.CAMERA'"
+          OUT=packages/web/android/app/build/outputs/apk/release
+          SRC=$(ls "$OUT"/*.apk 2>/dev/null | head -1 || true)
+          if [ -z "$SRC" ]; then echo "::error::No APK in $OUT: $(ls -R packages/web/android/app/build/outputs 2>&1 | tr '\n' ' ')"; exit 1; fi
+          DEST="apk/Raffia-Agent-${RAFFIA_APP_VERSION}.apk"
+          cp "$SRC" "$DEST"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          SIG=$("${BT}apksigner" verify --print-certs "$DEST" 2>&1) || { echo "::error::apksigner ($SRC): $(echo "$SIG" | tail -4 | tr '\n' ' ')"; exit 1; }
+          echo "::notice::$(echo "$SIG" | grep -m1 'certificate DN' || echo "$SIG" | head -1)"
+          BADGE=$("${BT}aapt2" dump badging "$DEST" 2>&1) || { echo "::error::aapt2: $(echo "$BADGE" | tail -3 | tr '\n' ' ')"; exit 1; }
+          echo "$BADGE" | grep -q "android.permission.CAMERA" || { echo "::error::CAMERA permission missing from the APK"; exit 1; }
+          echo "::notice::$(echo "$BADGE" | head -1)"
           ls -la apk
 
       - name: Upload APK
