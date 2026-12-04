@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { AccentTheme, DesktopUpdateState, PublicConfig, UpdateInfo } from "@raffia/shared";
-import { getUpdateInfo, setUpdateConfig, testServerConnection } from "../../api";
-import { IconCheck, IconDownload, IconMoon, IconRefresh, IconSun } from "../icons";
+import { getUpdateInfo, isNativeApp, setUpdateConfig, testServerConnection } from "../../api";
+import { IconCheck, IconDownload, IconMoon, IconQr, IconRefresh, IconSun } from "../icons";
+import QrScanner from "../QrScanner";
 import { Field, Toggle } from "./BuiltinSettings";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
@@ -33,14 +34,20 @@ export default function GeneralPane(p: Props) {
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const testAndSave = async (e: React.FormEvent) => {
+  const [scanning, setScanning] = useState(false);
+
+  const testAndSave = (e: React.FormEvent) => {
     e.preventDefault();
+    void saveConnection(urlDraft, tokenDraft);
+  };
+
+  const saveConnection = async (url: string, token: string) => {
     setTesting(true);
     setStatus(null);
-    const res = await testServerConnection(urlDraft, tokenDraft);
+    const res = await testServerConnection(url, token);
     setTesting(false);
     if (res.ok) {
-      p.onSaveConnection(urlDraft, tokenDraft);
+      p.onSaveConnection(url, token);
       setStatus({ ok: true, text: t("Terhubung · {ms} ms", { ms: res.latencyMs ?? 0 }) });
     } else {
       setStatus({ ok: false, text: res.error ?? t("Gagal terhubung") });
@@ -123,8 +130,24 @@ export default function GeneralPane(p: Props) {
           <button type="submit" className="btn-primary" disabled={testing}>
             {testing ? t("Mengecek…") : t("Simpan & tes koneksi")}
           </button>
+          {isNativeApp() && (
+            <button type="button" className="btn-secondary connect-scan" disabled={testing} onClick={() => setScanning(true)}>
+              <IconQr size={15} /> {t("Pindai QR")}
+            </button>
+          )}
           {status && <span className={`conn-status ${status.ok ? "ok" : "err"}`}>{status.text}</span>}
         </div>
+        {scanning && (
+          <QrScanner
+            onClose={() => setScanning(false)}
+            onResult={(r) => {
+              setScanning(false);
+              setUrlDraft(r.url);
+              setTokenDraft(r.token);
+              void saveConnection(r.url, r.token);
+            }}
+          />
+        )}
       </form>
 
       {p.serverConfig && (

@@ -13,6 +13,7 @@ import type {
   McpServerInput,
   McpState,
   McpTemplate,
+  NetworkInfo,
   MemoryConfigPatch,
   MemoryItem,
   MemoryState,
@@ -481,6 +482,8 @@ export const runSchedule = (id: string) =>
   apiFetch(`/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }).then(json<ScheduledTask>);
 
 // ---------- App updates ----------
+/** Settings → Phone access: this PC's addresses + Tailscale status */
+export const getNetworkInfo = (refresh = false) => apiFetch(`/api/network${refresh ? "?refresh=1" : ""}`).then(json<NetworkInfo>);
 export const getUpdateInfo = (check = false) => apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
 export const setUpdateConfig = (patch: { autoCheck?: boolean; autoInstall?: boolean; repo?: string; token?: string | null }) =>
   apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);

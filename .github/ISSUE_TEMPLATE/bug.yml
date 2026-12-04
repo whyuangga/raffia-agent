@@ -1,0 +1,67 @@
+name: "🐞 Laporan bug · Bug report"
+description: "Ada yang error atau tidak berjalan semestinya · Something broke or doesn't work as expected"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Terima kasih sudah mencoba Raffia! · Thanks for testing Raffia!
+        **Jangan tempel API key atau Access Token** di laporan ini. · **Never paste API keys or the Access Token** here.
+  - type: textarea
+    id: what
+    attributes:
+      label: "Apa yang terjadi? · What happened?"
+      placeholder: "Contoh: setelah klik Pindai QR, layar jadi hitam · e.g. after tapping Scan QR the screen turns black"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Langkah untuk mengulang · Steps to reproduce"
+      placeholder: |
+        1. Buka Settings → … · Open Settings → …
+        2. Klik … · Click …
+        3. Muncul error … · Error appears …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Yang seharusnya terjadi · What you expected"
+  - type: input
+    id: version
+    attributes:
+      label: "Versi Raffia · Raffia version"
+      description: "Settings → General → Pembaruan, atau menu tray (ikon Raffia) · Settings → General → Updates, or the tray menu"
+      placeholder: "0.1.50"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Dipakai di · Used on"
+      multiple: true
+      options:
+        - Windows
+        - Linux (AppImage)
+        - Linux (.deb)
+        - Android (APK)
+        - Browser
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: "Perangkat · Device"
+      placeholder: "Windows 11 / Ubuntu 24.04 / Samsung A15 Android 14"
+  - type: textarea
+    id: log
+    attributes:
+      label: "Log server (opsional) · Server log (optional)"
+      description: "Ikon Raffia di tray → Buka log server → salin baris terakhir di sekitar error · Tray icon → Open server log → copy the last lines around the error"
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: "Screenshot / rekaman (opsional) · Screenshots / recording (optional)"
+      description: "Seret gambar ke sini · Drag images here"

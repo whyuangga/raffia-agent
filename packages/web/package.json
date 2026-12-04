@@ -17,6 +17,8 @@
     "@fontsource-variable/pliant": "^5.3.0",
     "@fontsource/noto-sans-runic": "^5.3.0",
     "@raffia/shared": "*",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1",

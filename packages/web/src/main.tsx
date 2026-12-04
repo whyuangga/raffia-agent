@@ -7,6 +7,8 @@ import "@fontsource-variable/pliant/standard-italic.css";
 // runic glyphs for the Home title scramble (only the U+16A0–16F8 range; loaded on first use)
 import "@fontsource/noto-sans-runic/runic-400.css";
 import App from "./App";
+import { saveConnectionSettings } from "./api";
+import { takeTokenFromLocation } from "./phone";
 import "./styles.css";
 import "./motion.css";
 
@@ -18,6 +20,10 @@ if (import.meta.env.PROD && !Capacitor.isNativePlatform() && "serviceWorker" in 
     });
   });
 }
+
+// Opened from the QR code of Settings → Phone access with the phone's camera: keep the Access Token for this
+// server (the page itself comes from it, so no Server URL) and strip it from the address bar.
+if (!Capacitor.isNativePlatform()) takeTokenFromLocation((token) => saveConnectionSettings("", token));
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
