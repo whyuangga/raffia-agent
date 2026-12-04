@@ -9,7 +9,7 @@
  *
  * Sizes are estimated at ~4 characters per token, like the context ring in the app.
  */
-import type { AgentLoopSettings, ChatMessage, UiLang } from "@raffia/shared";
+import type { AgentLoopSettings, CallUsage, ChatMessage, UiLang } from "@raffia/shared";
 import { config } from "./config.js";
 import type { MessageRow, RaffiaStore } from "./db.js";
 import { streamChat, type LlmEndpoint, type StreamChatFn } from "./llm.js";
@@ -134,6 +134,8 @@ export interface CompactOptions {
   force?: boolean;
   /** Extra tokens each request carries (system prompt, tool list) */
   overheadTokens?: number;
+  /** Tokens of the summary call (added to the session's totals) */
+  onUsage?: (u: CallUsage) => void;
 }
 
 /** Tokens the next request would roughly use (summary + messages after it + overhead). */
@@ -194,6 +196,7 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
   for await (const chunk of stream) {
     if (chunk.type === "text" && chunk.text) text += chunk.text;
     else if (chunk.type === "done" && chunk.text) done = chunk.text;
+    else if (chunk.type === "usage" && chunk.usage) o.onUsage?.(chunk.usage);
   }
   // Some reasoning models put their thinking in the text: keep only the summary
   const summary = (text || done).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();

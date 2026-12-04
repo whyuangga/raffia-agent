@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import type { AccessMode, ChatMessage, Conversation, FileDiff, Folder, ToolActivity } from "@raffia/shared";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileDiff, type Folder, type ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -68,6 +68,8 @@ export interface RaffiaStore {
     patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
+  /** Adds one model call's tokens to the session's totals (returns the new totals) */
+  addConversationUsage(id: string, u: CallUsage): ConversationUsage | undefined;
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
 
   getMessageRows(convId: string): MessageRow[];
@@ -305,11 +307,17 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!convCols.has("workspace_dir")) db.exec("ALTER TABLE conversations ADD COLUMN workspace_dir TEXT");
   if (!convCols.has("summary")) db.exec("ALTER TABLE conversations ADD COLUMN summary TEXT");
   if (!convCols.has("summary_upto")) db.exec("ALTER TABLE conversations ADD COLUMN summary_upto INTEGER");
+  if (!convCols.has("usage")) db.exec("ALTER TABLE conversations ADD COLUMN usage TEXT");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
 
   const CONV_COLS =
-    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir";
+    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson";
+  type ConvRow = Omit<Conversation, "usage"> & { usageJson: string | null };
+  const toConversation = ({ usageJson, ...c }: ConvRow): Conversation => {
+    const usage = parseConversationUsage(usageJson);
+    return usage ? { ...c, usage } : c;
+  };
 
   return {
     listFolders(): Folder[] {
@@ -335,28 +343,39 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     listConversations(folderId?: string | null): Conversation[] {
       if (folderId) {
-        return db
+        return (db
           .prepare(
             `SELECT ${CONV_COLS}
              FROM conversations WHERE folder_id = ? ORDER BY updated_at DESC`
           )
-          .all(folderId) as Conversation[];
+          .all(folderId) as ConvRow[]).map(toConversation);
       }
-      return db
-        .prepare(
-          `SELECT ${CONV_COLS}
+      return (
+        db
+          .prepare(
+            `SELECT ${CONV_COLS}
            FROM conversations ORDER BY updated_at DESC`
-        )
-        .all() as Conversation[];
+          )
+          .all() as ConvRow[]
+      ).map(toConversation);
     },
 
     getConversation(id: string): Conversation | undefined {
-      return db
+      const row = db
         .prepare(
           `SELECT ${CONV_COLS}
            FROM conversations WHERE id = ?`
         )
-        .get(id) as Conversation | undefined;
+        .get(id) as ConvRow | undefined;
+      return row ? toConversation(row) : undefined;
+    },
+
+    addConversationUsage(id: string, u: CallUsage): ConversationUsage | undefined {
+      const row = db.prepare("SELECT usage FROM conversations WHERE id = ?").get(id) as { usage: string | null } | undefined;
+      if (!row) return undefined;
+      const next = addUsage(parseConversationUsage(row.usage), u);
+      db.prepare("UPDATE conversations SET usage = ? WHERE id = ?").run(JSON.stringify(next), id);
+      return next;
     },
 
     createConversation(
@@ -846,6 +865,27 @@ export function limitFields(meta: string | null | undefined): { stoppedAtLimit?:
     return v.done === true ? { stoppedAtLimit: true, limitDone: true } : { stoppedAtLimit: true };
   } catch {
     return {};
+  }
+}
+
+/** A session's stored token totals (ignores malformed JSON). */
+export function parseConversationUsage(json: string | null | undefined): ConversationUsage | undefined {
+  if (!json) return undefined;
+  try {
+    const v = JSON.parse(json) as Partial<ConversationUsage>;
+    const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
+    if (!v || typeof v !== "object") return undefined;
+    return {
+      input: n(v.input),
+      output: n(v.output),
+      cached: n(v.cached),
+      cacheBase: n(v.cacheBase),
+      calls: n(v.calls),
+      ...(typeof v.tps === "number" && v.tps > 0 ? { tps: v.tps } : {}),
+      ...(v.estimated ? { estimated: true } : {}),
+    };
+  } catch {
+    return undefined;
   }
 }
 

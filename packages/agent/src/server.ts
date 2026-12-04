@@ -7,6 +7,7 @@ import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
   CompactResponse,
+  ConversationUsage,
   AskAnswer,
   AskQuestion,
   AskResponse,
@@ -1022,8 +1023,21 @@ export function createServer(deps: ServerDeps = {}) {
       }
     }
     try {
-      const r = await compactConversation({ store, convId, model, endpoint, streamFn: deps.streamFn, settings: getSettings().agent, force: true });
-      const body: CompactResponse = r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { compacted: false };
+      let usage: ConversationUsage | undefined;
+      const r = await compactConversation({
+        store,
+        convId,
+        model,
+        endpoint,
+        streamFn: deps.streamFn,
+        settings: getSettings().agent,
+        force: true,
+        onUsage: (u) => (usage = store.addConversationUsage(convId, u) ?? usage),
+      });
+      const body: CompactResponse = {
+        ...(r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { compacted: false }),
+        ...(usage ? { usage } : {}),
+      };
       res.json(body);
     } catch (e) {
       res.status(502).json({ error: pick(reqLang(req), `Gagal meringkas: ${(e as Error)?.message ?? e}`, `Could not summarize: ${(e as Error)?.message ?? e}`) });
@@ -1526,6 +1540,7 @@ export function createServer(deps: ServerDeps = {}) {
         signal: abortController.signal,
         settings: getSettings().agent,
         overheadTokens: requestOverheadTokens(),
+        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u) }),
       };
       if (shouldCompact(compactOpts)) {
         send({ type: "compact", status: "start" });
@@ -1599,6 +1614,11 @@ export function createServer(deps: ServerDeps = {}) {
             const abs = d.kind === "move" ? d.newAbsPath : d.kind === "delete" ? undefined : d.absPath;
             if (abs) edited.add(path.relative(workDir, abs));
           }
+        }
+        // Token use: saved on the session, the client gets the new totals
+        if (e.type === "usage") {
+          send({ ...e, total: store.addConversationUsage(convId, e) });
+          return;
         }
         send(e);
       };

@@ -24,6 +24,15 @@ export function formatDuration(ms?: number): string {
   return `${m}m ${s}s`;
 }
 
+/** Compact token count: 950, 12.4K, 226K, 1.2M. */
+export function formatTokens(n: number): string {
+  const v = Math.max(0, Math.round(n));
+  const short = (x: number, unit: string) => `${x < 10 ? Math.round(x * 10) / 10 : Math.round(x)}${unit}`;
+  if (v < 1000) return String(v);
+  if (v < 999_500) return short(v / 1000, "K");
+  return short(v / 1_000_000, "M");
+}
+
 export function formatBytes(size?: number): string {
   if (size === undefined) return "";
   if (size < 1024) return `${size} B`;
