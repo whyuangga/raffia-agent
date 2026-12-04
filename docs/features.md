@@ -6,7 +6,7 @@ Buka **Settings** lewat tombol di kiri bawah sidebar.
 
 | Tab | Isi |
 |---|---|
-| **General** | tema terang/gelap, aksen (Primal / Abyssal / Chaos), bahasa, animasi (Penuh / Minimal), alamat server, pembaruan |
+| **General** | tema terang/gelap, aksen (Primal / Abyssal / Chaos), bahasa, animasi (Penuh / Minimal), contoh tugas di Home, alamat server, pembaruan |
 | **Akses dari HP** | lihat [Akses dari HP](phone.md) |
 | **Editor kode** | lihat [Editor kode](editors.md) |
 | **Models** | provider dan model AI |
@@ -14,6 +14,10 @@ Buka **Settings** lewat tombol di kiri bawah sidebar.
 | **MCP** · **Skills** | lihat [MCP, Skills & Plugin](extensions.md) |
 | **Memori** · **Tugas terjadwal** | lihat di bawah |
 | **Data** | backup dan pulihkan |
+
+## Contoh tugas
+
+Di bawah kotak chat Home ada beberapa contoh tugas. Klik salah satu untuk mengisi kotak chat (tidak langsung terkirim), ubah kalau perlu, lalu kirim. Sembunyikan dengan tombol **×**, dan tampilkan lagi di **Settings → General**.
 
 ## Models
 

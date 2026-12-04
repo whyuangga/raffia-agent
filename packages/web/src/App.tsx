@@ -823,6 +823,17 @@ export default function App() {
     });
   };
 
+  /** Example task on Home: fill the composer (the user still presses Send) with the cursor at the end */
+  const pickExample = useCallback((text: string) => {
+    setInput(text);
+    requestAnimationFrame(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>(".composer-input");
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }, []);
+
   const composerProps = {
     input,
     setInput,
@@ -1081,6 +1092,8 @@ export default function App() {
             onOpenSettings={() => openSettings("general")}
             onOpenModels={() => openSettings("models")}
             hasProviders={providers.some((x) => x.enabled)}
+            onPickExample={pickExample}
+            onHideExamples={() => setToast(t("Contoh disembunyikan. Tampilkan lagi di Settings → General."))}
           />
         ) : (
           <div className="session">

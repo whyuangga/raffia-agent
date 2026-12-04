@@ -6,7 +6,7 @@ Open **Settings** with the button at the bottom left of the sidebar.
 
 | Tab | Contents |
 |---|---|
-| **General** | light/dark theme, accent (Primal / Abyssal / Chaos), language, animations (Full / Minimal), server address, updates |
+| **General** | light/dark theme, accent (Primal / Abyssal / Chaos), language, animations (Full / Minimal), example tasks on Home, server address, updates |
 | **Phone access** | see [Phone access](phone.md) |
 | **Code editor** | see [Code editors](editors.md) |
 | **Models** | AI providers and models |
@@ -14,6 +14,10 @@ Open **Settings** with the button at the bottom left of the sidebar.
 | **MCP** · **Skills** | see [MCP, Skills & Plugins](extensions.md) |
 | **Memory** · **Scheduled tasks** | see below |
 | **Data** | backup and restore |
+
+## Example tasks
+
+Under the Home chat box are a few example tasks. Click one to fill the chat box (it is not sent right away), edit it if needed, then send. Hide them with the **×** button, and show them again in **Settings → General**.
 
 ## Models
 

@@ -1150,6 +1150,75 @@ body.is-resizing .sidebar {
   position: relative;
 }
 
+/* Example tasks under the Home composer (a click fills the composer) */
+.home-examples {
+  margin-top: 26px;
+  padding: 0 8px;
+}
+
+.home-examples-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.home-examples-hide {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.home-examples-hide:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.home-examples-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-example {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13.5px;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.home-example:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.home-example-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.home-example-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chip {
   height: 28px;
   display: inline-flex;
@@ -2960,6 +3029,32 @@ body.is-resizing .sidebar {
 
   .home-inner > .chips {
     order: 3;
+  }
+
+  /* Phones: the examples sit right above the composer, one swipeable row */
+  .home-inner > .home-examples {
+    order: 1;
+    margin: 0 0 10px;
+    padding: 0 2px;
+  }
+
+  .home-examples-head {
+    margin-bottom: 6px;
+  }
+
+  .home-examples-list {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .home-examples-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .home-example {
+    flex: 0 0 auto;
+    max-width: 78vw;
   }
 
   .hero {

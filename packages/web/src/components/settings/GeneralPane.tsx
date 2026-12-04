@@ -4,6 +4,7 @@ import { getUpdateInfo, isNativeApp, setUpdateConfig, testServerConnection } fro
 import { IconCheck, IconDownload, IconMoon, IconQr, IconRefresh, IconSun } from "../icons";
 import QrScanner from "../QrScanner";
 import { Field, Toggle } from "./BuiltinSettings";
+import { setExamplesHidden, useExamplesHidden } from "../../examples";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 import { desktopUpdate, useDesktopUpdate } from "../../desktop";
@@ -29,6 +30,7 @@ interface Props {
 }
 
 export default function GeneralPane(p: Props) {
+  const examplesHidden = useExamplesHidden();
   const [urlDraft, setUrlDraft] = useState(p.serverUrl);
   const [tokenDraft, setTokenDraft] = useState(p.authToken);
   const [testing, setTesting] = useState(false);
@@ -101,6 +103,15 @@ export default function GeneralPane(p: Props) {
       <LanguageCard />
 
       <MotionCard />
+
+      <section className="pane-card">
+        <Toggle
+          label={t("Contoh tugas di Home")}
+          hint={t("Kartu contoh di bawah kotak chat Home. Klik salah satu untuk mengisi kotak chat, lalu kirim sendiri.")}
+          checked={!examplesHidden}
+          onChange={(v) => setExamplesHidden(!v)}
+        />
+      </section>
 
       <form className="pane-card" onSubmit={testAndSave}>
         <div className="pane-card-title">{t("Server agent (LAN / Tailscale)")}</div>
