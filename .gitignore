@@ -14,6 +14,7 @@ raffia.db-shm
 coverage/
 .idea/
 .vscode/
+.arena/
 
 # Scratch UI mockups
 docs/mockup-*.png

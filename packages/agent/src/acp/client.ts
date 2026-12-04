@@ -1,6 +1,6 @@
 /**
  * HTTP client of the ACP bridge: talks to the Raffia server that is already running (desktop app or
- * `npm run server`), so editor sessions use the same models, MCP servers, skills, memory and access policy
+ * `npm run dev` / `npm start`), so editor sessions use the same models, MCP servers, skills, memory and access policy
  * as the app — and show up in its sidebar.
  */
 import type { ChatEvent, ChatRequest, ChatMessage, Conversation, ProviderInfo, PublicConfig } from "@raffia/shared";

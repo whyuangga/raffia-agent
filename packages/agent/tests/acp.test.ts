@@ -11,7 +11,7 @@ import type { StreamChatFn } from "../src/llm.js";
 import { RaffiaAcpAgent, describeTool, memoryPrefs, samePath } from "../src/acp/bridge.js";
 import { RaffiaApi } from "../src/acp/client.js";
 import { JsonRpcConnection, RPC_METHOD_NOT_FOUND } from "../src/acp/rpc.js";
-import { resolveEndpoint } from "../src/acp/main.js";
+import { locateEndpoint, resolveEndpoint } from "../src/acp/main.js";
 
 type Msg = { jsonrpc: "2.0"; id?: number | string | null; method?: string; params?: any; result?: any; error?: any };
 
@@ -141,6 +141,16 @@ describe("ACP helpers", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("from a clone, also finds the server of `npm run dev` / `npm start` (port 3000)", async () => {
+    const up = (ports: number[]) => async (ep: { url: string }) => ports.some((p) => ep.url.endsWith(`:${p}`));
+    expect(await locateEndpoint({ RAFFIA_AUTH_TOKEN: "t" }, up([3000]))).toEqual({ url: "http://127.0.0.1:3000", token: "t" });
+    expect(await locateEndpoint({}, up([8787, 3000]))).toEqual({ url: "http://127.0.0.1:8787", token: "" });
+    expect(await locateEndpoint({}, up([]))).toEqual({ url: "http://127.0.0.1:8787", token: "" });
+    // an explicit PORT, or the desktop app (it starts its own server), never probes
+    expect(await locateEndpoint({ PORT: "4000" }, up([3000]))).toEqual({ url: "http://127.0.0.1:4000", token: "" });
+    expect(await locateEndpoint({ RAFFIA_DESKTOP_STATE: "/nonexistent/server.json" }, up([3000]))).toEqual({ url: "http://127.0.0.1:8787", token: "" });
   });
 });
 

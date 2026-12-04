@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: "🔒 Celah keamanan · Security vulnerability"
+    url: https://github.com/whyuangga/raffia-agent/security/advisories/new
+    about: "Laporkan secara pribadi, jangan lewat Issue publik · Report privately, not in a public issue"
+  - name: "📖 Panduan · Guides"
+    url: https://github.com/whyuangga/raffia-agent/tree/main/docs
+    about: "Cara memasang, akses dari HP, editor kode, MCP · Install, phone access, code editors, MCP"
