@@ -661,6 +661,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             role: "assistant",
             content: r.content,
             activities: pendingActivities.length ? [...pendingActivities] : undefined,
+            ...limitFields(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -815,6 +816,21 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       db.close();
     },
   };
+}
+
+/** `tool_meta` of a final reply that stopped at the tool-step limit (`done`: the model said it finished anyway). */
+export const limitMeta = (done = false): string => JSON.stringify(done ? { limit: true, done: true } : { limit: true });
+
+/** Display fields of a final reply that stopped at the tool-step limit (ignores malformed JSON). */
+export function limitFields(meta: string | null | undefined): { stoppedAtLimit?: true; limitDone?: true } {
+  if (!meta) return {};
+  try {
+    const v = JSON.parse(meta) as { limit?: unknown; done?: unknown };
+    if (v.limit !== true) return {};
+    return v.done === true ? { stoppedAtLimit: true, limitDone: true } : { stoppedAtLimit: true };
+  } catch {
+    return {};
+  }
 }
 
 /** File diffs stored in a tool row's `tool_meta` (ignores malformed JSON). */

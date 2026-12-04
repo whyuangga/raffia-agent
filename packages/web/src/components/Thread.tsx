@@ -24,6 +24,8 @@ interface Props {
   loadSeq: number;
   /** Older messages are being summarized right now (near the context limit) */
   compacting?: boolean;
+  /** "Continue" under the last reply when it stopped at the tool-step limit */
+  onContinue?: () => void;
 }
 
 export default function Thread({
@@ -40,6 +42,7 @@ export default function Thread({
   onRestore,
   loadSeq,
   compacting,
+  onContinue,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -154,6 +157,7 @@ export default function Thread({
                       : undefined
                   }
                   enter={idx >= enterFrom}
+                  onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
                 />
               </Fragment>
             );

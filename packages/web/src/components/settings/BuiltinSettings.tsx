@@ -1050,8 +1050,8 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
           />
           <small>
             {d.onLimit === "summarize"
-              ? t("Model diminta merangkum hasil yang sudah ada + apa yang belum selesai (tanpa tool).")
-              : t("Berhenti dengan pesan singkat; kamu bisa minta \"lanjutkan\".")}
+              ? t("Model diminta merangkum hasil yang sudah ada + apa yang belum selesai (tanpa tool). Klik Lanjutkan untuk meneruskan.")
+              : t("Berhenti dengan pesan singkat. Klik Lanjutkan untuk meneruskan.")}
           </small>
         </div>
       </section>
