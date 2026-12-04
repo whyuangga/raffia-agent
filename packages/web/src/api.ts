@@ -56,6 +56,8 @@ import type {
   RestoreUndoInfo,
   UndoRestoreResult,
   WorkspaceFileContent,
+  AskResponse,
+  CompactResponse,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
@@ -224,6 +226,13 @@ export const forkConversation = (id: string, upToTurn?: number, upToTurnId?: num
     body: JSON.stringify({ upToTurn, upToTurnId }),
   }).then(json<Conversation>);
 
+export const compactConversation = (id: string, model: string, providerId?: string) =>
+  apiFetch(`/api/conversations/${id}/compact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, providerId }),
+  }).then(json<CompactResponse>);
+
 export const getCheckpoints = (id: string) =>
   apiFetch(`/api/conversations/${id}/checkpoints`).then(json<CheckpointTurn[]>);
 export const getRestorePreview = (id: string, turnId: number) =>
@@ -254,6 +263,14 @@ export const respondConfirmation = (id: string, approved: boolean) =>
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ approved }),
+  }).then(json<{ ok: boolean }>);
+
+/** Answer (or skip) the agent's ask_user questions. */
+export const respondAsk = (id: string, body: AskResponse) =>
+  apiFetch(`/api/ask/${id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   }).then(json<{ ok: boolean }>);
 
 // ---------- Settings → Models ----------

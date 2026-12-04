@@ -25,6 +25,8 @@ export interface ChatMessage {
   activities?: ToolActivity[];
   /** role === "user": the stored message id (identifies the turn for "Restore") */
   turnId?: number;
+  /** The messages before this one were summarized (length of the summary in characters); the model sees the summary instead */
+  compactedBefore?: number;
 }
 
 export interface ToolActivity {
@@ -149,6 +151,45 @@ export interface UndoRestoreResult {
   prompt?: string;
 }
 
+// ---------- Questions from the agent (ask_user tool → choice cards) ----------
+export interface AskOption {
+  label: string;
+  description?: string;
+}
+
+export interface AskQuestion {
+  /** "q1", "q2", … */
+  id: string;
+  question: string;
+  options: AskOption[];
+  /** Several options may be picked */
+  multiple?: boolean;
+  /** A "write your own" answer is offered (default true) */
+  allowCustom?: boolean;
+}
+
+export interface AskAnswer {
+  id: string;
+  /** Labels of the picked options */
+  selected: string[];
+  /** The user's own answer (when allowed) */
+  custom?: string;
+}
+
+/** POST /api/ask/:id */
+export interface AskResponse {
+  answers?: AskAnswer[];
+  /** The user chose "Skip": the agent decides on its own */
+  skipped?: boolean;
+}
+
+/** POST /api/conversations/:id/compact ("Summarize now") */
+export interface CompactResponse {
+  compacted: boolean;
+  fromTurnId?: number;
+  summaryChars?: number;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
@@ -169,6 +210,17 @@ export type ChatEvent =
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
     }
+  /** Older messages are being summarized (near the context limit) / were summarized */
+  | {
+      type: "compact";
+      status: "start" | "done" | "skipped" | "failed";
+      /** done: stored id of the first user message still sent word for word */
+      fromTurnId?: number;
+      summaryChars?: number;
+      message?: string;
+    }
+  /** The agent asks the user (ask_user): answered with POST /api/ask/:id */
+  | { type: "ask_request"; id: string; questions: AskQuestion[] }
   | { type: "message_end" }
   | { type: "error"; message: string };
 
@@ -236,6 +288,8 @@ export interface PublicConfig {
   mcpEnabled?: boolean;
   /** Tokens the enabled MCP tools add to every request (shown in the context ring) */
   mcpTokens?: number;
+  /** Tokens the system prompt and the built-in tools add to every request (shown in the context ring) */
+  baseTokens?: number;
   // "groq" when a Groq API key is set (mic records audio → POST /api/transcribe), else "browser" (Web Speech API)
   voice?: "groq" | "browser";
 }
@@ -658,6 +712,12 @@ export interface AgentLoopSettings {
   visionModels: string[];
   /** Keep at most this many recent tool images in the request */
   maxImages: number;
+  /** Summarize older messages automatically when the chat nears the context limit */
+  autoCompact: boolean;
+  /** Context use (% of the window) that triggers the summary / trimming of old tool output */
+  compactAt: number;
+  /** Context window of the models in tokens; null = LLM_CONTEXT_WINDOW (.env, default 128 000) */
+  contextWindow: number | null;
 }
 
 // ---------- voice input (speech → text in the composer) ----------

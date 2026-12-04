@@ -5,6 +5,10 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type {
+  CompactResponse,
+  AskAnswer,
+  AskQuestion,
+  AskResponse,
   ChatEvent,
   ChatRequest,
   FileDiff,
@@ -19,6 +23,7 @@ import { config } from "./config.js";
 import { getStore, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { lightDiff } from "./edit_tools.js";
+import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
@@ -44,7 +49,8 @@ import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMe
 import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunner } from "./scheduler.js";
 import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
-import { availableToolNames } from "./tools.js";
+import { availableToolNames, getToolSchemas } from "./tools.js";
+import { compactConversation, contextWindow, shouldCompact, tokensOf, type CompactOptions } from "./compact.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
 import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
@@ -134,6 +140,8 @@ export function createServer(deps: ServerDeps = {}) {
 
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
+  /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
+  const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
   const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
@@ -207,10 +215,11 @@ export function createServer(deps: ServerDeps = {}) {
       workspaceName: path.basename(config.workspaceDir) || "workspace",
       authRequired: Boolean(config.authToken),
       hostName: os.hostname(),
-      contextWindow: config.contextWindow,
+      contextWindow: contextWindow(getSettings().agent),
       pluginsEnabled: Boolean(plugins),
       mcpEnabled: Boolean(mcp),
       mcpTokens: mcp ? mcp.state().tokens : 0,
+      baseTokens: Math.max(0, requestOverheadTokens() - (mcp ? mcp.state().tokens : 0)),
       voice: getSecrets().groqApiKey ? "groq" : "browser",
     };
     res.json(pub);
@@ -895,6 +904,57 @@ export function createServer(deps: ServerDeps = {}) {
     res.json({ ok: true });
   });
 
+  // ---------- Summarize now (older messages → summary) ----------
+  app.post("/api/conversations/:id/compact", async (req: Request, res: Response) => {
+    const convId = req.params.id;
+    if (!store.getConversation(convId)) {
+      res.status(404).json({ error: "Percakapan tidak ditemukan." });
+      return;
+    }
+    if (runningChats.has(convId)) {
+      res.status(409).json({ error: "Sesi ini masih menjalankan pesan sebelumnya. Tunggu selesai atau hentikan dulu." });
+      return;
+    }
+    const providerId = String(req.body?.providerId ?? "").trim();
+    const model = String(req.body?.model ?? "").trim() || (!providerId || providerId === ENV_PROVIDER_ID ? config.llmModel.trim() : "");
+    if (!model) {
+      res.status(400).json({ error: "Model LLM belum dipilih. Ketik/pilih model di composer atau set LLM_MODEL di file .env." });
+      return;
+    }
+    let endpoint: { baseUrl: string; apiKey: string } | undefined;
+    if (!deps.streamFn || providerId) {
+      try {
+        const resolved = resolveProvider(store, providerId);
+        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+      } catch (e) {
+        if (!deps.streamFn) {
+          res.status(400).json({ error: (e as Error).message });
+          return;
+        }
+      }
+    }
+    try {
+      const r = await compactConversation({ store, convId, model, endpoint, streamFn: deps.streamFn, settings: getSettings().agent, force: true });
+      const body: CompactResponse = r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { compacted: false };
+      res.json(body);
+    } catch (e) {
+      res.status(502).json({ error: pick(reqLang(req), `Gagal meringkas: ${(e as Error)?.message ?? e}`, `Could not summarize: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
+  // ---------- Questions from the agent (ask_user) ----------
+  app.post("/api/ask/:id", (req: Request, res: Response) => {
+    const pending = pendingAsks.get(req.params.id);
+    if (!pending) {
+      res.status(404).json({ error: "Pertanyaan ini sudah kedaluwarsa atau sudah dijawab." });
+      return;
+    }
+    pendingAsks.delete(req.params.id);
+    const body = (req.body ?? {}) as AskResponse;
+    pending.resolve(body.skipped ? null : normalizeAnswers(pending.questions, body.answers));
+    res.json({ ok: true });
+  });
+
   // ---------- Chat (SSE) ----------
   /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
   const persistStep =
@@ -1367,7 +1427,29 @@ export function createServer(deps: ServerDeps = {}) {
       send({ type: "turn", turnId });
       runningId = conv.id;
       runningChats.set(conv.id, { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)) });
+      // Near the context limit: summarize the older turns first (the chat goes on without them if this fails)
+      const compactOpts: CompactOptions = {
+        store,
+        convId: conv.id,
+        model: effectiveModel,
+        endpoint,
+        streamFn: deps.streamFn,
+        signal: abortController.signal,
+        settings: getSettings().agent,
+        overheadTokens: requestOverheadTokens(),
+      };
+      if (shouldCompact(compactOpts)) {
+        send({ type: "compact", status: "start" });
+        try {
+          const r = await compactConversation(compactOpts);
+          send(r ? { type: "compact", status: "done", fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { type: "compact", status: "skipped" });
+        } catch (e) {
+          if (abortController.signal.aborted) throw e;
+          send({ type: "compact", status: "failed", message: (e as Error)?.message ?? String(e) });
+        }
+      }
       const history = store.getAgentMessages(conv.id);
+      const summary = store.getSummary(conv.id)?.content;
 
       const confirm = (
         tool: string,
@@ -1401,6 +1483,21 @@ export function createServer(deps: ServerDeps = {}) {
         });
       };
 
+      const ask = (questions: AskQuestion[]): Promise<AskAnswer[] | null> => {
+        const id = randomUUID();
+        send({ type: "ask_request", id, questions });
+        return new Promise((resolve) => {
+          const done = (answers: AskAnswer[] | null) => {
+            clearTimeout(timer);
+            pendingAsks.delete(id);
+            resolve(answers);
+          };
+          const timer = setTimeout(() => done(null), ASK_TIMEOUT_MS);
+          pendingAsks.set(id, { questions, resolve: done });
+          abortController.signal.addEventListener("abort", () => done(null), { once: true });
+        });
+      };
+
       const convId = conv.id;
       await runAgent({
         messages: history,
@@ -1410,6 +1507,8 @@ export function createServer(deps: ServerDeps = {}) {
         workspaceDir: workDir,
         signal: abortController.signal,
         confirm,
+        ask,
+        summary,
         streamFn: deps.streamFn,
         onEvent: send,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
@@ -1497,4 +1596,12 @@ function errorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err ?? "");
   console.error("Raffia server error:", err);
   return message ? `Terjadi kesalahan di server: ${message}` : "Terjadi kesalahan di server.";
+}
+
+/** Rough size of the system prompt (instructions, memories, skills list) */
+const SYSTEM_PROMPT_CHARS = 5_000;
+
+/** Rough size of what every request carries besides the messages (system prompt, tool list). */
+function requestOverheadTokens(): number {
+  return tokensOf(JSON.stringify(getToolSchemas()).length + SYSTEM_PROMPT_CHARS);
 }

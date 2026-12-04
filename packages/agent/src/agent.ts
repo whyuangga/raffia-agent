@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
 import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
@@ -34,9 +35,13 @@ export interface RunOptions {
   workspaceDir?: string;
   signal?: AbortSignal;
   confirm?: ToolContext["confirm"];
+  /** Questions to the user (ask_user); omitted = nobody to ask */
+  ask?: ToolContext["ask"];
   streamFn?: StreamChatFn;
   /** Extra system context for this run (e.g. "this is an unattended scheduled task") */
   systemNote?: string;
+  /** Summary of the older messages of this chat (they are not in `messages`) */
+  summary?: string;
   /** Chat details tools may need (e.g. schedule_task copies the model) */
   chat?: ToolContext["chat"];
   /** Agent-loop settings; omitted = Settings → Plugins → Agent loop */
@@ -109,11 +114,15 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     memory,
     getMcp()?.prompt() ?? "",
     nowPrompt(),
+    opts.summary ? summaryPrompt(opts.summary) : "",
     opts.systemNote ?? "",
   ]
     .filter(Boolean)
     .join("\n");
-  const toModel = (h: ChatMessage[]) => toOpenAIMessages(h, { vision, maxImages: s.maxImages, systemExtra });
+  // A long tool loop may outgrow the context window: old tool output is trimmed for the model (not in storage)
+  const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(getToolSchemas()).length);
+  const toModel = (h: ChatMessage[]) =>
+    toOpenAIMessages(trimToolOutput(h, Math.max(1_000, trimBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
 
@@ -121,7 +130,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, ask: opts.ask, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -144,10 +153,21 @@ export async function runAgent(opts: RunOptions): Promise<string> {
           }
         }
       : undefined;
+    // Waiting for the user's answer does not count against the tool time limit either
+    const pausingAsk: ToolContext["ask"] = opts.ask
+      ? async (q) => {
+          clearTimeout(timer);
+          try {
+            return await opts.ask!(q);
+          } finally {
+            arm();
+          }
+        }
+      : undefined;
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, ask: pausingAsk, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
         timeout,
       ]);
     } finally {

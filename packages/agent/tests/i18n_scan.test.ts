@@ -31,6 +31,9 @@ const ALLOW: Array<[string, string]> = [
   ["agent.ts", "Berhenti: batas"], // the Indonesian half of an inline id/en ternary
   ["scheduler.ts", "Isi salah satu: `time`"],
   ["scheduler.ts", "Waktu = jam lokal PC pengguna"],
+  ["ask.ts", "Pakai HANYA bila permintaan ambigu"], // ask_user tool description (model-only)
+  ["ask.ts", "jangan untuk hal sepele"],
+  ["ask.ts", "Tulis pertanyaan & pilihan"],
   ["tools.ts", "Halaman yang menolak bot"],
   ["tools.ts", "Pakai untuk info terbaru"],
   ["tools.ts", "lanjutkan dengan start_line/end_line"], // edit/read tool descriptions (model-only)

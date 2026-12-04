@@ -16,6 +16,7 @@ import {
   ACCESS_MODES,
   hunksToTexts,
   type AccessMode,
+  type AskAnswer,
   type Attachment,
   type ChatEvent,
   type ChatMessage,
@@ -434,6 +435,12 @@ export class RaffiaAcpAgent {
         case "confirm_request":
           approvals.push(this.askPermission(s, e, open, turn));
           break;
+        case "ask_request":
+          approvals.push(this.askQuestions(s, e, turn));
+          break;
+        case "compact":
+          if (e.status === "done") this.say(s.id, pick(this.lang, "📝 Percakapan sebelumnya diringkas supaya muat di context model.\n\n", "📝 Earlier conversation summarized to fit the model's context.\n\n"));
+          break;
         case "error":
           this.say(s.id, `\n\n⚠️ ${e.message}`);
           break;
@@ -620,6 +627,58 @@ export class RaffiaAcpAgent {
     if (!(await this.api.confirm(e.id, approved)) && approved) {
       this.say(s.id, `\n\n${pick(this.lang, "⚠️ Izin terlambat: kartu izin Raffia sudah kedaluwarsa (60 detik), jadi langkah ini dilewati.", "⚠️ Too late: Raffia's approval card expired (60 seconds), so this step was skipped.")}\n\n`);
     }
+  }
+
+  /**
+   * ask_user in a code editor: ACP has no question cards, so each question becomes a permission prompt whose
+   * options are the choices (one pick per question; "Skip" lets the agent decide).
+   */
+  private async askQuestions(s: Session, e: Extract<ChatEvent, { type: "ask_request" }>, turn: number): Promise<void> {
+    const answers: AskAnswer[] = [];
+    let skipped = true;
+    for (const q of e.questions) {
+      const callId = `t${turn}-q${++this.seq}`;
+      const title = q.question;
+      this.update(s.id, { sessionUpdate: "tool_call", toolCallId: callId, title, kind: "think", status: "pending", rawInput: q });
+      let picked: string | undefined;
+      try {
+        const res = (await this.peer.request("session/request_permission", {
+          sessionId: s.id,
+          toolCall: {
+            toolCallId: callId,
+            title,
+            kind: "think",
+            status: "pending",
+            rawInput: q,
+            content: [
+              {
+                type: "content",
+                content: { type: "text", text: q.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` — ${o.description}` : ""}`).join("\n") },
+              },
+            ],
+          },
+          options: [
+            ...q.options.map((o, i) => ({ optionId: `o${i}`, name: o.label, kind: "allow_once" })),
+            { optionId: "skip", name: pick(this.lang, "Lewati", "Skip"), kind: "reject_once" },
+          ],
+        })) as { outcome?: { outcome?: string; optionId?: string } } | null;
+        if (res?.outcome?.outcome === "selected") {
+          const m = /^o(\d+)$/.exec(res.outcome.optionId ?? "");
+          picked = m ? q.options[Number(m[1])]?.label : undefined;
+        }
+      } catch {
+        picked = undefined;
+      }
+      if (picked) skipped = false;
+      answers.push({ id: q.id, selected: picked ? [picked] : [] });
+      this.update(s.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: callId,
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: picked ?? pick(this.lang, "(dilewati)", "(skipped)") } }],
+      });
+    }
+    await this.api.answer(e.id, skipped ? { skipped: true } : { answers });
   }
 
   private async replay(s: Session, messages: ChatMessage[]): Promise<void> {

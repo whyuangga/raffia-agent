@@ -157,7 +157,8 @@
 }
 
 /* Confirmation card */
-:root[data-motion="full"] .confirm-card {
+:root[data-motion="full"] .confirm-card,
+:root[data-motion="full"] .ask-card {
   animation: m-confirm-in 0.42s var(--ease-soft-spring) backwards;
 }
 
@@ -679,5 +680,16 @@
 
   :root[data-motion="full"] .sb-backdrop {
     animation: m-fade-in 0.28s ease-out backwards;
+  }
+}
+
+/* Context ring while older messages are being summarized */
+:root[data-motion="full"] .ctx-ring.busy svg {
+  animation: ctx-spin 1.2s linear infinite;
+}
+
+@keyframes ctx-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

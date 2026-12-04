@@ -3,6 +3,8 @@ import type { CSSProperties } from "react";
 import type {
   AccentTheme,
   AccessMode,
+  AskQuestion,
+  AskResponse,
   Attachment,
   ChatMessage,
   CheckpointTurn,
@@ -25,6 +27,7 @@ import {
   renameFolder,
   forkConversation,
   getAuthToken,
+  compactConversation,
   getCheckpoints,
   getConversationMessages,
   getRestoreUndo,
@@ -35,12 +38,13 @@ import {
   listConversations,
   listFolders,
   listProviders,
+  respondAsk,
   respondConfirmation,
   saveConnectionSettings,
   streamChat,
   updateConversation,
 } from "./api";
-import { estimateTokens, formatRelative, shortModelName } from "./format";
+import { contextTokens, formatRelative, shortModelName } from "./format";
 import Sidebar from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
@@ -83,6 +87,11 @@ export interface ConfirmPrompt {
   reason?: string;
   /** File changes waiting for this approval (edit tools) */
   diffs?: FileDiff[];
+}
+
+export interface AskPrompt {
+  id: string;
+  questions: AskQuestion[];
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -156,6 +165,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
   const [refreshToken, setRefreshToken] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
@@ -190,6 +200,8 @@ export default function App() {
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [streaming, setStreaming] = useState(false);
+  // Older messages are being summarized (near the context limit, or "Summarize now")
+  const [compacting, setCompacting] = useState(false);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -447,6 +459,7 @@ export default function App() {
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
+    setAskPrompt(null);
   }, []);
 
   const handleConfirm = useCallback(async (id: string, approved: boolean) => {
@@ -455,6 +468,15 @@ export default function App() {
       await respondConfirmation(id, approved);
     } catch {
       // ignore
+    }
+  }, []);
+
+  const handleAsk = useCallback(async (id: string, body: AskResponse) => {
+    setAskPrompt(null);
+    try {
+      await respondAsk(id, body);
+    } catch {
+      // expired: the agent already went on without the answer
     }
   }, []);
 
@@ -565,6 +587,22 @@ export default function App() {
           setLiveActivities([...turnActivities]);
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
+        } else if (ev.type === "ask_request") {
+          setAskPrompt({ id: ev.id, questions: ev.questions });
+        } else if (ev.type === "compact") {
+          setCompacting(ev.status === "start");
+          if (ev.status === "done" && ev.fromTurnId !== undefined) {
+            // The marker moves to the first message the model still sees word for word
+            const from = ev.fromTurnId;
+            const chars = ev.summaryChars ?? 0;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.turnId === from ? { ...m, compactedBefore: chars } : m.compactedBefore !== undefined ? { ...m, compactedBefore: undefined } : m
+              )
+            );
+          } else if (ev.status === "failed") {
+            setToast(t("Gagal meringkas percakapan, lanjut tanpa ringkasan"));
+          }
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
@@ -589,6 +627,8 @@ export default function App() {
       setStreaming(false);
       setStreamingId(null);
       setConfirmPrompt(null);
+      setAskPrompt(null);
+      setCompacting(false);
       if (convId && activeIdRef.current === convId) markSeen(convId);
       setRefreshToken((t) => t + 1);
       refresh();
@@ -610,6 +650,29 @@ export default function App() {
     },
     [activeId, refresh, selectConversation]
   );
+
+  // ---------- Summarize now (older messages → summary for the model; the chat stays visible) ----------
+  const handleCompactNow = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId || streaming || compacting || !model.trim()) return;
+    setCompacting(true);
+    try {
+      const r = await compactConversation(convId, model.trim(), providerId || undefined);
+      if (r.compacted) {
+        if (activeIdRef.current === convId) {
+          setMessages(await getConversationMessages(convId));
+          setLoadSeq((n) => n + 1);
+        }
+        setToast(t("Percakapan sebelumnya diringkas"));
+      } else {
+        setToast(t("Belum ada pesan lama yang bisa diringkas"));
+      }
+    } catch (e: unknown) {
+      setToast((e as Error)?.message ?? t("Gagal meringkas percakapan"));
+    } finally {
+      setCompacting(false);
+    }
+  }, [streaming, compacting, model, providerId]);
 
   // ---------- Checkpoints ("Restore" undoes the file changes since a turn) ----------
   const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
@@ -743,7 +806,8 @@ export default function App() {
   }, [messages, liveActivities]);
 
   const contextWindow = serverConfig?.contextWindow ?? 128000;
-  const usedPct = Math.min(100, Math.round(((estimateTokens(messages) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
+  // After a summary only the summary + the newer messages count (that is what the model gets)
+  const usedPct = Math.min(100, Math.round(((contextTokens(messages) + (serverConfig?.baseTokens ?? 0) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
 
   const panelVisible = inSession && rightOpen;
@@ -1027,11 +1091,14 @@ export default function App() {
                 streaming={streaming}
                 confirmPrompt={confirmPrompt}
                 onConfirm={handleConfirm}
+                askPrompt={askPrompt}
+                onAsk={handleAsk}
                 onFork={handleFork}
                 canFork={Boolean(activeId) && !streaming}
                 restoreTurns={restoreTurns}
                 onRestore={handleRestore}
                 loadSeq={loadSeq}
+                compacting={compacting}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (
@@ -1056,7 +1123,12 @@ export default function App() {
                   accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
                 />
                 <div className="composer-meta">
-                  <ContextRing pct={usedPct} tokensLabel={t("{n} token context", { n: contextWindow.toLocaleString(locale()) })} />
+                  <ContextRing
+                    pct={usedPct}
+                    tokensLabel={t("{n} token context", { n: contextWindow.toLocaleString(locale()) })}
+                    onCompact={activeId && !streaming && model.trim() ? handleCompactNow : undefined}
+                    busy={compacting}
+                  />
                 </div>
               </div>
             </div>
@@ -1157,24 +1229,64 @@ export default function App() {
   );
 }
 
-function ContextRing({ pct, tokensLabel }: { pct: number; tokensLabel: string }) {
+function ContextRing({ pct, tokensLabel, onCompact, busy }: { pct: number; tokensLabel: string; onCompact?: () => void; busy?: boolean }) {
   const r = 6;
   const c = 2 * Math.PI * r;
   const level = pct >= 85 ? "high" : pct >= 50 ? "mid" : "low";
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
   return (
-    <span className={`ctx-ring ${level}`} title={t("Perkiraan pemakaian konteks · {tokens}", { tokens: tokensLabel })}>
-      <svg width="16" height="16" viewBox="0 0 16 16">
-        <circle cx="8" cy="8" r={r} className="ctx-track" />
-        <circle
-          cx="8"
-          cy="8"
-          r={r}
-          className="ctx-fill"
-          strokeDasharray={`${(Math.max(pct, 2) / 100) * c} ${c}`}
-          transform="rotate(-90 8 8)"
-        />
-      </svg>
-      <span>{pct}%</span>
+    <span className="ctx-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className={`ctx-ring ${level}${busy ? " busy" : ""}`}
+        title={t("Perkiraan pemakaian konteks · {tokens}", { tokens: tokensLabel })}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r={r} className="ctx-track" />
+          <circle
+            cx="8"
+            cy="8"
+            r={r}
+            className="ctx-fill"
+            strokeDasharray={`${(Math.max(pct, 2) / 100) * c} ${c}`}
+            transform="rotate(-90 8 8)"
+          />
+        </svg>
+        <span>{pct}%</span>
+      </button>
+      {open && (
+        <div className="ctx-pop" role="dialog" aria-label={t("Konteks")}>
+          <div className="ctx-pop-title">{t("Perkiraan pemakaian konteks · {tokens}", { tokens: tokensLabel })}</div>
+          <p className="ctx-pop-hint">{t("Saat hampir penuh, pesan lama diringkas otomatis untuk model. Riwayat di layar tetap utuh.")}</p>
+          <button
+            type="button"
+            className="btn-secondary ctx-pop-btn"
+            disabled={!onCompact || busy}
+            onClick={() => {
+              setOpen(false);
+              onCompact?.();
+            }}
+          >
+            📝 {busy ? t("Meringkas…") : t("Ringkas sekarang")}
+          </button>
+        </div>
+      )}
     </span>
   );
 }
