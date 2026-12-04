@@ -215,6 +215,7 @@ describe("server: result files, raw files and the website preview", () => {
     expect(page.headers.get("content-type")).toMatch(/^text\/html/);
     expect(page.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
     expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
     // Pages get in-memory storage first (the sandbox has none); the file itself is unchanged
     const htmlText = await page.text();
     expect(htmlText.startsWith("<script>")).toBe(true);

@@ -32,7 +32,13 @@ export default function FileViewer({ path, reloadKey, onBack }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
 
-  useEffect(() => setSource(false), [path]);
+  // Another file: nothing of the previous one may show while the new one loads
+  useEffect(() => {
+    setSource(false);
+    setText(null);
+    setObjectUrl(null);
+    setPageUrl(null);
+  }, [path]);
 
   const showsText = kind === "text" || ((kind === "markdown" || kind === "html") && source);
   const showsBlob = kind === "image" || kind === "media";

@@ -105,6 +105,7 @@ function sendWorkspaceFile(res: Response, abs: string): void {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", SANDBOX_CSP);
+  res.setHeader("Referrer-Policy", "no-referrer");
   res.sendFile(abs, { dotfiles: "allow", lastModified: false, etag: false });
 }
 
@@ -255,6 +256,7 @@ export function createServer(deps: ServerDeps = {}) {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Content-Security-Policy", SANDBOX_CSP);
+      res.setHeader("Referrer-Policy", "no-referrer");
       res.type("text/html; charset=utf-8").send(html);
     } catch {
       notFound(pick(lang, `File tidak ditemukan: ${rel || "/"}`, `File not found: ${rel || "/"}`));

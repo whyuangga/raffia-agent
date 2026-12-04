@@ -48,7 +48,7 @@ describe("result files", () => {
     const { canOpenExternally } = await import("../src/files");
     expect(canOpenExternally("laporan.xlsx")).toBe(true);
     expect(canOpenExternally("index.html")).toBe(true);
-    for (const f of ["setup.exe", "run.bat", "x.ps1", "a.sh", "main.py", "app.js", "x.lnk", "Raffia.AppImage"]) expect(canOpenExternally(f)).toBe(false);
+    for (const f of ["setup.exe", "run.bat", "x.ps1", "a.sh", "main.py", "app.js", "x.lnk", "Raffia.AppImage", "site.url", "help.chm", "x.msc"]) expect(canOpenExternally(f)).toBe(false);
   });
 
   it("auto-open is on by default, can be turned off and is remembered", async () => {

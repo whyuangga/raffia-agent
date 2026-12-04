@@ -108,7 +108,7 @@ export function pickResultFile(files: string[]): string | null {
 
 /** Programs and scripts are never started from the panel (same list as the desktop app's main process). */
 const NO_OPEN_EXT =
-  /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|msi|msp|scr|pif|cpl|lnk|reg|jar|sh|bash|zsh|command|appimage|desktop|run|bin|py|pyw|rb|pl|php|app|deb|rpm|apk|dll|so|dylib)$/i;
+  /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|msi|msp|scr|pif|cpl|lnk|reg|jar|sh|bash|zsh|command|appimage|desktop|run|bin|py|pyw|rb|pl|php|app|deb|rpm|apk|dll|so|dylib|url|scf|inf|chm|msc|ws|vb|vbscript|application|appref-ms|gadget|xll|iqy|slk|settingcontent-ms|library-ms|search-ms|diagcab|psd1|ps1xml|mst|sys|drv|ocx|cab|pyz|pyc)$/i;
 
 export function canOpenExternally(path: string): boolean {
   return !NO_OPEN_EXT.test(path);
