@@ -128,6 +128,25 @@ export interface RestoreResult {
   prompt?: string;
 }
 
+/** GET /api/conversations/:id/restore-undo: can the last "Restore" be undone, and what would it do. */
+export interface RestoreUndoInfo {
+  available: boolean;
+  /** What undoing does to each file (same format as the restore preview) */
+  files: RestoreFile[];
+  /** The chat messages the restore removed come back too */
+  chat: boolean;
+  /** The removed turn's message (the app clears it from the composer when the chat comes back) */
+  prompt?: string;
+  createdAt?: number;
+}
+
+export interface UndoRestoreResult {
+  restored: number;
+  failed: { path: string; error: string }[];
+  chatRestored: boolean;
+  prompt?: string;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }

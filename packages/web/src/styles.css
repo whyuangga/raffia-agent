@@ -5070,6 +5070,39 @@ a.source-spec:hover {
   color: #fbbf24;
 }
 
+.undo-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(17, 17, 26, 0.08);
+  font-size: 12.5px;
+  color: var(--muted);
+  animation: fade-in 0.15s ease-out;
+}
+.undo-bar-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.undo-bar-btn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.undo-bar-btn:hover {
+  filter: brightness(0.97);
+}
+
 /* ---------- Update banner ---------- */
 .update-banner {
   display: flex;

@@ -53,6 +53,8 @@ import type {
   CheckpointTurn,
   RestorePreview,
   RestoreResult,
+  RestoreUndoInfo,
+  UndoRestoreResult,
   WorkspaceFileContent,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
@@ -232,6 +234,13 @@ export const restoreCheckpoint = (id: string, turnId: number, truncate: boolean)
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ turnId, truncate }),
   }).then(json<RestoreResult>);
+
+export const getRestoreUndo = (id: string) =>
+  apiFetch(`/api/conversations/${id}/restore-undo`).then(json<RestoreUndoInfo>);
+export const undoRestore = (id: string) =>
+  apiFetch(`/api/conversations/${id}/restore-undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(
+    json<UndoRestoreResult>
+  );
 
 export const listWorkspaceTree = (path = "") =>
   apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);

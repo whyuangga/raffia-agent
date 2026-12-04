@@ -43,6 +43,8 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - Every file Raffia creates, edits, moves or deletes shows up in the chat as red/green lines (a diff).
 - The **Restore** button under Raffia's reply puts back every file changed since that message. First it lists the files and flags any you changed again yourself.
 - Tick **Also remove the chat from this message on** to start over: your message goes back into the text box.
+- Pressed it by mistake? Click **Undo** in the bar above the text box: the files (and any removed chat) come back as they were before the restore. It works until you send a new message.
+- A **forked** session keeps the restore points of the messages it copied.
 - Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
 
 ## Voice input

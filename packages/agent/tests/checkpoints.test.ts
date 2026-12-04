@@ -3,11 +3,11 @@ import { mkdtemp, rm, writeFile, readFile, mkdir, readdir } from "node:fs/promis
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { RestorePreview, RestoreResult, CheckpointTurn } from "@raffia/shared";
+import type { RestorePreview, RestoreResult, CheckpointTurn, RestoreUndoInfo, UndoRestoreResult } from "@raffia/shared";
 import { runTool, type ToolContext } from "../src/tools.js";
 import { resetSettings } from "../src/settings.js";
 import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
-import { checkpointTurns, previewRestore, recordCheckpoint, restoreFrom, turnIdAt } from "../src/checkpoints.js";
+import { checkpointTurns, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, turnIdAt, undoRestore } from "../src/checkpoints.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 
@@ -222,10 +222,21 @@ describe("checkpoints (undo file changes of a turn)", () => {
         }
       }
       const pick = rnd(turns.length);
+      const end = await state();
+      const ckBefore = store.listCheckpoints(convId).length;
       const preview = await previewRestore(store, convId, turns[pick]);
       const r = await restoreFrom(store, convId, turns[pick]);
       expect(r.failed).toEqual([]);
       expect(await state()).toEqual(before[pick]);
+      // Undo the restore: back to the end state, with every undo point again; then restore once more
+      if ((await restoreUndoInfo(store, convId)).available) {
+        const u = await undoRestore(store, convId);
+        expect(u.failed).toEqual([]);
+        expect(await state()).toEqual(end);
+        expect(store.listCheckpoints(convId)).toHaveLength(ckBefore);
+        expect((await restoreFrom(store, convId, turns[pick])).failed).toEqual([]);
+        expect(await state()).toEqual(before[pick]);
+      }
       // everything the preview promised to bring back exists again
       for (const f of preview.files) {
         if (f.action === "restore" || f.action === "recreate" || f.action === "move-back") expect(existsSync(path.join(ws, f.path))).toBe(true);
@@ -233,6 +244,73 @@ describe("checkpoints (undo file changes of a turn)", () => {
       }
       store.truncateConversation(convId, 1);
     }
+  });
+
+  it("undoes a restore (files, chat and undo points) until the next message, with conflicts flagged", async () => {
+    store.addMessage(convId, "user", "halo");
+    store.addMessage(convId, "assistant", "hai");
+    const t = turn("ubah semua");
+    await runTool("edit_file", { path: "keep.txt", old_text: "original", new_text: "changed" }, t.ctx);
+    await runTool("write_file", { path: "new/made.txt", content: "m\n" }, t.ctx);
+    await runTool("move_file", { from: "folder", to: "moved" }, t.ctx);
+    store.addMessage(convId, "assistant", "sudah");
+    expect((await restoreUndoInfo(store, convId)).available).toBe(false);
+
+    await restoreFrom(store, convId, t.turnId, { truncate: true });
+    expect(store.getDisplayMessages(convId).map((m) => m.content)).toEqual(["halo", "hai"]);
+    const info = await restoreUndoInfo(store, convId);
+    expect(info).toMatchObject({ available: true, chat: true, prompt: "ubah semua" });
+    const byPath = Object.fromEntries(info.files.map((f) => [f.path, f]));
+    expect(byPath["keep.txt"]).toMatchObject({ action: "restore", conflict: false });
+    expect(byPath["new/made.txt"]).toMatchObject({ action: "recreate", conflict: false });
+    expect(byPath["moved"]).toMatchObject({ action: "move-back", from: "folder" });
+
+    // a hand edit after the restore shows up as a conflict
+    await writeFile(path.join(ws, "keep.txt"), "by hand\n", "utf8");
+    expect((await restoreUndoInfo(store, convId)).files.find((f) => f.path === "keep.txt")?.conflict).toBe(true);
+
+    const u = await undoRestore(store, convId);
+    expect(u).toMatchObject({ failed: [], chatRestored: true, prompt: "ubah semua", restored: 3 });
+    expect(await read("keep.txt")).toBe("changed\n");
+    expect(await read("new/made.txt")).toBe("m\n");
+    expect(await read("moved/inner/x.txt")).toBe("x\n");
+    expect(existsSync(path.join(ws, "folder"))).toBe(false);
+    expect(store.getDisplayMessages(convId).map((m) => m.content)).toEqual(["halo", "hai", "ubah semua", "sudah"]);
+    expect(checkpointTurns(store, convId)).toEqual([{ turnId: t.turnId, turnIndex: 1, files: 4 }]);
+    expect((await restoreUndoInfo(store, convId)).available).toBe(false);
+    await expect(undoRestore(store, convId)).rejects.toThrow();
+
+    // restore again works; a new message drops the undo
+    await restoreFrom(store, convId, t.turnId);
+    expect(await read("keep.txt")).toBe("original\n");
+    expect((await restoreUndoInfo(store, convId)).available).toBe(true);
+    store.clearRestoreUndo(convId);
+    expect((await restoreUndoInfo(store, convId)).available).toBe(false);
+  });
+
+  it("forks carry the undo points of the turns they copy", async () => {
+    const t1 = turn("satu");
+    await runTool("write_file", { path: "one.txt", content: "1\n" }, t1.ctx);
+    store.addMessage(convId, "assistant", "ok");
+    const t2 = turn("dua");
+    await runTool("write_file", { path: "two.txt", content: "2\n" }, t2.ctx);
+    store.addMessage(convId, "assistant", "ok");
+
+    const fork = store.forkConversation(convId, 0)!;
+    const turns = checkpointTurns(store, fork.id);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ turnIndex: 0, files: 1 });
+    expect(turns[0].turnId).not.toBe(t1.turnId);
+    const full = store.forkConversation(convId)!;
+    expect(checkpointTurns(store, full.id).map((t) => t.turnIndex)).toEqual([0, 1]);
+
+    // restoring in the fork works on the same files; the original flags the change as a conflict
+    await restoreFrom(store, fork.id, turns[0].turnId);
+    expect(existsSync(path.join(ws, "one.txt"))).toBe(false);
+    expect(existsSync(path.join(ws, "two.txt"))).toBe(true);
+    expect(checkpointTurns(store, convId)).toHaveLength(2);
+    const p = await previewRestore(store, convId, t1.turnId);
+    expect(p.files.map((f) => f.path)).toEqual(["two.txt"]); // one.txt is already gone
   });
 
   it("tools without a recorder change files without keeping anything", async () => {
@@ -295,6 +373,20 @@ describe("checkpoint HTTP API", () => {
       expect(res).toMatchObject({ restored: 1, failed: [], truncated: true, prompt: "ubah catatan" });
       expect(await readFile(path.join(ws, "notes.txt"), "utf8")).toBe("before\n");
       expect(store.getDisplayMessages(convId)).toEqual([]);
+
+      const info = (await (await fetch(`${base}/api/conversations/${convId}/restore-undo`)).json()) as RestoreUndoInfo;
+      expect(info).toMatchObject({ available: true, chat: true, prompt: "ubah catatan" });
+      const undo = (await (await post(`/api/conversations/${convId}/restore-undo`, {})).json()) as UndoRestoreResult;
+      expect(undo).toMatchObject({ restored: 1, chatRestored: true });
+      expect(await readFile(path.join(ws, "notes.txt"), "utf8")).toBe("after\n");
+      expect(store.getDisplayMessages(convId)).toHaveLength(2);
+      expect((await post(`/api/conversations/${convId}/restore-undo`, {})).status).toBe(404);
+
+      // a new chat message drops a pending undo
+      await restoreFrom(store, convId, turns[0].turnId);
+      expect(store.getRestoreUndo(convId)).toBeDefined();
+      await (await post("/api/chat", { message: "lagi", model: "m", conversationId: convId })).text();
+      expect(store.getRestoreUndo(convId)).toBeUndefined();
     } finally {
       server.close();
     }

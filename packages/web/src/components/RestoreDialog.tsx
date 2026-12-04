@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { RestoreFile, RestorePreview, RestoreResult } from "@raffia/shared";
-import { getRestorePreview, restoreCheckpoint } from "../api";
+import type { RestoreFile, RestorePreview, RestoreResult, UndoRestoreResult } from "@raffia/shared";
+import { getRestorePreview, getRestoreUndo, restoreCheckpoint, undoRestore } from "../api";
 import { IconUndo } from "./icons";
 import { t } from "../i18n";
 
@@ -19,19 +19,21 @@ function actionLabel(f: RestoreFile): string {
   }
 }
 
-/** "Restore": shows what will happen to each file changed since a turn, then undoes it. */
-export function RestoreDialog({
-  conversationId,
-  turnId,
-  onDone,
-  onCancel,
-}: {
-  conversationId: string;
-  turnId: number;
-  onDone: (result: RestoreResult) => void;
-  onCancel: () => void;
-}) {
+type Props = { conversationId: string; onCancel: () => void } & (
+  | { mode: "restore"; turnId: number; onDone: (result: RestoreResult) => void }
+  | { mode: "undo"; onUndone: (result: UndoRestoreResult) => void }
+);
+
+/**
+ * "Restore": shows what will happen to each file changed since a turn, then undoes it.
+ * mode "undo": the same for taking the last restore back.
+ */
+export function RestoreDialog(props: Props) {
+  const { conversationId, onCancel } = props;
+  const undo = props.mode === "undo";
+  const turnId = props.mode === "restore" ? props.turnId : 0;
   const [preview, setPreview] = useState<RestorePreview | null>(null);
+  const [chatBack, setChatBack] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [truncate, setTruncate] = useState(false);
@@ -39,13 +41,19 @@ export function RestoreDialog({
 
   useEffect(() => {
     let alive = true;
-    getRestorePreview(conversationId, turnId)
+    const load: Promise<RestorePreview> = undo
+      ? getRestoreUndo(conversationId).then((u) => {
+          if (alive) setChatBack(u.chat);
+          return { turnId: 0, files: u.files, shell: 0 };
+        })
+      : getRestorePreview(conversationId, turnId);
+    load
       .then((p) => alive && setPreview(p))
       .catch((e: unknown) => alive && setError((e as Error)?.message ?? String(e)));
     return () => {
       alive = false;
     };
-  }, [conversationId, turnId]);
+  }, [conversationId, turnId, undo]);
 
   useEffect(() => {
     if (preview) okRef.current?.focus();
@@ -66,7 +74,8 @@ export function RestoreDialog({
     setBusy(true);
     setError(null);
     try {
-      onDone(await restoreCheckpoint(conversationId, turnId, truncate));
+      if (props.mode === "undo") props.onUndone(await undoRestore(conversationId));
+      else props.onDone(await restoreCheckpoint(conversationId, props.turnId, truncate));
     } catch (e: unknown) {
       setError((e as Error)?.message ?? String(e));
       setBusy(false);
@@ -75,7 +84,7 @@ export function RestoreDialog({
 
   const files = preview?.files ?? [];
   const conflicts = files.filter((f) => f.conflict).length;
-  const nothing = Boolean(preview) && files.length === 0;
+  const nothing = Boolean(preview) && files.length === 0 && !(undo && chatBack);
 
   return (
     <div className="modal-backdrop" onMouseDown={() => !busy && onCancel()}>
@@ -91,12 +100,15 @@ export function RestoreDialog({
             <IconUndo size={18} />
           </span>
           <div id="restore-title" className="modal-title">
-            {t("Kembalikan file?")}
+            {undo ? t("Urungkan pemulihan?") : t("Kembalikan file?")}
           </div>
         </div>
 
         <p className="restore-lead">
-          {t("File yang diubah Raffia sejak pesan ini dikembalikan seperti sebelumnya.")}
+          {undo
+            ? t("File dikembalikan lagi seperti sebelum kamu menekan Kembalikan.")
+            : t("File yang diubah Raffia sejak pesan ini dikembalikan seperti sebelumnya.")}
+          {undo && chatBack ? ` ${t("Percakapan yang tadi dihapus juga kembali.")}` : ""}
         </p>
 
         {!preview && !error && <div className="restore-loading">{t("Memeriksa file…")}</div>}
@@ -113,7 +125,9 @@ export function RestoreDialog({
                 </span>
                 <span className={`diff-kind restore-${f.action}`}>{actionLabel(f)}</span>
                 {f.conflict && (
-                  <span className="restore-note warn">{t("Diubah lagi di luar Raffia setelah itu; perubahan tersebut akan tertimpa.")}</span>
+                  <span className="restore-note warn">
+                    {undo ? t("Diubah lagi setelah dikembalikan; perubahan tersebut akan tertimpa.") : t("Diubah lagi di luar Raffia setelah itu; perubahan tersebut akan tertimpa.")}
+                  </span>
                 )}
                 {f.reason && <span className="restore-note">{f.reason}</span>}
               </li>
@@ -122,7 +136,11 @@ export function RestoreDialog({
         )}
 
         {conflicts > 0 && (
-          <div className="restore-warn">{t("{n} file sudah diubah lagi setelah Raffia mengeditnya.", { n: conflicts })}</div>
+          <div className="restore-warn">
+            {undo
+              ? t("{n} file sudah diubah lagi setelah dikembalikan.", { n: conflicts })
+              : t("{n} file sudah diubah lagi setelah Raffia mengeditnya.", { n: conflicts })}
+          </div>
         )}
         {preview && preview.shell > 0 && (
           <div className="restore-warn">
@@ -130,7 +148,7 @@ export function RestoreDialog({
           </div>
         )}
 
-        {preview && (
+        {preview && !undo && (
           <label className="restore-check">
             <input type="checkbox" checked={truncate} onChange={(e) => setTruncate(e.target.checked)} disabled={busy} />
             <span>
@@ -153,7 +171,7 @@ export function RestoreDialog({
             onClick={run}
             disabled={!preview || busy || (nothing && !truncate)}
           >
-            {busy ? t("Mengembalikan…") : t("Kembalikan")}
+            {busy ? (undo ? t("Mengurungkan…") : t("Mengembalikan…")) : undo ? t("Urungkan") : t("Kembalikan")}
           </button>
         </div>
       </div>

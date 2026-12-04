@@ -19,7 +19,7 @@ import { config } from "./config.js";
 import { getStore, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { lightDiff } from "./edit_tools.js";
-import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom } from "./checkpoints.js";
+import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
@@ -137,6 +137,7 @@ export function createServer(deps: ServerDeps = {}) {
   const runningChats = new Set<string>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
+    store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
   } catch {
     // an old database without the table yet is fine
   }
@@ -825,6 +826,35 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(500).json({ error: (e as Error)?.message ?? String(e) });
     }
   });
+  // Undo the last restore (available until the next chat message in the session)
+  app.get("/api/conversations/:id/restore-undo", async (req: Request, res: Response) => {
+    if (!store.getConversation(req.params.id)) {
+      res.status(404).json({ error: pick(reqLang(req), "Sesi tidak ditemukan.", "Session not found.") });
+      return;
+    }
+    try {
+      res.json(await restoreUndoInfo(store, req.params.id, reqLang(req)));
+    } catch (e: unknown) {
+      res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  app.post("/api/conversations/:id/restore-undo", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const convId = req.params.id;
+    if (!store.getConversation(convId) || !store.getRestoreUndo(convId)) {
+      res.status(404).json({ error: pick(lang, "Tidak ada pemulihan yang bisa diurungkan.", "There is no restore to undo.") });
+      return;
+    }
+    if (runningChats.has(convId)) {
+      res.status(409).json({ error: pick(lang, "Agent masih bekerja di sesi ini. Hentikan dulu, lalu coba lagi.", "The agent is still working in this session. Stop it first, then try again.") });
+      return;
+    }
+    try {
+      res.json(await undoRestore(store, convId, lang));
+    } catch (e: unknown) {
+      res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
 
   // ---------- Workspace Browser (read-only, right panel) ----------
   app.get("/api/workspace/tree", async (req: Request, res: Response) => {
@@ -1303,6 +1333,8 @@ export function createServer(deps: ServerDeps = {}) {
       }
 
       const turnId = store.addMessage(conv.id, "user", composedUserMessage);
+      // A new message moves the chat on: the last restore can no longer be undone
+      store.clearRestoreUndo(conv.id);
       runningId = conv.id;
       runningChats.add(conv.id);
       const history = store.getAgentMessages(conv.id);

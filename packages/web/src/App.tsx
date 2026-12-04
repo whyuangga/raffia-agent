@@ -12,7 +12,9 @@ import type {
   ProviderInfo,
   PublicConfig,
   RestoreResult,
+  RestoreUndoInfo,
   ToolActivity,
+  UndoRestoreResult,
   UpdateInfo,
 } from "@raffia/shared";
 import {
@@ -25,6 +27,7 @@ import {
   getAuthToken,
   getCheckpoints,
   getConversationMessages,
+  getRestoreUndo,
   getPublicConfig,
   getServerUrl,
   getUpdateInfo,
@@ -66,6 +69,7 @@ import {
   IconPanelLeftOpen,
   IconPanelRight,
   IconShare,
+  IconUndo,
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
@@ -600,19 +604,28 @@ export default function App() {
   // ---------- Checkpoints ("Restore" undoes the file changes since a turn) ----------
   const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
   const [restoreTurnId, setRestoreTurnId] = useState<number | null>(null);
+  // The last restore can be undone until the next message ("Undo" bar above the composer)
+  const [restoreUndo, setRestoreUndo] = useState<{ convId: string; info: RestoreUndoInfo } | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [undoHidden, setUndoHidden] = useState<string | null>(null);
   useEffect(() => {
     if (!activeId) {
       setCheckpoints([]);
+      setRestoreUndo(null);
       return;
     }
     let alive = true;
     getCheckpoints(activeId)
       .then((c) => alive && setCheckpoints(c))
       .catch(() => alive && setCheckpoints([])); // older servers have no checkpoints
+    getRestoreUndo(activeId)
+      .then((info) => alive && setRestoreUndo(info.available ? { convId: activeId, info } : null))
+      .catch(() => alive && setRestoreUndo(null));
     return () => {
       alive = false;
     };
   }, [activeId, refreshToken]);
+  const showUndoBar = Boolean(restoreUndo && restoreUndo.convId === activeId && undoHidden !== activeId && !streaming);
   const restoreTurns = useMemo(() => new Map(checkpoints.map((c) => [c.turnIndex, c.files])), [checkpoints]);
 
   const handleRestore = useCallback(
@@ -623,17 +636,44 @@ export default function App() {
     [checkpoints]
   );
 
+  /** Reload the open chat from the server (after a restore changed its history). */
+  const reloadMessages = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId) return;
+    try {
+      setMessages(await getConversationMessages(convId));
+    } catch {
+      setMessages([]);
+    }
+    setLoadSeq((n) => n + 1);
+  }, []);
+
+  const finishUndoRestore = useCallback(
+    async (result: UndoRestoreResult) => {
+      setUndoOpen(false);
+      setRestoreUndo(null);
+      if (result.chatRestored) {
+        await reloadMessages();
+        // the message was put back into the composer by the restore: it is in the chat again
+        if (result.prompt !== undefined) setInput((cur) => (cur === result.prompt ? "" : cur));
+      }
+      setRefreshToken((n) => n + 1);
+      refresh();
+      if (result.failed.length) {
+        setToast(t("{n} file gagal dikembalikan: {path}", { n: result.failed.length, path: `${result.failed[0].path} (${result.failed[0].error})` }));
+      } else {
+        setToast(t("Pemulihan diurungkan"));
+      }
+    },
+    [refresh, reloadMessages]
+  );
+
   const finishRestore = useCallback(
     async (result: RestoreResult) => {
       setRestoreTurnId(null);
-      const convId = activeIdRef.current;
-      if (result.truncated && convId) {
-        try {
-          setMessages(await getConversationMessages(convId));
-        } catch {
-          setMessages([]);
-        }
-        setLoadSeq((n) => n + 1);
+      setUndoHidden(null);
+      if (result.truncated) {
+        await reloadMessages();
         if (result.prompt !== undefined) setInput(result.prompt);
       }
       setRefreshToken((n) => n + 1);
@@ -646,7 +686,7 @@ export default function App() {
         setToast(t("Percakapan dikembalikan"));
       }
     },
-    [refresh]
+    [refresh, reloadMessages]
   );
 
   const handleShare = useCallback(async () => {
@@ -991,6 +1031,22 @@ export default function App() {
                 loadSeq={loadSeq}
               />
               <div className="thread-bottom">
+                {showUndoBar && restoreUndo && (
+                  <div className="undo-bar" role="status">
+                    <IconUndo size={14} />
+                    <span className="undo-bar-text">
+                      {restoreUndo.info.files.length
+                        ? t("{n} file dikembalikan", { n: restoreUndo.info.files.length })
+                        : t("Percakapan dikembalikan")}
+                    </span>
+                    <button type="button" className="undo-bar-btn" onClick={() => setUndoOpen(true)}>
+                      {t("Urungkan")}
+                    </button>
+                    <button type="button" className="ghost-icon xs" onClick={() => setUndoHidden(activeId)} aria-label={t("Tutup")} title={t("Tutup")}>
+                      <IconX size={13} />
+                    </button>
+                  </div>
+                )}
                 <Composer
                   variant="thread"
                   {...composerProps}
@@ -1081,11 +1137,16 @@ export default function App() {
 
       {restoreTurnId !== null && activeId && (
         <RestoreDialog
+          mode="restore"
           conversationId={activeId}
           turnId={restoreTurnId}
           onCancel={() => setRestoreTurnId(null)}
           onDone={finishRestore}
         />
+      )}
+
+      {undoOpen && activeId && (
+        <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
       )}
 
       {toast && <div className="toast">{toast}</div>}

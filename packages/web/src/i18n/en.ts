@@ -989,4 +989,12 @@ export const en = {
   "{n} file gagal dikembalikan: {path}": "{n} file(s) could not be restored: {path}",
   "{n} file dikembalikan": "{n} file(s) restored",
   "Percakapan dikembalikan": "Chat rolled back",
+  "Urungkan": "Undo",
+  "Urungkan pemulihan?": "Undo the restore?",
+  "File dikembalikan lagi seperti sebelum kamu menekan Kembalikan.": "Files go back to how they were before you pressed Restore.",
+  "Percakapan yang tadi dihapus juga kembali.": "The chat messages that were removed come back too.",
+  "{n} file sudah diubah lagi setelah dikembalikan.": "{n} file(s) changed again after the restore.",
+  "Diubah lagi setelah dikembalikan; perubahan tersebut akan tertimpa.": "Changed again after the restore; those changes will be overwritten.",
+  "Mengurungkan…": "Undoing…",
+  "Pemulihan diurungkan": "Restore undone",
 } as const satisfies Record<string, string>;

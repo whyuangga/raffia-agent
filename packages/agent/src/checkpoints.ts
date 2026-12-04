@@ -8,12 +8,15 @@
  * - A file that changed after Raffia's last edit (by the user, the shell, another program) is a "conflict":
  *   the preview flags it and restoring overwrites it (the user confirmed).
  * - Shell commands are not recorded: their changes cannot be undone, the preview only counts them.
+ * - A restore records its own steps the same way, so it can be undone ("Undo") until the next chat message;
+ *   undoing it also brings back the used-up checkpoints and the chat messages it removed.
+ * - Forks copy the checkpoints of the turns they copy.
  */
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, rename, rm, rmdir, cp, symlink, unlink, writeFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import type { RestoreFile, RestorePreview, RestoreResult, UiLang } from "@raffia/shared";
-import type { CheckpointRow, RaffiaStore } from "./db.js";
+import type { RestoreFile, RestorePreview, RestoreResult, RestoreUndoInfo, UiLang, UndoRestoreResult } from "@raffia/shared";
+import type { CheckpointRow, MessageRow, RaffiaStore } from "./db.js";
 import { config } from "./config.js";
 import { errMsg, pick } from "./i18n.js";
 
@@ -132,10 +135,11 @@ interface Expect {
   hash?: string | null;
 }
 
-/** What restoring from `turnId` will do, file by file (net effect), plus conflicts and the shell count. */
-export async function previewRestore(store: RaffiaStore, convId: string, turnId: number, lang?: UiLang): Promise<RestorePreview> {
-  const root = rootOf(store, convId);
-  const ops = store.listCheckpoints(convId, turnId);
+/** Marks "this path did not exist right after the operation" in after_hash (restore's own operations). */
+const GONE = "-";
+
+/** What undoing `ops` (newest first) will do, file by file (net effect), with conflicts. */
+async function previewOps(ops: CheckpointRow[], root: string, lang?: UiLang): Promise<RestoreFile[]> {
   const final = new Map<string, { action: RestoreFile["action"]; from?: string; reason?: string }>();
   // Expected current state of each path = the state right after the newest operation that touched it
   const expect = new Map<string, Expect>();
@@ -154,7 +158,7 @@ export async function previewRestore(store: RaffiaStore, convId: string, turnId:
   for (let i = ops.length - 1; i >= 0; i--) {
     const o = ops[i];
     if (o.op === "write") {
-      setExpect(o.path, { exists: true, hash: o.after_hash });
+      setExpect(o.path, o.after_hash === GONE ? { exists: false } : { exists: true, hash: o.after_hash });
       plan(o.path, o.before_kind === "absent" ? { action: "delete" } : o.before_kind === "big" ? { action: "skip", reason: tooBig } : { action: "restore" });
     } else if (o.op === "delete") {
       setExpect(o.path, { exists: false });
@@ -186,13 +190,20 @@ export async function previewRestore(store: RaffiaStore, convId: string, turnId:
     }
     // A file that is to be deleted but is already gone needs nothing
     if (f.action === "delete" && !(await exists(watch))) continue;
-    const item: RestoreFile = { path: display((f.action === "delete" || f.action === "skip") && f.from ? f.from : abs, root), action: f.action, conflict };
+    // Bringing back a file that is not there now = recreating it
+    const action = f.action === "restore" && !(await exists(abs)) ? "recreate" : f.action;
+    const item: RestoreFile = { path: display((f.action === "delete" || f.action === "skip") && f.from ? f.from : abs, root), action, conflict };
     if (f.action === "move-back" && f.from) item.from = display(f.from, root);
     if (f.reason) item.reason = f.reason;
     files.push(item);
   }
   files.sort((a, b) => a.path.localeCompare(b.path));
+  return files;
+}
 
+/** What restoring from `turnId` will do, file by file (net effect), plus conflicts and the shell count. */
+export async function previewRestore(store: RaffiaStore, convId: string, turnId: number, lang?: UiLang): Promise<RestorePreview> {
+  const files = await previewOps(store.listCheckpoints(convId, turnId), rootOf(store, convId), lang);
   const shell = store.getMessageRows(convId).filter((r) => r.id >= turnId && r.role === "assistant" && r.tool_name === "shell").length;
   return { turnId, files, shell };
 }
@@ -270,9 +281,64 @@ async function moveBack(o: CheckpointRow, lang?: UiLang): Promise<void> {
   }
 }
 
+/** After-state of a path for a recorded restore step: its hash, or GONE. */
+async function afterState(abs: string): Promise<string | null> {
+  return (await exists(abs)) ? fileHash(abs) : GONE;
+}
+
+/**
+ * Undo `ops` newest first. Each step is itself recorded (as write/move operations with the state it replaced),
+ * so the whole undo can be undone again.
+ */
+async function undoOps(ops: CheckpointRow[], lang?: UiLang) {
+  const touched = new Set<string>();
+  const failedAt = new Map<string, string>();
+  const redo: CheckpointOp[] = [];
+  const put = async (abs: string, snap: { kind: string; data: Buffer | null }) => {
+    const prev = await snapshot(abs);
+    await putBack(abs, snap, lang);
+    redo.push({ op: "write", path: abs, before: prev, afterHash: await afterState(abs) });
+  };
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const o = ops[i];
+    try {
+      if (o.op === "write" || o.op === "delete") {
+        touched.add(o.path);
+        await put(o.path, { kind: o.before_kind, data: o.before });
+      } else if (o.op === "move" && o.to_path) {
+        touched.add(o.path);
+        const prev = await snapshot(o.path);
+        await moveBack(o, lang);
+        redo.push({ op: "move", path: o.to_path, toPath: o.path, before: prev, afterHash: await fileHash(o.path) });
+        if (o.before_kind !== "absent") {
+          touched.add(o.to_path);
+          await put(o.to_path, { kind: o.before_kind, data: o.before });
+        } else {
+          await putBack(o.to_path, { kind: "absent", data: o.before }, lang).catch(() => undefined);
+        }
+      }
+    } catch (e) {
+      failedAt.set(o.path, errMsg(e, lang));
+    }
+  }
+  return { touched, failedAt, redo };
+}
+
+const opRow = (convId: string, turnId: number, op: CheckpointOp): Omit<CheckpointRow, "id" | "created_at"> => ({
+  conversation_id: convId,
+  turn_id: turnId,
+  op: op.op,
+  path: op.path,
+  to_path: op.toPath ?? null,
+  before_kind: op.before.kind,
+  before: op.before.data,
+  after_hash: op.afterHash,
+});
+
 /**
  * Undo every recorded file operation from `turnId` on (newest first) and forget those checkpoints.
- * With `truncate`, the chat is cut back to before that turn too.
+ * With `truncate`, the chat is cut back to before that turn too. Everything it did is kept so
+ * "Undo" can bring it back until the next chat message.
  */
 export async function restoreFrom(
   store: RaffiaStore,
@@ -283,56 +349,71 @@ export async function restoreFrom(
   const { lang } = opts;
   const root = rootOf(store, convId);
   const ops = store.listCheckpoints(convId, turnId);
-  const touched = new Set<string>();
-  const failedAt = new Map<string, string>();
-  for (let i = ops.length - 1; i >= 0; i--) {
-    const o = ops[i];
-    try {
-      if (o.op === "write" || o.op === "delete") {
-        touched.add(o.path);
-        await putBack(o.path, { kind: o.before_kind, data: o.before }, lang);
-      } else if (o.op === "move" && o.to_path) {
-        touched.add(o.path);
-        await moveBack(o, lang);
-        if (o.before_kind !== "absent") {
-          touched.add(o.to_path);
-          await putBack(o.to_path, { kind: o.before_kind, data: o.before }, lang);
-        } else {
-          await putBack(o.to_path, { kind: "absent", data: o.before }, lang).catch(() => undefined);
-        }
-      }
-    } catch (e) {
-      failedAt.set(o.path, errMsg(e, lang));
-    }
-  }
+  const { touched, failedAt, redo } = await undoOps(ops, lang);
   const failed = [...failedAt].map(([p, error]) => ({ path: display(p, root), error }));
-  store.deleteCheckpoints(convId, turnId);
 
   let prompt: string | undefined;
-  let truncated = false;
+  let removed: MessageRow[] | null = null;
   if (opts.truncate) {
-    const row = store.getMessageRows(convId).find((r) => r.id === turnId);
+    const rows = store.getMessageRows(convId);
+    const row = rows.find((r) => r.id === turnId);
     if (row?.role === "user") {
       prompt = row.content;
-      truncated = store.truncateConversation(convId, turnId) > 0;
+      removed = rows.filter((r) => r.id >= turnId);
     }
   }
+  try {
+    if (redo.length || removed?.length) {
+      store.saveRestoreUndo({ conversation_id: convId, turn_id: turnId, messages: removed, redo: redo.map((op) => opRow(convId, turnId, op)), saved: ops });
+    } else {
+      store.clearRestoreUndo(convId);
+    }
+  } catch {
+    // the restore still happened; it just cannot be undone
+  }
+  store.deleteCheckpoints(convId, turnId);
+  const truncated = removed ? store.truncateConversation(convId, turnId) > 0 : false;
   return { restored: Math.max(0, touched.size - failedAt.size), failed, truncated, ...(prompt !== undefined ? { prompt } : {}) };
+}
+
+/** Whether the last "Restore" of a conversation can be undone, and what undoing it does. */
+export async function restoreUndoInfo(store: RaffiaStore, convId: string, lang?: UiLang): Promise<RestoreUndoInfo> {
+  const set = store.getRestoreUndo(convId);
+  if (!set) return { available: false, files: [], chat: false };
+  const files = await previewOps(set.redo, rootOf(store, convId), lang);
+  const prompt = set.messages?.find((m) => m.id === set.turn_id)?.content;
+  return {
+    available: true,
+    files,
+    chat: Boolean(set.messages?.length),
+    ...(prompt !== undefined ? { prompt } : {}),
+    createdAt: set.created_at,
+  };
+}
+
+/** Undo the last "Restore": files, used-up checkpoints and removed chat messages come back. */
+export async function undoRestore(store: RaffiaStore, convId: string, lang?: UiLang): Promise<UndoRestoreResult> {
+  const set = store.getRestoreUndo(convId);
+  if (!set) {
+    throw new Error(pick(lang, "Tidak ada pemulihan yang bisa diurungkan.", "There is no restore to undo."));
+  }
+  const root = rootOf(store, convId);
+  const { touched, failedAt } = await undoOps(set.redo, lang);
+  store.reinsertRows(set.messages ?? [], set.saved);
+  store.clearRestoreUndo(convId);
+  const prompt = set.messages?.find((m) => m.id === set.turn_id)?.content;
+  return {
+    restored: Math.max(0, touched.size - failedAt.size),
+    failed: [...failedAt].map(([p, error]) => ({ path: display(p, root), error })),
+    chatRestored: Boolean(set.messages?.length),
+    ...(prompt !== undefined ? { prompt } : {}),
+  };
 }
 
 /** Save one operation (errors never break the tool that made the change). */
 export function recordCheckpoint(store: RaffiaStore, convId: string, turnId: number, op: CheckpointOp): void {
   try {
-    store.addCheckpoint({
-      conversation_id: convId,
-      turn_id: turnId,
-      op: op.op,
-      path: op.path,
-      to_path: op.toPath ?? null,
-      before_kind: op.before.kind,
-      before: op.before.data,
-      after_hash: op.afterHash,
-    });
+    store.addCheckpoint(opRow(convId, turnId, op));
     if ((op.before.data?.length ?? 0) > 1024 * 1024) store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
   } catch {
     // the change itself already happened; only its undo point is lost
