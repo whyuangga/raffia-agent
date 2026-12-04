@@ -50,6 +50,9 @@ export interface RestoreUndoSet {
   created_at: number;
 }
 
+/** Checkpoint columns without the file copy */
+const CHECKPOINT_META = "id, conversation_id, turn_id, op, path, to_path, before_kind, after_hash, created_at";
+
 export interface RaffiaStore {
   listFolders(): Folder[];
   createFolder(name: string): Folder;
@@ -74,7 +77,7 @@ export interface RaffiaStore {
   // Checkpoints (undo the file changes of a turn)
   addCheckpoint(row: Omit<CheckpointRow, "id" | "created_at">): void;
   /** Operations of the turns from `fromTurnId` on, oldest first. */
-  listCheckpoints(convId: string, fromTurnId?: number): CheckpointRow[];
+  listCheckpoints(convId: string, fromTurnId?: number, withData?: boolean): CheckpointRow[];
   deleteCheckpoints(convId: string, fromTurnId: number): void;
   /** Turns that changed files: turn id → number of distinct paths. */
   checkpointTurns(convId: string): { turnId: number; files: number }[];
@@ -82,7 +85,8 @@ export interface RaffiaStore {
   pruneCheckpoints(maxBytes: number): number;
   /** Keep what a restore did (replaces the conversation's previous one). */
   saveRestoreUndo(set: Omit<RestoreUndoSet, "created_at" | "redo"> & { redo: Omit<CheckpointRow, "id" | "created_at">[] }): void;
-  getRestoreUndo(convId: string): RestoreUndoSet | undefined;
+  /** `withData: false` leaves the file copies out (previews only need the metadata). */
+  getRestoreUndo(convId: string, withData?: boolean): RestoreUndoSet | undefined;
   clearRestoreUndo(convId: string): void;
   /** Forget undo sets older than `maxAgeMs`. */
   pruneRestoreUndo(maxAgeMs: number): number;
@@ -440,9 +444,10 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       ).run(row.conversation_id, row.turn_id, row.op, row.path, row.to_path, row.before_kind, row.before, row.after_hash, Date.now());
     },
 
-    listCheckpoints(convId: string, fromTurnId = 0): CheckpointRow[] {
+    listCheckpoints(convId: string, fromTurnId = 0, withData = true): CheckpointRow[] {
+      const cols = withData ? "*" : `${CHECKPOINT_META}, NULL AS before`;
       return db
-        .prepare("SELECT * FROM checkpoints WHERE conversation_id = ? AND turn_id >= ? ORDER BY id ASC")
+        .prepare(`SELECT ${cols} FROM checkpoints WHERE conversation_id = ? AND turn_id >= ? ORDER BY id ASC`)
         .all(convId, fromTurnId) as CheckpointRow[];
     },
 
@@ -505,12 +510,13 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       })();
     },
 
-    getRestoreUndo(convId: string): RestoreUndoSet | undefined {
+    getRestoreUndo(convId: string, withData = true): RestoreUndoSet | undefined {
       const head = db.prepare("SELECT * FROM restore_undo WHERE conversation_id = ?").get(convId) as
         | { conversation_id: string; turn_id: number; messages: string | null; created_at: number }
         | undefined;
       if (!head) return undefined;
-      const rows = db.prepare("SELECT * FROM restore_undo_ops WHERE conversation_id = ? ORDER BY id ASC").all(convId) as (CheckpointRow & {
+      const cols = withData ? "*" : `${CHECKPOINT_META}, kind, orig_id, NULL AS before`;
+      const rows = db.prepare(`SELECT ${cols} FROM restore_undo_ops WHERE conversation_id = ? ORDER BY id ASC`).all(convId) as (CheckpointRow & {
         kind: string;
         orig_id: number | null;
       })[];
@@ -580,7 +586,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       for (const r of rows) {
         if (r.role === "user") {
           pendingActivities = [];
-          display.push({ role: "user", content: r.content });
+          display.push({ role: "user", content: r.content, turnId: r.id });
         } else if (r.role === "assistant" && r.tool_name) {
           let args: Record<string, unknown> = {};
           try {

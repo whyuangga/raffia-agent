@@ -772,7 +772,13 @@ export function createServer(deps: ServerDeps = {}) {
   });
   app.post("/api/conversations/:id/fork", (req: Request, res: Response) => {
     const raw = req.body?.upToTurn;
-    const upToTurn = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
+    let upToTurn = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
+    // The stored id of the turn's message is exact (the app's own count can include messages that failed to send)
+    const byId = req.body?.upToTurnId;
+    if (typeof byId === "number") {
+      const idx = store.getMessageRows(req.params.id).filter((r) => r.role === "user").findIndex((r) => r.id === byId);
+      if (idx >= 0) upToTurn = idx;
+    }
     const forked = store.forkConversation(req.params.id, upToTurn);
     if (!forked) {
       res.status(404).json({ error: "Conversation not found" });
@@ -841,7 +847,7 @@ export function createServer(deps: ServerDeps = {}) {
   app.post("/api/conversations/:id/restore-undo", async (req: Request, res: Response) => {
     const lang = reqLang(req);
     const convId = req.params.id;
-    if (!store.getConversation(convId) || !store.getRestoreUndo(convId)) {
+    if (!store.getConversation(convId) || !store.getRestoreUndo(convId, false)) {
       res.status(404).json({ error: pick(lang, "Tidak ada pemulihan yang bisa diurungkan.", "There is no restore to undo.") });
       return;
     }
@@ -1335,6 +1341,7 @@ export function createServer(deps: ServerDeps = {}) {
       const turnId = store.addMessage(conv.id, "user", composedUserMessage);
       // A new message moves the chat on: the last restore can no longer be undone
       store.clearRestoreUndo(conv.id);
+      send({ type: "turn", turnId });
       runningId = conv.id;
       runningChats.add(conv.id);
       const history = store.getAgentMessages(conv.id);

@@ -23,6 +23,8 @@ export interface ChatMessage {
   images?: ToolImage[];
   // concise list of tools executed during this assistant turn (for activity line)
   activities?: ToolActivity[];
+  /** role === "user": the stored message id (identifies the turn for "Restore") */
+  turnId?: number;
 }
 
 export interface ToolActivity {
@@ -150,6 +152,8 @@ export interface UndoRestoreResult {
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
+  /** The user message was saved: its id identifies this turn (restore points) */
+  | { type: "turn"; turnId: number }
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }

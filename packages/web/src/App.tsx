@@ -522,6 +522,16 @@ export default function App() {
             history.replaceState(null, "", `#/s/${convId}`);
           }
           setConversations((prev) => [ev.conversation, ...prev.filter((c) => c.id !== ev.conversation.id)]);
+        } else if (ev.type === "turn") {
+          // Tag the sent message with its stored id (the "Restore" button finds its turn by it).
+          // Opening another session aborts the stream, so the open chat is this one.
+          setMessages((prev) => {
+            const i = prev.map((m) => m.role).lastIndexOf("user");
+            if (i < 0 || prev[i].turnId !== undefined) return prev;
+            const copy = [...prev];
+            copy[i] = { ...copy[i], turnId: ev.turnId };
+            return copy;
+          });
         } else if (ev.type === "token") {
           setMessages((prev) => {
             const copy = [...prev];
@@ -587,10 +597,10 @@ export default function App() {
   }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
 
   const handleFork = useCallback(
-    async (upToTurn: number) => {
+    async (upToTurn: number, turnId?: number) => {
       if (!activeId) return;
       try {
-        const forked = await forkConversation(activeId, upToTurn);
+        const forked = await forkConversation(activeId, upToTurn, turnId);
         await refresh();
         await selectConversation(forked.id);
         setToast(t("Sesi di-fork"));
@@ -626,15 +636,8 @@ export default function App() {
     };
   }, [activeId, refreshToken]);
   const showUndoBar = Boolean(restoreUndo && restoreUndo.convId === activeId && undoHidden !== activeId && !streaming);
-  const restoreTurns = useMemo(() => new Map(checkpoints.map((c) => [c.turnIndex, c.files])), [checkpoints]);
-
-  const handleRestore = useCallback(
-    (turnIndex: number) => {
-      const cp = checkpoints.find((c) => c.turnIndex === turnIndex);
-      if (cp) setRestoreTurnId(cp.turnId);
-    },
-    [checkpoints]
-  );
+  const restoreTurns = useMemo(() => new Map(checkpoints.map((c) => [c.turnId, c.files])), [checkpoints]);
+  const handleRestore = useCallback((turnId: number) => setRestoreTurnId(turnId), []);
 
   /** Reload the open chat from the server (after a restore changed its history). */
   const reloadMessages = useCallback(async () => {

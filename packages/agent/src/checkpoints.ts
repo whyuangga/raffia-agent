@@ -203,7 +203,7 @@ async function previewOps(ops: CheckpointRow[], root: string, lang?: UiLang): Pr
 
 /** What restoring from `turnId` will do, file by file (net effect), plus conflicts and the shell count. */
 export async function previewRestore(store: RaffiaStore, convId: string, turnId: number, lang?: UiLang): Promise<RestorePreview> {
-  const files = await previewOps(store.listCheckpoints(convId, turnId), rootOf(store, convId), lang);
+  const files = await previewOps(store.listCheckpoints(convId, turnId, false), rootOf(store, convId), lang);
   const shell = store.getMessageRows(convId).filter((r) => r.id >= turnId && r.role === "assistant" && r.tool_name === "shell").length;
   return { turnId, files, shell };
 }
@@ -378,7 +378,7 @@ export async function restoreFrom(
 
 /** Whether the last "Restore" of a conversation can be undone, and what undoing it does. */
 export async function restoreUndoInfo(store: RaffiaStore, convId: string, lang?: UiLang): Promise<RestoreUndoInfo> {
-  const set = store.getRestoreUndo(convId);
+  const set = store.getRestoreUndo(convId, false);
   if (!set) return { available: false, files: [], chat: false };
   const files = await previewOps(set.redo, rootOf(store, convId), lang);
   const prompt = set.messages?.find((m) => m.id === set.turn_id)?.content;

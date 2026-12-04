@@ -297,6 +297,7 @@ describe("checkpoints (undo file changes of a turn)", () => {
     store.addMessage(convId, "assistant", "ok");
 
     const fork = store.forkConversation(convId, 0)!;
+    expect(store.getMessageRows(fork.id).map((r) => r.content)).toEqual(["satu", "ok"]);
     const turns = checkpointTurns(store, fork.id);
     expect(turns).toHaveLength(1);
     expect(turns[0]).toMatchObject({ turnIndex: 0, files: 1 });
@@ -355,9 +356,16 @@ describe("checkpoint HTTP API", () => {
       fetch(`${base}${p}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     try {
       const chat = await post("/api/chat", { message: "ubah catatan", model: "m", workspaceDir: ws, accessMode: "workspace-write" });
-      await chat.text();
+      const sse = await chat.text();
       expect(await readFile(path.join(ws, "notes.txt"), "utf8")).toBe("after\n");
       const convId = store.listConversations(null)[0].id;
+      // the app learns the stored id of the sent message (to find its turn), loaded history carries it too
+      const userRow = store.getMessageRows(convId).find((r) => r.role === "user")!;
+      expect(sse).toContain(`"type":"turn","turnId":${userRow.id}`);
+      expect(store.getDisplayMessages(convId)[0]).toMatchObject({ role: "user", turnId: userRow.id });
+      // previews never load the file copies
+      expect(store.listCheckpoints(convId, 0, false)[0].before).toBeNull();
+      expect(store.listCheckpoints(convId)[0].before).not.toBeNull();
 
       const turns = (await (await fetch(`${base}/api/conversations/${convId}/checkpoints`)).json()) as CheckpointTurn[];
       expect(turns).toHaveLength(1);
@@ -389,6 +397,35 @@ describe("checkpoint HTTP API", () => {
       expect(store.getRestoreUndo(convId)).toBeUndefined();
     } finally {
       server.close();
+    }
+  });
+});
+
+describe("fork by turn id", () => {
+  it("forks up to the turn with that stored message id", async () => {
+    const store = createRaffiaDb(":memory:");
+    const app = createServer({ store, plugins: null });
+    const server = app.listen(0);
+    const addr = server.address();
+    const base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+    try {
+      const conv = store.createConversation(null, "x");
+      store.addMessage(conv.id, "user", "a");
+      store.addMessage(conv.id, "assistant", "1");
+      const second = store.addMessage(conv.id, "user", "b");
+      store.addMessage(conv.id, "assistant", "2");
+      store.addMessage(conv.id, "user", "c");
+      // the app counted a failed message too (index 2), but the id is exact
+      const res = await fetch(`${base}/api/conversations/${conv.id}/fork`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upToTurn: 2, upToTurnId: second }),
+      });
+      const forked = (await res.json()) as { id: string };
+      expect(store.getMessageRows(forked.id).map((r) => r.content)).toEqual(["a", "1", "b", "2"]);
+    } finally {
+      server.close();
+      store.close();
     }
   });
 });

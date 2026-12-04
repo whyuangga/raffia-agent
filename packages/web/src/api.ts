@@ -217,11 +217,11 @@ export const deleteConversation = (id: string) =>
 export const getConversationMessages = (id: string) =>
   apiFetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
 
-export const forkConversation = (id: string, upToTurn?: number) =>
+export const forkConversation = (id: string, upToTurn?: number, upToTurnId?: number) =>
   apiFetch(`/api/conversations/${id}/fork`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ upToTurn }),
+    body: JSON.stringify({ upToTurn, upToTurnId }),
   }).then(json<Conversation>);
 
 export const getCheckpoints = (id: string) =>
