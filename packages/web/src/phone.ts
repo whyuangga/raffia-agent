@@ -17,8 +17,12 @@ export function connectLink(url: string, token: string): string {
   return tok ? `${base}/#${TOKEN_PARAM}=${encodeURIComponent(tok)}` : `${base}/`;
 }
 
-/** Server address + token from a scanned QR / pasted link; null when it is not a Raffia server link. */
-export function parseConnectLink(text: string): { url: string; token: string } | null {
+/**
+ * Server address + token from a scanned QR / pasted link; null when it is not a Raffia server link.
+ * `strict` (camera scans): a QR from Raffia always has the token or an explicit port, so other QR codes
+ * around the house (websites, menus, payment) are ignored instead of replacing the saved server.
+ */
+export function parseConnectLink(text: string, opts: { strict?: boolean } = {}): { url: string; token: string } | null {
   const raw = text.trim();
   if (!raw) return null;
   let u: URL;
@@ -31,6 +35,7 @@ export function parseConnectLink(text: string): { url: string; token: string } |
   if (!u.hostname) return null;
   const hash = new URLSearchParams(u.hash.replace(/^#/, ""));
   const token = (hash.get(TOKEN_PARAM) ?? "").trim();
+  if (opts.strict && !token && !u.port) return null;
   // The server lives at the root: drop any path / query / fragment
   return { url: u.origin, token };
 }

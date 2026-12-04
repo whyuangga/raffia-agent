@@ -298,6 +298,10 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           SIG=$("${BT}apksigner" verify --print-certs "$DEST" 2>&1) || { echo "::error::apksigner ($SRC): $(echo "$SIG" | tail -4 | tr '\n' ' ')"; exit 1; }
           echo "::notice::$(echo "$SIG" | grep -m1 'certificate DN' || echo "$SIG" | head -1)"
+          echo "::notice::$(echo "$SIG" | grep -m1 'SHA-256 digest' || true)"
+          if [ -n "${RAFFIA_KEYSTORE_FILE:-}" ] && echo "$SIG" | grep -q "CN=Android Debug"; then
+            echo "::error::The release key is set but the APK is signed with the debug key (check app/build.gradle signingConfigs)"; exit 1
+          fi
           BADGE=$("${BT}aapt2" dump badging "$DEST" 2>&1) || { echo "::error::aapt2: $(echo "$BADGE" | tail -3 | tr '\n' ' ')"; exit 1; }
           echo "$BADGE" | grep -q "android.permission.CAMERA" || { echo "::error::CAMERA permission missing from the APK"; exit 1; }
           echo "::notice::$(echo "$BADGE" | head -1)"

@@ -95,7 +95,7 @@ export default function QrScanner({ onResult, onClose }: { onResult: (r: { url: 
         try {
           const text = await read(video, canvasRef.current!);
           if (text) {
-            const parsed = parseConnectLink(text);
+            const parsed = parseConnectLink(text, { strict: true });
             if (parsed) {
               doneRef.current = true;
               resultRef.current(parsed);

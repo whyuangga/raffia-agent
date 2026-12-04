@@ -32,6 +32,14 @@ describe("phone access link (QR code)", () => {
     expect(saved).toBe("tok x");
   });
 
+  it("camera scans ignore QR codes that are not from Raffia", () => {
+    expect(parseConnectLink("https://example.com/menu", { strict: true })).toBeNull();
+    expect(parseConnectLink("http://192.168.1.5:3000/", { strict: true })).toEqual({ url: "http://192.168.1.5:3000", token: "" });
+    expect(parseConnectLink("http://my-pc.ts.net/#raffia-token=t1", { strict: true })).toEqual({ url: "http://my-pc.ts.net", token: "t1" });
+    // a pasted link stays lenient
+    expect(parseConnectLink("https://raffia.example.com")).toEqual({ url: "https://raffia.example.com", token: "" });
+  });
+
   it("draws a scannable-size QR for a typical link", () => {
     const { size, d } = qrPath(connectLink("http://100.101.2.3:8787", "a".repeat(43)));
     expect(size).toBeGreaterThanOrEqual(29 + 8);
