@@ -1236,11 +1236,20 @@ export function createServer(deps: ServerDeps = {}) {
 
     // One turn at a time per session (two tabs / PC + phone would interleave the history). A turn that was just
     // stopped is still winding down for a moment: wait for it before refusing.
-    const busy = typeof body.conversationId === "string" ? runningChats.get(body.conversationId) : undefined;
-    if (busy) {
-      if (busy.signal.aborted) await Promise.race([busy.done, new Promise((r) => setTimeout(r, 5_000))]);
+    const convKey = typeof body.conversationId === "string" ? body.conversationId : "";
+    if (convKey && runningChats.has(convKey)) {
+      // The stop of the previous turn may still be on its way (closed connection not noticed yet): give it 1 s
+      // to arrive, then up to 5 s to wind down.
+      const started = Date.now();
+      for (;;) {
+        const cur = runningChats.get(convKey);
+        if (!cur) break;
+        const waited = Date.now() - started;
+        if (waited > 5_000 || (!cur.signal.aborted && waited > 1_000)) break;
+        await Promise.race([cur.done, new Promise((r) => setTimeout(r, 100))]);
+      }
       // Everything from here to registering the turn is synchronous, so no other request can slip in between.
-      if (runningChats.has(body.conversationId!)) {
+      if (runningChats.has(convKey)) {
         res.status(409).json({ error: "Sesi ini masih menjalankan pesan sebelumnya. Tunggu selesai atau hentikan dulu." });
         return;
       }
