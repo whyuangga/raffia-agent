@@ -540,7 +540,8 @@ export default function App() {
               output: ev.images ? `${ev.output}\n${t("[{n} gambar dikirim ke model]", { n: ev.images })}` : ev.output,
               status: "done",
               durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
-              ...(ev.diffs?.length ? { diffs: ev.diffs } : {}),
+              // Full file texts are only for code editors (ACP): keep the hunks
+              ...(ev.diffs?.length ? { diffs: ev.diffs.map(({ oldText: _o, newText: _n, ...d }) => d) } : {}),
             };
           }
           setLiveActivities([...turnActivities]);

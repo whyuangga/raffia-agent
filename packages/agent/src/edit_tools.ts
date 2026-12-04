@@ -309,8 +309,11 @@ export function applyEdit(content: string, edit: Edit, eol: "\n" | "\r\n", lang?
       const re = fileIndent === oldIndent ? newLines : newLines.map((l) => (!l.trim() ? l : l.startsWith(oldIndent) ? fileIndent + l.slice(oldIndent.length) : l));
       const start = starts[i];
       const endLine = i + oldLines.length - 1;
-      const end = starts[endLine] + fileLines[endLine].length;
-      out = out.slice(0, start) + re.join(eol) + out.slice(end);
+      let end = starts[endLine] + fileLines[endLine].length;
+      const removeOnly = re.every((l) => !l.trim());
+      // Deleting whole lines: take the line break too, so no blank line is left behind
+      if (removeOnly && end < out.length) end += eol.length;
+      out = out.slice(0, start) + (removeOnly ? "" : re.join(eol)) + out.slice(end);
     }
     return { text: out, fuzzy: true, count: found.length };
   }
@@ -348,8 +351,9 @@ export function applyEdit(content: string, edit: Edit, eol: "\n" | "\r\n", lang?
 
 function summary(lang: UiLang | undefined, verb: string, d: FileDiff, extra = ""): string {
   const counts = `+${d.added} −${d.removed}`;
-  const body = d.hunks.length ? `\n\`\`\`diff\n${formatHunks(d.hunks, 3000)}\n\`\`\`` : "";
-  const cut = d.truncated ? L(lang, "\n(diff dipotong)", "\n(diff truncated)") : "";
+  // A new file's content is already in the call's arguments: do not send it back to the model again
+  const body = d.hunks.length && d.kind !== "create" ? `\n\`\`\`diff\n${formatHunks(d.hunks, 3000)}\n\`\`\`` : "";
+  const cut = d.truncated && d.kind !== "create" ? L(lang, "\n(diff dipotong)", "\n(diff truncated)") : "";
   return `${verb} ${d.path} (${counts}${extra})${body}${cut}`;
 }
 

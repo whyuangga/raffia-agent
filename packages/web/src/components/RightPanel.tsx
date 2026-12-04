@@ -286,8 +286,16 @@ const SHELL_SCOPE: Record<AccessMode, TKey> = {
   "danger-full-access": tk("shell: tanpa batas folder"),
 };
 
-const TOOLS: { id: string; label: string; limited?: (m: AccessMode) => boolean }[] = [
+const EDIT_SCOPE: Record<AccessMode, TKey> = {
+  "read-only": tk("edit file: setiap perubahan minta izin"),
+  "workspace-write": tk("edit file: di dalam workspace"),
+  "danger-full-access": tk("edit file: tanpa batas folder"),
+};
+
+const TOOLS: { id: string; label: string; limited?: (m: AccessMode) => boolean; scope?: Record<AccessMode, TKey> }[] = [
   { id: "shell", label: "shell", limited: (m) => m !== "danger-full-access" },
+  { id: "edit_file", label: "edit_file", limited: (m) => m !== "danger-full-access", scope: EDIT_SCOPE },
+  { id: "write_file", label: "write_file", limited: (m) => m !== "danger-full-access", scope: EDIT_SCOPE },
   { id: "read_file", label: "read_file" },
   { id: "search_files", label: "search_files" },
   { id: "web_search", label: "web_search" },
@@ -330,7 +338,7 @@ function AgentsTab({
               <span
                 key={tool.id}
                 className={`tool-chip ${limited ? "limited" : ""}`}
-                title={limited ? t("{scope} — selebihnya minta izin", { scope: t(SHELL_SCOPE[accessMode]) }) : t("Aktif")}
+                title={limited ? t("{scope} — selebihnya minta izin", { scope: t((tool.scope ?? SHELL_SCOPE)[accessMode]) }) : t("Aktif")}
               >
                 {tool.label}
               </span>

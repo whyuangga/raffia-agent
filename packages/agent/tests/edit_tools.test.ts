@@ -43,6 +43,29 @@ describe("line diff", () => {
     expect(r.truncated).toBe(true);
   });
 
+  it("random line diffs always rebuild both sides", () => {
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648) % n);
+    for (let round = 0; round < 300; round++) {
+      const a = Array.from({ length: rnd(40) }, () => "abcde"[rnd(5)]);
+      const b = a.filter(() => rnd(4) > 0).flatMap((l) => (rnd(5) === 0 ? [l, "xyz"[rnd(3)]] : [l]));
+      const ops = diffLines(a, b);
+      expect(ops.filter((o) => o.t !== "+").map((o) => o.s)).toEqual(a);
+      expect(ops.filter((o) => o.t !== "-").map((o) => o.s)).toEqual(b);
+      const d = computeDiff(a.join("\n"), b.join("\n"), { context: 0 });
+      expect(d.added).toBe(ops.filter((o) => o.t === "+").length);
+      // hunk line numbers point at the right lines
+      for (const h of d.hunks) {
+        let o = h.oldStart;
+        let n = h.newStart;
+        for (const l of h.lines) {
+          if (l[0] === "-") expect(a[o++ - 1]).toBe(l.slice(1));
+          else if (l[0] === "+") expect(b[n++ - 1]).toBe(l.slice(1));
+        }
+      }
+    }
+  });
+
   it("rebuilds old/new excerpts from hunks", () => {
     const d = computeDiff("a\nb\nc\n", "a\nB\nc\n");
     expect(hunksToTexts(d.hunks)).toEqual({ oldText: "a\nb\nc", newText: "a\nB\nc" });
@@ -71,6 +94,8 @@ describe("edit matching", () => {
     const r = applyEdit(file, { old_text: "if (x) {\n    return 1;\n}", new_text: "if (x) {\n    return 2;\n}" }, "\n");
     expect(r.fuzzy).toBe(true);
     expect(r.text).toBe("function f() {\n    if (x) {\n        return 2;\n    }\n}\n");
+    const del = applyEdit("a\n  b\n  c\nd\n", { old_text: "b\nc\n", new_text: "" }, "\n");
+    expect(del).toMatchObject({ text: "a\nd\n", fuzzy: true });
     const quotes = applyEdit("say(\u201chi\u201d);\n", { old_text: 'say("hi");', new_text: 'say("bye");' }, "\n");
     expect(quotes.text).toBe('say("bye");\n');
   });
@@ -119,7 +144,7 @@ describe("edit tools", () => {
     const r = await runTool("write_file", { path: "src/deep/new.ts", content: "export const x = 1;\n" }, ctx());
     expect(await readFile(path.join(ws, "src/deep/new.ts"), "utf8")).toBe("export const x = 1;\n");
     expect(r.diffs?.[0]).toMatchObject({ path: "src/deep/new.ts", kind: "create", added: 1, removed: 0, oldText: null });
-    expect(r.output).toContain("Membuat src/deep/new.ts (+1 −0)");
+    expect(r.output).toBe("Membuat src/deep/new.ts (+1 −0)"); // the content is not echoed back to the model
     const same = await runTool("write_file", { path: "src/deep/new.ts", content: "export const x = 1;\n" }, ctx());
     expect(same.output).toContain("Tidak ada perubahan");
     expect(same.diffs).toBeUndefined();
