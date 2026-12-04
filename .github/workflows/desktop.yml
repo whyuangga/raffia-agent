@@ -7,6 +7,8 @@
 #
 # - Push/merge to main touching the app: build + publish a new GitHub Release automatically.
 # - Pull requests touching the app: build only, installers attached to the run as artifacts.
+#   Every pull request runs this workflow, so the required checks (windows / linux / android) always report:
+#   for docs-only PRs the "changes" job finds nothing to build and the three jobs are skipped (= passing).
 # - Actions → "Desktop" → Run workflow: build (+ publish unless unticked).
 # - Pushing a tag v1.2.3: build + publish that exact version.
 #
@@ -16,11 +18,6 @@ name: Desktop
 
 on:
   pull_request:
-    paths:
-      - "packages/**"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/desktop.yml"
   push:
     branches: [main]
     tags: ["v*"]
@@ -45,7 +42,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Does this run need the app built? Always for pushes/tags/manual runs (those are filtered by `paths`);
+  # for pull requests only when the app changed (keep this list in sync with `on.push.paths`).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+
+      - name: Changed files
+        id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then echo "app=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # The PR merge commit: first parent = the base branch, so this is exactly what the PR changes
+          files=$(git diff --name-only HEAD^1 HEAD)
+          echo "$files"
+          if echo "$files" | grep -qE '^(packages/|package\.json$|package-lock\.json$|\.github/workflows/desktop\.yml$)'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No app changes: windows / linux / android are skipped"
+          fi
+
   windows:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -136,6 +162,8 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -234,6 +262,8 @@ jobs:
           if-no-files-found: error
 
   android:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
