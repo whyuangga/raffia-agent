@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import type { AgentLoopSettings, ChatEvent } from "@raffia/shared";
-import { runAgent, type StepRecord } from "../src/agent.js";
+import { LIMIT_PROMPT, runAgent, StatusMarkerFilter, type StepRecord } from "../src/agent.js";
 import { createRaffiaDb, LIMIT_META, metaLimit } from "../src/db.js";
 import { externalTools } from "../src/external_tools.js";
 import type { StreamChatFn } from "../src/llm.js";
@@ -94,6 +94,67 @@ describe('"Continue" after the tool-step limit', () => {
       onEvent: (e) => aborted.push(e),
     });
     expect(aborted.some((e) => e.type === "limit")).toBe(false);
+  });
+
+  it("no button when the model says the whole request is already done", async () => {
+    loopTool();
+    const run = async (answer: string[]) => {
+      const events: ChatEvent[] = [];
+      const steps: StepRecord[] = [];
+      let lastPrompt = "";
+      const stream: StreamChatFn = async function* (messages, tools) {
+        if (tools.length) {
+          yield { type: "tool_call", name: "t_loop", args: {} };
+        } else {
+          lastPrompt = String((messages[messages.length - 1] as { content?: unknown }).content ?? "");
+          for (const text of answer) yield { type: "text", text };
+        }
+        yield { type: "done", text: "" };
+      };
+      const out = await runAgent({
+        messages: [{ role: "user", content: "buat file" }],
+        model: "m",
+        trusted: true,
+        streamFn: stream,
+        settings: agentSettings({ maxSteps: 1, onLimit: "summarize" }),
+        onEvent: (e) => events.push(e),
+        onStep: (s) => steps.push(s),
+      });
+      const streamed = events.flatMap((e) => (e.type === "token" ? [e.text] : [])).join("");
+      return { out, streamed, limit: events.some((e) => e.type === "limit"), mark: steps[steps.length - 1].limit, lastPrompt };
+    };
+
+    // marker split over chunks: stripped from what is streamed and stored
+    const done = await run(["File laporan.xlsx sudah dibuat. Semua beres.\n[", "[DO", "NE]]"]);
+    expect(done.lastPrompt).toBe(LIMIT_PROMPT(1));
+    expect(done.out).toBe("File laporan.xlsx sudah dibuat. Semua beres.");
+    expect(done.streamed).toBe(done.out);
+    expect(done.limit).toBe(false);
+    expect(done.mark).toBeUndefined();
+
+    const notDone = await run(["Baru 2 dari 5 file.", " [[NOT_DONE]]"]);
+    expect(notDone.out).toBe("Baru 2 dari 5 file.");
+    expect(notDone.streamed).toBe(notDone.out);
+    expect(notDone.limit).toBe(true);
+    expect(notDone.mark).toBe(true);
+
+    // no marker (weak model): not known to be done, the button stays
+    expect((await run(["Sebagian selesai."])).limit).toBe(true);
+    // only a marker, no text: the standard stop note + button
+    const empty = await run(["[[DONE]]"]);
+    expect(empty.out).toMatch(/Berhenti: batas 1 langkah/);
+    expect(empty.limit).toBe(true);
+  });
+
+  it("filters the status marker out of a stream", () => {
+    const f = new StatusMarkerFilter();
+    const text = "Halo, ini teks yang cukup panjang untuk dialirkan. [[ not_done ]]";
+    const out = [...text].map((c) => f.push(c)).join("") + f.end();
+    expect(out).toBe("Halo, ini teks yang cukup panjang untuk dialirkan.");
+    expect(f.done).toBe(false);
+    const g = new StatusMarkerFilter();
+    expect(g.push("Selesai [[DONE]] ") + g.end()).toBe("Selesai");
+    expect(g.done).toBe(true);
   });
 
   it("reads the stored mark defensively", () => {

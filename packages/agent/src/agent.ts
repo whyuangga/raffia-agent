@@ -68,7 +68,42 @@ interface PendingCall {
 export const LIMIT_PROMPT = (n: number) =>
   `[Raffia] Batas ${n} langkah tool untuk jawaban ini sudah tercapai. Jangan memanggil tool lagi. ` +
   "Tulis jawaban akhir sekarang berdasarkan hasil yang sudah ada, dan sebutkan singkat apa yang belum selesai " +
-  "(pengguna bisa meminta lanjut).";
+  "(pengguna bisa meminta lanjut). " +
+  "End your answer with exactly one marker on the last line: [[DONE]] if the user's whole request is finished, " +
+  "or [[NOT_DONE]] if work remains.";
+
+/** Status marker the model ends its step-limit answer with (see LIMIT_PROMPT). */
+const STATUS_MARKER = /\[\[\s*(NOT[ _-]?DONE|DONE)\s*\]\]/gi;
+/** Longest partial marker that may sit at the end of the streamed text ("[[ NOT_DONE ]" …). */
+const MARKER_HOLD = 24;
+
+/**
+ * Strips the [[DONE]] / [[NOT_DONE]] marker from a streamed answer. Text is passed on as it arrives, except the
+ * last few characters (a marker may be split over chunks); `end()` flushes the rest.
+ * `done` is true only when the model said [[DONE]] (last marker wins); no marker = not known to be done.
+ */
+export class StatusMarkerFilter {
+  private pending = "";
+  done = false;
+  push(chunk: string): string {
+    this.pending = this.strip(this.pending + chunk);
+    const cut = Math.max(0, this.pending.length - MARKER_HOLD);
+    const out = this.pending.slice(0, cut);
+    this.pending = this.pending.slice(cut);
+    return out;
+  }
+  end(): string {
+    const out = this.strip(this.pending).trimEnd();
+    this.pending = "";
+    return out;
+  }
+  private strip(text: string): string {
+    return text.replace(STATUS_MARKER, (_m, kind: string) => {
+      this.done = !/^not/i.test(kind);
+      return "";
+    });
+  }
+}
 
 /** Run `fn` over items with at most `limit` in flight. */
 async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
@@ -259,6 +294,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   // Step limit reached (or aborted).
   let finalText = "";
+  let finished = false;
   if (!signal?.aborted) {
     if (s.onLimit === "summarize") {
       const stream = streamFn(
@@ -269,12 +305,19 @@ export async function runAgent(opts: RunOptions): Promise<string> {
         endpoint,
         sampling
       );
+      const filter = new StatusMarkerFilter();
+      const emit = (text: string) => {
+        if (!text) return;
+        finalText += text;
+        onEvent({ type: "token", text });
+      };
       for await (const chunk of stream) {
-        if (chunk.type === "text" && chunk.text) {
-          finalText += chunk.text;
-          onEvent({ type: "token", text: chunk.text });
-        }
+        if (chunk.type === "text" && chunk.text) emit(filter.push(chunk.text));
       }
+      emit(filter.end());
+      finalText = finalText.trimEnd();
+      // The model says the whole request is finished: a normal answer, no "Continue" button
+      finished = filter.done && finalText.trim().length > 0;
     }
     if (!finalText.trim()) {
       finalText =
@@ -283,8 +326,12 @@ export async function runAgent(opts: RunOptions): Promise<string> {
           : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Klik "Lanjutkan" (atau minta "lanjutkan") untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
       onEvent({ type: "token", text: finalText });
     }
-    onStep?.({ role: "assistant", content: finalText, limit: true });
-    onEvent({ type: "limit", steps: s.maxSteps });
+    if (finished) {
+      onStep?.({ role: "assistant", content: finalText });
+    } else {
+      onStep?.({ role: "assistant", content: finalText, limit: true });
+      onEvent({ type: "limit", steps: s.maxSteps });
+    }
   }
   onEvent({ type: "message_end" });
   return finalText;
