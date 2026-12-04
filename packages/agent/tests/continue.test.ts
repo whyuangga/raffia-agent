@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import type { AgentLoopSettings, ChatEvent } from "@raffia/shared";
 import { LIMIT_PROMPT, runAgent, StatusMarkerFilter, type StepRecord } from "../src/agent.js";
-import { createRaffiaDb, LIMIT_META, metaLimit } from "../src/db.js";
+import { createRaffiaDb, limitFields, limitMeta } from "../src/db.js";
 import { externalTools } from "../src/external_tools.js";
 import type { StreamChatFn } from "../src/llm.js";
 import { createServer } from "../src/server.js";
@@ -96,7 +96,7 @@ describe('"Continue" after the tool-step limit', () => {
     expect(aborted.some((e) => e.type === "limit")).toBe(false);
   });
 
-  it("no button when the model says the whole request is already done", async () => {
+  it("only a quiet link when the model says the whole request is already done", async () => {
     loopTool();
     const run = async (answer: string[]) => {
       const events: ChatEvent[] = [];
@@ -121,7 +121,9 @@ describe('"Continue" after the tool-step limit', () => {
         onStep: (s) => steps.push(s),
       });
       const streamed = events.flatMap((e) => (e.type === "token" ? [e.text] : [])).join("");
-      return { out, streamed, limit: events.some((e) => e.type === "limit"), mark: steps[steps.length - 1].limit, lastPrompt };
+      const limit = events.find((e) => e.type === "limit");
+      const last = steps[steps.length - 1];
+      return { out, streamed, limit, mark: { limit: last.limit, limitDone: last.limitDone }, lastPrompt };
     };
 
     // marker split over chunks: stripped from what is streamed and stored
@@ -129,21 +131,21 @@ describe('"Continue" after the tool-step limit', () => {
     expect(done.lastPrompt).toBe(LIMIT_PROMPT(1));
     expect(done.out).toBe("File laporan.xlsx sudah dibuat. Semua beres.");
     expect(done.streamed).toBe(done.out);
-    expect(done.limit).toBe(false);
-    expect(done.mark).toBeUndefined();
+    expect(done.limit).toEqual({ type: "limit", steps: 1, done: true });
+    expect(done.mark).toEqual({ limit: true, limitDone: true });
 
     const notDone = await run(["Baru 2 dari 5 file.", " [[NOT_DONE]]"]);
     expect(notDone.out).toBe("Baru 2 dari 5 file.");
     expect(notDone.streamed).toBe(notDone.out);
-    expect(notDone.limit).toBe(true);
-    expect(notDone.mark).toBe(true);
+    expect(notDone.limit).toEqual({ type: "limit", steps: 1 });
+    expect(notDone.mark).toEqual({ limit: true, limitDone: undefined });
 
     // no marker (weak model): not known to be done, the button stays
-    expect((await run(["Sebagian selesai."])).limit).toBe(true);
+    expect((await run(["Sebagian selesai."])).limit).toEqual({ type: "limit", steps: 1 });
     // only a marker, no text: the standard stop note + button
     const empty = await run(["[[DONE]]"]);
     expect(empty.out).toMatch(/Berhenti: batas 1 langkah/);
-    expect(empty.limit).toBe(true);
+    expect(empty.limit).toEqual({ type: "limit", steps: 1 });
   });
 
   it("filters the status marker out of a stream", () => {
@@ -158,10 +160,12 @@ describe('"Continue" after the tool-step limit', () => {
   });
 
   it("reads the stored mark defensively", () => {
-    expect(metaLimit(LIMIT_META)).toBe(true);
-    expect(metaLimit(null)).toBe(false);
-    expect(metaLimit("{oops")).toBe(false);
-    expect(metaLimit(JSON.stringify({ diffs: [] }))).toBe(false);
+    expect(limitFields(limitMeta())).toEqual({ stoppedAtLimit: true });
+    expect(limitFields(limitMeta(true))).toEqual({ stoppedAtLimit: true, limitDone: true });
+    expect(limitFields(null)).toEqual({});
+    expect(limitFields("{oops")).toEqual({});
+    expect(limitFields(JSON.stringify({ diffs: [] }))).toEqual({});
+    expect(limitFields(JSON.stringify({ done: true }))).toEqual({});
   });
 
   it("keeps the mark in the history, and continuing clears it from the latest reply", async () => {

@@ -61,7 +61,7 @@ When a chat nearly fills the model's limit (the **%** ring under the chat box, 8
 
 ## Long tasks
 
-So it never loops forever, Raffia stops after a number of tool steps per message (20 by default). When it stops at that limit, a **Continue** button appears under the reply: one click and Raffia picks the task up with a fresh step budget. If the task turns out to be finished right at the limit, Raffia says so and no button appears. Change the limit in **Settings → Plugins → Agent loop**.
+So it never loops forever, Raffia stops after a number of tool steps per message (20 by default). When it stops at that limit, a **Continue** button appears under the reply: one click and Raffia picks the task up with a fresh step budget. If the task turns out to be finished right at the limit, Raffia says so and only a small **Something missing? Continue** link appears, in case it judged wrong. Change the limit in **Settings → Plugins → Agent loop**.
 
 ## Voice input
 

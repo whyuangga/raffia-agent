@@ -612,7 +612,9 @@ export default function App() {
           setMessages((prev) => {
             const copy = [...prev];
             const last = copy[copy.length - 1];
-            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, stoppedAtLimit: true };
+            if (last && last.role === "assistant") {
+              copy[copy.length - 1] = { ...last, stoppedAtLimit: true, ...(ev.done ? { limitDone: true } : {}) };
+            }
             return copy;
           });
         } else if (ev.type === "error") {

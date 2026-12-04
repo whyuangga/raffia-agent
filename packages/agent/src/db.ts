@@ -661,7 +661,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             role: "assistant",
             content: r.content,
             activities: pendingActivities.length ? [...pendingActivities] : undefined,
-            ...(metaLimit(r.tool_meta) ? { stoppedAtLimit: true } : {}),
+            ...limitFields(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -818,16 +818,18 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   };
 }
 
-/** `tool_meta` of a final reply that stopped at the tool-step limit. */
-export const LIMIT_META = JSON.stringify({ limit: true });
+/** `tool_meta` of a final reply that stopped at the tool-step limit (`done`: the model said it finished anyway). */
+export const limitMeta = (done = false): string => JSON.stringify(done ? { limit: true, done: true } : { limit: true });
 
-/** The final reply stopped at the tool-step limit (ignores malformed JSON). */
-export function metaLimit(meta: string | null | undefined): boolean {
-  if (!meta) return false;
+/** Display fields of a final reply that stopped at the tool-step limit (ignores malformed JSON). */
+export function limitFields(meta: string | null | undefined): { stoppedAtLimit?: true; limitDone?: true } {
+  if (!meta) return {};
   try {
-    return (JSON.parse(meta) as { limit?: unknown }).limit === true;
+    const v = JSON.parse(meta) as { limit?: unknown; done?: unknown };
+    if (v.limit !== true) return {};
+    return v.done === true ? { stoppedAtLimit: true, limitDone: true } : { stoppedAtLimit: true };
   } catch {
-    return false;
+    return {};
   }
 }
 

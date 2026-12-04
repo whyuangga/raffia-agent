@@ -1902,6 +1902,24 @@ body.is-resizing .sidebar {
   height: 32px;
 }
 
+.msg-continue.quiet {
+  margin-top: 4px;
+}
+
+.msg-continue-link {
+  padding: 2px 0;
+  font-size: 12.5px;
+  color: var(--faint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--field-border);
+}
+
+.msg-continue-link:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
 .msg-continue-hint {
   font-size: 12.5px;
   color: var(--faint);

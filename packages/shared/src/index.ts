@@ -29,6 +29,8 @@ export interface ChatMessage {
   compactedBefore?: number;
   /** role === "assistant": the reply ended because the tool-step limit was reached (shows the "Continue" button) */
   stoppedAtLimit?: boolean;
+  /** stoppedAtLimit: the model said the whole request was finished anyway (a quiet "Continue" link instead of the button) */
+  limitDone?: boolean;
 }
 
 export interface ToolActivity {
@@ -224,7 +226,7 @@ export type ChatEvent =
   /** The agent asks the user (ask_user): answered with POST /api/ask/:id */
   | { type: "ask_request"; id: string; questions: AskQuestion[] }
   /** The tool-step limit was reached: the reply stops here and the UI offers "Continue" */
-  | { type: "limit"; steps: number }
+  | { type: "limit"; steps: number; /** the model said the request is finished anyway */ done?: boolean }
   | { type: "message_end" }
   | { type: "error"; message: string };
 

@@ -107,7 +107,14 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
-      {onContinue && !streaming && (
+      {onContinue && !streaming && message.limitDone && (
+        <div className="msg-continue quiet">
+          <button type="button" className="msg-continue-link" onClick={onContinue}>
+            {t("Masih ada yang kurang? Lanjutkan")}
+          </button>
+        </div>
+      )}
+      {onContinue && !streaming && !message.limitDone && (
         <div className="msg-continue">
           <button type="button" className="btn-primary msg-continue-btn" onClick={onContinue}>
             <IconPlay size={13} />

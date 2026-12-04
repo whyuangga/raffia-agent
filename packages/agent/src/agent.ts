@@ -23,6 +23,8 @@ export interface StepRecord {
   diffs?: FileDiff[];
   /** Final reply written because the tool-step limit was reached */
   limit?: boolean;
+  /** limit: the model said the whole request was finished anyway */
+  limitDone?: boolean;
 }
 
 export interface RunOptions {
@@ -316,7 +318,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       }
       emit(filter.end());
       finalText = finalText.trimEnd();
-      // The model says the whole request is finished: a normal answer, no "Continue" button
+      // The model says the whole request is finished: only a quiet "Continue" link in the UI
       finished = filter.done && finalText.trim().length > 0;
     }
     if (!finalText.trim()) {
@@ -326,12 +328,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
           : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Klik "Lanjutkan" (atau minta "lanjutkan") untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
       onEvent({ type: "token", text: finalText });
     }
-    if (finished) {
-      onStep?.({ role: "assistant", content: finalText });
-    } else {
-      onStep?.({ role: "assistant", content: finalText, limit: true });
-      onEvent({ type: "limit", steps: s.maxSteps });
-    }
+    onStep?.({ role: "assistant", content: finalText, limit: true, ...(finished ? { limitDone: true } : {}) });
+    onEvent({ type: "limit", steps: s.maxSteps, ...(finished ? { done: true } : {}) });
   }
   onEvent({ type: "message_end" });
   return finalText;

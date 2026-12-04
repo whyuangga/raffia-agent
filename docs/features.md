@@ -61,7 +61,7 @@ Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawa
 
 ## Tugas panjang
 
-Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Kalau ternyata tugasnya sudah selesai tepat di batas itu, Raffia bilang begitu dan tombolnya tidak muncul. Ubah batasnya di **Settings → Plugins → Agent loop**.
+Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Kalau ternyata tugasnya sudah selesai tepat di batas itu, Raffia bilang begitu dan yang muncul hanya tautan kecil **Masih ada yang kurang? Lanjutkan**, untuk berjaga-jaga kalau penilaiannya keliru. Ubah batasnya di **Settings → Plugins → Agent loop**.
 
 ## Input suara
 
