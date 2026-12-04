@@ -110,8 +110,10 @@ describe('"Continue" after the tool-step limit', () => {
     // 1st chat: always calls the tool (hits the limit); 2nd chat ("Lanjutkan"): one tool call, then an answer
     let phase = 1;
     let call = 0;
-    const stream: StreamChatFn = async function* (_m, tools) {
+    let continueSaw: { role: string; content?: unknown }[] = [];
+    const stream: StreamChatFn = async function* (m, tools) {
       call++;
+      if (phase === 2 && call === 1) continueSaw = m as { role: string; content?: unknown }[];
       const useTool = tools.length && (phase === 1 || call === 1);
       if (useTool) {
         yield { type: "tool_call", name: "t_loop", args: {} };
@@ -148,6 +150,11 @@ describe('"Continue" after the tool-step limit', () => {
       expect(msgs[1].stoppedAtLimit).toBe(true);
       expect(msgs[3].stoppedAtLimit).toBeUndefined();
       expect(msgs[3].content).toBe("Beres");
+      // No context lost: the model still gets the first request, the earlier tool results and the stop note
+      const text = (role: string) => continueSaw.filter((x) => x.role === role).map((x) => String(x.content ?? ""));
+      expect(text("user")).toEqual(expect.arrayContaining(["kerjakan banyak", "Lanjutkan"]));
+      expect(text("tool")).toContain("ok");
+      expect(text("assistant").some((c) => /Berhenti: batas 1 langkah/.test(c))).toBe(true);
     } finally {
       server.close();
     }
