@@ -661,6 +661,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             role: "assistant",
             content: r.content,
             activities: pendingActivities.length ? [...pendingActivities] : undefined,
+            ...(metaLimit(r.tool_meta) ? { stoppedAtLimit: true } : {}),
           });
           pendingActivities = [];
         }
@@ -815,6 +816,19 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       db.close();
     },
   };
+}
+
+/** `tool_meta` of a final reply that stopped at the tool-step limit. */
+export const LIMIT_META = JSON.stringify({ limit: true });
+
+/** The final reply stopped at the tool-step limit (ignores malformed JSON). */
+export function metaLimit(meta: string | null | undefined): boolean {
+  if (!meta) return false;
+  try {
+    return (JSON.parse(meta) as { limit?: unknown }).limit === true;
+  } catch {
+    return false;
+  }
 }
 
 /** File diffs stored in a tool row's `tool_meta` (ignores malformed JSON). */

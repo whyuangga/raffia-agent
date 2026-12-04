@@ -20,7 +20,7 @@ import type {
   WebSearchProvider,
 } from "@raffia/shared";
 import { config } from "./config.js";
-import { getStore, type RaffiaStore } from "./db.js";
+import { getStore, LIMIT_META, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
@@ -967,7 +967,7 @@ export function createServer(deps: ServerDeps = {}) {
         const meta = step.diffs?.length ? JSON.stringify({ diffs: step.diffs.map(lightDiff) }) : null;
         store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null, meta);
       } else {
-        store.addMessage(convId, "assistant", step.content);
+        store.addMessage(convId, "assistant", step.content, null, null, null, null, step.limit ? LIMIT_META : null);
       }
     };
 

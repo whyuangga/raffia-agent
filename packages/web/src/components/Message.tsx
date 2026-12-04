@@ -9,6 +9,7 @@ import {
   IconChevronRight,
   IconCopy,
   IconFork,
+  IconPlay,
   IconUndo,
   IconWrench,
 } from "./icons";
@@ -25,6 +26,8 @@ interface Props {
   onRestore?: () => void;
   /** Newly added in this session (not loaded history) → plays the entrance animation */
   enter?: boolean;
+  /** The reply stopped at the tool-step limit and is the latest one: offer "Continue" */
+  onContinue?: () => void;
 }
 
 function Message(props: Props) {
@@ -41,7 +44,7 @@ function Message(props: Props) {
   return <AssistantMessage {...props} />;
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, enter }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, enter }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
@@ -101,6 +104,16 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
               <IconFork size={15} />
             </button>
           )}
+        </div>
+      )}
+
+      {onContinue && !streaming && (
+        <div className="msg-continue">
+          <button type="button" className="btn-primary msg-continue-btn" onClick={onContinue}>
+            <IconPlay size={13} />
+            <span>{t("Lanjutkan")}</span>
+          </button>
+          <span className="msg-continue-hint">{t("Batas langkah tercapai. Klik untuk meneruskan tugas ini.")}</span>
         </div>
       )}
     </div>

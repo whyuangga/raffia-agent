@@ -21,6 +21,8 @@ export interface StepRecord {
   toolCallId?: string;
   /** Files the tool changed (edit tools), stored for the diff view */
   diffs?: FileDiff[];
+  /** Final reply written because the tool-step limit was reached */
+  limit?: boolean;
 }
 
 export interface RunOptions {
@@ -277,11 +279,12 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     if (!finalText.trim()) {
       finalText =
         opts.lang === "en"
-          ? `⚠️ Stopped: the limit of ${s.maxSteps} tool steps was reached. Ask it to "continue" to go on, or raise the limit in Settings → Plugins → Agent loop.`
-          : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Minta "lanjutkan" untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
+          ? `⚠️ Stopped: the limit of ${s.maxSteps} tool steps was reached. Press "Continue" (or ask it to continue) to go on, or raise the limit in Settings → Plugins → Agent loop.`
+          : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Klik "Lanjutkan" (atau minta "lanjutkan") untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
       onEvent({ type: "token", text: finalText });
     }
-    onStep?.({ role: "assistant", content: finalText });
+    onStep?.({ role: "assistant", content: finalText, limit: true });
+    onEvent({ type: "limit", steps: s.maxSteps });
   }
   onEvent({ type: "message_end" });
   return finalText;

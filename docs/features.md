@@ -59,6 +59,10 @@ Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya
 
 Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawaannya 80%), Raffia meringkas pesan-pesan lama dengan model yang sama, lalu lanjut seperti biasa. Yang diringkas hanya ingatan model: semua pesan tetap terlihat, dengan penanda **📝 Percakapan sebelumnya diringkas**. Klik lingkaran **%** lalu **Ringkas sekarang** untuk meringkas kapan saja. Atur atau matikan di **Settings → Agent loop → Percakapan panjang**, termasuk ukuran context window modelmu.
 
+## Tugas panjang
+
+Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Ubah batasnya di **Settings → Plugins → Agent loop**.
+
 ## Input suara
 
 Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak chat. **Push-to-talk:** tahan tombol mic (atau **Ctrl+Space** di PC) sambil bicara, lalu lepas: teks langsung terkirim.

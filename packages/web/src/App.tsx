@@ -492,14 +492,18 @@ export default function App() {
     });
 
   // ---------- Send ----------
-  const send = useCallback(async () => {
-    const text = input.trim();
-    if (!text && attachments.length === 0) return;
+  /** Sends the composer's text, or `override` (e.g. the "Continue" button) without touching the composer. */
+  const send = useCallback(async (override?: string) => {
+    const fromComposer = override === undefined;
+    const text = (fromComposer ? input : override).trim();
+    const currentAttachments = fromComposer ? [...attachments] : [];
+    if (!text && currentAttachments.length === 0) return;
     if (!model.trim()) return;
 
-    const currentAttachments = [...attachments];
-    setInput("");
-    setAttachments([]);
+    if (fromComposer) {
+      setInput("");
+      setAttachments([]);
+    }
     setStreaming(true);
     setLiveActivities([]);
     setConfirmPrompt(null);
@@ -603,6 +607,14 @@ export default function App() {
           } else if (ev.status === "failed") {
             setToast(t("Gagal meringkas percakapan, lanjut tanpa ringkasan"));
           }
+        } else if (ev.type === "limit") {
+          // The reply stopped at the tool-step limit: offer "Continue" under it
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, stoppedAtLimit: true };
+            return copy;
+          });
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
@@ -635,6 +647,9 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
+
+  /** "Continue" under a reply that stopped at the tool-step limit: asks the agent to go on (fresh step budget). */
+  const continueTask = useCallback(() => void send(t("Lanjutkan")), [send]);
 
   const handleFork = useCallback(
     async (upToTurn: number, turnId?: number) => {
@@ -839,7 +854,7 @@ export default function App() {
     setInput,
     attachments,
     setAttachments,
-    onSend: send,
+    onSend: () => void send(),
     onStop: stopStreaming,
     streaming,
     modelSelector: {
@@ -1113,6 +1128,7 @@ export default function App() {
                 onRestore={handleRestore}
                 loadSeq={loadSeq}
                 compacting={compacting}
+                onContinue={continueTask}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (

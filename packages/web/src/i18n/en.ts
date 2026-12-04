@@ -971,6 +971,8 @@ export const en = {
   "Dari editor kode · {dir}": "From a code editor · {dir}",
   // components/RestoreDialog.tsx (checkpoints)
   "Kembalikan": "Restore",
+  "Lanjutkan": "Continue",
+  "Batas langkah tercapai. Klik untuk meneruskan tugas ini.": "Step limit reached. Click to pick up where it stopped.",
   "Kembalikan file yang diubah sejak pesan ini": "Restore the files changed since this message",
   "Kembalikan file?": "Restore files?",
   "File yang diubah Raffia sejak pesan ini dikembalikan seperti sebelumnya.": "Files Raffia changed since this message go back to how they were before.",
