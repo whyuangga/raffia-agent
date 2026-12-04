@@ -17,6 +17,26 @@ export interface MessageRow {
   created_at: number;
 }
 
+/** One file operation of an edit tool, kept so "Restore" can undo it (see checkpoints.ts). */
+export interface CheckpointRow {
+  id: number;
+  conversation_id: string;
+  /** Row id of the user message of the turn */
+  turn_id: number;
+  op: "write" | "delete" | "move";
+  /** Absolute path (move: the source) */
+  path: string;
+  /** move: absolute destination */
+  to_path: string | null;
+  /** State before the change: absent | file | symlink | dir | big (file too large to keep) */
+  before_kind: string;
+  /** file: the bytes; symlink: the link target (utf8) */
+  before: Buffer | null;
+  /** sha256 of the file right after the change (null = nothing / a folder) */
+  after_hash: string | null;
+  created_at: number;
+}
+
 export interface RaffiaStore {
   listFolders(): Folder[];
   createFolder(name: string): Folder;
@@ -35,6 +55,18 @@ export interface RaffiaStore {
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
 
   getMessageRows(convId: string): MessageRow[];
+  /** Delete the message `fromMessageId` and everything after it (their checkpoints go too). */
+  truncateConversation(convId: string, fromMessageId: number): number;
+
+  // Checkpoints (undo the file changes of a turn)
+  addCheckpoint(row: Omit<CheckpointRow, "id" | "created_at">): void;
+  /** Operations of the turns from `fromTurnId` on, oldest first. */
+  listCheckpoints(convId: string, fromTurnId?: number): CheckpointRow[];
+  deleteCheckpoints(convId: string, fromTurnId: number): void;
+  /** Turns that changed files: turn id → number of distinct paths. */
+  checkpointTurns(convId: string): { turnId: number; files: number }[];
+  /** Drop the oldest checkpoints until the kept file copies use at most `maxBytes`. */
+  pruneCheckpoints(maxBytes: number): number;
   getDisplayMessages(convId: string): ChatMessage[];
   getAgentMessages(convId: string): ChatMessage[];
   addMessage(
@@ -46,7 +78,7 @@ export interface RaffiaStore {
     toolResult?: string | null,
     toolCallId?: string | null,
     toolMeta?: string | null
-  ): void;
+  ): number;
   // Settings → Models
   listProviderRows(): ProviderRow[];
   getProviderRow(id: string): ProviderRow | undefined;
@@ -156,6 +188,21 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+    CREATE TABLE IF NOT EXISTS checkpoints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      conversation_id TEXT NOT NULL,
+      turn_id INTEGER NOT NULL,
+      op TEXT NOT NULL,
+      path TEXT NOT NULL,
+      to_path TEXT,
+      before_kind TEXT NOT NULL,
+      before BLOB,
+      after_hash TEXT,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+      FOREIGN KEY (turn_id) REFERENCES messages(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_checkpoints_conv ON checkpoints(conversation_id, turn_id);
     CREATE TABLE IF NOT EXISTS providers (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -330,6 +377,61 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         .all(convId) as MessageRow[];
     },
 
+    truncateConversation(convId: string, fromMessageId: number): number {
+      const r = db.prepare("DELETE FROM messages WHERE conversation_id = ? AND id >= ?").run(convId, fromMessageId);
+      db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(Date.now(), convId);
+      return r.changes;
+    },
+
+    addCheckpoint(row): void {
+      db.prepare(
+        `INSERT INTO checkpoints (conversation_id, turn_id, op, path, to_path, before_kind, before, after_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(row.conversation_id, row.turn_id, row.op, row.path, row.to_path, row.before_kind, row.before, row.after_hash, Date.now());
+    },
+
+    listCheckpoints(convId: string, fromTurnId = 0): CheckpointRow[] {
+      return db
+        .prepare("SELECT * FROM checkpoints WHERE conversation_id = ? AND turn_id >= ? ORDER BY id ASC")
+        .all(convId, fromTurnId) as CheckpointRow[];
+    },
+
+    deleteCheckpoints(convId: string, fromTurnId: number): void {
+      db.prepare("DELETE FROM checkpoints WHERE conversation_id = ? AND turn_id >= ?").run(convId, fromTurnId);
+    },
+
+    checkpointTurns(convId: string): { turnId: number; files: number }[] {
+      const rows = db
+        .prepare("SELECT turn_id, path, to_path FROM checkpoints WHERE conversation_id = ? ORDER BY turn_id ASC, id ASC")
+        .all(convId) as { turn_id: number; path: string; to_path: string | null }[];
+      const turns = new Map<number, Set<string>>();
+      for (const r of rows) {
+        const set = turns.get(r.turn_id) ?? new Set<string>();
+        set.add(r.path);
+        if (r.to_path) set.add(r.to_path);
+        turns.set(r.turn_id, set);
+      }
+      return [...turns].map(([turnId, set]) => ({ turnId, files: set.size }));
+    },
+
+    pruneCheckpoints(maxBytes: number): number {
+      const total = (db.prepare("SELECT COALESCE(SUM(LENGTH(before)), 0) AS n FROM checkpoints").get() as { n: number }).n;
+      if (total <= maxBytes) return 0;
+      // Whole turns go, oldest first (half an undo is worse than none)
+      const turns = db
+        .prepare("SELECT conversation_id, turn_id, SUM(COALESCE(LENGTH(before), 0)) AS n FROM checkpoints GROUP BY conversation_id, turn_id ORDER BY MIN(id) ASC")
+        .all() as { conversation_id: string; turn_id: number; n: number }[];
+      let left = total;
+      let removed = 0;
+      const del = db.prepare("DELETE FROM checkpoints WHERE conversation_id = ? AND turn_id = ?");
+      for (const t of turns) {
+        if (left <= maxBytes) break;
+        removed += del.run(t.conversation_id, t.turn_id).changes;
+        left -= t.n;
+      }
+      return removed;
+    },
+
     // Full message history for OpenAI tool-call replay
     getAgentMessages(convId: string): ChatMessage[] {
       return this.getMessageRows(convId).map(rowToAgentMessage);
@@ -390,14 +492,15 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       toolResult: string | null = null,
       toolCallId: string | null = null,
       toolMeta: string | null = null
-    ): void {
+    ): number {
       const now = Date.now();
-      db.prepare(
+      const r = db.prepare(
         `INSERT INTO messages
           (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(convId, role, content, toolName, toolArgs, toolResult, toolCallId, toolMeta, now);
       db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(now, convId);
+      return Number(r.lastInsertRowid);
     },
 
     listProviderRows(): ProviderRow[] {
@@ -490,6 +593,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     replaceTables(tables: Partial<Record<BackupTable, BackupRow[]>>, keepSettings: string[] = []): void {
       const keep = new Set(keepSettings);
       db.transaction(() => {
+        // Message ids change with a restore: the old undo points no longer match
+        db.prepare("DELETE FROM checkpoints").run();
         // Children first (messages → conversations → folders) so foreign keys never block the wipe.
         for (const t of [...BACKUP_TABLES].reverse()) {
           if (t === "settings" && keep.size) {

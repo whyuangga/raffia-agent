@@ -14,6 +14,9 @@ interface Props {
   onConfirm: (id: string, approved: boolean) => void;
   onFork: (upToTurn: number) => void;
   canFork: boolean;
+  /** Turn index → number of files its edit tools changed (turns that can be restored) */
+  restoreTurns?: Map<number, number>;
+  onRestore?: (turnIndex: number) => void;
   /** Bumped by the app whenever a conversation's history is (re)loaded: loaded messages don't animate in */
   loadSeq: number;
 }
@@ -26,6 +29,8 @@ export default function Thread({
   onConfirm,
   onFork,
   canFork,
+  restoreTurns,
+  onRestore,
   loadSeq,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -108,6 +113,11 @@ export default function Thread({
   const lastIdx = messages.length - 1;
   const last = messages[lastIdx];
   const lastIsEmptyAssistant = streaming && last?.role === "assistant";
+  // "Restore" sits on the last assistant message of each turn
+  const lastOfTurn = new Set<number>();
+  messages.forEach((m, i) => {
+    if (m.role === "assistant" && messages[i + 1]?.role !== "assistant") lastOfTurn.add(i);
+  });
 
   return (
     <div className="thread-wrap">
@@ -124,6 +134,9 @@ export default function Thread({
                 streaming={isLive}
                 liveActivities={isLive ? liveActivities : undefined}
                 onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn) : undefined}
+                onRestore={
+                  canFork && onRestore && !isLive && lastOfTurn.has(idx) && restoreTurns?.has(myTurn) ? () => onRestore(myTurn) : undefined
+                }
                 enter={idx >= enterFrom}
               />
             );

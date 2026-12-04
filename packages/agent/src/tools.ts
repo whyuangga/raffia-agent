@@ -1,4 +1,5 @@
 import type { AccessMode, FileDiff, ToolResult, UiLang } from "@raffia/shared";
+import type { CheckpointRecorder } from "./checkpoints.js";
 import { contextMode } from "./access.js";
 
 export { contextMode };
@@ -30,6 +31,8 @@ export interface ToolContext {
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
   /** UI language of the user (approval prompts the user reads follow it) */
   lang?: UiLang;
+  /** Saves the old state of files the edit tools change, so the turn can be undone ("Restore") */
+  checkpoint?: CheckpointRecorder;
 }
 
 export const toolSchemas: ToolSchema[] = [

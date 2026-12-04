@@ -86,6 +86,48 @@ export interface Attachment {
   content: string;
 }
 
+// ---------- Checkpoints (undo file changes of a turn) ----------
+/** A chat turn whose edit tools changed files (GET /api/conversations/:id/checkpoints). */
+export interface CheckpointTurn {
+  /** Row id of the turn's user message */
+  turnId: number;
+  /** 0-based index of the turn among the user messages (same numbering as fork) */
+  turnIndex: number;
+  /** Files changed by the edit tools in this turn */
+  files: number;
+}
+
+export type RestoreAction = "restore" | "recreate" | "delete" | "move-back" | "skip";
+
+export interface RestoreFile {
+  /** Path as shown (relative to the workspace when inside it) */
+  path: string;
+  /** move-back: where the file/folder is now */
+  from?: string;
+  action: RestoreAction;
+  /** The file was changed after Raffia's last edit (by you, the shell, or another program) */
+  conflict: boolean;
+  /** Why it cannot be restored (action = skip) */
+  reason?: string;
+}
+
+/** What "Restore" will do to the files changed from a turn onwards. */
+export interface RestorePreview {
+  turnId: number;
+  files: RestoreFile[];
+  /** Shell commands run from this turn onwards (their changes are not undone) */
+  shell: number;
+}
+
+export interface RestoreResult {
+  restored: number;
+  failed: { path: string; error: string }[];
+  /** The chat was cut back to before this turn */
+  truncated: boolean;
+  /** The user message of the removed turn (to put back into the composer) */
+  prompt?: string;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }

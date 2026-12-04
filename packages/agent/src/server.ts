@@ -19,6 +19,7 @@ import { config } from "./config.js";
 import { getStore, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { lightDiff } from "./edit_tools.js";
+import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
@@ -132,6 +133,13 @@ export function createServer(deps: ServerDeps = {}) {
 
   // Pending risky-tool confirmations keyed by request id
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
+  /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
+  const runningChats = new Set<string>();
+  try {
+    store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
+  } catch {
+    // an old database without the table yet is fine
+  }
 
   // ---------- Health Check (always public for mobile/PWA reachability check) ----------
   app.get("/api/health", (_req: Request, res: Response) => {
@@ -775,6 +783,49 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.getDisplayMessages(req.params.id));
   });
 
+  // ---------- Checkpoints: undo the file changes of a turn ("Restore") ----------
+  const turnParam = (raw: unknown): number | undefined => {
+    const n = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+  };
+  app.get("/api/conversations/:id/checkpoints", (req: Request, res: Response) => {
+    if (!store.getConversation(req.params.id)) {
+      res.status(404).json({ error: pick(reqLang(req), "Sesi tidak ditemukan.", "Session not found.") });
+      return;
+    }
+    res.json(checkpointTurns(store, req.params.id));
+  });
+  app.get("/api/conversations/:id/checkpoints/:turnId", async (req: Request, res: Response) => {
+    const turnId = turnParam(req.params.turnId);
+    if (!store.getConversation(req.params.id) || !turnId) {
+      res.status(404).json({ error: pick(reqLang(req), "Titik pemulihan tidak ditemukan.", "Restore point not found.") });
+      return;
+    }
+    try {
+      res.json(await previewRestore(store, req.params.id, turnId, reqLang(req)));
+    } catch (e: unknown) {
+      res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  app.post("/api/conversations/:id/restore", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const convId = req.params.id;
+    const turnId = turnParam(req.body?.turnId);
+    if (!store.getConversation(convId) || !turnId || !store.getMessageRows(convId).some((r) => r.id === turnId && r.role === "user")) {
+      res.status(404).json({ error: pick(lang, "Titik pemulihan tidak ditemukan.", "Restore point not found.") });
+      return;
+    }
+    if (runningChats.has(convId)) {
+      res.status(409).json({ error: pick(lang, "Agent masih bekerja di sesi ini. Hentikan dulu, lalu coba lagi.", "The agent is still working in this session. Stop it first, then try again.") });
+      return;
+    }
+    try {
+      res.json(await restoreFrom(store, convId, turnId, { truncate: req.body?.truncate === true, lang }));
+    } catch (e: unknown) {
+      res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+
   // ---------- Workspace Browser (read-only, right panel) ----------
   app.get("/api/workspace/tree", async (req: Request, res: Response) => {
     try {
@@ -881,7 +932,7 @@ export function createServer(deps: ServerDeps = {}) {
     const stamp = new Date().toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const folderId = task.folderId && store.listFolders().some((f) => f.id === task.folderId) ? task.folderId : null;
     const conv = store.createConversation(folderId, `⏰ ${task.name} · ${stamp}`.slice(0, 90), task.accessMode);
-    store.addMessage(conv.id, "user", task.prompt);
+    const turnId = store.addMessage(conv.id, "user", task.prompt);
     let failure: string | null = null;
     await runAgent({
       messages: store.getAgentMessages(conv.id),
@@ -902,6 +953,7 @@ export function createServer(deps: ServerDeps = {}) {
         if (e.type === "error") failure = e.message;
       },
       onStep: persistStep(conv.id),
+      checkpoint: (op) => recordCheckpoint(store, conv.id, turnId, op),
     });
     if (failure) {
       store.addMessage(conv.id, "assistant", `⚠️ Tugas terjadwal gagal: ${failure}`);
@@ -1188,6 +1240,7 @@ export function createServer(deps: ServerDeps = {}) {
     res.flushHeaders?.();
 
     const abortController = new AbortController();
+    let runningId: string | null = null;
     res.on("close", () => {
       if (!res.writableEnded) {
         abortController.abort();
@@ -1249,7 +1302,9 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
 
-      store.addMessage(conv.id, "user", composedUserMessage);
+      const turnId = store.addMessage(conv.id, "user", composedUserMessage);
+      runningId = conv.id;
+      runningChats.add(conv.id);
       const history = store.getAgentMessages(conv.id);
 
       const confirm = (
@@ -1298,12 +1353,14 @@ export function createServer(deps: ServerDeps = {}) {
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
         lang,
         onStep: persistStep(convId),
+        checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {
         send({ type: "error", message: (e as Error)?.message ?? String(e) });
       }
     } finally {
+      if (runningId) runningChats.delete(runningId);
       if (!res.writableEnded) {
         res.end();
       }

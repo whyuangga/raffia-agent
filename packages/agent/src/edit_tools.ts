@@ -17,6 +17,7 @@ import { config } from "./config.js";
 import { contextMode, MODE_LABEL } from "./access.js";
 import { getSettings } from "./settings.js";
 import { errMsg, pick } from "./i18n.js";
+import { fileHash, snapshot, type CheckpointOp, type Snapshot } from "./checkpoints.js";
 import type { ToolContext } from "./tools.js";
 
 /** Largest text file the tools read or write */
@@ -357,6 +358,19 @@ function summary(lang: UiLang | undefined, verb: string, d: FileDiff, extra = ""
   return `${verb} ${d.path} (${counts}${extra})${body}${cut}`;
 }
 
+/** Old state of a path, only when the chat keeps undo points. */
+const before = async (ctx: ToolContext, abs: string): Promise<Snapshot | null> => (ctx.checkpoint ? snapshot(abs).catch(() => null) : null);
+
+/** Note a finished change for "Restore" (never fails the tool). */
+async function remember(ctx: ToolContext, snap: Snapshot | null, op: Omit<CheckpointOp, "before" | "afterHash">, hashOf?: string): Promise<void> {
+  if (!ctx.checkpoint || !snap) return;
+  try {
+    ctx.checkpoint({ ...op, before: snap, afterHash: hashOf ? await fileHash(hashOf) : null });
+  } catch {
+    // only the undo point is lost
+  }
+}
+
 const rootOf = (ctx: ToolContext) => ctx.workspaceDir ?? config.workspaceDir;
 const fail = (ctx: ToolContext, e: unknown): ToolResult => ({ output: `Error: ${errMsg(e, ctx.lang)}` });
 
@@ -376,7 +390,9 @@ export async function writeFileTool(args: Record<string, unknown>, ctx: ToolCont
     const diff = makeDiff(target, cur.exists ? "edit" : "create", cur.exists ? (cur.binary ? "" : cur.text) : null, content);
     const refused = await authorize(ctx, "write_file", [target], [diff], { path: target.display });
     if (refused) return { output: refused };
+    const snap = await before(ctx, target.abs);
     await writeText(target.abs, content, cur.bom);
+    await remember(ctx, snap, { op: "write", path: target.abs }, target.abs);
     const verb = cur.exists ? L(lang, "Menulis ulang", "Rewrote") : L(lang, "Membuat", "Created");
     return { output: summary(lang, verb, diff), diffs: [diff] };
   } catch (e) {
@@ -447,7 +463,9 @@ export async function editFileTool(args: Record<string, unknown>, ctx: ToolConte
     const diff = makeDiff(target, cur.exists ? "edit" : "create", cur.exists ? cur.text : null, text);
     const refused = await authorize(ctx, "edit_file", [target], [diff], { path: target.display, edits: edits.length });
     if (refused) return { output: refused };
+    const snap = await before(ctx, target.abs);
     await writeText(target.abs, text, cur.bom);
+    await remember(ctx, snap, { op: "write", path: target.abs }, target.abs);
     const extra =
       L(lang, `, ${replaced} penggantian`, `, ${replaced} replacement${replaced === 1 ? "" : "s"}`) +
       (fuzzy ? L(lang, `, ${fuzzy} cocok dengan toleransi spasi`, `, ${fuzzy} matched ignoring whitespace`) : "");
@@ -480,8 +498,10 @@ export async function deleteFileTool(args: Record<string, unknown>, ctx: ToolCon
     }
     const refused = await authorize(ctx, "delete_file", [target], [diff], { path: target.display });
     if (refused) return { output: refused };
+    const snap = await before(ctx, target.abs);
     if (st.isDirectory()) await rmdir(target.abs);
     else await unlink(target.abs);
+    await remember(ctx, snap, { op: "delete", path: target.abs });
     return { output: L(lang, `Menghapus ${target.display} (−${diff.removed} baris)`, `Deleted ${target.display} (−${diff.removed} lines)`), diffs: [diff] };
   } catch (e) {
     return fail(ctx, e);
@@ -519,6 +539,7 @@ export async function moveFileTool(args: Record<string, unknown>, ctx: ToolConte
         : { ...lightDiff(makeDiff(to, "move", replacedText, "")), path: from.display, absPath: from.abs, newPath: to.display, newAbsPath: to.abs };
     const refused = await authorize(ctx, "move_file", [from, to], [diff], { from: from.display, to: to.display });
     if (refused) return { output: refused };
+    const snap = await before(ctx, to.abs);
     await mkdir(path.dirname(to.abs), { recursive: true });
     try {
       await rename(from.abs, to.abs);
@@ -527,6 +548,7 @@ export async function moveFileTool(args: Record<string, unknown>, ctx: ToolConte
       await cp(from.abs, to.abs, { recursive: true, force: true });
       await rm(from.abs, { recursive: true, force: true });
     }
+    await remember(ctx, snap, { op: "move", path: from.abs, toPath: to.abs }, to.abs);
     return { output: L(lang, `Memindahkan ${from.display} → ${to.display}`, `Moved ${from.display} → ${to.display}`), diffs: [diff] };
   } catch (e) {
     return fail(ctx, e);

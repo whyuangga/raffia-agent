@@ -5,11 +5,13 @@ import type {
   AccessMode,
   Attachment,
   ChatMessage,
+  CheckpointTurn,
   Conversation,
   FileDiff,
   Folder,
   ProviderInfo,
   PublicConfig,
+  RestoreResult,
   ToolActivity,
   UpdateInfo,
 } from "@raffia/shared";
@@ -21,6 +23,7 @@ import {
   renameFolder,
   forkConversation,
   getAuthToken,
+  getCheckpoints,
   getConversationMessages,
   getPublicConfig,
   getServerUrl,
@@ -38,6 +41,7 @@ import { estimateTokens, formatRelative, shortModelName } from "./format";
 import Sidebar from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
+import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
@@ -593,6 +597,58 @@ export default function App() {
     [activeId, refresh, selectConversation]
   );
 
+  // ---------- Checkpoints ("Restore" undoes the file changes since a turn) ----------
+  const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
+  const [restoreTurnId, setRestoreTurnId] = useState<number | null>(null);
+  useEffect(() => {
+    if (!activeId) {
+      setCheckpoints([]);
+      return;
+    }
+    let alive = true;
+    getCheckpoints(activeId)
+      .then((c) => alive && setCheckpoints(c))
+      .catch(() => alive && setCheckpoints([])); // older servers have no checkpoints
+    return () => {
+      alive = false;
+    };
+  }, [activeId, refreshToken]);
+  const restoreTurns = useMemo(() => new Map(checkpoints.map((c) => [c.turnIndex, c.files])), [checkpoints]);
+
+  const handleRestore = useCallback(
+    (turnIndex: number) => {
+      const cp = checkpoints.find((c) => c.turnIndex === turnIndex);
+      if (cp) setRestoreTurnId(cp.turnId);
+    },
+    [checkpoints]
+  );
+
+  const finishRestore = useCallback(
+    async (result: RestoreResult) => {
+      setRestoreTurnId(null);
+      const convId = activeIdRef.current;
+      if (result.truncated && convId) {
+        try {
+          setMessages(await getConversationMessages(convId));
+        } catch {
+          setMessages([]);
+        }
+        setLoadSeq((n) => n + 1);
+        if (result.prompt !== undefined) setInput(result.prompt);
+      }
+      setRefreshToken((n) => n + 1);
+      refresh();
+      if (result.failed.length) {
+        setToast(t("{n} file gagal dikembalikan: {path}", { n: result.failed.length, path: `${result.failed[0].path} (${result.failed[0].error})` }));
+      } else if (result.restored) {
+        setToast(t("{n} file dikembalikan", { n: result.restored }));
+      } else if (result.truncated) {
+        setToast(t("Percakapan dikembalikan"));
+      }
+    },
+    [refresh]
+  );
+
   const handleShare = useCallback(async () => {
     if (!activeId) return;
     const base = serverUrl || window.location.origin;
@@ -930,6 +986,8 @@ export default function App() {
                 onConfirm={handleConfirm}
                 onFork={handleFork}
                 canFork={Boolean(activeId) && !streaming}
+                restoreTurns={restoreTurns}
+                onRestore={handleRestore}
                 loadSeq={loadSeq}
               />
               <div className="thread-bottom">
@@ -1018,6 +1076,15 @@ export default function App() {
             setAccessMode("danger-full-access");
             saveAccessMode("danger-full-access");
           }}
+        />
+      )}
+
+      {restoreTurnId !== null && activeId && (
+        <RestoreDialog
+          conversationId={activeId}
+          turnId={restoreTurnId}
+          onCancel={() => setRestoreTurnId(null)}
+          onDone={finishRestore}
         />
       )}
 

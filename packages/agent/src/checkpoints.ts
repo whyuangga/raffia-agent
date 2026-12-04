@@ -1,0 +1,340 @@
+/**
+ * Checkpoints: undo the file changes the edit tools made from a chat turn onwards ("Restore" in chat).
+ *
+ * - Right before write_file / edit_file / delete_file / move_file change something, the old state is copied
+ *   (file bytes, a symlink target, an empty folder, or "did not exist"), and after the change the new file's hash
+ *   is noted. Rows live in the `checkpoints` table, keyed by the turn's user message.
+ * - Restoring undoes those operations newest → oldest, so a file ends up as it was before the turn.
+ * - A file that changed after Raffia's last edit (by the user, the shell, another program) is a "conflict":
+ *   the preview flags it and restoring overwrites it (the user confirmed).
+ * - Shell commands are not recorded: their changes cannot be undone, the preview only counts them.
+ */
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readFile, readlink, rename, rm, rmdir, cp, symlink, unlink, writeFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import type { RestoreFile, RestorePreview, RestoreResult, UiLang } from "@raffia/shared";
+import type { CheckpointRow, RaffiaStore } from "./db.js";
+import { config } from "./config.js";
+import { errMsg, pick } from "./i18n.js";
+
+/** Largest file copy kept per change (bigger files are changed but cannot be restored) */
+export const MAX_SNAPSHOT_BYTES = 25 * 1024 * 1024;
+/** All file copies together; the oldest turns are dropped beyond this */
+export const MAX_CHECKPOINT_BYTES = 512 * 1024 * 1024;
+
+export type SnapshotKind = "absent" | "file" | "symlink" | "dir" | "big";
+
+export interface Snapshot {
+  kind: SnapshotKind;
+  /** file: bytes; symlink: target; absent: JSON list of parent folders that did not exist either */
+  data: Buffer | null;
+}
+
+export interface CheckpointOp {
+  op: "write" | "delete" | "move";
+  path: string;
+  toPath?: string;
+  /** write/delete: state of `path` before; move: state of the destination before (replaced file or nothing) */
+  before: Snapshot;
+  /** Hash of the file after the change (write: `path`, move: destination); null for folders / deletions */
+  afterHash: string | null;
+}
+
+/** Records one operation of the current turn (set by the server on the tool context). */
+export type CheckpointRecorder = (op: CheckpointOp) => void;
+
+/** Parent folders of `abs` that do not exist yet (deepest first). */
+async function missingParents(abs: string): Promise<string[]> {
+  const out: string[] = [];
+  let dir = path.dirname(abs);
+  for (let i = 0; i < 64; i++) {
+    try {
+      await lstat(dir);
+      break;
+    } catch {
+      out.push(dir);
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  }
+  return out;
+}
+
+/** The current state of a path, to put it back later. */
+export async function snapshot(abs: string): Promise<Snapshot> {
+  let st;
+  try {
+    st = await lstat(abs);
+  } catch {
+    const parents = await missingParents(abs);
+    return { kind: "absent", data: parents.length ? Buffer.from(JSON.stringify(parents)) : null };
+  }
+  if (st.isSymbolicLink()) return { kind: "symlink", data: Buffer.from(await readlink(abs)) };
+  if (st.isDirectory()) return { kind: "dir", data: null };
+  if (st.size > MAX_SNAPSHOT_BYTES) return { kind: "big", data: null };
+  return { kind: "file", data: await readFile(abs) };
+}
+
+/** sha256 of a file (size-only signature for very large files), null when it is missing or not a file. */
+export async function fileHash(abs: string): Promise<string | null> {
+  try {
+    const st = await lstat(abs);
+    if (!st.isFile()) return st.isSymbolicLink() ? `link:${await readlink(abs)}` : null;
+    if (st.size > MAX_SNAPSHOT_BYTES) return `big:${st.size}`;
+    return createHash("sha256").update(await readFile(abs)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+async function exists(abs: string): Promise<boolean> {
+  try {
+    await lstat(abs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const toSlash = (p: string) => p.split(path.sep).join("/");
+
+function display(abs: string, root: string): string {
+  const rel = path.relative(root, abs);
+  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? toSlash(rel) : abs;
+}
+
+function rootOf(store: RaffiaStore, convId: string): string {
+  return path.resolve(store.getConversation(convId)?.workspaceDir || config.workspaceDir);
+}
+
+/** The user message rows of a conversation (turn index = position). */
+function userTurns(store: RaffiaStore, convId: string) {
+  return store.getMessageRows(convId).filter((r) => r.role === "user");
+}
+
+/** Turns of a conversation whose edit tools changed files. */
+export function checkpointTurns(store: RaffiaStore, convId: string) {
+  const index = new Map(userTurns(store, convId).map((r, i) => [r.id, i]));
+  return store
+    .checkpointTurns(convId)
+    .filter((t) => index.has(t.turnId))
+    .map((t) => ({ turnId: t.turnId, turnIndex: index.get(t.turnId)!, files: t.files }));
+}
+
+/** Turn id of the `turnIndex`-th user message, or undefined. */
+export function turnIdAt(store: RaffiaStore, convId: string, turnIndex: number): number | undefined {
+  return userTurns(store, convId)[turnIndex]?.id;
+}
+
+interface Expect {
+  exists: boolean;
+  hash?: string | null;
+}
+
+/** What restoring from `turnId` will do, file by file (net effect), plus conflicts and the shell count. */
+export async function previewRestore(store: RaffiaStore, convId: string, turnId: number, lang?: UiLang): Promise<RestorePreview> {
+  const root = rootOf(store, convId);
+  const ops = store.listCheckpoints(convId, turnId);
+  const final = new Map<string, { action: RestoreFile["action"]; from?: string; reason?: string }>();
+  // Expected current state of each path = the state right after the newest operation that touched it
+  const expect = new Map<string, Expect>();
+  const setExpect = (p: string, e: Expect) => {
+    if (!expect.has(p)) expect.set(p, e);
+  };
+  const tooBig = pick(lang, "File terlalu besar untuk dicadangkan (> 25 MB).", "The file was too large to back up (> 25 MB).");
+
+  /** An older change of `p`: when a later move took the file away, it now happens where the file is (`from`) */
+  const plan = (p: string, next: { action: RestoreFile["action"]; reason?: string }) => {
+    const movedTo = final.get(p)?.from;
+    if (!movedTo) final.set(p, next);
+    else if (next.action === "delete" || next.action === "skip") final.set(p, { ...next, from: movedTo });
+    // restore/recreate + move back = the file returns to `p` with its old content: still a move back
+  };
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const o = ops[i];
+    if (o.op === "write") {
+      setExpect(o.path, { exists: true, hash: o.after_hash });
+      plan(o.path, o.before_kind === "absent" ? { action: "delete" } : o.before_kind === "big" ? { action: "skip", reason: tooBig } : { action: "restore" });
+    } else if (o.op === "delete") {
+      setExpect(o.path, { exists: false });
+      plan(o.path, o.before_kind === "big" ? { action: "skip", reason: tooBig } : { action: "recreate" });
+    } else if (o.op === "move" && o.to_path) {
+      setExpect(o.path, { exists: false });
+      setExpect(o.to_path, { exists: true, ...(o.after_hash ? { hash: o.after_hash } : {}) });
+      // Whatever is planned for the destination now happens at the source (it moves back)
+      const atDest = final.get(o.to_path);
+      final.delete(o.to_path);
+      const src = atDest?.from ?? o.to_path; // moved several times: it is at the newest place
+      final.set(o.path, atDest?.action === "delete" || atDest?.action === "skip" ? { ...atDest, from: src } : { action: "move-back", from: src });
+      if (o.before_kind !== "absent") {
+        final.set(o.to_path, o.before_kind === "big" ? { action: "skip", reason: tooBig } : { action: "restore" });
+      }
+    }
+  }
+
+  const files: RestoreFile[] = [];
+  for (const [abs, f] of final) {
+    const watch = f.from ?? abs;
+    let conflict = false;
+    for (const p of f.from ? [f.from, abs] : [abs]) {
+      const e = expect.get(p);
+      if (!e) continue;
+      const now = await exists(p);
+      if (now !== e.exists) conflict = true;
+      else if (now && e.hash) conflict = conflict || (await fileHash(p)) !== e.hash;
+    }
+    // A file that is to be deleted but is already gone needs nothing
+    if (f.action === "delete" && !(await exists(watch))) continue;
+    const item: RestoreFile = { path: display((f.action === "delete" || f.action === "skip") && f.from ? f.from : abs, root), action: f.action, conflict };
+    if (f.action === "move-back" && f.from) item.from = display(f.from, root);
+    if (f.reason) item.reason = f.reason;
+    files.push(item);
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path));
+
+  const shell = store.getMessageRows(convId).filter((r) => r.id >= turnId && r.role === "assistant" && r.tool_name === "shell").length;
+  return { turnId, files, shell };
+}
+
+/** Put a snapshot back at `abs`. */
+async function putBack(abs: string, snap: { kind: string; data: Buffer | null }, lang?: UiLang): Promise<void> {
+  if (snap.kind === "big") {
+    throw new Error(pick(lang, "File terlalu besar untuk dicadangkan (> 25 MB).", "The file was too large to back up (> 25 MB)."));
+  }
+  let cur;
+  try {
+    cur = await lstat(abs);
+  } catch {
+    cur = null;
+  }
+  if (snap.kind === "absent") {
+    if (cur) {
+      if (cur.isDirectory()) {
+        if ((await readdir(abs)).length) throw new Error(pick(lang, "Sekarang berupa folder yang berisi file.", "It is now a folder with files in it."));
+        await rmdir(abs);
+      } else {
+        await unlink(abs);
+      }
+    }
+    // Remove the parent folders the change created, when they are empty again
+    let parents: string[] = [];
+    try {
+      parents = snap.data ? (JSON.parse(snap.data.toString("utf8")) as string[]) : [];
+    } catch {
+      parents = [];
+    }
+    for (const dir of parents) {
+      try {
+        if ((await readdir(dir)).length) break;
+        await rmdir(dir);
+      } catch {
+        break;
+      }
+    }
+    return;
+  }
+  if (snap.kind === "dir") {
+    if (cur && !cur.isDirectory()) await unlink(abs);
+    await mkdir(abs, { recursive: true });
+    return;
+  }
+  if (cur?.isDirectory()) throw new Error(pick(lang, "Sekarang berupa folder, bukan file.", "It is now a folder, not a file."));
+  await mkdir(path.dirname(abs), { recursive: true });
+  if (snap.kind === "symlink") {
+    if (cur) await unlink(abs);
+    await symlink(snap.data?.toString("utf8") ?? "", abs);
+    return;
+  }
+  // A symlink in the way is replaced (writing would follow it to another file)
+  if (cur?.isSymbolicLink()) await unlink(abs);
+  await writeFile(abs, snap.data ?? Buffer.alloc(0));
+}
+
+async function moveBack(o: CheckpointRow, lang?: UiLang): Promise<void> {
+  const to = o.to_path!;
+  if (!(await exists(to))) {
+    throw new Error(pick(lang, `Tidak ditemukan di tujuan pindah: ${to}`, `Not found at the move destination: ${to}`));
+  }
+  if (await exists(o.path)) {
+    const st = await lstat(o.path);
+    if (st.isDirectory()) throw new Error(pick(lang, `Sudah ada folder di lokasi asal: ${o.path}`, `A folder already exists at the original location: ${o.path}`));
+  }
+  await mkdir(path.dirname(o.path), { recursive: true });
+  try {
+    await rename(to, o.path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    await cp(to, o.path, { recursive: true, force: true });
+    await rm(to, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Undo every recorded file operation from `turnId` on (newest first) and forget those checkpoints.
+ * With `truncate`, the chat is cut back to before that turn too.
+ */
+export async function restoreFrom(
+  store: RaffiaStore,
+  convId: string,
+  turnId: number,
+  opts: { truncate?: boolean; lang?: UiLang } = {}
+): Promise<RestoreResult> {
+  const { lang } = opts;
+  const root = rootOf(store, convId);
+  const ops = store.listCheckpoints(convId, turnId);
+  const touched = new Set<string>();
+  const failedAt = new Map<string, string>();
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const o = ops[i];
+    try {
+      if (o.op === "write" || o.op === "delete") {
+        touched.add(o.path);
+        await putBack(o.path, { kind: o.before_kind, data: o.before }, lang);
+      } else if (o.op === "move" && o.to_path) {
+        touched.add(o.path);
+        await moveBack(o, lang);
+        if (o.before_kind !== "absent") {
+          touched.add(o.to_path);
+          await putBack(o.to_path, { kind: o.before_kind, data: o.before }, lang);
+        } else {
+          await putBack(o.to_path, { kind: "absent", data: o.before }, lang).catch(() => undefined);
+        }
+      }
+    } catch (e) {
+      failedAt.set(o.path, errMsg(e, lang));
+    }
+  }
+  const failed = [...failedAt].map(([p, error]) => ({ path: display(p, root), error }));
+  store.deleteCheckpoints(convId, turnId);
+
+  let prompt: string | undefined;
+  let truncated = false;
+  if (opts.truncate) {
+    const row = store.getMessageRows(convId).find((r) => r.id === turnId);
+    if (row?.role === "user") {
+      prompt = row.content;
+      truncated = store.truncateConversation(convId, turnId) > 0;
+    }
+  }
+  return { restored: Math.max(0, touched.size - failedAt.size), failed, truncated, ...(prompt !== undefined ? { prompt } : {}) };
+}
+
+/** Save one operation (errors never break the tool that made the change). */
+export function recordCheckpoint(store: RaffiaStore, convId: string, turnId: number, op: CheckpointOp): void {
+  try {
+    store.addCheckpoint({
+      conversation_id: convId,
+      turn_id: turnId,
+      op: op.op,
+      path: op.path,
+      to_path: op.toPath ?? null,
+      before_kind: op.before.kind,
+      before: op.before.data,
+      after_hash: op.afterHash,
+    });
+    if ((op.before.data?.length ?? 0) > 1024 * 1024) store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
+  } catch {
+    // the change itself already happened; only its undo point is lost
+  }
+}

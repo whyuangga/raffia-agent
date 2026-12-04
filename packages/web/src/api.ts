@@ -50,6 +50,9 @@ import type {
   WebSearchResponse,
   WebSearchStatus,
   WorkspaceEntry,
+  CheckpointTurn,
+  RestorePreview,
+  RestoreResult,
   WorkspaceFileContent,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
@@ -218,6 +221,17 @@ export const forkConversation = (id: string, upToTurn?: number) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ upToTurn }),
   }).then(json<Conversation>);
+
+export const getCheckpoints = (id: string) =>
+  apiFetch(`/api/conversations/${id}/checkpoints`).then(json<CheckpointTurn[]>);
+export const getRestorePreview = (id: string, turnId: number) =>
+  apiFetch(`/api/conversations/${id}/checkpoints/${turnId}`).then(json<RestorePreview>);
+export const restoreCheckpoint = (id: string, turnId: number, truncate: boolean) =>
+  apiFetch(`/api/conversations/${id}/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turnId, truncate }),
+  }).then(json<RestoreResult>);
 
 export const listWorkspaceTree = (path = "") =>
   apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);
