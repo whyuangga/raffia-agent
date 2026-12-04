@@ -5,7 +5,7 @@ import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 import { resetSettings, setSettingsForTests, getSettings } from "../src/settings.js";
-import { buildTranscript, compactBudget, compactConversation, shouldCompact, SUMMARY_PROMPT, trimToolOutput } from "../src/compact.js";
+import { buildTranscript, compactBudget, compactConversation, shouldCompact, SUMMARY_PROMPT, trimBudget, trimToolOutput } from "../src/compact.js";
 
 /** A chat of `turns` user/assistant pairs (each user message ~`size` chars) */
 function fillChat(store: RaffiaStore, convId: string, turns: number, size = 400, label = "pesan"): number[] {
@@ -95,6 +95,8 @@ describe("compacting", () => {
     setSettingsForTests({ agent: { compactAt: 10, contextWindow: 50 } });
     expect(getSettings().agent).toMatchObject({ compactAt: 50, contextWindow: 4000 });
     expect(compactBudget({ contextWindow: 10_000, compactAt: 80 })).toBe(8000);
+    expect(trimBudget({ contextWindow: 10_000, compactAt: 80, autoCompact: true })).toBe(8000);
+    expect(trimBudget({ contextWindow: 10_000, compactAt: 80, autoCompact: false })).toBe(9500);
   });
 
   it("triggers past the threshold only; summarizes older turns and keeps the newest word for word", async () => {
@@ -136,11 +138,15 @@ describe("compacting", () => {
     expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer().fn, force: true })).toBeNull();
     fillChat(store, convId, 3);
     expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("  ").fn, force: true })).toBeNull();
+    expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("<think>hmm</think>").fn, force: true })).toBeNull();
     const broken: StreamChatFn = async function* () {
       throw new Error("model down");
     };
     await expect(compactConversation({ store, convId, model: "m", settings, streamFn: broken, force: true })).rejects.toThrow("model down");
     expect(store.getSummary(convId)).toBeUndefined();
+    // a reasoning model's thinking is not part of the summary
+    await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("<think>\nhitung dulu\n</think>\n- poin penting").fn, force: true });
+    expect(store.getSummary(convId)?.content).toBe("- poin penting");
   });
 
   it("long tool output is clipped for the summarizer and trimmed inside a long turn", () => {

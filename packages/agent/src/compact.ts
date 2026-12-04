@@ -29,10 +29,15 @@ export function contextWindow(s: Partial<Pick<AgentLoopSettings, "contextWindow"
   return s.contextWindow ?? config.contextWindow;
 }
 
-/** Tokens at which the summary / trimming starts. */
+/** Tokens at which the summary starts. */
 export function compactBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt">>): number {
   const at = typeof s.compactAt === "number" && Number.isFinite(s.compactAt) ? s.compactAt : 80;
   return Math.floor((contextWindow(s) * at) / 100);
+}
+
+/** Tokens at which old tool output is trimmed inside a turn (auto-summary off: only right before the limit). */
+export function trimBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt" | "autoCompact">>): number {
+  return s.autoCompact === false ? Math.floor(contextWindow(s) * 0.95) : compactBudget(s);
 }
 
 export const tokensOf = (chars: number) => Math.ceil(chars / CHARS_PER_TOKEN);
@@ -190,7 +195,8 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
     if (chunk.type === "text" && chunk.text) text += chunk.text;
     else if (chunk.type === "done" && chunk.text) done = chunk.text;
   }
-  const summary = (text || done).trim();
+  // Some reasoning models put their thinking in the text: keep only the summary
+  const summary = (text || done).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   if (!summary || o.signal?.aborted) return null;
   const upto = older[older.length - 1].id;
   o.store.setSummary(o.convId, upto, summary);

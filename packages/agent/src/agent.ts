@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { compactBudget, summaryPrompt, tokensOf, trimToolOutput } from "./compact.js";
+import { summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
 import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
@@ -122,7 +122,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   // A long tool loop may outgrow the context window: old tool output is trimmed for the model (not in storage)
   const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(getToolSchemas()).length);
   const toModel = (h: ChatMessage[]) =>
-    toOpenAIMessages(trimToolOutput(h, Math.max(1_000, compactBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
+    toOpenAIMessages(trimToolOutput(h, Math.max(1_000, trimBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
 
   onEvent({ type: "message_start" });
 
