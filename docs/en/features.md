@@ -1,0 +1,69 @@
+# Features & Settings
+
+[Bahasa Indonesia](../features.md) · **English**
+
+Open **Settings** with the button at the bottom left of the sidebar.
+
+| Tab | Contents |
+|---|---|
+| **General** | light/dark theme, accent (Primal / Abyssal / Chaos), language, animations (Full / Minimal), server address, updates |
+| **Phone access** | see [Phone access](phone.md) |
+| **Code editor** | see [Code editors](editors.md) |
+| **Models** | AI providers and models |
+| **Plugins** | plugins, plus the built-in settings: web search, shell, agent loop, voice input, browser |
+| **MCP** · **Skills** | see [MCP, Skills & Plugins](extensions.md) |
+| **Memory** · **Scheduled tasks** | see below |
+| **Data** | backup and restore |
+
+## Models
+
+- **Add provider**: pick a preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) or create a **custom provider** with an OpenAI-compatible address (vLLM, LiteLLM, FreeLLMAPI, …).
+- **Test connection & fetch models** reads the model list. Tick the ones that should appear in the model picker.
+- API keys are stored on the Raffia server and **never sent back to the browser**. You only see a hint like `sk-…abcd`.
+
+## Web search
+
+The `web_search` tool can use several providers. Free without a credit card:
+
+| Provider | Notes |
+|---|---|
+| **DuckDuckGo** | default, no key |
+| **Parallel** | no key (lower limits), or with an API key |
+| **Keenable** | no key (limited per IP), or a free key with 100,000 requests/month |
+| **Exa** | API key, $10/month free credit |
+| **Tavily** | API key, free plan |
+| **SearXNG** | your own instance's address |
+
+Brave Search is supported too (its free credit needs a credit card). If a provider fails or hits a limit, Raffia tries another one and pauses that provider for a while. The **Provider status** card shows which are ready, this month's usage, and the remaining quota.
+
+`web_fetch` reads web pages. For pages that block bots, need JavaScript, or are PDFs, there is a free fallback through Parallel (local and LAN addresses are never sent; it can be turned off).
+
+## Voice input
+
+Click the mic button in the chat box, speak, and click again: the text lands in the chat box. **Push-to-talk:** hold the mic button (or **Ctrl+Space** on a PC) while you speak, then let go: the text is sent right away.
+
+It uses **Groq Whisper** (cloud, free plan of about 8 hours of audio per day). Enter a Groq API key once in **Settings → Plugins → Voice input**, from [console.groq.com/keys](https://console.groq.com/keys). Indonesian and English are detected automatically. **Custom vocabulary** helps it spell names and technical terms. Without a key, Raffia uses the browser's built-in speech recognition (Chrome/Edge only).
+
+## Memory
+
+Raffia remembers important facts and preferences (for example "I use Windows", "keep answers short") and includes them in later chats. You can view, edit, delete, or turn it off in **Settings → Memory**. Text that looks like a password, token or API key is refused automatically.
+
+## Scheduled tasks
+
+Ask in the chat, for example *"every morning at 7 summarize tech news"*, or set it up in **Settings → Scheduled tasks**: daily/weekly, an interval, or once. Each run becomes a new "⏰ …" chat plus a notification.
+
+- Tasks only run while Raffia is running. A run missed by less than 12 hours runs once when Raffia opens.
+- Nobody is there to answer permission cards, so they are declined automatically. Pick an access mode that is enough for the task.
+
+## Backup & restore
+
+In **Settings → Data**:
+
+- **Download backup** creates one `.raffia-backup` file with your chats, providers, plugins, MCP servers, skills, memory, scheduled tasks and settings. Your project files are not included.
+- API keys and tokens are **left out**, unless you tick *Include API keys & tokens*. Then the file is locked with a password (AES-256-GCM).
+- **Restore from a file** shows what is in the backup first. Before replacing anything, Raffia makes a "Before restore" copy, so a restore can be undone.
+- **Automatic backups**: daily, keeping the last 7, in the `backups/` folder inside the data folder.
+
+## Language
+
+The app comes in **Bahasa Indonesia** and **English**. **Settings → General → Language**: **Automatic** (the default; Indonesian when the system or phone is in Indonesian, otherwise English), or pick one yourself. The model always answers in the language you write in.

@@ -2,7 +2,10 @@
   "name": "raffia-agent",
   "private": true,
   "version": "0.1.0",
-  "description": "Raffia \u2014 personal AI agent with a DeepSeek-style web UI & Android/PWA mobile app",
+  "description": "Raffia Agent \u2014 a free personal AI agent for Windows, Linux and Android: your own models, MCP, skills, and code editors over ACP",
+  "license": "MIT",
+  "repository": "github:whyuangga/raffia-agent",
+  "homepage": "https://github.com/whyuangga/raffia-agent#readme",
   "workspaces": [
     "packages/*"
   ],

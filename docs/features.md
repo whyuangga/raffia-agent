@@ -1,0 +1,69 @@
+# Fitur & Settings
+
+**Bahasa Indonesia** · [English](en/features.md)
+
+Buka **Settings** lewat tombol di kiri bawah sidebar.
+
+| Tab | Isi |
+|---|---|
+| **General** | tema terang/gelap, aksen (Primal / Abyssal / Chaos), bahasa, animasi (Penuh / Minimal), alamat server, pembaruan |
+| **Akses dari HP** | lihat [Akses dari HP](phone.md) |
+| **Editor kode** | lihat [Editor kode](editors.md) |
+| **Models** | provider dan model AI |
+| **Plugins** | plugin, plus setelan bawaan: pencarian web, shell, agent loop, input suara, browser |
+| **MCP** · **Skills** | lihat [MCP, Skills & Plugin](extensions.md) |
+| **Memori** · **Tugas terjadwal** | lihat di bawah |
+| **Data** | backup dan pulihkan |
+
+## Models
+
+- **Tambah provider**: pilih preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) atau buat **custom provider** dengan alamat yang kompatibel OpenAI (vLLM, LiteLLM, FreeLLMAPI, …).
+- **Tes koneksi & ambil model** membaca daftar model. Centang yang mau muncul di pemilih model.
+- API key disimpan di server Raffia dan **tidak pernah dikirim balik ke browser**. Yang tampil hanya petunjuk seperti `sk-…abcd`.
+
+## Pencarian web
+
+Tool `web_search` bisa memakai beberapa provider. Yang gratis tanpa kartu kredit:
+
+| Provider | Catatan |
+|---|---|
+| **DuckDuckGo** | default, tanpa key |
+| **Parallel** | tanpa key (batas lebih rendah), atau dengan API key |
+| **Keenable** | tanpa key (dibatasi per IP), atau key gratis 100.000 permintaan/bulan |
+| **Exa** | API key, kredit gratis $10/bulan |
+| **Tavily** | API key, paket gratis |
+| **SearXNG** | alamat instance kamu sendiri |
+
+Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu provider gagal atau kena batas, Raffia otomatis mencoba yang lain dan menjeda provider itu sebentar. Kartu **Status provider** menampilkan mana yang siap, pemakaian bulan ini, dan sisa kuota.
+
+`web_fetch` membaca halaman web. Untuk halaman yang menolak bot, butuh JavaScript, atau berupa PDF, ada cadangan gratis lewat Parallel (alamat lokal dan LAN tidak pernah dikirim; bisa dimatikan).
+
+## Input suara
+
+Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak chat. **Push-to-talk:** tahan tombol mic (atau **Ctrl+Space** di PC) sambil bicara, lalu lepas: teks langsung terkirim.
+
+Memakai **Groq Whisper** (cloud, paket gratis ±8 jam audio per hari). Isi Groq API key sekali di **Settings → Plugins → Input suara**, dari [console.groq.com/keys](https://console.groq.com/keys). Bahasa Indonesia dan Inggris terdeteksi otomatis. **Kamus istilah** membantu ejaan nama dan istilah teknis. Tanpa key, Raffia memakai pengenal suara bawaan browser (hanya Chrome/Edge).
+
+## Memori
+
+Raffia mengingat fakta dan preferensi penting (misalnya "aku pakai Windows", "jawab singkat") dan menyertakannya di chat berikutnya. Kamu bisa melihat, mengubah, menghapus, atau mematikannya di **Settings → Memori**. Teks yang mirip password, token, atau API key ditolak otomatis.
+
+## Tugas terjadwal
+
+Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi.
+
+- Hanya jalan saat Raffia hidup. Run yang terlewat kurang dari 12 jam dijalankan sekali saat Raffia dibuka.
+- Tidak ada yang menjawab kartu izin, jadi kartu izin ditolak otomatis. Pilih mode akses yang cukup untuk tugasnya.
+
+## Backup & pulihkan
+
+Di **Settings → Data**:
+
+- **Unduh backup** menghasilkan satu file `.raffia-backup` berisi chat, provider, plugin, server MCP, skill, memori, tugas terjadwal, dan setelan. File proyek kamu tidak ikut.
+- API key dan token **tidak ikut**, kecuali kamu mencentang *Sertakan API key & token*. Kalau dicentang, file dikunci dengan password (AES-256-GCM).
+- **Pulihkan dari file** menampilkan isi backup dulu. Sebelum mengganti apa pun, Raffia membuat salinan "Sebelum restore", jadi pemulihan bisa dibatalkan.
+- **Backup otomatis**: harian, menyimpan 7 terakhir, di folder `backups/` dalam folder data.
+
+## Bahasa
+
+Aplikasi tersedia dalam **Bahasa Indonesia** dan **English**. **Settings → General → Bahasa**: **Otomatis** (default; Indonesia kalau sistem/HP berbahasa Indonesia, selain itu English), atau pilih sendiri. Model selalu menjawab dalam bahasa yang kamu pakai saat menulis.

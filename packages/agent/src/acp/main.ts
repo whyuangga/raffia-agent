@@ -2,9 +2,10 @@
  * Entry of `raffia acp`: the editor starts this process and speaks ACP on stdin/stdout.
  *
  * Where the running Raffia server is (first match):
- * 1. RAFFIA_URL (+ RAFFIA_AUTH_TOKEN): any server, e.g. `npm run server`
+ * 1. RAFFIA_URL (+ RAFFIA_AUTH_TOKEN): any server, e.g. on another PC
  * 2. RAFFIA_DESKTOP_STATE: the file the desktop app writes once its server is up ({ url, token })
- * 3. http://127.0.0.1:$PORT (default 8787) + RAFFIA_AUTH_TOKEN
+ * 3. http://127.0.0.1:$PORT + RAFFIA_AUTH_TOKEN; without PORT the first reachable of 8787 (desktop app) and
+ *    3000 (`npm run dev` / `npm start` from a clone)
  *
  * When the server is not reachable and RAFFIA_LAUNCH is set (desktop: the app's own command), the app is
  * started in the tray and the bridge waits for it.
@@ -26,10 +27,21 @@ export interface RunAcpOptions {
 }
 
 const DEFAULT_PORT = 8787;
+/** Port of the server started from a clone of the repo (`npm run dev` / `npm start`) */
+const SOURCE_PORT = 3000;
 const LAUNCH_WAIT_MS = 60_000;
 
 /** Where the Raffia server is right now (re-read on every request: the desktop app may restart it on another port). */
 export function resolveEndpoint(env: NodeJS.ProcessEnv): RaffiaEndpoint {
+  return explicitEndpoint(env) ?? localEndpoint(env, Number(env.PORT) || DEFAULT_PORT);
+}
+
+function localEndpoint(env: NodeJS.ProcessEnv, port: number): RaffiaEndpoint {
+  return { url: `http://127.0.0.1:${port}`, token: env.RAFFIA_AUTH_TOKEN?.trim() ?? "" };
+}
+
+/** RAFFIA_URL, or the running desktop app's state file */
+function explicitEndpoint(env: NodeJS.ProcessEnv): RaffiaEndpoint | null {
   const url = env.RAFFIA_URL?.trim();
   if (url) return { url: url.replace(/\/+$/, ""), token: env.RAFFIA_AUTH_TOKEN?.trim() ?? "" };
   const stateFile = env.RAFFIA_DESKTOP_STATE?.trim();
@@ -43,8 +55,22 @@ export function resolveEndpoint(env: NodeJS.ProcessEnv): RaffiaEndpoint {
       /* the app is not running (yet) */
     }
   }
-  const port = Number(env.PORT) || DEFAULT_PORT;
-  return { url: `http://127.0.0.1:${port}`, token: env.RAFFIA_AUTH_TOKEN?.trim() ?? "" };
+  return null;
+}
+
+/**
+ * Like resolveEndpoint, but without an explicit address or PORT it also finds a server started from a clone
+ * (port 3000). The desktop app (RAFFIA_DESKTOP_STATE) never does this: it starts its own server instead.
+ */
+export async function locateEndpoint(env: NodeJS.ProcessEnv, isUp: (ep: RaffiaEndpoint) => Promise<boolean> = reachable): Promise<RaffiaEndpoint> {
+  const fixed = explicitEndpoint(env);
+  if (fixed) return fixed;
+  if (Number(env.PORT) || env.RAFFIA_DESKTOP_STATE?.trim()) return resolveEndpoint(env);
+  for (const port of [DEFAULT_PORT, SOURCE_PORT]) {
+    const ep = localEndpoint(env, port);
+    if (await isUp(ep)) return ep;
+  }
+  return localEndpoint(env, DEFAULT_PORT);
 }
 
 export function filePrefs(file: string | undefined): PrefsStore {
@@ -126,7 +152,7 @@ export async function runAcp(opts: RunAcpOptions = {}): Promise<void> {
     console.log = console.info = console.debug = (...a: unknown[]) => log(a.map(String).join(" "));
   }
   const lang = parseUiLang(env.RAFFIA_LANG) ?? parseUiLang(env.LANG?.slice(0, 2)) ?? "id";
-  const api = new RaffiaApi(async () => resolveEndpoint(env), lang);
+  const api = new RaffiaApi(() => locateEndpoint(env), lang);
   let agent: RaffiaAcpAgent | null = null;
   const conn = new JsonRpcConnection(input, output, {
     onRequest: (method, params) => agent!.handle(method, params),

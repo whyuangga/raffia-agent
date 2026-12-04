@@ -4,10 +4,11 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (Cordis) p
 `browser` tool for **your own desktop browser**: Chrome, Edge, Brave or Chromium over the Chrome DevTools
 Protocol (Playwright `connectOverCDP`). It never downloads its own Chromium.
 
-It ships **pre-built and enabled by default** in [Raffia](../../README.md). It also installs as a normal DSH plugin:
+It ships **pre-built and enabled by default** in [Raffia](../../README.md). It is not published to npm; to use it in
+DeepSeek Harness, install it from this folder (it carries `dsh.bundle.patch` + `cordis.patch.yml`):
 
 ```bash
-dsh plugin --profile web add @raffia/dsh-browser
+dsh plugin --profile web add ./packages/plugin-browser
 ```
 
 ## Actions

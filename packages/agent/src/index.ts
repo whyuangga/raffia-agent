@@ -24,7 +24,9 @@ const server = app.listen(config.port, host, () => {
     console.log(`Mobile / LAN URL: ${url}`);
   }
   if (!lan) {
-    console.log(`Hanya bisa diakses dari PC ini (RAFFIA_HOST=${host}).`);
+    console.log(`Hanya bisa diakses dari PC ini. Untuk HP/LAN: RAFFIA_HOST=0.0.0.0 + RAFFIA_AUTH_TOKEN di .env.`);
+  } else if (!config.authToken) {
+    console.log("Peringatan: server terbuka ke jaringan tanpa RAFFIA_AUTH_TOKEN — siapa pun di Wi-Fi yang sama bisa memakainya.");
   }
   if (!config.llmModel) {
     console.log("Info: LLM_MODEL kosong — pilih/ketik model di UI atau set LLM_MODEL di .env.");

@@ -1,0 +1,51 @@
+# MCP, Skills & Plugins
+
+[Bahasa Indonesia](../extensions.md) · **English**
+
+There are three ways to extend Raffia:
+
+- **MCP**: connects outside services (Notion, GitHub, Figma, …).
+- **Skills**: ready-made instructions that teach the agent how to do something.
+- **Plugins**: add new tools.
+
+You can manage all three in Settings or right from the chat ("add the Notion MCP"). In **Full access** mode changes run directly. In the other modes, a **Needs approval** card appears first.
+
+> ⚠️ Local MCP servers, skill scripts and plugins run code on your PC. Only install them from sources you trust.
+
+## MCP (Settings → MCP)
+
+Raffia is a [Model Context Protocol](https://modelcontextprotocol.io) client, like Claude Code and Cursor. Click **+ Add server**:
+
+- **Catalog** (one click): Framer, Figma (Desktop), Webflow, Notion, Linear, Atlassian, GitHub, Supabase, Sentry, Stripe, Neon, Hugging Face, Cloudflare Docs, Firebase, Chrome DevTools, Filesystem, and more.
+- **MCP Registry**: search the official `registry.modelcontextprotocol.io`.
+- **Manual**: a remote server (Streamable HTTP / SSE) or a local one (stdio: command + arguments).
+- **Import JSON**: paste a config from Claude Desktop, Cursor, VS Code, or OpenCode.
+
+For servers with **OAuth sign-in** (Framer, Notion, Linear, …), click **Login**, allow access in the browser, then come back to Raffia. Tokens are stored on the Raffia server, never in the browser. GitHub uses a *Personal Access Token*.
+
+MCP tools are prefixed with their server name (`framer·create_page`). Turn off servers or tools you rarely use to save context: each tool's estimated token count is shown. Approvals follow the access mode, and can be changed per server or per tool (*Always ask* / *Run directly*).
+
+Service icons come from [Simple Icons](https://simpleicons.org) (CC0) and are used only to identify the service. All trademarks belong to their owners.
+
+## Skills (Settings → Skills)
+
+A skill is a folder with a `SKILL.md`: instructions in the [agentskills.io](https://agentskills.io) format, the same as Claude Code and Codex. The agent only sees each skill's name and description, and loads the full content when a task matches. So dozens of skills don't fill up the context.
+
+- **Install**: a GitHub address (`https://github.com/anthropics/skills/tree/main/skills/frontend-design`, `owner/repo`) or a local folder. **Preview** first, tick, then install. Scripts inside a skill are never run on install.
+- **Create skill**: write your own playbook.
+- **From the chat**: *"Pick skills that fit this project from heilcheng/awesome-agent-skills"*. The agent reads your project and suggests 3–5 skills with reasons.
+
+Skills cannot bypass the access mode or permission cards. Installing from GitHub needs `git` on the PC.
+
+## Plugins (Settings → Plugins)
+
+Raffia runs [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) plugins that add tools, from **npm**, **GitHub**, or a **local folder**. Plugins that need other DSH features are marked **Needs a DSH service** and stay inactive. Plugins from npm/GitHub need Node.js on the PC.
+
+### Built-in browser tool
+
+The built-in **`@raffia/dsh-browser`** plugin lets the agent use **your own browser** (Chrome, Edge, Brave, Chromium) over CDP:
+
+- **No approval needed:** read tabs, page content, screenshots (vision models see the image too), and a numbered list of elements.
+- **Needs approval:** open pages, click, type, press keys, close tabs.
+
+Ask the agent to "open the browser", or run `scripts/launch-chrome.ps1` / `.sh`. Raffia uses a separate profile (`~/.raffia-chrome-profile`): log in once and the session is kept. Configure it in **Settings → Plugins → Browser** (read-only mode, allowed domains, …). Details: [packages/plugin-browser](../../packages/plugin-browser/README.md).

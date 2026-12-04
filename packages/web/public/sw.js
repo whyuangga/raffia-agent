@@ -1,12 +1,11 @@
 // Raffia Service Worker — caches static app shell for PWA installability, never caches /api/*.
-const CACHE_NAME = "raffia-shell-v3";
+const CACHE_NAME = "raffia-shell-v4";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/favicon.svg",
   "/assets/logo_raffia_mark.svg",
-  "/assets/logo_raffia_mark_krem.svg",
   "/assets/favicon-192.png",
   "/assets/favicon_primal.svg",
   "/assets/favicon_abyssal.svg",

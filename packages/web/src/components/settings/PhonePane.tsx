@@ -134,7 +134,7 @@ export default function PhonePane() {
                   ? t("Nyala — HP bisa terhubung dengan Access Token. Windows mungkin minta izin Firewall: pilih Allow untuk Private.")
                   : t("Mati — Raffia hanya bisa dibuka dari PC ini.")
                 : net && !net.reachable
-                  ? t("Server hanya menerima koneksi dari PC ini (RAFFIA_HOST={bind}). Hapus RAFFIA_HOST atau isi 0.0.0.0 di .env, lalu jalankan ulang.", { bind: net.bind })
+                  ? t("Server hanya menerima koneksi dari PC ini ({bind}). Isi RAFFIA_HOST=0.0.0.0 dan RAFFIA_AUTH_TOKEN di .env, lalu jalankan ulang.", { bind: net.bind })
                   : t("Server menerima koneksi dari jaringan.")}
             </div>
           </div>

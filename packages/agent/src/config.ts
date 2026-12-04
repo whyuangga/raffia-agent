@@ -73,8 +73,8 @@ export const config = {
   get webDistDir(): string {
     return process.env.RAFFIA_WEB_DIST ? path.resolve(process.env.RAFFIA_WEB_DIST) : path.join(repoRoot, "packages/web/dist");
   },
-  /** Interface to bind. 0.0.0.0 (default) = reachable from LAN/Tailscale; 127.0.0.1 = this PC only. */
+  /** Interface to bind. 127.0.0.1 (default) = this PC only; 0.0.0.0 = reachable from LAN/Tailscale (set RAFFIA_AUTH_TOKEN too). */
   get host(): string {
-    return (process.env.RAFFIA_HOST ?? "").trim() || "0.0.0.0";
+    return (process.env.RAFFIA_HOST ?? "").trim() || "127.0.0.1";
   },
 };

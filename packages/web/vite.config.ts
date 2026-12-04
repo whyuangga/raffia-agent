@@ -1,11 +1,15 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const apiPort = Number(process.env.PORT || 3000);
-const webPort = Number(process.env.WEB_PORT || 5173);
+// Same .env as the agent (repo root); the shell environment wins
+const env = { ...loadEnv("development", path.resolve(__dirname, "../.."), ""), ...process.env };
+const apiPort = Number(env.PORT || 3000);
+const webPort = Number(env.WEB_PORT || 5173);
+// Like the agent: this PC only unless RAFFIA_HOST=0.0.0.0 (phone/LAN; set RAFFIA_AUTH_TOKEN too)
+const host = (env.RAFFIA_HOST ?? "").trim() || "127.0.0.1";
 
 export default defineConfig({
   plugins: [react()],
@@ -15,7 +19,7 @@ export default defineConfig({
     },
   },
   server: {
-    host: "0.0.0.0",
+    host,
     port: webPort,
     allowedHosts: true,
     proxy: {

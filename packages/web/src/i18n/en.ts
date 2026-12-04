@@ -878,7 +878,7 @@ export const en = {
   "Izinkan HP terhubung": "Allow phones to connect",
   "Nyala — HP bisa terhubung dengan Access Token. Windows mungkin minta izin Firewall: pilih Allow untuk Private.": "On — phones can connect with the Access Token. Windows may ask for Firewall permission: choose Allow for Private.",
   "Mati — Raffia hanya bisa dibuka dari PC ini.": "Off — Raffia can only be opened on this PC.",
-  "Server hanya menerima koneksi dari PC ini (RAFFIA_HOST={bind}). Hapus RAFFIA_HOST atau isi 0.0.0.0 di .env, lalu jalankan ulang.": "The server only accepts connections from this PC (RAFFIA_HOST={bind}). Remove RAFFIA_HOST or set it to 0.0.0.0 in .env, then restart.",
+  "Server hanya menerima koneksi dari PC ini ({bind}). Isi RAFFIA_HOST=0.0.0.0 dan RAFFIA_AUTH_TOKEN di .env, lalu jalankan ulang.": "The server only accepts connections from this PC ({bind}). Set RAFFIA_HOST=0.0.0.0 and RAFFIA_AUTH_TOKEN in .env, then restart.",
   "Server menerima koneksi dari jaringan.": "The server accepts connections from the network.",
   "Sebentar…": "One moment…",
   "Matikan": "Turn off",

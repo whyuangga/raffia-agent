@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates every Raffia brand asset from the master mark
-# (packages/web/public/assets/logo_raffia_mark_source.png, bronze on white, 1254px).
+# (scripts/brand/logo_raffia_mark_source.png, bronze on white, 1254px).
 #
 # Needs ImageMagick 6 (`convert`) and Node (potrace is installed into a temp folder for the SVG trace).
 # Usage: bash scripts/brand-assets.sh
@@ -9,7 +9,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 A="$ROOT/packages/web/public/assets"
 RES="$ROOT/packages/web/android/app/src/main/res"
-SRC="$A/logo_raffia_mark_source.png"
+SRC="$ROOT/scripts/brand/logo_raffia_mark_source.png"
+D="$ROOT/docs/assets"
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 
@@ -60,10 +61,9 @@ svg() { # svg <out> <fill> [background] [path file]
     "$bg" "$2" "$(cat "${4:-$W/path_bold.txt}")" >"$1"
 }
 
-# 3) Web favicons: bronze default + per-accent + krem (bronze on cream).
+# 3) Web favicons: bronze default + per-accent.
 # favicon*.svg = bold (small sizes); logo_raffia_*.svg = full detail (hero, big displays).
 svg "$A/logo_raffia_mark.svg" "$BRONZE" "" "$W/path.txt"
-svg "$A/logo_raffia_mark_krem.svg" "$BRONZE" "$KREM" "$W/path.txt"
 svg "$ROOT/packages/web/public/favicon.svg" "$BRONZE"
 for s in 16 32 48 180 192 256 512; do mark "$BRONZE" "$s" "$A/favicon-$s.png" "$(dil_for $s)"; done
 convert "$A/favicon-16.png" "$A/favicon-32.png" "$A/favicon-48.png" "$A/favicon-256.png" "$A/favicon.ico"
@@ -75,18 +75,13 @@ for k in "${!ACCENT[@]}"; do
   for s in 16 32 48 180 512; do mark "$c" "$s" "$A/favicon_$k-$s.png" "$(dil_for $s)"; done
   convert "$A/favicon_$k-16.png" "$A/favicon_$k-32.png" "$A/favicon_$k-48.png" "$A/favicon_$k-180.png" "$A/favicon_$k.ico"
 done
-for s in 16 32 48 180 512; do
-  mark "$BRONZE" "$s" "$W/k.png" "$(dil_for $s)"
-  convert "$W/k.png" -background "$KREM" -flatten "$A/favicon_krem-$s.png"
-done
-convert "$A/favicon_krem-16.png" "$A/favicon_krem-32.png" "$A/favicon_krem-48.png" "$A/favicon_krem-180.png" "$A/favicon_krem.ico"
 
-# 4) Big bronze logos (transparent mark; mark + wordmark).
-mark "$BRONZE" 2048 "$A/logo_raffia_artifact_bronze.png"
+# 4) Big bronze logos for docs/social (transparent mark; mark + wordmark). Not shipped in the app.
+mark "$BRONZE" 2048 "$D/logo_raffia_artifact_bronze.png"
 mark "$BRONZE" 1400 "$W/big.png"
 convert -size 2048x2048 xc:none \( "$W/big.png" \) -gravity north -geometry +0+110 -composite \
   -font DejaVu-Serif-Bold -pointsize 210 -fill "$BRONZE" -gravity south -annotate +0+150 "raffia-agent" \
-  -trim +repage -bordercolor none -border 40 "$A/logo_raffia_agent_bronze.png"
+  -trim +repage -bordercolor none -border 40 "$D/logo_raffia_agent_bronze.png"
 
 # 5) Android launcher icons (dark tile like before) + splash (mark on cream).
 for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do

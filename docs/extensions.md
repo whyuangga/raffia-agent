@@ -1,0 +1,51 @@
+# MCP, Skills & Plugin
+
+**Bahasa Indonesia** · [English](en/extensions.md)
+
+Ada tiga cara menambah kemampuan Raffia:
+
+- **MCP**: menyambung layanan luar (Notion, GitHub, Figma, …).
+- **Skills**: instruksi siap pakai yang mengajari agent cara mengerjakan sesuatu.
+- **Plugin**: menambah tool baru.
+
+Ketiganya bisa diatur di Settings atau langsung lewat chat ("tambahkan MCP Notion"). Di mode **Full access** perubahannya langsung dijalankan. Di mode lain, muncul kartu **Butuh izin** dulu.
+
+> ⚠️ Server MCP lokal, script skill, dan plugin menjalankan kode di PC kamu. Pasang hanya dari sumber yang kamu percaya.
+
+## MCP (Settings → MCP)
+
+Raffia adalah klien [Model Context Protocol](https://modelcontextprotocol.io), seperti Claude Code dan Cursor. Klik **+ Tambah server**:
+
+- **Katalog** (satu klik): Framer, Figma (Desktop), Webflow, Notion, Linear, Atlassian, GitHub, Supabase, Sentry, Stripe, Neon, Hugging Face, Cloudflare Docs, Firebase, Chrome DevTools, Filesystem, dan lainnya.
+- **MCP Registry**: cari di registry resmi `registry.modelcontextprotocol.io`.
+- **Manual**: server remote (Streamable HTTP / SSE) atau lokal (stdio: perintah + argumen).
+- **Import JSON**: tempel konfigurasi dari Claude Desktop, Cursor, VS Code, atau OpenCode.
+
+Untuk server dengan **login OAuth** (Framer, Notion, Linear, …), klik **Login**, izinkan di browser, lalu kembali ke Raffia. Token disimpan di server Raffia, tidak pernah di browser. GitHub memakai *Personal Access Token*.
+
+Tool MCP diberi awalan nama servernya (`framer·create_page`). Matikan server atau tool yang jarang dipakai supaya konteks tetap lega: perkiraan token tiap tool ditampilkan. Izin mengikuti mode akses, dan bisa diubah per server atau per tool (*Selalu tanya* / *Langsung jalan*).
+
+Ikon layanan dari [Simple Icons](https://simpleicons.org) (CC0), dipakai hanya untuk mengenali layanan. Semua merek milik pemiliknya masing-masing.
+
+## Skills (Settings → Skills)
+
+Skill adalah folder berisi `SKILL.md`: instruksi dalam format [agentskills.io](https://agentskills.io), sama dengan Claude Code dan Codex. Agent hanya melihat nama dan deskripsi skill, lalu memuat isi lengkapnya saat tugasnya cocok. Jadi puluhan skill tidak memenuhi konteks.
+
+- **Pasang**: alamat GitHub (`https://github.com/anthropics/skills/tree/main/skills/frontend-design`, `owner/repo`) atau folder lokal. **Pratinjau** dulu, centang, lalu pasang. Script di dalam skill tidak pernah dijalankan saat dipasang.
+- **Buat skill**: tulis playbook sendiri.
+- **Lewat chat**: *"Pilihkan skill yang cocok untuk proyek ini dari heilcheng/awesome-agent-skills"*. Agent membaca proyekmu, lalu menyarankan 3–5 skill beserta alasannya.
+
+Skill tidak bisa melewati mode akses atau kartu izin. Memasang dari GitHub butuh `git` di PC.
+
+## Plugin (Settings → Plugins)
+
+Raffia menjalankan plugin [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) yang menambah tool, dari **npm**, **GitHub**, atau **folder lokal**. Plugin yang butuh fitur DSH lain ditandai **Butuh service DSH** dan tidak aktif. Plugin dari npm/GitHub butuh Node.js di PC.
+
+### Tool browser bawaan
+
+Plugin bawaan **`@raffia/dsh-browser`** membuat agent bisa memakai **browser kamu sendiri** (Chrome, Edge, Brave, Chromium) lewat CDP:
+
+- **Tanpa izin:** membaca tab, isi halaman, screenshot (model vision ikut melihat gambarnya), dan daftar elemen bernomor.
+- **Butuh izin:** membuka halaman, klik, mengetik, menekan tombol, menutup tab.
+
+Minta agent "buka browser", atau jalankan `scripts/launch-chrome.ps1` / `.sh`. Raffia memakai profil terpisah (`~/.raffia-chrome-profile`): cukup login sekali, sesinya tersimpan. Atur lewat **Settings → Plugins → Browser** (mode baca saja, domain yang diizinkan, …). Detail: [packages/plugin-browser](../packages/plugin-browser/README.md).
