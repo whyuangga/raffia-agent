@@ -52,6 +52,7 @@ import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
+import UpdateButton from "./components/UpdateButton";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
 import { REOPEN_KEY } from "./components/settings/PhonePane";
@@ -1017,6 +1018,7 @@ export default function App() {
                   </>
                 )}
               </div>
+              <UpdateButton desk={deskUpdate} info={update} onInfo={setUpdate} onToast={setToast} />
               <button
                 type="button"
                 className="ghost-icon"

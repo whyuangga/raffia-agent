@@ -1039,6 +1039,45 @@ body.is-resizing .sidebar {
   position: relative;
 }
 
+/* Update button in the top bar: a dot when a new version is there, a thin bar while it downloads */
+.update-btn {
+  position: relative;
+}
+
+.update-btn.ready,
+.update-btn.available,
+.update-btn.downloading {
+  color: var(--accent);
+}
+
+.update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.update-bar {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.update-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
 .info-pop {
   top: 36px;
   right: 0;
