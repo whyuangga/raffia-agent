@@ -12,7 +12,7 @@ Everything is on the **[Releases](https://github.com/whyuangga/raffia-agent/rele
 
 ## Linux
 
-- **AppImage** (any distro): download **`Raffia-Agent-<version>.AppImage`**, make it executable (`chmod +x Raffia-Agent-*.AppImage` or *Properties → Allow executing*), and double-click it. It updates itself.
+- **AppImage** (any distro): download **`Raffia-Agent-<version>.AppImage`**, make it executable (`chmod +x Raffia-Agent-*.AppImage` or *Properties → Allow executing*), and double-click it. It updates itself. Ubuntu 22.04 and later need `libfuse2` first: `sudo apt install libfuse2` (Ubuntu 24.04: `libfuse2t64`).
 - **Debian / Ubuntu**: download **`Raffia-Agent-<version>.deb`**, then run `sudo apt install ./Raffia-Agent-<version>.deb`. Raffia shows up in the app menu and as the `raffia` command.
 
 On GNOME, the tray icon needs the *AppIndicator* extension (preinstalled on Ubuntu).
