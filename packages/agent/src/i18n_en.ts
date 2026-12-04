@@ -275,6 +275,7 @@ export const EN: Record<string, string> = {
     'Not a DSH plugin: package.json needs "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }.',
   "{file} bukan file.": "{file} is not a file.",
   "Path adalah direktori": "The path is a directory",
+  "Bukan file biasa": "Not a regular file",
   "Parallel tidak bisa membaca halaman ({detail}).": "Parallel could not read the page ({detail}).",
   "Parallel tidak mengembalikan isi halaman.": "Parallel returned no page content.",
   // ----- transcribe.ts (voice input) -----

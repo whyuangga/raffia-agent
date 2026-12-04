@@ -61,6 +61,8 @@ export async function readWorkspaceFile(root: string, relPath: string): Promise<
   if (st.isDirectory()) {
     throw new Error("Path adalah direktori");
   }
+  // A pipe or device would block the read forever
+  if (!st.isFile()) throw new Error("Bukan file biasa");
   // Only the preview part is read: a huge log or video must not be loaded into memory whole
   const fh = await open(abs, "r");
   let slice: Buffer;
