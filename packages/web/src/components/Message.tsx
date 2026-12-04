@@ -9,6 +9,7 @@ import {
   IconChevronRight,
   IconCopy,
   IconFork,
+  IconUndo,
   IconWrench,
 } from "./icons";
 import { t, useLang } from "../i18n";
@@ -20,6 +21,8 @@ interface Props {
   streaming?: boolean;
   liveActivities?: ToolActivity[];
   onFork?: () => void;
+  /** Undo the file changes made since this turn (shown when the turn changed files) */
+  onRestore?: () => void;
   /** Newly added in this session (not loaded history) → plays the entrance animation */
   enter?: boolean;
 }
@@ -38,7 +41,7 @@ function Message(props: Props) {
   return <AssistantMessage {...props} />;
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, enter }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, enter }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
@@ -84,9 +87,15 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, enter }:
         </div>
       )}
 
-      {hasText && !streaming && (
+      {(hasText || onRestore) && !streaming && (
         <div className="msg-actions">
-          <CopyButton value={message.content} />
+          {hasText && <CopyButton value={message.content} />}
+          {onRestore && (
+            <button type="button" className="msg-restore" onClick={onRestore} title={t("Kembalikan file yang diubah sejak pesan ini")}>
+              <IconUndo size={14} />
+              <span>{t("Kembalikan")}</span>
+            </button>
+          )}
           {onFork && (
             <button type="button" className="ghost-icon sm" onClick={onFork} title={t("Fork sesi dari sini")}>
               <IconFork size={15} />

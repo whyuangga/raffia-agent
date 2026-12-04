@@ -38,6 +38,15 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 
 `web_fetch` membaca halaman web. Untuk halaman yang menolak bot, butuh JavaScript, atau berupa PDF, ada cadangan gratis lewat Parallel (alamat lokal dan LAN tidak pernah dikirim; bisa dimatikan).
 
+## Perubahan file & tombol Kembalikan
+
+- Setiap file yang dibuat, diedit, dipindah, atau dihapus Raffia tampil di chat sebagai baris merah/hijau (diff).
+- Tombol **Kembalikan** di bawah jawaban Raffia mengembalikan semua file yang diubah sejak pesan itu. Sebelum jalan, Raffia menampilkan daftar filenya dan memberi tanda kalau ada file yang sudah kamu ubah lagi.
+- Centang **Hapus juga percakapan mulai dari pesan ini** kalau mau mengulang: pesanmu kembali ke kotak ketik.
+- Salah tekan? Klik **Urungkan** di bar atas kotak ketik: file (dan percakapan yang terhapus) kembali seperti sebelum dikembalikan. Bisa sampai kamu mengirim pesan baru.
+- Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
+- Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
+
 ## Input suara
 
 Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak chat. **Push-to-talk:** tahan tombol mic (atau **Ctrl+Space** di PC) sambil bicara, lalu lepas: teks langsung terkirim.

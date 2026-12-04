@@ -56,7 +56,7 @@ describe("SQLite RaffiaStore (:memory:)", () => {
 
     const display = store.getDisplayMessages(conv.id);
     expect(display).toHaveLength(2);
-    expect(display[0]).toEqual({ role: "user", content: "Check files" });
+    expect(display[0]).toMatchObject({ role: "user", content: "Check files", turnId: expect.any(Number) });
     expect(display[1].content).toBe("Found README.md in the root.");
     expect(display[1].activities).toHaveLength(1);
     expect(display[1].activities?.[0].name).toBe("search_files");

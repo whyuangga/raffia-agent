@@ -12,8 +12,11 @@ interface Props {
   streaming: boolean;
   confirmPrompt: ConfirmPrompt | null;
   onConfirm: (id: string, approved: boolean) => void;
-  onFork: (upToTurn: number) => void;
+  onFork: (upToTurn: number, turnId?: number) => void;
   canFork: boolean;
+  /** Turn id (stored user message id) → number of files its edit tools changed (turns that can be restored) */
+  restoreTurns?: Map<number, number>;
+  onRestore?: (turnId: number) => void;
   /** Bumped by the app whenever a conversation's history is (re)loaded: loaded messages don't animate in */
   loadSeq: number;
 }
@@ -26,6 +29,8 @@ export default function Thread({
   onConfirm,
   onFork,
   canFork,
+  restoreTurns,
+  onRestore,
   loadSeq,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -105,16 +110,26 @@ export default function Thread({
 
   // Map display index -> user turn index (for fork)
   let turn = -1;
+  let turnId: number | undefined;
   const lastIdx = messages.length - 1;
   const last = messages[lastIdx];
   const lastIsEmptyAssistant = streaming && last?.role === "assistant";
+  // "Restore" sits on the last assistant message of each turn
+  const lastOfTurn = new Set<number>();
+  messages.forEach((m, i) => {
+    if (m.role === "assistant" && messages[i + 1]?.role !== "assistant") lastOfTurn.add(i);
+  });
 
   return (
     <div className="thread-wrap">
       <div className="thread-scroll" ref={scrollRef} onScroll={updateScrollState}>
         <div className="thread-col" key={loadSeq}>
           {messages.map((m, idx) => {
-            if (m.role === "user") turn += 1;
+            if (m.role === "user") {
+              turn += 1;
+              turnId = m.turnId;
+            }
+            const myTurnId = turnId;
             const isLive = streaming && idx === lastIdx && m.role === "assistant";
             const myTurn = turn;
             return (
@@ -123,7 +138,12 @@ export default function Thread({
                 message={m}
                 streaming={isLive}
                 liveActivities={isLive ? liveActivities : undefined}
-                onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn) : undefined}
+                onFork={canFork && m.role === "assistant" && !isLive ? () => onFork(myTurn, myTurnId) : undefined}
+                onRestore={
+                  canFork && onRestore && !isLive && lastOfTurn.has(idx) && myTurnId !== undefined && restoreTurns?.has(myTurnId)
+                    ? () => onRestore(myTurnId)
+                    : undefined
+                }
                 enter={idx >= enterFrom}
               />
             );

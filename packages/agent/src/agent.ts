@@ -43,6 +43,8 @@ export interface RunOptions {
   settings?: AgentLoopSettings;
   /** UI language for messages Raffia writes itself (default Indonesian) */
   lang?: UiLang;
+  /** Undo points for the edit tools (see checkpoints.ts) */
+  checkpoint?: ToolContext["checkpoint"];
   onEvent: (e: ChatEvent) => void;
   onStep?: (step: StepRecord) => void;
 }
@@ -119,7 +121,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat, lang: opts.lang });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -145,7 +147,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat, lang: opts.lang }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
         timeout,
       ]);
     } finally {

@@ -50,6 +50,11 @@ import type {
   WebSearchResponse,
   WebSearchStatus,
   WorkspaceEntry,
+  CheckpointTurn,
+  RestorePreview,
+  RestoreResult,
+  RestoreUndoInfo,
+  UndoRestoreResult,
   WorkspaceFileContent,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
@@ -212,12 +217,30 @@ export const deleteConversation = (id: string) =>
 export const getConversationMessages = (id: string) =>
   apiFetch(`/api/conversations/${id}/messages`).then(json<ChatMessage[]>);
 
-export const forkConversation = (id: string, upToTurn?: number) =>
+export const forkConversation = (id: string, upToTurn?: number, upToTurnId?: number) =>
   apiFetch(`/api/conversations/${id}/fork`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ upToTurn }),
+    body: JSON.stringify({ upToTurn, upToTurnId }),
   }).then(json<Conversation>);
+
+export const getCheckpoints = (id: string) =>
+  apiFetch(`/api/conversations/${id}/checkpoints`).then(json<CheckpointTurn[]>);
+export const getRestorePreview = (id: string, turnId: number) =>
+  apiFetch(`/api/conversations/${id}/checkpoints/${turnId}`).then(json<RestorePreview>);
+export const restoreCheckpoint = (id: string, turnId: number, truncate: boolean) =>
+  apiFetch(`/api/conversations/${id}/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turnId, truncate }),
+  }).then(json<RestoreResult>);
+
+export const getRestoreUndo = (id: string) =>
+  apiFetch(`/api/conversations/${id}/restore-undo`).then(json<RestoreUndoInfo>);
+export const undoRestore = (id: string) =>
+  apiFetch(`/api/conversations/${id}/restore-undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(
+    json<UndoRestoreResult>
+  );
 
 export const listWorkspaceTree = (path = "") =>
   apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);

@@ -23,6 +23,8 @@ export interface ChatMessage {
   images?: ToolImage[];
   // concise list of tools executed during this assistant turn (for activity line)
   activities?: ToolActivity[];
+  /** role === "user": the stored message id (identifies the turn for "Restore") */
+  turnId?: number;
 }
 
 export interface ToolActivity {
@@ -86,9 +88,72 @@ export interface Attachment {
   content: string;
 }
 
+// ---------- Checkpoints (undo file changes of a turn) ----------
+/** A chat turn whose edit tools changed files (GET /api/conversations/:id/checkpoints). */
+export interface CheckpointTurn {
+  /** Row id of the turn's user message */
+  turnId: number;
+  /** 0-based index of the turn among the user messages (same numbering as fork) */
+  turnIndex: number;
+  /** Files changed by the edit tools in this turn */
+  files: number;
+}
+
+export type RestoreAction = "restore" | "recreate" | "delete" | "move-back" | "skip";
+
+export interface RestoreFile {
+  /** Path as shown (relative to the workspace when inside it) */
+  path: string;
+  /** move-back: where the file/folder is now */
+  from?: string;
+  action: RestoreAction;
+  /** The file was changed after Raffia's last edit (by you, the shell, or another program) */
+  conflict: boolean;
+  /** Why it cannot be restored (action = skip) */
+  reason?: string;
+}
+
+/** What "Restore" will do to the files changed from a turn onwards. */
+export interface RestorePreview {
+  turnId: number;
+  files: RestoreFile[];
+  /** Shell commands run from this turn onwards (their changes are not undone) */
+  shell: number;
+}
+
+export interface RestoreResult {
+  restored: number;
+  failed: { path: string; error: string }[];
+  /** The chat was cut back to before this turn */
+  truncated: boolean;
+  /** The user message of the removed turn (to put back into the composer) */
+  prompt?: string;
+}
+
+/** GET /api/conversations/:id/restore-undo: can the last "Restore" be undone, and what would it do. */
+export interface RestoreUndoInfo {
+  available: boolean;
+  /** What undoing does to each file (same format as the restore preview) */
+  files: RestoreFile[];
+  /** The chat messages the restore removed come back too */
+  chat: boolean;
+  /** The removed turn's message (the app clears it from the composer when the chat comes back) */
+  prompt?: string;
+  createdAt?: number;
+}
+
+export interface UndoRestoreResult {
+  restored: number;
+  failed: { path: string; error: string }[];
+  chatRestored: boolean;
+  prompt?: string;
+}
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
+  /** The user message was saved: its id identifies this turn (restore points) */
+  | { type: "turn"; turnId: number }
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }

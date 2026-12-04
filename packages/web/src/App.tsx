@@ -5,12 +5,16 @@ import type {
   AccessMode,
   Attachment,
   ChatMessage,
+  CheckpointTurn,
   Conversation,
   FileDiff,
   Folder,
   ProviderInfo,
   PublicConfig,
+  RestoreResult,
+  RestoreUndoInfo,
   ToolActivity,
+  UndoRestoreResult,
   UpdateInfo,
 } from "@raffia/shared";
 import {
@@ -21,7 +25,9 @@ import {
   renameFolder,
   forkConversation,
   getAuthToken,
+  getCheckpoints,
   getConversationMessages,
+  getRestoreUndo,
   getPublicConfig,
   getServerUrl,
   getUpdateInfo,
@@ -38,6 +44,7 @@ import { estimateTokens, formatRelative, shortModelName } from "./format";
 import Sidebar from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
+import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
@@ -62,6 +69,7 @@ import {
   IconPanelLeftOpen,
   IconPanelRight,
   IconShare,
+  IconUndo,
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
@@ -514,6 +522,16 @@ export default function App() {
             history.replaceState(null, "", `#/s/${convId}`);
           }
           setConversations((prev) => [ev.conversation, ...prev.filter((c) => c.id !== ev.conversation.id)]);
+        } else if (ev.type === "turn") {
+          // Tag the sent message with its stored id (the "Restore" button finds its turn by it).
+          // Opening another session aborts the stream, so the open chat is this one.
+          setMessages((prev) => {
+            const i = prev.map((m) => m.role).lastIndexOf("user");
+            if (i < 0 || prev[i].turnId !== undefined) return prev;
+            const copy = [...prev];
+            copy[i] = { ...copy[i], turnId: ev.turnId };
+            return copy;
+          });
         } else if (ev.type === "token") {
           setMessages((prev) => {
             const copy = [...prev];
@@ -579,10 +597,10 @@ export default function App() {
   }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
 
   const handleFork = useCallback(
-    async (upToTurn: number) => {
+    async (upToTurn: number, turnId?: number) => {
       if (!activeId) return;
       try {
-        const forked = await forkConversation(activeId, upToTurn);
+        const forked = await forkConversation(activeId, upToTurn, turnId);
         await refresh();
         await selectConversation(forked.id);
         setToast(t("Sesi di-fork"));
@@ -591,6 +609,87 @@ export default function App() {
       }
     },
     [activeId, refresh, selectConversation]
+  );
+
+  // ---------- Checkpoints ("Restore" undoes the file changes since a turn) ----------
+  const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
+  const [restoreTurnId, setRestoreTurnId] = useState<number | null>(null);
+  // The last restore can be undone until the next message ("Undo" bar above the composer)
+  const [restoreUndo, setRestoreUndo] = useState<{ convId: string; info: RestoreUndoInfo } | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [undoHidden, setUndoHidden] = useState<string | null>(null);
+  useEffect(() => {
+    if (!activeId) {
+      setCheckpoints([]);
+      setRestoreUndo(null);
+      return;
+    }
+    let alive = true;
+    getCheckpoints(activeId)
+      .then((c) => alive && setCheckpoints(c))
+      .catch(() => alive && setCheckpoints([])); // older servers have no checkpoints
+    getRestoreUndo(activeId)
+      .then((info) => alive && setRestoreUndo(info.available ? { convId: activeId, info } : null))
+      .catch(() => alive && setRestoreUndo(null));
+    return () => {
+      alive = false;
+    };
+  }, [activeId, refreshToken]);
+  const showUndoBar = Boolean(restoreUndo && restoreUndo.convId === activeId && undoHidden !== activeId && !streaming);
+  const restoreTurns = useMemo(() => new Map(checkpoints.map((c) => [c.turnId, c.files])), [checkpoints]);
+  const handleRestore = useCallback((turnId: number) => setRestoreTurnId(turnId), []);
+
+  /** Reload the open chat from the server (after a restore changed its history). */
+  const reloadMessages = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId) return;
+    try {
+      setMessages(await getConversationMessages(convId));
+    } catch {
+      setMessages([]);
+    }
+    setLoadSeq((n) => n + 1);
+  }, []);
+
+  const finishUndoRestore = useCallback(
+    async (result: UndoRestoreResult) => {
+      setUndoOpen(false);
+      setRestoreUndo(null);
+      if (result.chatRestored) {
+        await reloadMessages();
+        // the message was put back into the composer by the restore: it is in the chat again
+        if (result.prompt !== undefined) setInput((cur) => (cur === result.prompt ? "" : cur));
+      }
+      setRefreshToken((n) => n + 1);
+      refresh();
+      if (result.failed.length) {
+        setToast(t("{n} file gagal dikembalikan: {path}", { n: result.failed.length, path: `${result.failed[0].path} (${result.failed[0].error})` }));
+      } else {
+        setToast(t("Pemulihan diurungkan"));
+      }
+    },
+    [refresh, reloadMessages]
+  );
+
+  const finishRestore = useCallback(
+    async (result: RestoreResult) => {
+      setRestoreTurnId(null);
+      setUndoHidden(null);
+      if (result.truncated) {
+        await reloadMessages();
+        if (result.prompt !== undefined) setInput(result.prompt);
+      }
+      setRefreshToken((n) => n + 1);
+      refresh();
+      if (result.failed.length) {
+        setToast(t("{n} file gagal dikembalikan: {path}", { n: result.failed.length, path: `${result.failed[0].path} (${result.failed[0].error})` }));
+      } else if (result.restored) {
+        setToast(t("{n} file dikembalikan", { n: result.restored }));
+      } else if (result.truncated) {
+        setToast(t("Percakapan dikembalikan"));
+      }
+    },
+    [refresh, reloadMessages]
   );
 
   const handleShare = useCallback(async () => {
@@ -930,9 +1029,27 @@ export default function App() {
                 onConfirm={handleConfirm}
                 onFork={handleFork}
                 canFork={Boolean(activeId) && !streaming}
+                restoreTurns={restoreTurns}
+                onRestore={handleRestore}
                 loadSeq={loadSeq}
               />
               <div className="thread-bottom">
+                {showUndoBar && restoreUndo && (
+                  <div className="undo-bar" role="status">
+                    <IconUndo size={14} />
+                    <span className="undo-bar-text">
+                      {restoreUndo.info.files.length
+                        ? t("{n} file dikembalikan", { n: restoreUndo.info.files.length })
+                        : t("Percakapan dikembalikan")}
+                    </span>
+                    <button type="button" className="undo-bar-btn" onClick={() => setUndoOpen(true)}>
+                      {t("Urungkan")}
+                    </button>
+                    <button type="button" className="ghost-icon xs" onClick={() => setUndoHidden(activeId)} aria-label={t("Tutup")} title={t("Tutup")}>
+                      <IconX size={13} />
+                    </button>
+                  </div>
+                )}
                 <Composer
                   variant="thread"
                   {...composerProps}
@@ -1019,6 +1136,20 @@ export default function App() {
             saveAccessMode("danger-full-access");
           }}
         />
+      )}
+
+      {restoreTurnId !== null && activeId && (
+        <RestoreDialog
+          mode="restore"
+          conversationId={activeId}
+          turnId={restoreTurnId}
+          onCancel={() => setRestoreTurnId(null)}
+          onDone={finishRestore}
+        />
+      )}
+
+      {undoOpen && activeId && (
+        <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
       )}
 
       {toast && <div className="toast">{toast}</div>}

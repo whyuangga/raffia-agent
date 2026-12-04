@@ -1728,8 +1728,25 @@ body.is-resizing .sidebar {
 
 .msg-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   margin: 10px 0 0 -4px;
+}
+
+.msg-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.msg-restore:hover {
+  color: var(--text);
+  background: var(--hover);
 }
 
 /* Tool steps */
@@ -4948,6 +4965,142 @@ a.source-spec:hover {
 }
 .set-row.end {
   justify-content: flex-end;
+}
+
+/* ---------- Restore (checkpoints) ---------- */
+.restore-modal {
+  width: 500px;
+}
+.restore-icon {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.restore-lead {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.restore-loading {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: var(--faint);
+}
+.restore-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 4px 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.restore-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 10px;
+}
+.restore-item + .restore-item {
+  border-top: 1px solid var(--line);
+}
+.restore-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+.restore-from {
+  color: var(--faint);
+}
+.restore-note {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--faint);
+}
+.restore-note.warn {
+  color: #d97706;
+}
+.diff-kind.restore-delete {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+.diff-kind.restore-recreate,
+.diff-kind.restore-restore {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+.restore-warn {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.1);
+}
+.restore-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.restore-check input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.restore-check small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.restore-error {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--red);
+}
+[data-theme="dark"] .restore-warn {
+  color: #fbbf24;
+}
+
+.undo-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(17, 17, 26, 0.08);
+  font-size: 12.5px;
+  color: var(--muted);
+  animation: fade-in 0.15s ease-out;
+}
+.undo-bar-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.undo-bar-btn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.undo-bar-btn:hover {
+  filter: brightness(0.97);
 }
 
 /* ---------- Update banner ---------- */

@@ -38,6 +38,15 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 
 `web_fetch` reads web pages. For pages that block bots, need JavaScript, or are PDFs, there is a free fallback through Parallel (local and LAN addresses are never sent; it can be turned off).
 
+## File changes & the Restore button
+
+- Every file Raffia creates, edits, moves or deletes shows up in the chat as red/green lines (a diff).
+- The **Restore** button under Raffia's reply puts back every file changed since that message. First it lists the files and flags any you changed again yourself.
+- Tick **Also remove the chat from this message on** to start over: your message goes back into the text box.
+- Pressed it by mistake? Click **Undo** in the bar above the text box: the files (and any removed chat) come back as they were before the restore. It works until you send a new message.
+- A **forked** session keeps the restore points of the messages it copied.
+- Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
+
 ## Voice input
 
 Click the mic button in the chat box, speak, and click again: the text lands in the chat box. **Push-to-talk:** hold the mic button (or **Ctrl+Space** on a PC) while you speak, then let go: the text is sent right away.
