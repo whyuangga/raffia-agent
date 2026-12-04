@@ -171,7 +171,9 @@ export class RaffiaAcpAgent {
       case "session/new":
         return this.newSession(obj(params, method));
       case "session/load":
-        return this.loadSession(obj(params, method));
+        return this.loadSession(obj(params, method), true);
+      case "session/resume":
+        return this.loadSession(obj(params, method), false);
       case "session/list":
         return this.listSessions((params ?? {}) as Record<string, unknown>);
       case "session/close":
@@ -212,7 +214,7 @@ export class RaffiaAcpAgent {
         loadSession: true,
         promptCapabilities: { image: false, audio: false, embeddedContext: true },
         mcpCapabilities: { http: false, sse: false },
-        sessionCapabilities: { list: {}, close: {} },
+        sessionCapabilities: { list: {}, close: {}, resume: {} },
       },
       authMethods: [],
       agentInfo: { name: "raffia-agent", title: "Raffia Agent", version: this.opts.version },
@@ -247,9 +249,11 @@ export class RaffiaAcpAgent {
     return { sessionId: s.id, modes: this.modeState(s), configOptions: this.configOptions(s, choices) };
   }
 
-  private async loadSession(p: Record<string, unknown>) {
+  /** `session/load` (replays the history) and `session/resume` (continues without it) */
+  private async loadSession(p: Record<string, unknown>, replay: boolean) {
     const id = str(p.sessionId, "sessionId");
     const cwd = str(p.cwd, "cwd");
+    if (!path.isAbsolute(cwd)) throw new RpcError(RPC_INVALID_PARAMS, "cwd must be an absolute path");
     await this.ready();
     this.noteMcp(p.mcpServers);
     const prefs = this.prefs.load();
@@ -267,7 +271,7 @@ export class RaffiaAcpAgent {
     };
     this.sessions.set(id, s);
     // History first, then the answer (ACP: the client shows the replayed conversation before it continues)
-    if (conv) await this.replay(s, await this.api.messages(id));
+    if (conv && replay) await this.replay(s, await this.api.messages(id));
     return { modes: this.modeState(s), configOptions: this.configOptions(s, choices) };
   }
 

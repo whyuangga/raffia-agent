@@ -11,6 +11,7 @@ import path from "node:path";
 import { app } from "electron";
 import { loadConfig } from "./config.js";
 import { resolveLang } from "./i18n.js";
+import { appImageSwitches } from "./acp-args.js";
 
 export const SERVER_STATE_FILE = "server.json";
 
@@ -27,7 +28,10 @@ export function runAcpHost(): void {
   const cfg = loadConfig(path.join(userData, "desktop.json"), app.getPath("documents"));
   const lang = resolveLang(cfg.uiLang, Intl.DateTimeFormat().resolvedOptions().locale || process.env.LANG || "");
   // Start the normal app hidden in the tray when it is not running
-  const launch = app.isPackaged ? [process.env.APPIMAGE || process.execPath, "--hidden"] : [process.execPath, appDir, "--hidden"];
+  const appImage = process.env.APPIMAGE || undefined;
+  const launch = app.isPackaged
+    ? [appImage || process.execPath, "--hidden", ...appImageSwitches(appImage)]
+    : [process.execPath, appDir, "--hidden"];
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,

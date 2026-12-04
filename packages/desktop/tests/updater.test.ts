@@ -268,7 +268,8 @@ describe("linux autostart", () => {
     expect(linuxAutostartFile("/home/a", { XDG_CONFIG_HOME: "relative" })).toBe("/home/a/.config/autostart/raffia-agent.desktop");
     const e = linuxAutostartEntry("/home/a/Apps/Raffia Agent.AppImage");
     expect(e).toContain("[Desktop Entry]");
-    expect(e).toContain('Exec="/home/a/Apps/Raffia Agent.AppImage" --hidden');
+    expect(e).toContain('Exec="/home/a/Apps/Raffia Agent.AppImage" --hidden\n');
+    expect(linuxAutostartEntry("/home/a/Raffia.AppImage", ["--no-sandbox"])).toContain('Exec="/home/a/Raffia.AppImage" --hidden --no-sandbox\n');
     expect(desktopExecQuote('/a/"b"$c')).toBe('"/a/\\"b\\"\\$c"');
   });
 });

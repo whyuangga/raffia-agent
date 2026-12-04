@@ -15,7 +15,11 @@ describe("Raffia acp (code editors)", () => {
   });
 
   it("points editors at the AppImage file when there is one", () => {
-    expect(acpCommand("/tmp/.mount_Raffia/raffia", "/home/a/Apps/Raffia-Agent.AppImage")).toEqual({ command: "/home/a/Apps/Raffia-Agent.AppImage", args: ["acp"] });
+    expect(acpCommand("/tmp/.mount_Raffia/raffia", "/home/a/Apps/Raffia-Agent.AppImage")).toEqual({
+      command: "/home/a/Apps/Raffia-Agent.AppImage",
+      args: ["acp", "--no-sandbox"],
+    });
+    expect(isAcpLaunch(["/tmp/.mount_Raffia/raffia", "acp", "--no-sandbox"])).toBe(true);
     expect(acpCommand("C:\\Users\\a\\AppData\\Local\\Programs\\Raffia Agent\\Raffia.exe", undefined)).toEqual({
       command: "C:\\Users\\a\\AppData\\Local\\Programs\\Raffia Agent\\Raffia.exe",
       args: ["acp"],

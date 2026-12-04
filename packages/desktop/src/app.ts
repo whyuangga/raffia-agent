@@ -35,7 +35,7 @@ import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
 import { SERVER_STATE_FILE } from "./acp-host.js";
-import { acpCommand } from "./acp-args.js";
+import { acpCommand, appImageSwitches } from "./acp-args.js";
 
 const APP_ID = "com.whyuangga.raffia";
 
@@ -452,7 +452,7 @@ function setStartsWithSystem(on: boolean): void {
       if (on) {
         fs.mkdirSync(path.dirname(AUTOSTART_FILE), { recursive: true });
         // The AppImage file itself (its mount path changes every run), else the installed binary
-        fs.writeFileSync(AUTOSTART_FILE, linuxAutostartEntry(APPIMAGE ?? process.execPath));
+        fs.writeFileSync(AUTOSTART_FILE, linuxAutostartEntry(APPIMAGE ?? process.execPath, appImageSwitches(APPIMAGE)));
       } else {
         fs.rmSync(AUTOSTART_FILE, { force: true });
       }
@@ -469,7 +469,7 @@ function setStartsWithSystem(on: boolean): void {
 function refreshAutostart(file = APPIMAGE): void {
   if (process.platform !== "linux" || !file || !fs.existsSync(AUTOSTART_FILE)) return;
   try {
-    const entry = linuxAutostartEntry(file);
+    const entry = linuxAutostartEntry(file, appImageSwitches(file));
     if (fs.readFileSync(AUTOSTART_FILE, "utf8") !== entry) fs.writeFileSync(AUTOSTART_FILE, entry);
   } catch {
     /* not fatal: the user can switch it off and on again in the tray */

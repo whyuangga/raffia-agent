@@ -218,6 +218,14 @@ describe("Raffia as an ACP agent (bridge ↔ running server)", () => {
     await editor.call("session/load", { sessionId: s.sessionId, cwd: project, mcpServers: [] });
     expect(editor.kinds(s.sessionId)).toEqual(["user_message_chunk", "agent_message_chunk"]);
     expect(editor.text(s.sessionId)).toBe("Hello from Raffia");
+
+    // resume = continue without replaying the history
+    expect(init.agentCapabilities.sessionCapabilities.resume).toEqual({});
+    editor.updates.length = 0;
+    const resumed = await editor.call("session/resume", { sessionId: s.sessionId, cwd: project, mcpServers: [] });
+    expect(resumed.modes.currentModeId).toBe("workspace-write");
+    expect(editor.kinds(s.sessionId)).toEqual([]);
+    await expect(editor.call("session/resume", { sessionId: s.sessionId, cwd: "relative/dir" })).rejects.toThrow(/-32602/);
   });
 
   it("switches model and access mode; the chat uses them", async () => {

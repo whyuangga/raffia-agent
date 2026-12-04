@@ -229,7 +229,7 @@ Raffia bisa dipakai langsung dari editor kode yang mendukung [Agent Client Proto
 { "agent_servers": { "Raffia Agent": { "command": "C:\\Users\\kamu\\AppData\\Local\\Programs\\Raffia Agent\\Raffia.exe", "args": ["acp"], "env": {} } } }
 ```
 
-Perintahnya: Windows `Raffia.exe acp` · Linux AppImage `/path/Raffia-Agent-<versi>.AppImage acp` · Linux `.deb` `raffia acp` · dari clone repo `npm run acp` (atau `node packages/agent/dist/acp_cli.js`).
+Perintahnya: Windows `Raffia.exe acp` · Linux AppImage `/path/Raffia-Agent-<versi>.AppImage acp --no-sandbox` (sama seperti menu aplikasi AppImage) · Linux `.deb` `raffia acp` · dari clone repo `npm run acp` (atau `node packages/agent/dist/acp_cli.js`).
 
 - **Raffia belum jalan?** Dinyalakan otomatis, tersembunyi di tray (tunggu hingga ±60 detik pada start pertama).
 - **Folder proyek** yang terbuka di editor menjadi folder kerja sesi itu (shell, file, dan batas mode Workspace).

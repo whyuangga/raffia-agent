@@ -81,9 +81,10 @@ async function reachable(ep: RaffiaEndpoint): Promise<boolean> {
   }
 }
 
-/** Desktop: start the Raffia app (hidden in the tray) once, then wait for its server. */
+/** Desktop: start the Raffia app (hidden in the tray), then wait for its server. A new launch is tried only after
+ * the previous one had its full wait (the app may have been quit from the tray during a long editor session). */
 function serverStarter(env: NodeJS.ProcessEnv, log: (m: string) => void): () => Promise<void> {
-  let launched = false;
+  let launchedAt = 0;
   return async () => {
     if (await reachable(resolveEndpoint(env))) return;
     let cmd: string[] = [];
@@ -93,8 +94,8 @@ function serverStarter(env: NodeJS.ProcessEnv, log: (m: string) => void): () => 
       cmd = [];
     }
     if (!Array.isArray(cmd) || !cmd.length || typeof cmd[0] !== "string") return;
-    if (!launched) {
-      launched = true;
+    if (!launchedAt || Date.now() - launchedAt > LAUNCH_WAIT_MS) {
+      launchedAt = Date.now();
       log(`ACP: starting Raffia (${cmd[0]})…`);
       const childEnv = { ...env };
       // The app itself must start as an app, not as Node
