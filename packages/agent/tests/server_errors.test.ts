@@ -110,7 +110,12 @@ describe("server error handling", () => {
     let calls = 0;
     const mockStream: StreamChatFn = async function* (_m, _t, _model, signal) {
       calls++;
-      if (calls === 1) await new Promise((r) => signal?.addEventListener("abort", () => setTimeout(r, 200), { once: true }));
+      // The stop may arrive before the model call starts (slow CI): an already-stopped signal ends the wait too
+      if (calls === 1)
+        await new Promise((r) => {
+          if (signal?.aborted) setTimeout(r, 200);
+          else signal?.addEventListener("abort", () => setTimeout(r, 200), { once: true });
+        });
       yield { type: "done", text: "" };
     };
     const app = createServer({ store, streamFn: mockStream, plugins: null, mcp: null, scheduler: null });
