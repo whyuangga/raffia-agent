@@ -34,6 +34,18 @@ describe("example tasks on Home", () => {
     expect(renderToStaticMarkup(createElement(ExampleTasks, { onPick: () => {} }))).toContain("Make an expenses spreadsheet");
   });
 
+  it("step aside while the user types their own text, so a click never overwrites it", async () => {
+    storage();
+    const { setLangPref } = await import("../src/i18n");
+    const { ExampleTasks } = await import("../src/components/Home");
+    setLangPref("id");
+    const render = (current: string) => renderToStaticMarkup(createElement(ExampleTasks, { onPick: () => {}, current }));
+    expect(render("   ")).toContain("home-example");
+    expect(render("tolong rapikan laporanku")).toBe("");
+    // an example that was just picked can still be swapped for another one
+    expect(render("Lihat isi folder kerja, lalu jelaskan singkat apa saja file di dalamnya dan gunanya.")).toContain("home-example");
+  });
+
   it("can be hidden; the choice is remembered (and can be undone)", async () => {
     const store = storage();
     const ex = await import("../src/examples");

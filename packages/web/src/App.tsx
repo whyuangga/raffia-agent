@@ -1093,6 +1093,7 @@ export default function App() {
             onOpenModels={() => openSettings("models")}
             hasProviders={providers.some((x) => x.enabled)}
             onPickExample={pickExample}
+            composerText={input}
             onHideExamples={() => setToast(t("Contoh disembunyikan. Tampilkan lagi di Settings → General."))}
           />
         ) : (

@@ -28,6 +28,8 @@ interface Props {
   onPickExample?: (text: string) => void;
   /** The examples were hidden from Home */
   onHideExamples?: () => void;
+  /** What is in the composer now (own text hides the examples, so a click never overwrites it) */
+  composerText?: string;
 }
 
 export default function Home(p: Props) {
@@ -125,7 +127,7 @@ export default function Home(p: Props) {
           </Chip>
         </div>
 
-        {!needsServer && p.onPickExample && <ExampleTasks onPick={p.onPickExample} onHide={p.onHideExamples} />}
+        {!needsServer && p.onPickExample && <ExampleTasks onPick={p.onPickExample} onHide={p.onHideExamples} current={p.composerText} />}
 
         {needsServer && (
           <ConnectCard
@@ -162,9 +164,12 @@ const EXAMPLE_ICONS: Record<ExampleIcon, (size: number) => ReactNode> = {
 };
 
 /** Clickable example tasks under the composer: a click fills the composer, the user still presses Send. */
-export function ExampleTasks({ onPick, onHide }: { onPick: (text: string) => void; onHide?: () => void }) {
+export function ExampleTasks({ onPick, onHide, current = "" }: { onPick: (text: string) => void; onHide?: () => void; current?: string }) {
   const hidden = useExamplesHidden();
   if (hidden) return null;
+  // The user is typing their own text: step aside (an example may still be swapped for another one)
+  const typed = current.trim();
+  if (typed && !EXAMPLE_TASKS.some((ex) => t(ex.prompt) === typed)) return null;
   return (
     <section className="home-examples" aria-label={t("Contoh tugas")}>
       <div className="home-examples-head">
