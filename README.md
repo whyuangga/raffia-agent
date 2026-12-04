@@ -74,6 +74,7 @@ Cara paling gampang: tanpa Node.js, git, atau terminal.
 | Folder kerja | default `Documents\Raffia` (folder kerja shell & batas mode Workspace) — ganti lewat tray → **Folder kerja** → **Ganti folder…** |
 | Data | `%APPDATA%\Raffia Agent` — `raffia.db` (chat, provider, setelan, memori, tugas terjadwal), `plugins\`, `skills\`, `backups\` (backup otomatis, lihat [Backup & restore](#backup--restore-settings--data)), `logs\server.log`, `desktop.json`. `.env` di folder ini juga dibaca |
 | Akses dari HP | default **mati** (hanya PC ini, `127.0.0.1`). **Settings → Akses dari HP → Nyalakan** (atau tray → **Akses dari HP (LAN/Tailscale)**) membuka server ke jaringan dengan **Access Token** acak. Halaman itu menampilkan status **Tailscale** (terpasang/tersambung, alamat 100.x + nama MagicDNS), daftar alamat PC, dan **QR code** (alamat + token) yang dipindai dari APK (**Pindai QR**). Windows akan minta izin Firewall → *Allow* untuk Private |
+| Editor kode | **Settings → Editor kode** menampilkan konfigurasi siap-salin untuk **Zed** dan **JetBrains**; editor menjalankan `Raffia.exe acp`. Lihat [Editor kode](#editor-kode-zed--jetbrains-lewat-acp) |
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** (mulai tersembunyi di tray) |
 | Plugin dari npm/GitHub | butuh [Node.js](https://nodejs.org) terpasang (plugin bawaan `@raffia/dsh-browser` jalan tanpa Node) |
 | Update | Raffia mengecek GitHub Releases tiap 6 jam dan menampilkan banner **"Versi x tersedia · Unduh"** (Settings → General → **Pembaruan**: cek sekarang, cek otomatis, token untuk repo privat). Pasangnya manual: jalankan installer baru di atas versi lama, data tetap aman |
@@ -208,6 +209,36 @@ Skill = **instruksi siap pakai** dalam folder berisi `SKILL.md` (frontmatter `na
 - **Izin lewat chat** (sama untuk plugin, lihat *Settings → Plugins* di atas): mode **Full access** → langsung dijalankan tanpa kartu; mode **Read-only / Workspace** → kartu **Butuh izin** (untuk pemasangan berisi daftar skill & jumlah script).
 - Penyimpanan: `.raffia/skills/<namespace>/<nama>/` (ubah via `RAFFIA_SKILLS_DIR`; aplikasi desktop: `%APPDATA%\Raffia Agent\skills`). Namespace = pemilik repo GitHub (`anthropics/pdf`), `local/…`, `user/…`, `raffia/…`, jadi nama yang sama dari sumber berbeda tidak bentrok. Folder skill yang kamu salin manual ke sana juga terbaca.
 - GitHub diambil dengan `git` (shallow + sparse checkout: hanya folder skill yang dipilih yang diunduh), jadi butuh `git` di mesin agent.
+
+## Editor kode (Zed / JetBrains lewat ACP)
+
+Raffia bisa dipakai langsung dari editor kode yang mendukung [Agent Client Protocol](https://agentclientprotocol.com): **Zed** dan IDE **JetBrains** (IntelliJ, PyCharm, WebStorm, … dengan plugin AI Assistant). Editor menjalankan perintah `Raffia acp`, yang menyambung ke Raffia yang sedang berjalan. Model, MCP, skill, memori, dan mode akses sama persis dengan di aplikasi.
+
+**Cara termudah:** buka **Settings → Editor kode** di aplikasi desktop → salin konfigurasinya (path `Raffia.exe`/AppImage sudah terisi).
+
+| Editor | Langkah |
+|---|---|
+| Zed | Agent Panel → Settings → **External Agents** → **Add Agent → Add Custom Agent**, lalu tempel konfigurasi. Atau tulis langsung di `settings.json` (`%APPDATA%\Zed\settings.json` / `~/.config/zed/settings.json`) |
+| JetBrains | AI Chat → pilih agen → **Add Custom Agent**, atau buat `~/.jetbrains/acp.json` (`%USERPROFILE%\.jetbrains\acp.json`). Mulai ulang AI Chat lalu pilih **Raffia Agent** |
+
+```jsonc
+// Zed — settings.json
+{ "agent_servers": { "Raffia Agent": { "type": "custom", "command": "C:\\Users\\kamu\\AppData\\Local\\Programs\\Raffia Agent\\Raffia.exe", "args": ["acp"], "env": {} } } }
+
+// JetBrains — ~/.jetbrains/acp.json
+{ "agent_servers": { "Raffia Agent": { "command": "C:\\Users\\kamu\\AppData\\Local\\Programs\\Raffia Agent\\Raffia.exe", "args": ["acp"], "env": {} } } }
+```
+
+Perintahnya: Windows `Raffia.exe acp` · Linux AppImage `/path/Raffia-Agent-<versi>.AppImage acp` · Linux `.deb` `raffia acp` · dari clone repo `npm run acp` (atau `node packages/agent/dist/acp_cli.js`).
+
+- **Raffia belum jalan?** Dinyalakan otomatis, tersembunyi di tray (tunggu hingga ±60 detik pada start pertama).
+- **Folder proyek** yang terbuka di editor menjadi folder kerja sesi itu (shell, file, dan batas mode Workspace).
+- **Kartu izin** muncul di editor (**Izinkan** / **Tolak**), berlaku 60 detik seperti di aplikasi.
+- **Mode akses** (Read-only, Workspace, Full access) dan **model** bisa dipilih dari menu editor; pilihan terakhir diingat.
+- **Sesi** dari editor muncul di sidebar Raffia (ikon `</>`), bisa dilanjutkan di aplikasi, dan bisa dibuka lagi dari riwayat thread editor.
+- Server MCP yang diatur di editor **tidak** dipakai; Raffia memakai MCP miliknya sendiri (Settings → MCP).
+- Server Raffia di alamat lain: isi `env` dengan `RAFFIA_URL` (mis. `http://127.0.0.1:8787`) dan `RAFFIA_AUTH_TOKEN` bila memakai token.
+- Bermasalah? Lihat log di tray → **Buka log server**. Pesan dari `Raffia acp` sendiri ditulis ke log editor (Zed: `dev: open acp logs`).
 
 ## Cara pakai di HP Android (Phase 2)
 

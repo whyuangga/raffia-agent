@@ -20,6 +20,18 @@ interface RaffiaDesktopBridge {
     setLan(on: boolean): Promise<boolean>;
     resetToken(): Promise<boolean>;
   };
+  /** Settings → Editor (absent in desktop builds older than this feature) */
+  acp?: {
+    info(): Promise<DesktopAcpInfo | null>;
+  };
+}
+
+/** The command a code editor runs to use Raffia as its ACP agent (`Raffia acp`). */
+export interface DesktopAcpInfo {
+  command: string;
+  args: string[];
+  platform: string;
+  packaged: boolean;
 }
 
 export interface DesktopPhoneState {
@@ -74,4 +86,9 @@ export const desktopUpdate = {
 /** Phone-access controls of the desktop app; null outside it. */
 export function desktopPhone(): NonNullable<RaffiaDesktopBridge["phone"]> | null {
   return desktopBridge()?.phone ?? null;
+}
+
+/** `Raffia acp` command of the desktop app; null outside it. */
+export function desktopAcp(): NonNullable<RaffiaDesktopBridge["acp"]> | null {
+  return desktopBridge()?.acp ?? null;
 }

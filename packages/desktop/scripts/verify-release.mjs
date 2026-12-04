@@ -81,7 +81,14 @@ const expect =
 for (const f of expect) if (!fs.existsSync(path.join(rel, f))) fail(`${f} is missing`);
 
 const unpacked = path.join(rel, platform === "win" ? "win-unpacked" : "linux-unpacked", "resources");
-for (const f of ["app-update.yml", "app/dist/preload.js", "app/dist/updater.js", "app/node_modules/electron-updater/out/main.js"]) {
+for (const f of [
+  "app-update.yml",
+  "app/dist/preload.js",
+  "app/dist/updater.js",
+  "app/dist/acp-entry.js",
+  "app/node_modules/electron-updater/out/main.js",
+  "app/node_modules/@raffia/agent/dist/acp/main.js",
+]) {
   if (!fs.existsSync(path.join(unpacked, f))) fail(`${path.relative(rel, path.join(unpacked, f))} is missing`);
 }
 

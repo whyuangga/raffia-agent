@@ -53,6 +53,8 @@ export interface Conversation {
   updatedAt: number;
   /** Access mode last used in this session (null = default) */
   accessMode?: AccessMode | null;
+  /** Project folder of a session started from a code editor (ACP); null/absent = the app's work folder */
+  workspaceDir?: string | null;
 }
 
 export interface Folder {
@@ -199,6 +201,11 @@ export interface ChatRequest {
   /** @deprecated pre-1.x clients: true → workspace-write, false → read-only */
   trusted?: boolean;
   attachments?: Attachment[];
+  /**
+   * Absolute project folder to work in (code editors over ACP). Saved on the conversation, so later turns
+   * (also from the app) keep using it. Absent = the conversation's folder, else the app's work folder.
+   */
+  workspaceDir?: string;
 }
 
 // ---------- Settings → Models (LLM providers) ----------
