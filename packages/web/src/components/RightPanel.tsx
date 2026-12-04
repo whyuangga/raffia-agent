@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
+import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry } from "@raffia/shared";
 import { ACCESS_MODE_INFO } from "./AccessMode";
-import { listChangedFiles, listWorkspaceTree, readWorkspaceFile } from "../api";
+import FileViewer from "./FileViewer";
+import { listChangedFiles, listWorkspaceTree } from "../api";
 import { formatBytes, formatDuration, shortModelName } from "../format";
 import {
   IconBot,
-  IconChevronLeft,
   IconChevronRight,
   IconEye,
   IconEyeOff,
@@ -31,10 +31,22 @@ interface Props {
   onClose: () => void;
   /** Playing the exit animation */
   closing?: boolean;
+  /** Show this file (a result file of the last turn, a chip under a reply); `seq` makes a repeat request count */
+  openRequest?: { path: string; seq: number } | null;
+  /** Bumped while the agent changes files: the open file reloads */
+  fileTick?: number;
 }
 
 export default function RightPanel(props: Props) {
   const [tab, setTab] = useState<Tab>("files");
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const { openRequest } = props;
+
+  useEffect(() => {
+    if (!openRequest) return;
+    setTab("files");
+    setOpenPath(openRequest.path);
+  }, [openRequest]);
 
   return (
     <aside className={`rpanel ${props.closing ? "closing" : ""}`} aria-hidden={props.closing || undefined}>
@@ -64,7 +76,15 @@ export default function RightPanel(props: Props) {
         </button>
       </div>
 
-      {tab === "files" && <FilesTab workspaceName={props.workspaceName} refreshToken={props.refreshToken} />}
+      {tab === "files" && (
+        <FilesTab
+          workspaceName={props.workspaceName}
+          refreshToken={props.refreshToken}
+          fileTick={props.fileTick ?? 0}
+          openPath={openPath}
+          setOpenPath={setOpenPath}
+        />
+      )}
       {tab === "agents" && (
         <AgentsTab streaming={props.streaming} model={props.model} accessMode={props.accessMode} shells={props.shells} />
       )}
@@ -75,7 +95,19 @@ export default function RightPanel(props: Props) {
 
 // ---------------------------------------------------------------- Files
 
-function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refreshToken: number }) {
+function FilesTab({
+  workspaceName,
+  refreshToken,
+  fileTick,
+  openPath,
+  setOpenPath,
+}: {
+  workspaceName: string;
+  refreshToken: number;
+  fileTick: number;
+  openPath: string | null;
+  setOpenPath: (path: string | null) => void;
+}) {
   const [mode, setMode] = useState<"changed" | "all">("all");
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
@@ -83,8 +115,6 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [changed, setChanged] = useState<ChangedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<WorkspaceFileContent | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const loadDir = useCallback(async (dir: string) => {
     try {
@@ -124,15 +154,7 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
     });
   };
 
-  const openFile = async (filePath: string) => {
-    setPreviewError(null);
-    try {
-      setPreview(await readWorkspaceFile(filePath));
-    } catch (e: unknown) {
-      setPreview(null);
-      setPreviewError(`${filePath}: ${(e as Error)?.message ?? t("gagal dibuka")}`);
-    }
-  };
+  const openFile = (filePath: string) => setOpenPath(filePath);
 
   // Flatten visible tree rows
   const rows = useMemo(() => {
@@ -159,35 +181,8 @@ function FilesTab({ workspaceName, refreshToken }: { workspaceName: string; refr
     return changed.filter((c) => !q || c.path.toLowerCase().includes(q));
   }, [changed, query]);
 
-  if (preview || previewError) {
-    return (
-      <div className="rp-body">
-        <div className="rp-preview-head">
-          <button
-            type="button"
-            className="ghost-icon"
-            onClick={() => {
-              setPreview(null);
-              setPreviewError(null);
-            }}
-            aria-label={t("Kembali")}
-          >
-            <IconChevronLeft size={16} />
-          </button>
-          <span className="mono-sm rp-preview-path">{preview?.path ?? "Error"}</span>
-        </div>
-        {previewError ? (
-          <div className="rp-note">{previewError}</div>
-        ) : preview?.binary ? (
-          <div className="rp-note">{t("File biner — tidak bisa ditampilkan.")}</div>
-        ) : (
-          <pre className="rp-preview">
-            {preview?.content}
-            {preview?.truncated ? t("\n… (dipotong)") : ""}
-          </pre>
-        )}
-      </div>
-    );
+  if (openPath) {
+    return <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} />;
   }
 
   return (

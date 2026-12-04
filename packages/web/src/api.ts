@@ -58,6 +58,7 @@ import type {
   WorkspaceFileContent,
   AskResponse,
   CompactResponse,
+  WorkspacePreview,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
@@ -257,6 +258,31 @@ export const listChangedFiles = () =>
   apiFetch("/api/workspace/changed").then(json<ChangedFile[]>);
 export const readWorkspaceFile = (path: string) =>
   apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(json<WorkspaceFileContent>);
+/** The file's bytes (pictures, downloads): fetched with the token, shown through an object URL */
+export const readWorkspaceRaw = (path: string) =>
+  apiFetch(`/api/workspace/raw?path=${encodeURIComponent(path)}`).then(async (res) => {
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+    }
+    return res.blob();
+  });
+
+let previewBase: { server: string; base: string } | null = null;
+/** Absolute URL of a workspace file in the live website preview (the URL carries the server's preview key). */
+export async function workspacePreviewUrl(path: string): Promise<string> {
+  const server = getServerUrl();
+  if (!previewBase || previewBase.server !== server) {
+    const { base } = await apiFetch("/api/workspace/preview").then(json<WorkspacePreview>);
+    previewBase = { server, base };
+  }
+  const rel = path.split("/").map(encodeURIComponent).join("/");
+  return buildUrl(`${previewBase.base}${rel}`);
+}
+/** The server restarted (new preview key): ask again next time */
+export function forgetPreviewBase(): void {
+  previewBase = null;
+}
 
 export const respondConfirmation = (id: string, approved: boolean) =>
   apiFetch(`/api/confirm/${id}`, {

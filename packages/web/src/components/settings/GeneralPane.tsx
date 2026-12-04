@@ -5,6 +5,7 @@ import { IconCheck, IconDownload, IconMoon, IconQr, IconRefresh, IconSun } from 
 import QrScanner from "../QrScanner";
 import { Field, Toggle } from "./BuiltinSettings";
 import { setExamplesHidden, useExamplesHidden } from "../../examples";
+import { setAutoOpen, useAutoOpen } from "../../files";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 import { desktopUpdate, useDesktopUpdate } from "../../desktop";
@@ -31,6 +32,7 @@ interface Props {
 
 export default function GeneralPane(p: Props) {
   const examplesHidden = useExamplesHidden();
+  const autoOpen = useAutoOpen();
   const [urlDraft, setUrlDraft] = useState(p.serverUrl);
   const [tokenDraft, setTokenDraft] = useState(p.authToken);
   const [testing, setTesting] = useState(false);
@@ -110,6 +112,12 @@ export default function GeneralPane(p: Props) {
           hint={t("Kartu contoh di bawah kotak chat Home. Klik salah satu untuk mengisi kotak chat, lalu kirim sendiri.")}
           checked={!examplesHidden}
           onChange={(v) => setExamplesHidden(!v)}
+        />
+        <Toggle
+          label={t("Buka file hasil otomatis")}
+          hint={t("Setelah Raffia membuat atau mengubah file, file utamanya langsung tampil di panel kanan. Website tampil hidup dan ikut diperbarui. Excel, Word, dan PDF dibuka lewat tombol Buka di aplikasi.")}
+          checked={autoOpen}
+          onChange={setAutoOpen}
         />
       </section>
 

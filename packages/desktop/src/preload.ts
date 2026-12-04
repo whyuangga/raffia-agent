@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     /** New Access Token (asks for confirmation; connected phones must scan again) */
     resetToken: (): Promise<boolean> => ipcRenderer.invoke("raffia:phone:reset-token"),
   },
+  /** Right panel: a workspace file (relative path) in its own program / in the file manager; false = not allowed or failed */
+  files: {
+    open: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:file:open", rel),
+    show: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:file:show", rel),
+  },
   /** Settings → Editor (ACP) */
   acp: {
     /** The command + args a code editor runs (`Raffia acp`); null outside the Raffia window */

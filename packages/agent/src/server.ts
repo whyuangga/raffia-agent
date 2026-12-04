@@ -1,9 +1,10 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import { existsSync, statSync } from "node:fs";
+import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
   CompactResponse,
   AskAnswer,
@@ -28,7 +29,7 @@ import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
-import { getChangedFiles, listWorkspaceDir, readWorkspaceFile } from "./workspace.js";
+import { getChangedFiles, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 import {
   ProviderInputError,
@@ -94,6 +95,39 @@ function tokenMatches(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/**
+ * Workspace files served raw (pictures, website previews, downloads) are always sandboxed: a page made in the workspace
+ * runs with an opaque origin, so it cannot reach the Raffia API, the app's storage or the token.
+ */
+const SANDBOX_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+function sendWorkspaceFile(res: Response, abs: string): void {
+  res.setHeader("Content-Type", mimeOf(abs));
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", SANDBOX_CSP);
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.sendFile(abs, { dotfiles: "allow", lastModified: false, etag: false });
+}
+
+/**
+ * Runs first in a website preview: the sandbox has no storage or cookies (reading them throws), which would break
+ * pages that keep data in localStorage. They get in-memory stand-ins (gone on reload).
+ */
+const PREVIEW_SHIM = `<script>(function(){function m(){var d=new Map();return{get length(){return d.size},key:function(i){return Array.from(d.keys())[i]??null},getItem:function(k){k=String(k);return d.has(k)?d.get(k):null},setItem:function(k,v){d.set(String(k),String(v))},removeItem:function(k){d.delete(String(k))},clear:function(){d.clear()}}}["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:m(),configurable:true})}catch(_){}}});try{document.cookie}catch(e){var c="";try{Object.defineProperty(document,"cookie",{get:function(){return c},set:function(v){c=String(v).split(";")[0]},configurable:true})}catch(_){}}})();</script>`;
+const PREVIEW_SHIM_MAX = 5 * 1024 * 1024;
+
+/** The page with the storage shim first (right after <head> or the doctype), or null to send the file as is. */
+async function previewHtml(abs: string): Promise<string | null> {
+  const st = await statAsync(abs);
+  if (st.size > PREVIEW_SHIM_MAX) return null;
+  const html = await readFileAsync(abs, "utf8");
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + PREVIEW_SHIM + html.slice(head.index + head[0].length);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  const at = doctype ? doctype[0].length : 0;
+  return html.slice(0, at) + PREVIEW_SHIM + html.slice(at);
+}
+
 export function createServer(deps: ServerDeps = {}) {
   const store = deps.store ?? getStore();
   const plugins =
@@ -117,6 +151,8 @@ export function createServer(deps: ServerDeps = {}) {
   if (mcp && deps.mcp === undefined) mcp.start();
   const app = express();
   catchAsyncErrors(app);
+  /** Key in the website preview URLs (new on every start) */
+  const previewKey = randomBytes(18).toString("base64url");
   app.use(
     cors({
       origin: true,
@@ -125,6 +161,14 @@ export function createServer(deps: ServerDeps = {}) {
     })
   );
   app.use(express.json({ limit: "2mb" }));
+  // Sandboxed pages (website previews, files opened from disk) send "Origin: null": they never get the API
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    if (req.headers.origin === "null") {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    next();
+  });
 
   // Messages for the screen follow the UI language the client sends (Accept-Language: id | en).
   // Conversation content is never touched.
@@ -184,6 +228,38 @@ export function createServer(deps: ServerDeps = {}) {
       res.send(oauthResultPage(true, localize(`${name} sudah terhubung ke Raffia.`, lang), lang));
     } catch (e) {
       res.status(400).send(oauthResultPage(false, localize((e as Error)?.message ?? String(e), lang), lang));
+    }
+  });
+
+  // ---------- Live website preview (right panel iframe; the per-start key stands in for the token) ----------
+  app.get(["/preview/:key", "/preview/:key/*"], async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const notFound = (msg: string) => res.status(404).type("text/plain").setHeader("Cache-Control", "no-store").send(msg);
+    if (!tokenMatches(String(req.params.key ?? ""), previewKey)) {
+      notFound(pick(lang, "Pratinjau tidak ditemukan.", "Preview not found."));
+      return;
+    }
+    const rel = String((req.params as Record<string, string>)[0] ?? "");
+    try {
+      // A folder needs a trailing slash, or the page's relative links (style.css, img/…) would miss it
+      const abs = await servableFile(config.workspaceDir, rel);
+      if (path.basename(abs) === "index.html" && !rel.endsWith("index.html") && !req.path.endsWith("/")) {
+        const q = req.originalUrl.indexOf("?");
+        res.redirect(302, `${req.path}/${q >= 0 ? req.originalUrl.slice(q) : ""}`);
+        return;
+      }
+      const html = /^text\/html/.test(mimeOf(abs)) ? await previewHtml(abs) : null;
+      if (html === null) {
+        sendWorkspaceFile(res, abs);
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", SANDBOX_CSP);
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.type("text/html; charset=utf-8").send(html);
+    } catch {
+      notFound(pick(lang, `File tidak ditemukan: ${rel || "/"}`, `File not found: ${rel || "/"}`));
     }
   });
 
@@ -891,6 +967,18 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
   });
+  /** The file's bytes (pictures and downloads in the right panel; the client fetches it with its token) */
+  app.get("/api/workspace/raw", async (req: Request, res: Response) => {
+    try {
+      sendWorkspaceFile(res, await servableFile(config.workspaceDir, String(req.query.path ?? "")));
+    } catch (e: unknown) {
+      res.status(404).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  /** Base URL of the live website preview (an iframe cannot send the token, so the URL carries a key instead) */
+  app.get("/api/workspace/preview", (_req: Request, res: Response) => {
+    res.json({ base: `/preview/${previewKey}/` });
+  });
 
   // ---------- Tool Confirmation ----------
   app.post("/api/confirm/:id", (req: Request, res: Response) => {
@@ -958,7 +1046,7 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Chat (SSE) ----------
   /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
   const persistStep =
-    (convId: string) =>
+    (convId: string, onFinal?: (messageId: number) => void) =>
     (step: StepRecord) => {
       if (step.role === "assistant" && step.toolName) {
         store.addMessage(convId, "assistant", step.content, step.toolName, JSON.stringify(step.toolArgs ?? {}), null, step.toolCallId ?? null);
@@ -967,7 +1055,8 @@ export function createServer(deps: ServerDeps = {}) {
         const meta = step.diffs?.length ? JSON.stringify({ diffs: step.diffs.map(lightDiff) }) : null;
         store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null, meta);
       } else {
-        store.addMessage(convId, "assistant", step.content, null, null, null, null, step.limit ? limitMeta(step.limitDone) : null);
+        const id = store.addMessage(convId, "assistant", step.content, null, null, null, null, step.limit ? limitMeta(step.limitDone) : null);
+        onFinal?.(id);
       }
     };
 
@@ -1499,6 +1588,20 @@ export function createServer(deps: ServerDeps = {}) {
       };
 
       const convId = conv.id;
+      // Result files (right panel + chips under the reply): only for the workspace the panel shows
+      const watchFiles = path.resolve(workDir) === path.resolve(config.workspaceDir);
+      const before: Map<string, FileStamp> | null = watchFiles ? await snapshotFiles(workDir).catch(() => null) : null;
+      const edited = new Set<string>();
+      let finalId: number | undefined;
+      const onEvent = (e: ChatEvent) => {
+        if (watchFiles && e.type === "tool_result") {
+          for (const d of e.diffs ?? []) {
+            const abs = d.kind === "move" ? d.newAbsPath : d.kind === "delete" ? undefined : d.absPath;
+            if (abs) edited.add(path.relative(workDir, abs));
+          }
+        }
+        send(e);
+      };
       await runAgent({
         messages: history,
         model: effectiveModel,
@@ -1510,12 +1613,20 @@ export function createServer(deps: ServerDeps = {}) {
         ask,
         summary,
         streamFn: deps.streamFn,
-        onEvent: send,
+        onEvent,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
         lang,
-        onStep: persistStep(convId),
+        onStep: persistStep(convId, (id) => (finalId = id)),
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
+      if (watchFiles) {
+        const after = before ? await snapshotFiles(workDir).catch(() => null) : null;
+        const files = await resultFiles(workDir, before, after, edited);
+        if (files.length) {
+          if (finalId !== undefined) store.mergeMessageMeta(finalId, { files });
+          send({ type: "files", files });
+        }
+      }
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {
         send({ type: "error", message: (e as Error)?.message ?? String(e) });

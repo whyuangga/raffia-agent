@@ -78,6 +78,7 @@ import {
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
+import { autoOpenEnabled, pickResultFile } from "./files";
 
 export interface ConfirmPrompt {
   id: string;
@@ -168,6 +169,9 @@ export default function App() {
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
   const [refreshToken, setRefreshToken] = useState(0);
+  // Right panel: a file to show (result file of a turn / a chip) and a tick while the agent edits files (live reload)
+  const [panelFile, setPanelFile] = useState<{ path: string; seq: number } | null>(null);
+  const [fileTick, setFileTick] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("raffia.updateDismissed") ?? "");
@@ -589,6 +593,8 @@ export default function App() {
             };
           }
           setLiveActivities([...turnActivities]);
+          // A file changed: the file open in the panel (e.g. a website preview) reloads right away
+          if (ev.diffs?.length) setFileTick((n) => n + 1);
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
         } else if (ev.type === "ask_request") {
@@ -617,6 +623,17 @@ export default function App() {
             }
             return copy;
           });
+        } else if (ev.type === "files") {
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, files: ev.files };
+            return copy;
+          });
+          setFileTick((n) => n + 1);
+          // Show the main result in the right panel (Settings → General can turn this off)
+          const pick = autoOpenEnabled() && activeIdRef.current === convId ? pickResultFile(ev.files) : null;
+          if (pick) openInPanel(pick, window.innerWidth > PANEL_BP);
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
@@ -836,6 +853,12 @@ export default function App() {
   const panelPresence = usePresence(panelVisible, 240);
   const settingsPresence = usePresence(settingsOpen, 180);
   const layout = usePanelLayout({ sidebarOpen, panelOpen: panelVisible });
+
+  /** Show a workspace file in the right panel; `reveal` also opens the panel (narrow screens keep it closed when automatic) */
+  const openInPanel = useCallback((path: string, reveal = true) => {
+    setPanelFile((prev) => ({ path, seq: (prev?.seq ?? 0) + 1 }));
+    if (reveal) setRightOpen(true);
+  }, []);
 
   const toggleRight = () => {
     setRightOpen((o) => {
@@ -1135,6 +1158,7 @@ export default function App() {
                 loadSeq={loadSeq}
                 compacting={compacting}
                 onContinue={continueTask}
+                onOpenFile={openInPanel}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (
@@ -1197,6 +1221,8 @@ export default function App() {
             model={model}
             accessMode={accessMode}
             onClose={toggleRight}
+            openRequest={panelFile}
+            fileTick={fileTick}
           />
         </>
       )}

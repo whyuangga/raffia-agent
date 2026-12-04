@@ -8,6 +8,7 @@ import {
   IconCheckCircle,
   IconChevronRight,
   IconCopy,
+  IconFile,
   IconFork,
   IconPlay,
   IconUndo,
@@ -16,6 +17,7 @@ import {
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
 import { DiffCounts, DiffView, diffTotals } from "./DiffView";
+import { baseName } from "../files";
 
 interface Props {
   message: ChatMessage;
@@ -28,6 +30,8 @@ interface Props {
   enter?: boolean;
   /** The reply stopped at the tool-step limit and is the latest one: offer "Continue" */
   onContinue?: () => void;
+  /** Result file chips under the reply open the file in the right panel */
+  onOpenFile?: (path: string) => void;
 }
 
 function Message(props: Props) {
@@ -44,7 +48,7 @@ function Message(props: Props) {
   return <AssistantMessage {...props} />;
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, enter }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, enter }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
@@ -90,6 +94,10 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
+      {!streaming && onOpenFile && message.files && message.files.length > 0 && (
+        <ResultFiles files={message.files} onOpen={onOpenFile} />
+      )}
+
       {(hasText || onRestore) && !streaming && (
         <div className="msg-actions">
           {hasText && <CopyButton value={message.content} />}
@@ -128,6 +136,29 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 }
 
 export default memo(Message);
+
+const VISIBLE_FILES = 4;
+
+/** Files the reply created or changed: one click shows the file in the right panel. */
+function ResultFiles({ files, onOpen }: { files: string[]; onOpen: (path: string) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? files : files.slice(0, VISIBLE_FILES);
+  return (
+    <div className="msg-files" aria-label={t("File hasil")}>
+      {shown.map((f) => (
+        <button key={f} type="button" className="msg-file" onClick={() => onOpen(f)} title={t("Buka {path} di panel kanan", { path: f })}>
+          <IconFile size={13} />
+          <span className="msg-file-name">{baseName(f)}</span>
+        </button>
+      ))}
+      {!all && files.length > VISIBLE_FILES && (
+        <button type="button" className="msg-file more" onClick={() => setAll(true)}>
+          {t("+{n} lainnya", { n: files.length - VISIBLE_FILES })}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function CopyButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);

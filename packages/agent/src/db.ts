@@ -110,6 +110,8 @@ export interface RaffiaStore {
     toolCallId?: string | null,
     toolMeta?: string | null
   ): number;
+  /** Adds fields to a message's `tool_meta` JSON (e.g. the result files of a reply) */
+  mergeMessageMeta(id: number, patch: Record<string, unknown>): void;
   // Settings → Models
   listProviderRows(): ProviderRow[];
   getProviderRow(id: string): ProviderRow | undefined;
@@ -662,6 +664,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             content: r.content,
             activities: pendingActivities.length ? [...pendingActivities] : undefined,
             ...limitFields(r.tool_meta),
+            ...filesField(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -687,6 +690,19 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       ).run(convId, role, content, toolName, toolArgs, toolResult, toolCallId, toolMeta, now);
       db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(now, convId);
       return Number(r.lastInsertRowid);
+    },
+
+    mergeMessageMeta(id: number, patch: Record<string, unknown>): void {
+      const row = db.prepare("SELECT tool_meta FROM messages WHERE id = ?").get(id) as { tool_meta: string | null } | undefined;
+      if (!row) return;
+      let meta: Record<string, unknown> = {};
+      try {
+        const v = row.tool_meta ? JSON.parse(row.tool_meta) : {};
+        if (v && typeof v === "object" && !Array.isArray(v)) meta = v as Record<string, unknown>;
+      } catch {
+        meta = {};
+      }
+      db.prepare("UPDATE messages SET tool_meta = ? WHERE id = ?").run(JSON.stringify({ ...meta, ...patch }), id);
     },
 
     listProviderRows(): ProviderRow[] {
@@ -828,6 +844,18 @@ export function limitFields(meta: string | null | undefined): { stoppedAtLimit?:
     const v = JSON.parse(meta) as { limit?: unknown; done?: unknown };
     if (v.limit !== true) return {};
     return v.done === true ? { stoppedAtLimit: true, limitDone: true } : { stoppedAtLimit: true };
+  } catch {
+    return {};
+  }
+}
+
+/** Result files stored on a final reply's `tool_meta` (workspace-relative paths; ignores malformed JSON). */
+export function filesField(meta: string | null | undefined): { files?: string[] } {
+  if (!meta) return {};
+  try {
+    const v = JSON.parse(meta) as { files?: unknown };
+    const files = Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string" && f.length > 0) : [];
+    return files.length ? { files } : {};
   } catch {
     return {};
   }
