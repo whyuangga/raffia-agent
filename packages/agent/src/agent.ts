@@ -70,7 +70,7 @@ export const LIMIT_PROMPT = (n: number) =>
   "Tulis jawaban akhir sekarang berdasarkan hasil yang sudah ada, dan sebutkan singkat apa yang belum selesai " +
   "(pengguna bisa meminta lanjut). " +
   "End your answer with exactly one marker on the last line: [[DONE]] if the user's whole request is finished, " +
-  "or [[NOT_DONE]] if work remains.";
+  "or [[NOT_DONE]] if work remains. If you are not sure everything is finished and checked, write [[NOT_DONE]].";
 
 /** Status marker the model ends its step-limit answer with (see LIMIT_PROMPT). */
 const STATUS_MARKER = /\[\[\s*(NOT[ _-]?DONE|DONE)\s*\]\]/gi;
