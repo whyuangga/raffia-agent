@@ -1,14 +1,42 @@
 import OpenAI from "openai";
+import type { CallUsage } from "@raffia/shared";
 import type { ChatMessage } from "@raffia/shared";
 import { config } from "./config.js";
 
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionTool;
 
 export interface StreamYield {
-  type: "text" | "tool_call" | "done";
+  type: "text" | "tool_call" | "usage" | "done";
   text?: string;
   name?: string;
   args?: Record<string, unknown>;
+  /** type "usage" (just before "done"): tokens of this call */
+  usage?: CallUsage;
+}
+
+/** Providers (base URLs) that rejected `stream_options`: asked without it from then on. */
+const noUsageOption = new Set<string>();
+
+/** Token counts in an OpenAI-compatible `usage` object (cached input: OpenAI/Groq/OpenRouter, DeepSeek, Moonshot). */
+export function parseUsage(raw: unknown): { input: number; output: number; cached?: number } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const u = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const input = num(u.prompt_tokens) ?? num(u.input_tokens);
+  const output = num(u.completion_tokens) ?? num(u.output_tokens);
+  if (input === undefined && output === undefined) return null;
+  const details = (u.prompt_tokens_details ?? u.input_tokens_details) as Record<string, unknown> | undefined;
+  const cached = num(details?.cached_tokens) ?? num(u.prompt_cache_hit_tokens) ?? num(u.cached_tokens);
+  return { input: input ?? 0, output: output ?? 0, ...(cached !== undefined ? { cached } : {}) };
+}
+
+/** Rough token count of a text (no tokenizer: about 4 characters per token). */
+const estimateTokens = (chars: number) => Math.ceil(chars / 4);
+
+/** Output speed; null for answers too short or too fast to measure honestly. */
+export function tokensPerSecond(output: number, ms: number): number | undefined {
+  if (output < 16 || ms < 250) return undefined;
+  return Math.round((output / ms) * 1000);
 }
 
 const SYSTEM_PROMPT = `You are Raffia, a fast, minimal personal AI agent.
@@ -141,25 +169,48 @@ export const streamChat: StreamChatFn = async function* (
     baseURL: target.baseUrl,
   });
 
-  const stream = await client.chat.completions.create(
-    {
-      model,
-      messages,
-      tools: tools.length ? tools : undefined,
-      tool_choice: tools.length ? "auto" : undefined,
-      ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
-      ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
-      stream: true,
-    },
-    { signal }
-  );
+  const request = (withUsage: boolean) =>
+    client.chat.completions.create(
+      {
+        model,
+        messages,
+        tools: tools.length ? tools : undefined,
+        tool_choice: tools.length ? "auto" : undefined,
+        ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
+        ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
+        stream: true,
+        // Token counts in the last chunk (the row under the chat box)
+        ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+      },
+      { signal }
+    );
+  const startedAt = Date.now();
+  let stream;
+  if (noUsageOption.has(target.baseUrl)) stream = await request(false);
+  else {
+    try {
+      stream = await request(true);
+    } catch (e) {
+      // An older/stricter server that doesn't know stream_options: ask again without it (and remember)
+      const status = (e as { status?: number })?.status;
+      const msg = String((e as Error)?.message ?? "");
+      if (signal?.aborted || (status !== 400 && status !== 422) || !/stream_options|include_usage|unrecognized|unknown|extra|additional|not permitted|unsupported/i.test(msg)) throw e;
+      noUsageOption.add(target.baseUrl);
+      stream = await request(false);
+    }
+  }
 
   let text = "";
   const toolBuffers = new Map<number, { name: string; args: string }>();
+  let reported: ReturnType<typeof parseUsage> = null;
+  let firstAt = 0;
 
   for await (const chunk of stream) {
-    const delta = chunk.choices[0]?.delta;
+    const usage = parseUsage((chunk as { usage?: unknown }).usage);
+    if (usage) reported = usage;
+    const delta = chunk.choices?.[0]?.delta;
     if (!delta) continue;
+    if (!firstAt && (delta.content || delta.tool_calls || (delta as { reasoning_content?: string }).reasoning_content)) firstAt = Date.now();
 
     if (delta.content) {
       text += delta.content;
@@ -187,6 +238,20 @@ export const streamChat: StreamChatFn = async function* (
     }
     yield { type: "tool_call", name: call.name, args };
   }
+
+  // Tokens of this call: as reported, else estimated from the text sizes
+  const genMs = Date.now() - (firstAt || startedAt);
+  const toolChars = [...toolBuffers.values()].reduce((n, c) => n + c.name.length + c.args.length, 0);
+  const usage: CallUsage = reported
+    ? { input: reported.input, output: reported.output, ...(reported.cached !== undefined ? { cached: reported.cached } : {}) }
+    : {
+        input: estimateTokens(JSON.stringify(messages).length + (tools.length ? JSON.stringify(tools).length : 0)),
+        output: estimateTokens(text.length + toolChars),
+        estimated: true,
+      };
+  const tps = tokensPerSecond(usage.output, genMs);
+  if (tps !== undefined) usage.tps = tps;
+  yield { type: "usage", usage };
 
   yield { type: "done", text };
 };

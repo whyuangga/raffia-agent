@@ -64,6 +64,10 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 
 Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya, sasaran), Raffia bertanya lewat kartu pilihan: klik salah satu, tekan angka **1–9**, atau pilih **Tulis sendiri…**. **Lewati** membuat Raffia memilih sendiri yang paling masuk akal. Tidak dijawab 10 menit = dilewati. Di Zed, tiap pertanyaan muncul sebagai kotak izin dengan pilihan yang sama.
 
+## Baris di bawah kotak chat
+
+Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.
+
 ## Percakapan panjang
 
 Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawaannya 80%), Raffia meringkas pesan-pesan lama dengan model yang sama, lalu lanjut seperti biasa. Yang diringkas hanya ingatan model: semua pesan tetap terlihat, dengan penanda **📝 Percakapan sebelumnya diringkas**. Klik lingkaran **%** lalu **Ringkas sekarang** untuk meringkas kapan saja. Atur atau matikan di **Settings → Agent loop → Percakapan panjang**, termasuk ukuran context window modelmu.

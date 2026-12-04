@@ -70,6 +70,49 @@ export interface Conversation {
   accessMode?: AccessMode | null;
   /** Project folder of a session started from a code editor (ACP); null/absent = the app's work folder */
   workspaceDir?: string | null;
+  /** Tokens this session used so far (the row under the chat box); absent until the first reply */
+  usage?: ConversationUsage;
+}
+
+/** Token use of one model call, as the provider reports it (or estimated from the text length). */
+export interface CallUsage {
+  input: number;
+  output: number;
+  /** Input tokens served from the provider's prompt cache; absent when the provider doesn't say */
+  cached?: number;
+  /** Output tokens per second of this call (absent for very short answers) */
+  tps?: number;
+  /** The provider sent no token counts: the numbers are estimates */
+  estimated?: boolean;
+}
+
+/** Totals of a session's model calls. */
+export interface ConversationUsage {
+  input: number;
+  output: number;
+  /** Cached input tokens, out of `cacheBase` (input of the calls whose provider reports caching) */
+  cached: number;
+  cacheBase: number;
+  calls: number;
+  /** Speed of the latest answer long enough to measure */
+  tps?: number;
+  /** Some calls were estimated (the provider sent no token counts) */
+  estimated?: boolean;
+}
+
+/** Adds one call to a session's totals. */
+export function addUsage(total: ConversationUsage | undefined, u: CallUsage): ConversationUsage {
+  const t = total ?? { input: 0, output: 0, cached: 0, cacheBase: 0, calls: 0 };
+  const known = typeof u.cached === "number";
+  return {
+    input: t.input + u.input,
+    output: t.output + u.output,
+    cached: t.cached + (known ? Math.min(u.cached!, u.input) : 0),
+    cacheBase: t.cacheBase + (known ? u.input : 0),
+    calls: t.calls + 1,
+    ...(u.tps !== undefined ? { tps: u.tps } : t.tps !== undefined ? { tps: t.tps } : {}),
+    ...(t.estimated || u.estimated ? { estimated: true } : {}),
+  };
 }
 
 export interface Folder {
@@ -194,6 +237,8 @@ export interface CompactResponse {
   compacted: boolean;
   fromTurnId?: number;
   summaryChars?: number;
+  /** The session's token totals including the summary call */
+  usage?: ConversationUsage;
 }
 
 // SSE events streamed from POST /api/chat
@@ -230,6 +275,8 @@ export type ChatEvent =
   /** The tool-step limit was reached: the reply stops here and the UI offers "Continue" */
   | { type: "limit"; steps: number; /** the model said the request is finished anyway */ done?: boolean }
   | { type: "message_end" }
+  /** One model call finished: its token use (the row under the chat box adds it up) */
+  | ({ type: "usage"; /** the session's totals after this call (set by the server) */ total?: ConversationUsage } & CallUsage)
   /** After the reply: files the turn created or changed (workspace-relative, newest first); the panel may open one */
   | { type: "files"; files: string[] }
   | { type: "error"; message: string };

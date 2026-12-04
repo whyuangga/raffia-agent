@@ -64,6 +64,10 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 
 When your request is unclear and the choice changes the result (file format, style, audience), Raffia asks with a choice card: click an option, press **1–9**, or pick **Write my own…**. **Skip** lets Raffia pick the most sensible option itself. No answer within 10 minutes counts as skipped. In Zed, each question shows up as a permission prompt with the same options.
 
+## The row under the chat box
+
+Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.
+
 ## Long conversations
 
 When a chat nearly fills the model's limit (the **%** ring under the chat box, 80% by default), Raffia summarizes the older messages with the same model and carries on. Only the model's memory is summarized: every message stays visible, with a **📝 Earlier conversation summarized** marker. Click the **%** ring, then **Summarize now** to summarize at any time. Change or turn it off in **Settings → Agent loop → Long conversations**, including your model's context window size.

@@ -51,6 +51,7 @@ import Thread from "./components/Thread";
 import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
+import SessionStats from "./components/SessionStats";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
 import { REOPEN_KEY } from "./components/settings/PhonePane";
@@ -72,7 +73,6 @@ import {
   IconX,
   IconPanelLeftOpen,
   IconPanelRight,
-  IconShare,
   IconUndo,
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
@@ -623,6 +623,13 @@ export default function App() {
             }
             return copy;
           });
+        } else if (ev.type === "usage") {
+          // New token totals of this session (the row under the chat box)
+          const total = ev.total;
+          if (total && convId) {
+            const id = convId;
+            setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, usage: total } : c)));
+          }
         } else if (ev.type === "files") {
           setMessages((prev) => {
             const copy = [...prev];
@@ -696,6 +703,8 @@ export default function App() {
     setCompacting(true);
     try {
       const r = await compactConversation(convId, model.trim(), providerId || undefined);
+      const usage = r.usage;
+      if (usage) setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, usage } : c)));
       if (r.compacted) {
         if (activeIdRef.current === convId) {
           setMessages(await getConversationMessages(convId));
@@ -792,18 +801,6 @@ export default function App() {
     },
     [refresh, reloadMessages]
   );
-
-  const handleShare = useCallback(async () => {
-    if (!activeId) return;
-    const base = serverUrl || window.location.origin;
-    const link = `${base}${window.location.pathname}#/s/${activeId}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      setToast(t("Link sesi disalin"));
-    } catch {
-      setToast(link);
-    }
-  }, [activeId, serverUrl]);
 
   // ---------- Derived ----------
   const activeConversation = conversations.find((c) => c.id === activeId);
@@ -1020,10 +1017,6 @@ export default function App() {
                   </>
                 )}
               </div>
-              <button type="button" className="share-btn" onClick={handleShare} disabled={!activeId}>
-                <IconShare size={15} />
-                <span>{t("Bagikan")}</span>
-              </button>
               <button
                 type="button"
                 className="ghost-icon"
@@ -1183,6 +1176,11 @@ export default function App() {
                   accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
                 />
                 <div className="composer-meta">
+                  <SessionStats
+                    turns={messages.filter((m) => m.role === "user").length}
+                    steps={messages.reduce((n, m) => n + (m.activities?.length ?? 0), 0) + (streamingId === activeId ? liveActivities.length : 0)}
+                    usage={activeConversation?.usage}
+                  />
                   <ContextRing
                     pct={usedPct}
                     tokensLabel={t("{n} token context", { n: contextWindow.toLocaleString(locale()) })}

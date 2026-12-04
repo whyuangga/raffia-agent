@@ -244,6 +244,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
         onEvent({ type: "token", text: chunk.text });
       } else if (chunk.type === "tool_call" && chunk.name) {
         toolCalls.push({ name: chunk.name, args: chunk.args ?? {} });
+      } else if (chunk.type === "usage" && chunk.usage) {
+        onEvent({ type: "usage", ...chunk.usage });
       }
     }
 
@@ -315,6 +317,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       };
       for await (const chunk of stream) {
         if (chunk.type === "text" && chunk.text) emit(filter.push(chunk.text));
+        else if (chunk.type === "usage" && chunk.usage) onEvent({ type: "usage", ...chunk.usage });
       }
       emit(filter.end());
       finalText = finalText.trimEnd();
