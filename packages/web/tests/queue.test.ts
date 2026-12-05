@@ -11,6 +11,11 @@ import {
   removeQueued,
   takeFirst,
   unreadSteers,
+  loadQueues,
+  saveQueues,
+  heldAfterRestart,
+  steeredInLastTurn,
+  QUEUE_STORAGE_KEY,
   type Queues,
 } from "../src/queue";
 
@@ -75,5 +80,81 @@ describe("steering not read in time", () => {
     expect(unreadSteers([], ["x"])).toEqual([]);
     // Read before the hand-over answer came back: nothing left over
     expect(unreadSteers(["x"], ["x"])).toEqual([]);
+  });
+});
+
+describe("steering stored by the server after Stop", () => {
+  it("takes the steered messages after the turn's own message only", () => {
+    const stored = [
+      { role: "user", content: "lama" },
+      { role: "user", content: "arah lama", steered: true },
+      { role: "assistant", content: "ok" },
+      { role: "user", content: "tugas baru" },
+      { role: "assistant", content: "" },
+      { role: "user", content: " pakai biru ", steered: true },
+      { role: "assistant", content: "" },
+    ];
+    expect(steeredInLastTurn(stored)).toEqual(["pakai biru"]);
+    // Read just before the stop: not put back in the queue (it would show twice)
+    expect(unreadSteers(["pakai biru", "lalu simpan"], steeredInLastTurn(stored))).toEqual(["lalu simpan"]);
+    expect(steeredInLastTurn([])).toEqual([]);
+  });
+});
+
+describe("queue kept across a restart", () => {
+  const memory = () => {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+  };
+
+  it("saves and loads the queues; after a restart they wait for Kirim", () => {
+    const st = memory();
+    let q: Queues = enqueue({}, "s1", queuedMessage("satu"))!;
+    q = enqueue(q, "s1", queuedMessage("", [{ name: "a.txt", content: "isi" }]))!;
+    q = enqueue(q, null, queuedMessage("chat baru"))!;
+    saveQueues(q, st);
+    const back = loadQueues(st);
+    expect(back).toEqual(q);
+    expect(heldAfterRestart(back)).toEqual({ s1: true, [NEW_CHAT_KEY]: true });
+    // Empty: the saved entry goes away
+    saveQueues({}, st);
+    expect(st.data.has(QUEUE_STORAGE_KEY)).toBe(false);
+    expect(loadQueues(st)).toEqual({});
+  });
+
+  it("drops broken entries and keeps at most the limit", () => {
+    const st = memory();
+    const many = Array.from({ length: MAX_PENDING_MESSAGES + 3 }, (_, i) => ({ id: `q${i}`, text: `m${i}`, attachments: [] }));
+    st.setItem(QUEUE_STORAGE_KEY, JSON.stringify({ s: many, bad: "x", odd: [{ id: 1 }, { id: "k", text: "  " }, { id: "z", text: "ok", attachments: [{ name: 3 }] }] }));
+    const q = loadQueues(st);
+    expect(texts(q, "s")).toHaveLength(MAX_PENDING_MESSAGES);
+    expect(q.bad).toBeUndefined();
+    expect(q.odd).toEqual([{ id: "z", text: "ok", attachments: [] }]);
+    st.setItem(QUEUE_STORAGE_KEY, "{oops");
+    expect(loadQueues(st)).toEqual({});
+    expect(loadQueues(null)).toEqual({});
+  });
+
+  it("leaves attachments out when the storage is full", () => {
+    const st = memory();
+    let calls = 0;
+    const full = {
+      ...st,
+      setItem: (k: string, v: string) => {
+        calls++;
+        if (v.includes("BESAR")) throw new Error("QuotaExceededError");
+        st.setItem(k, v);
+      },
+    };
+    let q: Queues = enqueue({}, "s", queuedMessage("teks", [{ name: "b.bin", content: "BESAR" }]))!;
+    q = enqueue(q, "s", queuedMessage("", [{ name: "c.bin", content: "BESAR" }]))!;
+    saveQueues(q, full);
+    expect(calls).toBe(2);
+    expect(loadQueues(st)).toEqual({ s: [{ id: q.s[0].id, text: "teks", attachments: [] }] });
   });
 });

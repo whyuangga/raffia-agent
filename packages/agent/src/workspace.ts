@@ -1,7 +1,7 @@
 import { open, readdir, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
-import type { ChangedFile, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
+import type { ChangedFile, WorkspaceChanges, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
 import { safeResolve } from "./fs_tools.js";
 
 // Read-only workspace browser used by the right-hand "Files" panel in the web UI.
@@ -96,7 +96,12 @@ export function parsePorcelain(stdout: string): ChangedFile[] {
   return files;
 }
 
-export function getChangedFiles(root: string): Promise<ChangedFile[]> {
+export async function getChangedFiles(root: string): Promise<ChangedFile[]> {
+  return (await getWorkspaceChanges(root)).files;
+}
+
+/** git status of the work folder; `repo: false` when it is not a git repo or git is missing (no "changed" list then). */
+export function getWorkspaceChanges(root: string): Promise<WorkspaceChanges> {
   return new Promise((resolve) => {
     execFile(
       "git",
@@ -104,10 +109,14 @@ export function getChangedFiles(root: string): Promise<ChangedFile[]> {
       { cwd: root, timeout: 5000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
-          resolve([]);
+          // Not a repo (exit 128) or no git (ENOENT): the list cannot be made. A timeout or a huge output: a repo
+          // whose list is just not available right now.
+          const code = (err as { code?: unknown }).code;
+          const noRepo = code === "ENOENT" || code === 128;
+          resolve({ repo: !noRepo, files: [] });
           return;
         }
-        resolve(parsePorcelain(String(stdout)));
+        resolve({ repo: true, files: parsePorcelain(String(stdout)) });
       }
     );
   });

@@ -152,3 +152,12 @@ function subscribe(l: () => void) {
 export function useAutoOpen(): boolean {
   return useSyncExternalStore(subscribe, autoOpenEnabled, autoOpenEnabled);
 }
+
+/**
+ * A full folder path as the server will accept it: `~`, `/…`, `C:\…`, `\\server\share`. The server checks it
+ * again (and creates the folder); this only catches typos before saving.
+ */
+export function looksLikeFolder(v: string): boolean {
+  const s = v.trim().replace(/^["']+|["']+$/g, "").trim();
+  return /^(~([\\/]|$)|\/|[a-zA-Z]:[\\/]|\\\\[^\\]+\\)/.test(s);
+}

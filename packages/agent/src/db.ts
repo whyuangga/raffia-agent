@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
+import { parseFileChanges } from "./turn_changes.js";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -945,12 +946,14 @@ export function parseConversationUsage(json: string | null | undefined): Convers
 }
 
 /** Result files stored on a final reply's `tool_meta` (workspace-relative paths; ignores malformed JSON). */
-export function filesField(meta: string | null | undefined): { files?: string[] } {
+export function filesField(meta: string | null | undefined): { files?: string[]; fileChanges?: FileChange[] } {
   if (!meta) return {};
   try {
-    const v = JSON.parse(meta) as { files?: unknown };
+    const v = JSON.parse(meta) as { files?: unknown; fileChanges?: unknown };
     const files = Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string" && f.length > 0) : [];
-    return files.length ? { files } : {};
+    // The net change per file (Ringkasan card); an empty list is kept: "nothing changed in the end"
+    const fileChanges = parseFileChanges(v.fileChanges);
+    return { ...(files.length ? { files } : {}), ...(fileChanges ? { fileChanges } : {}) };
   } catch {
     return {};
   }
@@ -970,11 +973,14 @@ export function isSteeredRow(r: { role: string; tool_meta?: string | null }): bo
 export const isTurnStart = (r: { role: string; tool_meta?: string | null }) => r.role === "user" && !isSteeredRow(r);
 
 /** How long the agent worked on a final reply, stored on its `tool_meta` (ignores malformed JSON). */
-export function workedField(meta: string | null | undefined): { workedMs?: number } {
+export function workedField(meta: string | null | undefined): { workedMs?: number; thoughtMs?: number } {
   if (!meta) return {};
   try {
-    const v = JSON.parse(meta) as { workedMs?: unknown };
-    return typeof v.workedMs === "number" && Number.isFinite(v.workedMs) && v.workedMs >= 0 ? { workedMs: Math.round(v.workedMs) } : {};
+    const v = JSON.parse(meta) as { workedMs?: unknown; thoughtMs?: unknown };
+    const ms = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.round(x) : undefined);
+    const worked = ms(v.workedMs);
+    const thought = ms(v.thoughtMs);
+    return { ...(worked !== undefined ? { workedMs: worked } : {}), ...(thought !== undefined ? { thoughtMs: thought } : {}) };
   } catch {
     return {};
   }

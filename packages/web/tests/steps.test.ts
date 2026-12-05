@@ -98,7 +98,7 @@ describe("tool steps in plain words", () => {
     expect(isLongTask(4, undefined)).toBe(false);
   });
 
-  it("lists the changed files once, with summed line counts", async () => {
+  it("lists the changed files once, with summed line counts (older replies)", async () => {
     const { changedFiles } = await load("id");
     const diff = (path: string, kind: "create" | "edit" | "delete" | "move", added: number, removed: number, newPath?: string) => ({
       path,
@@ -122,12 +122,44 @@ describe("tool steps in plain words", () => {
     expect(out.map((f) => [f.path, f.kind, f.added, f.removed, f.openable])).toEqual([
       ["docs/a.txt", "edit", 0, 0, true],
       ["build.log", "edit", 0, 0, true],
-      ["laporan.md", "create", 12, 1, true],
+      // a new file: what is left after its edits (10 + 2 - 1), counted once
+      ["laporan.md", "create", 11, 0, true],
       ["src/app.ts", "edit", 3, 1, true],
       ["old.txt", "delete", 0, 4, false],
       ["C:/luar/x.txt", "edit", 1, 0, false],
     ]);
     expect(changedFiles([step("read_file", { path: "a" })], undefined)).toEqual([]);
+    expect(out[0].from).toBe("a.txt");
+    // made and deleted again in the same reply: not listed
+    const tmp: ToolActivity[] = [
+      { ...step("write_file", { path: "tmp.txt" }), diffs: [diff("tmp.txt", "create", 10, 0)] },
+      { ...step("delete_file", { path: "tmp.txt" }), diffs: [diff("tmp.txt", "delete", 0, 10)] },
+    ];
+    expect(changedFiles(tmp, undefined)).toEqual([]);
+  });
+
+  it("takes the server's before/after changes as they are, and the card counts that list", async () => {
+    const { changedFiles, stepsSummary } = await load("id");
+    const acts: ToolActivity[] = [
+      { ...step("write_file", { path: "a.txt" }), diffs: [{ path: "a.txt", absPath: "/ws/a.txt", kind: "create", added: 8, removed: 3, hunks: [] }] },
+      step("shell", { command: "make" }),
+    ];
+    const out = changedFiles(acts, ["out.log", "a.txt"], [
+      { path: "out.log", kind: "create", added: 3 },
+      { path: "a.txt", kind: "create", added: 5 },
+      { path: "src/b.ts", from: "b.ts", kind: "edit" },
+      { path: "old.txt", kind: "delete", removed: 4 },
+    ]);
+    expect(out).toEqual([
+      { path: "out.log", kind: "create", added: 3, removed: 0, openable: true },
+      { path: "a.txt", kind: "create", added: 5, removed: 0, openable: true },
+      { path: "src/b.ts", from: "b.ts", kind: "edit", added: 0, removed: 0, openable: false },
+      { path: "old.txt", kind: "delete", added: 0, removed: 4, openable: false },
+    ]);
+    // everything put back in the end: nothing to list
+    expect(changedFiles(acts, undefined, [])).toEqual([]);
+    expect(stepsSummary(acts, out.length)).toBe("4 file diubah, 1 perintah");
+    expect(stepsSummary(acts, 0)).toBe("1 perintah");
   });
 
   it("reads the proposed plan and labels the plan steps", async () => {

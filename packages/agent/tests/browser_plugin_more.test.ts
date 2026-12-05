@@ -27,6 +27,7 @@ import {
   uniquePath,
   nameFromDisposition,
   resolveUploads,
+  folderSetting,
   type AskFn,
 } from "@raffia/dsh-browser";
 import { externalTools } from "../src/external_tools.js";
@@ -357,6 +358,55 @@ describe("downloads into the work folder", () => {
     const r = await c.run({ action: "downloads", wait: true, timeout_s: 5 });
     expect(r.text).toContain("gagal.zip gagal: canceled");
     expect(existsSync(path.join(ws, "downloads"))).toBe(false);
+  });
+
+  it("Folder unduhan: the agent's downloads and saved tables go to the chosen folder; upload may take files from it", async () => {
+    const folder = path.join(tmp, "Unduhan saya");
+    const { browser, pages, log } = fakeBrowser([{ title: "User", url: "https://user.test" }]);
+    const c = ctl(browser, { downloadFolder: folder });
+    await c.run({ action: "open_url", url: "shop.test" }, { workspaceDir: ws });
+    pages[1].emit("download", fakeDownload("faktur.pdf", "satu"));
+    const r = await c.run({ action: "downloads", wait: true, timeout_s: 5 }, { workspaceDir: ws });
+    expect(readFileSync(path.join(folder, "faktur.pdf"), "utf8")).toBe("satu");
+    expect(existsSync(path.join(ws, "downloads"))).toBe(false);
+    expect(r.text).toContain(path.join(folder, "faktur.pdf"));
+    const up = await c.run({ action: "upload", files: [path.join(folder, "faktur.pdf")], tab: 0 }, { workspaceDir: ws });
+    expect(up.ok).toBe(true);
+    expect(log).toContain("files faktur.pdf");
+  });
+
+  it("Folder unduhan: the user's own downloads follow it only when asked to", async () => {
+    const folder = path.join(tmp, "semua");
+    const { browser, pages } = fakeBrowser([{ title: "User", url: "https://user.test" }]);
+    const c = ctl(browser, { downloadFolder: folder, userDownloadsToFolder: true });
+    await c.run({ action: "list_tabs" }, { workspaceDir: ws });
+    pages[0].emit("download", fakeDownload("tiket.pdf", "punyaku"));
+    const r = await c.run({ action: "downloads", wait: true, timeout_s: 5 });
+    expect(readFileSync(path.join(folder, "tiket.pdf"), "utf8")).toBe("punyaku");
+    expect(r.text).toContain("(dari tab pengguna)");
+    expect(r.text).not.toContain("ke folder Downloads");
+  });
+
+  it("Folder unduhan that cannot be created: falls back to the work folder and says why", async () => {
+    writeFileSync(path.join(tmp, "bukan-folder"), "x");
+    const { browser, pages } = fakeBrowser([]);
+    const c = ctl(browser, { downloadFolder: path.join(tmp, "bukan-folder", "dl") });
+    await c.run({ action: "open_url", url: "shop.test" }, { workspaceDir: ws });
+    pages[0].emit("download", fakeDownload("data.csv", "a,b"));
+    const r = await c.run({ action: "downloads", wait: true, timeout_s: 5 }, { workspaceDir: ws });
+    expect(readFileSync(path.join(ws, "downloads", "data.csv"), "utf8")).toBe("a,b");
+    expect(r.text).toContain("downloads/data.csv");
+    expect(r.text).toContain("tidak bisa dipakai");
+  });
+
+  it("only takes a full path as the download folder", () => {
+    expect(folderSetting("", "/home/u")).toBe("");
+    expect(folderSetting("~/Unduhan", "/home/u")).toBe(path.join("/home/u", "Unduhan"));
+    expect(folderSetting("relatif/dl", "/home/u")).toBe("");
+    expect(folderSetting(42, "/home/u")).toBe("");
+    expect(folderSetting(`"${path.join(tmp, "a b")}"`, "/home/u")).toBe(path.join(tmp, "a b"));
+    expect(normalizeConfig({ downloadFolder: "dl" }).downloadFolder).toBe("");
+    expect(normalizeConfig({}).userDownloadsToFolder).toBe(false);
   });
 
   it("names files safely", () => {

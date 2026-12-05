@@ -2725,6 +2725,17 @@ button.summary-file:hover {
   margin: 10px 0 0 -4px;
 }
 
+/* "Berpikir 5 dtk" above a reply of a thinking model */
+.msg-thought {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* "Bekerja selama 2 mnt 14 dtk" (quiet, after the actions) */
 .msg-worked {
   margin-left: 8px;
@@ -7790,11 +7801,24 @@ button.update-link .spinner {
   transform: rotate(35deg);
 }
 
-/* Pins with no time labels after them: a thin line marks where they end */
+/* Pins with no time labels after them: a thin line marks where they end, lined up with the session titles */
 .sb-pinned.sep {
+  position: relative;
   padding-bottom: 4px;
   margin-bottom: 4px;
+}
+
+.sb-pinned.sep::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 12px;
+  bottom: 0;
   border-bottom: 1px solid var(--card-border);
+}
+
+.sb-ws-items .sb-pinned.sep::after {
+  left: 31px;
 }
 
 /* Sidebar: a session started from a code editor (ACP) */

@@ -17,7 +17,7 @@ export function lastTurnChangedFiles(messages: ChatMessage[]): boolean {
       break;
     }
   }
-  return messages.slice(start + 1).some((m) => m.role === "assistant" && changedFiles(m.activities ?? [], m.files).length > 0);
+  return messages.slice(start + 1).some((m) => m.role === "assistant" && changedFiles(m.activities ?? [], m.files, m.fileChanges).length > 0);
 }
 
 /** The tail of the output, cut at a line start when possible */

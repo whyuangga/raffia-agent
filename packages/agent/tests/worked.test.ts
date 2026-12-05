@@ -54,6 +54,8 @@ describe("worked time of a reply", () => {
   it("reads the stored value and ignores bad data", () => {
     expect(workedField(JSON.stringify({ workedMs: 1234.6, files: ["a"] }))).toEqual({ workedMs: 1235 });
     expect(workedField(JSON.stringify({ workedMs: -5 }))).toEqual({});
+    expect(workedField(JSON.stringify({ workedMs: 9000, thoughtMs: 4200.4 }))).toEqual({ workedMs: 9000, thoughtMs: 4200 });
+    expect(workedField(JSON.stringify({ thoughtMs: "5" }))).toEqual({});
     expect(workedField(JSON.stringify({ workedMs: "9" }))).toEqual({});
     expect(workedField("{oops")).toEqual({});
     expect(workedField(null)).toEqual({});

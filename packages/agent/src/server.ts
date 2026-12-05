@@ -28,6 +28,7 @@ import type {
 import { MAX_PENDING_MESSAGES, isThinkingLevel } from "@raffia/shared";
 import { config } from "./config.js";
 import { getStore, isTurnStart, limitMeta, type RaffiaStore } from "./db.js";
+import { cacheControlFor, compressedAssets } from "./static_assets.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
 import { findWorkspaceFiles, resolveMentions } from "./mentions.js";
@@ -37,7 +38,8 @@ import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
-import { getChangedFiles, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
+import { turnFileChanges } from "./turn_changes.js";
+import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 import {
   ProviderInputError,
@@ -157,7 +159,6 @@ export function createServer(deps: ServerDeps = {}) {
         ? new McpManager({ store, workspaceDir: config.workspaceDir, defaultRedirectBase: `http://localhost:${config.port}` })
         : null;
   setMcp(mcp);
-  if (mcp && deps.mcp === undefined) mcp.start();
   const app = express();
   catchAsyncErrors(app);
   /** Key in the website preview URLs (new on every start) */
@@ -584,8 +585,20 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
-  if (plugins) {
-    void plugins.loadAll();
+  // Plugins (the browser tool) and MCP connections start just after start-up, so the first screen is served
+  // before them (the MCP library alone takes a moment to load on a slow PC). A chat or scheduled task that
+  // starts earlier waits for them instead.
+  let background: Promise<void> | null = null;
+  const startBackground = (): Promise<void> => {
+    background ??= (async () => {
+      if (mcp && deps.mcp === undefined) mcp.start();
+      if (plugins) await plugins.loadAll().catch(() => undefined);
+    })();
+    return background;
+  };
+  if ((mcp && deps.mcp === undefined) || plugins) {
+    if (config.startupDeferMs > 0) setTimeout(() => void startBackground(), config.startupDeferMs).unref();
+    else void startBackground();
   }
 
   // ---------- Settings → MCP servers ----------
@@ -1138,8 +1151,10 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
   });
-  app.get("/api/workspace/changed", async (_req: Request, res: Response) => {
-    res.json(await getChangedFiles(config.workspaceDir));
+  app.get("/api/workspace/changed", async (req: Request, res: Response) => {
+    // ?detail=1: also says whether the work folder is a git repo (older apps get the plain list)
+    if (req.query.detail === "1") res.json(await getWorkspaceChanges(config.workspaceDir));
+    else res.json(await getChangedFiles(config.workspaceDir));
   });
   app.get("/api/workspace/file", async (req: Request, res: Response) => {
     try {
@@ -1324,6 +1339,7 @@ export function createServer(deps: ServerDeps = {}) {
     }
     const stamp = new Date().toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const folderId = task.folderId && store.listFolders().some((f) => f.id === task.folderId) ? task.folderId : null;
+    await startBackground();
     const conv = store.createConversation(folderId, `⏰ ${task.name} · ${stamp}`.slice(0, 90), task.accessMode);
     const turnId = store.addMessage(conv.id, "user", task.prompt);
     let failure: string | null = null;
@@ -1872,7 +1888,9 @@ export function createServer(deps: ServerDeps = {}) {
       const before: Map<string, FileStamp> | null = watchFiles ? await snapshotFiles(workDir).catch(() => null) : null;
       const edited = new Set<string>();
       let finalId: number | undefined;
+      let thoughtMs = 0;
       const onEvent = (e: ChatEvent) => {
+        if (e.type === "thought") thoughtMs += e.ms;
         if (watchFiles && e.type === "tool_result") {
           for (const d of e.diffs ?? []) {
             const abs = d.kind === "move" ? d.newAbsPath : d.kind === "delete" ? undefined : d.absPath;
@@ -1892,6 +1910,8 @@ export function createServer(deps: ServerDeps = {}) {
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       let planDone = planTasks ? planTasks.map(() => false) : [];
+      // A chat sent right after start-up: the plugin tools (browser) are loaded first
+      await startBackground();
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
       await runAgent({
         ...(planMode ? { plan: true } : {}),
@@ -1924,15 +1944,16 @@ export function createServer(deps: ServerDeps = {}) {
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
-      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
+      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(thoughtMs >= 1000 ? { thoughtMs } : {}), ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
       send({ type: "worked", ms: workedMs });
-      if (watchFiles) {
-        const after = before ? await snapshotFiles(workDir).catch(() => null) : null;
-        const files = await resultFiles(workDir, before, after, edited);
-        if (files.length) {
-          if (finalId !== undefined) store.mergeMessageMeta(finalId, { files });
-          send({ type: "files", files });
-        }
+      const after = watchFiles && before ? await snapshotFiles(workDir).catch(() => null) : null;
+      const files = watchFiles ? await resultFiles(workDir, before, after, edited) : [];
+      // Net change per file for the Ringkasan card: before the turn (checkpoints / folder scan) vs now
+      const touched = store.listCheckpoints(convId, turnId).filter((r) => r.turn_id === turnId);
+      const changes = touched.length || files.length ? await turnFileChanges(touched, workDir, before, after, files).catch(() => null) : null;
+      if (files.length || changes) {
+        if (finalId !== undefined) store.mergeMessageMeta(finalId, { ...(files.length ? { files } : {}), ...(changes ? { fileChanges: changes } : {}) });
+        send({ type: "files", files, ...(changes ? { changes } : {}) });
       }
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {
@@ -1950,12 +1971,22 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Built Web / PWA Static Hosting (for single-port LAN / Tailscale mode) ----------
   const indexHtml = path.join(config.webDistDir, "index.html");
   if (existsSync(indexHtml)) {
-    app.use(express.static(config.webDistDir));
+    // Hashed files: compressed and kept by the browser; index.html / sw.js: always checked (static_assets.ts)
+    app.use(compressedAssets(config.webDistDir));
+    app.use(
+      express.static(config.webDistDir, {
+        setHeaders: (res, file) => {
+          const cc = cacheControlFor(file);
+          if (cc) res.setHeader("Cache-Control", cc);
+        },
+      })
+    );
     app.get("*", (req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith("/api")) {
         next();
         return;
       }
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(indexHtml);
     });
   }

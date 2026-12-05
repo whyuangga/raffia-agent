@@ -10,7 +10,7 @@ import { mkdir, rename, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { BROWSER_LABEL, normalizeKind, profileDirFor } from "./browsers.js";
-import { DOWNLOAD_SUBDIR, displayPath, ensureDir, extForMime, nameFromDisposition, nameFromUrl, resolveUploads, safeFileName, uniquePath, } from "./files.js";
+import { DOWNLOAD_SUBDIR, displayPath, ensureDir, folderSetting, extForMime, nameFromDisposition, nameFromUrl, resolveUploads, safeFileName, uniquePath, } from "./files.js";
 import { launchBrowser, probeCdp } from "./launcher.js";
 import { DEFAULT_BLOCKED_HOSTS, blockedBy, cleanHosts, hostOf, maskCards, secretFieldReason } from "./safety.js";
 import { collectSnapshot, formatSnapshot, refSelector } from "./snapshot.js";
@@ -73,6 +73,8 @@ export function normalizeConfig(input) {
         userDataDir: str(c.userDataDir, ""),
         screenshotDir: str(c.screenshotDir, path.join(os.homedir(), ".raffia", "screenshots")),
         downloadDir: str(c.downloadDir, path.join(os.homedir(), ".raffia", "downloads")),
+        downloadFolder: folderSetting(c.downloadFolder, os.homedir()),
+        userDownloadsToFolder: c.userDownloadsToFolder === true,
         maxTextChars: num(c.maxTextChars, 8000, 500, 100_000),
         timeoutMs: num(c.timeoutMs, 20_000, 1000, 120_000),
         maxSnapshotElements: num(c.maxSnapshotElements, 150, 20, 1000),
@@ -255,6 +257,8 @@ export class BrowserController {
     byDownload = new WeakMap();
     reserved = new Set();
     workspaceDir;
+    /** Why the download folder from the settings could not be used last time ("" = fine) */
+    folderProblem = "";
     /** Agent replies that used the browser and are still running */
     activeTurns = new Set();
     /** Frame of each ref from the last snapshot that lives inside an iframe (absent = the page itself) */
@@ -854,8 +858,37 @@ export class BrowserController {
         }
     }
     // ---------- downloads ----------
-    agentDownloadDir() {
+    /** Where the agent's downloads go when no folder is chosen in the settings (or it cannot be used) */
+    defaultDownloadDir() {
         return this.workspaceDir ? path.join(this.workspaceDir, DOWNLOAD_SUBDIR) : this.config.downloadDir;
+    }
+    agentDownloadDir() {
+        return this.config.downloadFolder || this.defaultDownloadDir();
+    }
+    /** `upload` takes files from the work folder, and from the download folder chosen in the settings */
+    uploadRoots() {
+        return [this.workspaceDir, this.config.downloadFolder].filter((d) => Boolean(d));
+    }
+    userDownloadDir() {
+        return this.config.userDownloadsToFolder && this.config.downloadFolder ? this.config.downloadFolder : path.join(os.homedir(), "Downloads");
+    }
+    /**
+     * Create the download folder. A folder from the settings that cannot be created (drive unplugged, no rights)
+     * falls back to the usual one, and the reason is kept for the "downloads" report.
+     */
+    async readyDownloadDir(dir) {
+        try {
+            await ensureDir(dir);
+            if (dir === this.config.downloadFolder)
+                this.folderProblem = "";
+            return dir;
+        }
+        catch (e) {
+            if (dir !== this.config.downloadFolder)
+                throw e;
+            this.folderProblem = `Folder unduhan dari pengaturan (${dir}) tidak bisa dipakai: ${(e?.message ?? String(e)).split("\n")[0]}. File disimpan ke ${this.show(this.defaultDownloadDir())}.`;
+            return ensureDir(this.defaultDownloadDir());
+        }
     }
     show(file) {
         return displayPath(file, this.workspaceDir);
@@ -869,16 +902,22 @@ export class BrowserController {
         if (known)
             return known;
         const agent = this.agentPages.has(page) || page === this.current;
-        const dir = agent ? this.agentDownloadDir() : path.join(os.homedir(), "Downloads");
+        const dir = agent ? this.agentDownloadDir() : this.userDownloadDir();
         const name = safeFileName(d.suggestedFilename?.() || nameFromUrl(d.url()) || "unduhan");
         const file = uniquePath(dir, name, this.reserved);
         this.reserved.add(file);
         const entry = { file, url: d.url(), status: "downloading", agent, page, done: Promise.resolve() };
         entry.done = (async () => {
             try {
-                await ensureDir(dir);
-                await d.saveAs(file);
-                entry.bytes = (await stat(file)).size;
+                const ready = await this.readyDownloadDir(dir);
+                if (ready !== dir) {
+                    // The chosen folder could not be created: same name in the usual folder
+                    this.reserved.delete(entry.file);
+                    entry.file = uniquePath(ready, name, this.reserved);
+                    this.reserved.add(entry.file);
+                }
+                await d.saveAs(entry.file);
+                entry.bytes = (await stat(entry.file)).size;
                 entry.status = "done";
             }
             catch (e) {
@@ -886,7 +925,7 @@ export class BrowserController {
                 entry.error = (await d.failure().catch(() => null)) || (e?.message ?? String(e)).split("\n")[0];
             }
             finally {
-                this.reserved.delete(file);
+                this.reserved.delete(entry.file);
             }
         })();
         this.byDownload.set(d, entry);
@@ -896,7 +935,7 @@ export class BrowserController {
         return entry;
     }
     downloadLine(e) {
-        const where = e.agent ? "" : " (dari tab pengguna, ke folder Downloads)";
+        const where = e.agent ? "" : this.config.userDownloadsToFolder && this.config.downloadFolder ? " (dari tab pengguna)" : " (dari tab pengguna, ke folder Downloads)";
         if (e.status === "done")
             return `✓ ${this.show(e.file)} · ${kb(e.bytes ?? 0)}${where}`;
         if (e.status === "failed")
@@ -940,7 +979,7 @@ export class BrowserController {
         let name = safeFileName(filename || nameFromDisposition(disposition) || nameFromUrl(url) || "unduhan");
         if (!path.extname(name) && extForMime(mime))
             name += extForMime(mime);
-        const dir = await ensureDir(this.agentDownloadDir());
+        const dir = await this.readyDownloadDir(this.agentDownloadDir());
         const file = uniquePath(dir, name, this.reserved);
         await writeFile(file, body);
         const entry = { file, url, status: "done", bytes: body.length, agent: true, page, done: Promise.resolve() };
@@ -1669,6 +1708,11 @@ export class BrowserController {
                 if (action !== "reload" && !res && t.page.url() === before) {
                     return fail(action === "back" ? "Tidak ada halaman sebelumnya di tab ini." : "Tidak ada halaman berikutnya di tab ini.", { tab: t.index });
                 }
+                // A new tab starts on an empty page: going back there is not a real previous page, so step forward again
+                if (action === "back" && t.page.url() === "about:blank" && before !== "about:blank") {
+                    await t.page.goForward(opts).catch(() => null);
+                    return fail("Tidak ada halaman sebelumnya di tab ini.", { tab: t.index });
+                }
                 const blocked = await this.leaveIfBlocked(t.page);
                 if (blocked)
                     return fail(blocked, { tab: t.index });
@@ -1932,9 +1976,11 @@ export class BrowserController {
                     if (!ok)
                         note = `\nMasih ada unduhan yang belum selesai setelah ${maxS} detik.`;
                 }
+                if (this.folderProblem)
+                    note += `\n${this.folderProblem}`;
                 const list = this.downloadsList.slice(-15);
                 if (!list.length) {
-                    return { action, ok: true, text: `Belum ada unduhan. File dari tab agent disimpan ke ${this.show(this.agentDownloadDir())}.` };
+                    return { action, ok: true, text: `Belum ada unduhan. File dari tab agent disimpan ke ${this.show(this.agentDownloadDir())}.${note}` };
                 }
                 return {
                     action,
@@ -2017,7 +2063,7 @@ export class BrowserController {
             case "upload": {
                 let files;
                 try {
-                    files = await resolveUploads(args.files, this.workspaceDir ? [this.workspaceDir] : []);
+                    files = await resolveUploads(args.files, this.uploadRoots());
                 }
                 catch (e) {
                     return fail(e.message);
@@ -2162,7 +2208,7 @@ export class BrowserController {
                 const hasHead = c.header || c.kind === "list";
                 const host = siteName(hostOf(page.url())) || "halaman";
                 const base = safeFileName(String(args.filename || c.label || `tabel ${host}`).slice(0, 80), "tabel").replace(/\.(xlsx|csv)$/i, "");
-                const dir = await ensureDir(this.agentDownloadDir());
+                const dir = await this.readyDownloadDir(this.agentDownloadDir());
                 const file = uniquePath(dir, `${base}.${fmt}`, this.reserved);
                 const idPage = (await page.evaluate(() => /^id\b/i.test(document.documentElement.lang || "")).catch(() => false)) === true;
                 const data = fmt === "csv"

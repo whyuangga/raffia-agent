@@ -1,4 +1,4 @@
-import { PLAN_PROGRESS_TOOL, PLAN_TOOL, type ProposedPlan, type ToolActivity } from "@raffia/shared";
+import { PLAN_PROGRESS_TOOL, PLAN_TOOL, type FileChange, type ProposedPlan, type ToolActivity } from "@raffia/shared";
 import { parseMcpToolName, toolLabel } from "./format";
 import { t } from "./i18n";
 
@@ -142,7 +142,8 @@ function stepFile(a: ToolActivity): string {
  * One line for all steps of a reply: "12 file dibaca, 4 pencarian, 2 file diubah, 1 perintah".
  * Files are counted once each; steps Raffia can't group are "langkah lain".
  */
-export function stepsSummary(activities: ToolActivity[]): string {
+/** `changedCount`: how many files the reply changed in the end (the Ringkasan card's list) — replaces the step count. */
+export function stepsSummary(activities: ToolActivity[], changedCount?: number): string {
   const read = new Set<string>();
   const changed = new Set<string>();
   const n = { search: 0, web: 0, shell: 0, plan: 0, other: 0 };
@@ -156,7 +157,8 @@ export function stepsSummary(activities: ToolActivity[]): string {
   if (read.size) parts.push(t("{n} file dibaca", { n: read.size }));
   if (n.search) parts.push(t("{n} pencarian", { n: n.search }));
   if (n.web) parts.push(t("{n} halaman web dibuka", { n: n.web }));
-  if (changed.size) parts.push(t("{n} file diubah", { n: changed.size }));
+  const nChanged = changedCount ?? changed.size;
+  if (nChanged) parts.push(t("{n} file diubah", { n: nChanged }));
   if (n.shell) parts.push(t("{n} perintah", { n: n.shell }));
   if (n.other) parts.push(parts.length ? t("{n} langkah lain", { n: n.other }) : t("{n} langkah", { n: n.other }));
   // Plan bookkeeping (propose / tick) isn't work of its own: only counted when there is nothing else
@@ -191,17 +193,33 @@ export interface ChangedFile {
   added: number;
   removed: number;
   kind: "create" | "edit" | "delete";
+  /** Moved/renamed during the reply: the old path */
+  from?: string;
   /** One click opens it in the right panel (a result file of this reply that still exists) */
   openable: boolean;
 }
 
 /**
- * The files a reply changed, for its summary card: the result files (newest first, they also catch files made by
- * shell commands) plus anything the edit tools changed, with the line counts summed per file.
+ * The files a reply changed, for its summary card.
+ * - `changes` (newer replies): the server compared every file before and after the reply — taken as is.
+ * - Older replies: the result files (newest first, they also catch files made by shell commands) plus anything the
+ *   edit tools changed, line counts summed per file. A file made and deleted again in the reply is left out, and a
+ *   new file counts its lines once (what was added and removed again cancels out).
  */
-export function changedFiles(activities: ToolActivity[], files: string[] | undefined): ChangedFile[] {
-  const byPath = new Map<string, ChangedFile>();
+export function changedFiles(activities: ToolActivity[], files: string[] | undefined, changes?: FileChange[]): ChangedFile[] {
   const norm = (p: string) => p.replace(/\\/g, "/");
+  if (changes) {
+    const results = new Set((files ?? []).map(norm));
+    return changes.map((c) => ({
+      path: c.path,
+      added: c.added ?? 0,
+      removed: c.removed ?? 0,
+      kind: c.kind,
+      ...(c.from ? { from: c.from } : {}),
+      openable: c.kind !== "delete" && results.has(c.path),
+    }));
+  }
+  const byPath = new Map<string, ChangedFile & { made?: boolean }>();
   for (const a of activities) {
     for (const d of a.diffs ?? []) {
       if (d.kind === "move") {
@@ -209,16 +227,42 @@ export function changedFiles(activities: ToolActivity[], files: string[] | undef
         const prev = byPath.get(from);
         byPath.delete(from);
         const to = norm(d.newPath ?? d.path);
-        byPath.set(to, { path: to, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind: prev?.kind === "create" ? "create" : "edit", openable: false });
+        byPath.set(to, {
+          path: to,
+          added: (prev?.added ?? 0) + d.added,
+          removed: (prev?.removed ?? 0) + d.removed,
+          kind: prev?.kind === "create" ? "create" : "edit",
+          ...(prev?.made ? { made: true } : { from: prev?.from ?? from }),
+          openable: false,
+        });
         continue;
       }
       const p = norm(d.path);
       const prev = byPath.get(p);
+      // Made in this reply and deleted again: it was never there before or after
+      if (d.kind === "delete" && prev?.made) {
+        byPath.delete(p);
+        continue;
+      }
+      const made = prev ? prev.made === true : d.kind === "create";
       const kind: ChangedFile["kind"] =
         d.kind === "delete" ? "delete" : prev ? (prev.kind === "delete" ? "edit" : prev.kind) : d.kind === "create" ? "create" : "edit";
-      byPath.set(p, { path: p, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind, openable: false });
+      byPath.set(p, {
+        path: p,
+        added: (prev?.added ?? 0) + d.added,
+        removed: (prev?.removed ?? 0) + d.removed,
+        kind,
+        ...(prev?.from ? { from: prev.from } : {}),
+        ...(made ? { made: true } : {}),
+        openable: false,
+      });
     }
   }
+  // A new file: its line count is what is left after the edits (it started empty)
+  const finish = (f: ChangedFile & { made?: boolean }): ChangedFile => {
+    const { made, ...rest } = f;
+    return made ? { ...rest, added: Math.max(0, f.added - f.removed), removed: 0 } : rest;
+  };
   const out: ChangedFile[] = [];
   const seen = new Set<string>();
   for (const f of files ?? []) {
@@ -226,9 +270,9 @@ export function changedFiles(activities: ToolActivity[], files: string[] | undef
     if (seen.has(p)) continue;
     seen.add(p);
     const known = byPath.get(p);
-    out.push({ ...(known ?? { path: p, added: 0, removed: 0, kind: "edit" as const }), openable: known?.kind !== "delete" });
+    out.push({ ...(known ? finish(known) : { path: p, added: 0, removed: 0, kind: "edit" as const }), openable: known?.kind !== "delete" });
   }
-  for (const [p, f] of byPath) if (!seen.has(p)) out.push(f);
+  for (const [p, f] of byPath) if (!seen.has(p)) out.push(finish(f));
   return out;
 }
 

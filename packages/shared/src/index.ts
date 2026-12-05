@@ -35,12 +35,38 @@ export interface ChatMessage {
   limitDone?: boolean;
   /** role === "assistant": files this reply created or changed (workspace-relative, newest first) — chips that open them */
   files?: string[];
+  /**
+   * role === "assistant": the net change of each file this reply touched (state before the reply vs after it), for
+   * the "Ringkasan" card. Files created and removed again, or put back as they were, are left out. Line counts are
+   * absent when they cannot be known (binary/big files, or a file changed by a shell command).
+   */
+  fileChanges?: FileChange[];
   /** role === "assistant": how long the agent worked on this reply in ms (time spent waiting for the user's answers not counted) */
   workedMs?: number;
+  /** role === "assistant": how long the model thought before answering, summed over its steps (ms) — "Berpikir 5 dtk" */
+  thoughtMs?: number;
   /** role === "assistant": the approved plan this reply carried out, with the tasks ticked off so far (Plan mode) */
   planProgress?: PlanProgress;
   /** role === "user": sent with "Arahkan sekarang" while the agent was working; it read it between two steps */
   steered?: boolean;
+}
+
+/** One file's net change over a reply (see ChatMessage.fileChanges). */
+export interface FileChange {
+  /** Workspace-relative POSIX path (absolute when outside the work folder); the new path after a move */
+  path: string;
+  kind: "create" | "edit" | "delete";
+  /** The old path when the file was moved/renamed during the reply */
+  from?: string;
+  added?: number;
+  removed?: number;
+}
+
+/** GET /api/workspace/changed?detail=1 */
+export interface WorkspaceChanges {
+  /** false = the work folder is not a git repo (or git is missing): there is no "changed" list */
+  repo: boolean;
+  files: ChangedFile[];
 }
 
 /** Messages waiting per session: the queue in the app, and steering messages not read yet on the server */
@@ -347,9 +373,11 @@ export type ChatEvent =
   /** One model call finished: its token use (the row under the chat box adds it up) */
   | ({ type: "usage"; /** the session's totals after this call (set by the server) */ total?: ConversationUsage } & CallUsage)
   /** After the reply: files the turn created or changed (workspace-relative, newest first); the panel may open one */
-  | { type: "files"; files: string[] }
+  | { type: "files"; files: string[]; changes?: FileChange[] }
   /** After the reply: how long the agent worked on it (ms, waiting for the user's answers not counted) */
   | { type: "worked"; ms: number }
+  /** One model call thought before it answered (reasoning models): for how long, in ms */
+  | { type: "thought"; ms: number }
   /** Carrying out an approved plan: the tasks with what's done so far (sent at the start and after each tick) */
   | ({ type: "plan_progress" } & PlanProgress)
   /** A steering message ("Arahkan sekarang") was read by the agent: it shows as the user's message from here on */

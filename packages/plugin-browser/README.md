@@ -129,11 +129,13 @@ Other hosts get the file path, as before.
 Over CDP, Playwright would keep downloads in a temporary folder that is deleted on disconnect, so the plugin saves
 every download itself:
 
-- From the agent's tabs → `<work folder>/downloads/` (the chat's workspace in Raffia; `downloadDir` elsewhere).
-- From the user's own tabs → `~/Downloads`.
+- From the agent's tabs → `downloadFolder` when set (Raffia: Settings → Browser → **Folder unduhan**), else
+  `<work folder>/downloads/` (the chat's workspace in Raffia; `downloadDir` elsewhere).
+- From the user's own tabs → `~/Downloads` (or `downloadFolder` with `userDownloadsToFolder`).
+- A `downloadFolder` that cannot be created falls back to the usual folder; the `downloads` report says why.
 - Names are cleaned (no folders, no Windows-reserved names); duplicates become `name (1).ext`.
 
-`upload` only takes regular files inside the work folder: `../`, `file://`, symlinks and folders are refused. A button
+`upload` only takes regular files inside the work folder (or `downloadFolder`): `../`, `file://`, symlinks and folders are refused. A button
 that opens the "choose file" window is handled without the OS dialog (Playwright file chooser).
 
 ### Ambil alih sebentar (handoff)
@@ -198,7 +200,9 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 | `browser` | `auto` | `auto` (Chrome → Edge → Brave → Helium) / `chrome` / `edge` / `brave` / `helium` |
 | `browserPath` | auto-detect (`CHROME_BIN`, standard install paths) | always wins when set |
 | `userDataDir` | `~/.raffia-<browser>-profile` | Chrome 136+ blocks remote debugging on the default profile |
-| `downloadDir` | `~/.raffia/downloads` | only when the host gives no work folder |
+| `downloadFolder` | `""` (work folder) | full path for the agent's downloads; `~` = home; a relative path is ignored |
+| `userDownloadsToFolder` | `false` | downloads from the user's own tabs also go to `downloadFolder` |
+| `downloadDir` | `~/.raffia/downloads` | only when the host gives no work folder and no `downloadFolder` is set |
 | `blockHosts` | Indonesian internet banking | sites the agent may never open, read or act on; `[]` = none |
 | `autoCloseTabs` | `true` | tidy the agent's tabs when the reply ends |
 | `maxAgentTabs` | `5` | 1–20 |

@@ -23,7 +23,7 @@ export { collectSnapshot, formatSnapshot } from "./snapshot.js";
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
-export { nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
+export { folderSetting, nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
 export const name = "raffia-browser";
 export const inject = ["tools"];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */

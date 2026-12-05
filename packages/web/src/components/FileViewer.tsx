@@ -89,7 +89,7 @@ export default function FileViewer({ path, reloadKey, onBack, onMention }: Props
     if (!desktop || !(await desktop.open(path))) flash(t("Tidak bisa membuka file ini di aplikasi lain."));
   };
   const showInFolder = async () => {
-    if (desktop) await desktop.show(path);
+    if (desktop && !(await desktop.show(path).catch(() => false))) flash(t("Tidak bisa menampilkan file ini di folder."));
   };
   const download = async () => {
     try {

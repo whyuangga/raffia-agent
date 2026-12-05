@@ -9,7 +9,7 @@ import { config } from "./config.js";
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionFunctionTool;
 
 export interface StreamYield {
-  type: "text" | "tool_call" | "usage" | "notice" | "done";
+  type: "text" | "tool_call" | "usage" | "notice" | "thought" | "done";
   text?: string;
   name?: string;
   args?: Record<string, unknown>;
@@ -17,6 +17,8 @@ export interface StreamYield {
   usage?: CallUsage;
   /** type "notice": the chosen thinking level was not sent (the model rejected it) */
   notice?: "thinking_unsupported";
+  /** type "thought": how long the model thought before its answer started (ms) */
+  ms?: number;
 }
 
 /** Providers (base URLs) that rejected `stream_options`: asked without it from then on. */
@@ -57,6 +59,22 @@ export function parseUsage(raw: unknown): { input: number; output: number; cache
   const details = (u.prompt_tokens_details ?? u.input_tokens_details) as Record<string, unknown> | undefined;
   const cached = num(details?.cached_tokens) ?? num(u.prompt_cache_hit_tokens) ?? num(u.cached_tokens);
   return { input: input ?? 0, output: output ?? 0, ...(cached !== undefined ? { cached } : {}) };
+}
+
+/** A streamed piece of the model's thinking (DeepSeek/Qwen `reasoning_content`, OpenRouter `reasoning` / `reasoning_details`). */
+export function hasReasoning(delta: unknown): boolean {
+  if (!delta || typeof delta !== "object") return false;
+  const d = delta as { reasoning_content?: unknown; reasoning?: unknown; reasoning_details?: unknown };
+  const text = (v: unknown) => typeof v === "string" && v.length > 0;
+  return text(d.reasoning_content) || text(d.reasoning) || (Array.isArray(d.reasoning_details) && d.reasoning_details.length > 0);
+}
+
+/** Thinking tokens a provider counted but did not show (OpenAI o-series / GPT-5 `completion_tokens_details.reasoning_tokens`). */
+export function reasoningTokens(raw: unknown): number {
+  if (!raw || typeof raw !== "object") return 0;
+  const d = (raw as { completion_tokens_details?: { reasoning_tokens?: unknown }; output_tokens_details?: { reasoning_tokens?: unknown } });
+  const v = d.completion_tokens_details?.reasoning_tokens ?? d.output_tokens_details?.reasoning_tokens;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
 
 /** Rough token count of a text (no tokenizer: about 4 characters per token). */
@@ -252,13 +270,28 @@ export const streamChat: StreamChatFn = async function* (
   const toolBuffers = new Map<number, { name: string; args: string }>();
   let reported: ReturnType<typeof parseUsage> = null;
   let firstAt = 0;
+  // Thinking shown by the provider (reasoning text): from its first piece to the start of the answer
+  let thinkFrom = 0;
+  let answerAt = 0;
+  let thoughtSent = false;
+  let hiddenThinking = false;
 
   for await (const chunk of stream) {
     const usage = parseUsage((chunk as { usage?: unknown }).usage);
     if (usage) reported = usage;
+    if (reasoningTokens((chunk as { usage?: unknown }).usage) > 0) hiddenThinking = true;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) continue;
-    if (!firstAt && (delta.content || delta.tool_calls || (delta as { reasoning_content?: string }).reasoning_content)) firstAt = Date.now();
+    const reasoning = hasReasoning(delta);
+    if (!firstAt && (delta.content || delta.tool_calls || reasoning)) firstAt = Date.now();
+    if (reasoning && !thinkFrom && !answerAt) thinkFrom = Date.now();
+    if (!answerAt && (delta.content || delta.tool_calls)) {
+      answerAt = Date.now();
+      if (thinkFrom) {
+        thoughtSent = true;
+        yield { type: "thought", ms: answerAt - thinkFrom };
+      }
+    }
 
     if (delta.content) {
       text += delta.content;
@@ -275,6 +308,10 @@ export const streamChat: StreamChatFn = async function* (
       }
     }
   }
+
+  // Thought but never answered (cut off), or the provider hides the thinking and only counts it: the wait before the answer
+  if (!thoughtSent && thinkFrom) yield { type: "thought", ms: Date.now() - thinkFrom };
+  else if (!thoughtSent && answerAt && hiddenThinking) yield { type: "thought", ms: answerAt - startedAt };
 
   for (const [, call] of [...toolBuffers.entries()].sort((a, b) => a[0] - b[0])) {
     if (!call.name) continue;

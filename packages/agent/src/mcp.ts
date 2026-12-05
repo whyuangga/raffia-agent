@@ -770,6 +770,9 @@ export class McpManager {
     for (const s of this.data.servers) {
       if (!s.enabled) continue;
       if (s.transport === "stdio" && s.toolCache?.length) continue;
+      // Already connected or connecting (Settings got to it before the deferred start-up ran): leave it
+      const c = this.conns.get(s.id);
+      if (c && (c.connecting || c.status === "connected")) continue;
       void this.connect(s.id).catch(() => undefined);
     }
   }

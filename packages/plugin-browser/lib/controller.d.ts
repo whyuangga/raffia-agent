@@ -29,6 +29,10 @@ export interface BrowserConfig {
     screenshotDir: string;
     /** Downloads when the host gives no work folder */
     downloadDir: string;
+    /** Folder chosen in the settings for the agent's downloads; empty = the chat's work folder (downloads/) */
+    downloadFolder: string;
+    /** Downloads from the user's own tabs also go to downloadFolder (else ~/Downloads) */
+    userDownloadsToFolder: boolean;
     /** Max characters returned by get_text */
     maxTextChars: number;
     /** Navigation / action timeout */
@@ -189,6 +193,8 @@ export declare class BrowserController {
     private byDownload;
     private reserved;
     private workspaceDir;
+    /** Why the download folder from the settings could not be used last time ("" = fine) */
+    private folderProblem;
     /** Agent replies that used the browser and are still running */
     private activeTurns;
     /** Frame of each ref from the last snapshot that lives inside an iframe (absent = the page itself) */
@@ -291,7 +297,17 @@ export declare class BrowserController {
      * key press that opened it would otherwise hang until somebody answers it.
      */
     private raceDialog;
+    /** Where the agent's downloads go when no folder is chosen in the settings (or it cannot be used) */
+    private defaultDownloadDir;
     private agentDownloadDir;
+    /** `upload` takes files from the work folder, and from the download folder chosen in the settings */
+    private uploadRoots;
+    private userDownloadDir;
+    /**
+     * Create the download folder. A folder from the settings that cannot be created (drive unplugged, no rights)
+     * falls back to the usual one, and the reason is kept for the "downloads" report.
+     */
+    private readyDownloadDir;
     private show;
     /**
      * Every download is saved explicitly (over CDP the browser would keep it in a temporary folder):

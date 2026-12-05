@@ -35,7 +35,7 @@ export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn, FormF
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
-export { nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
+export { folderSetting, nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
 
 export const name = "raffia-browser";
 export const inject = ["tools"];
