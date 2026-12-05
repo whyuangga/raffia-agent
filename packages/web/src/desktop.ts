@@ -3,7 +3,8 @@
  * the PWA and the phone app: every helper here then returns null / does nothing.
  */
 import { useEffect, useState } from "react";
-import type { DesktopUpdateState } from "@raffia/shared";
+import type { DesktopPerf, DesktopUpdateState } from "@raffia/shared";
+import { locale, t } from "./i18n";
 
 interface RaffiaDesktopBridge {
   platform: string;
@@ -21,6 +22,10 @@ interface RaffiaDesktopBridge {
     get(): Promise<DesktopPhoneState | null>;
     setLan(on: boolean): Promise<boolean>;
     resetToken(): Promise<boolean>;
+  };
+  /** Settings → General → Performance (absent in desktop builds older than this feature) */
+  perf?: {
+    get(): Promise<DesktopPerf | null>;
   };
   /** Settings → Editor (absent in desktop builds older than this feature) */
   acp?: {
@@ -101,4 +106,25 @@ export function desktopPhone(): NonNullable<RaffiaDesktopBridge["phone"]> | null
 /** `Raffia acp` command of the desktop app; null outside it. */
 export function desktopAcp(): NonNullable<RaffiaDesktopBridge["acp"]> | null {
   return desktopBridge()?.acp ?? null;
+}
+
+/** Start-up time + memory of the desktop app; null outside it (or in older builds). */
+export function desktopPerf(): Promise<DesktopPerf | null> {
+  return desktopBridge()?.perf?.get().catch(() => null) ?? Promise.resolve(null);
+}
+
+const seconds = (ms: number) => (ms / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** The three lines of Settings → General → Performance */
+export function perfRows(p: DesktopPerf): { open: string; memory: string; parts: string } {
+  return {
+    open:
+      p.openMs === null
+        ? t("Masih membuka…")
+        : p.serverMs === null
+          ? t("{s} dtk", { s: seconds(p.openMs) })
+          : t("{s} dtk (server siap {server} dtk)", { s: seconds(p.openMs), server: seconds(p.serverMs) }),
+    memory: `${p.memoryMb.toLocaleString(locale())} MB`,
+    parts: t("Aplikasi {app} · Jendela {window} · Server {server} · Lainnya {other} MB", p.parts),
+  };
 }

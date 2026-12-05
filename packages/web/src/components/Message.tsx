@@ -1,6 +1,5 @@
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown from "./Markdown";
 import type { ChatMessage, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
 import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
@@ -132,8 +131,7 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 
       {hasText && (
         <div className={`md ${streaming ? "streaming" : ""}`}>
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
+          <Markdown
             components={{
               code({ className, children, ...rest }) {
                 const match = /language-([\w-]+)/.exec(className || "");
@@ -161,7 +159,7 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
             }}
           >
             {content}
-          </ReactMarkdown>
+          </Markdown>
         </div>
       )}
 

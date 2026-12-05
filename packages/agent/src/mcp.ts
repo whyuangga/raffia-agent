@@ -12,14 +12,13 @@
  */
 import { randomUUID, createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
+// Types only here: the SDK itself is loaded when the first server connects (see loadSdk)
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import type { OAuthClientProvider, OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ListRootsRequestSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AccessMode,
   McpApproval,
@@ -44,6 +43,54 @@ import type { ToolSchema } from "./llm.js";
 import { errMsg, pick } from "./i18n.js";
 
 const STORE_KEY = "mcp";
+
+/**
+ * The MCP SDK, loaded the first time a server connects: a Raffia without (enabled) MCP servers starts faster and
+ * uses less memory.
+ */
+interface Sdk {
+  Client: typeof import("@modelcontextprotocol/sdk/client/index.js").Client;
+  StreamableHTTPClientTransport: typeof import("@modelcontextprotocol/sdk/client/streamableHttp.js").StreamableHTTPClientTransport;
+  SSEClientTransport: typeof import("@modelcontextprotocol/sdk/client/sse.js").SSEClientTransport;
+  StdioClientTransport: typeof import("@modelcontextprotocol/sdk/client/stdio.js").StdioClientTransport;
+  UnauthorizedError: typeof import("@modelcontextprotocol/sdk/client/auth.js").UnauthorizedError;
+  ListRootsRequestSchema: typeof import("@modelcontextprotocol/sdk/types.js").ListRootsRequestSchema;
+  ToolListChangedNotificationSchema: typeof import("@modelcontextprotocol/sdk/types.js").ToolListChangedNotificationSchema;
+}
+let sdkLoading: Promise<Sdk> | null = null;
+let sdk: Sdk | null = null;
+
+function loadSdk(): Promise<Sdk> {
+  sdkLoading ??= Promise.all([
+    import("@modelcontextprotocol/sdk/client/index.js"),
+    import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
+    import("@modelcontextprotocol/sdk/client/sse.js"),
+    import("@modelcontextprotocol/sdk/client/stdio.js"),
+    import("@modelcontextprotocol/sdk/client/auth.js"),
+    import("@modelcontextprotocol/sdk/types.js"),
+  ]).then(
+    ([client, http, sse, stdio, auth, types]) =>
+      (sdk = {
+        Client: client.Client,
+        StreamableHTTPClientTransport: http.StreamableHTTPClientTransport,
+        SSEClientTransport: sse.SSEClientTransport,
+        StdioClientTransport: stdio.StdioClientTransport,
+        UnauthorizedError: auth.UnauthorizedError,
+        ListRootsRequestSchema: types.ListRootsRequestSchema,
+        ToolListChangedNotificationSchema: types.ToolListChangedNotificationSchema,
+      }),
+    (e: unknown) => {
+      sdkLoading = null;
+      throw e;
+    }
+  );
+  return sdkLoading;
+}
+
+/** An OAuth "sign in again" error of the SDK (only possible once the SDK is loaded) */
+function isUnauthorized(e: unknown): boolean {
+  return sdk !== null && e instanceof sdk.UnauthorizedError;
+}
 /** Longest tool output handed to the model */
 const MAX_OUTPUT_CHARS = 40_000;
 const MAX_IMAGES = 4;
@@ -862,7 +909,8 @@ export class McpManager {
     };
   }
 
-  private transportFor(rec: StoredServer, c: Conn, redirect: string, kind: McpTransport): Transport {
+  private async transportFor(rec: StoredServer, c: Conn, redirect: string, kind: McpTransport): Promise<Transport> {
+    const { StdioClientTransport, SSEClientTransport, StreamableHTTPClientTransport } = await loadSdk();
     if (kind === "stdio") {
       const env = Object.fromEntries(rec.env.map((e) => [e.name, e.value]));
       const t = new StdioClientTransport({ command: rec.command, args: rec.args, env, cwd: rec.cwd || this.opts.workspaceDir, stderr: "pipe" });
@@ -892,8 +940,9 @@ export class McpManager {
     c.stderr = [];
     const kinds: McpTransport[] = rec.transport === "http" ? (c.sseFallback ? ["sse"] : ["http", "sse"]) : [rec.transport];
     let lastError: unknown;
+    const { Client, ListRootsRequestSchema, ToolListChangedNotificationSchema, StreamableHTTPClientTransport, SSEClientTransport } = await loadSdk();
     for (const kind of kinds) {
-      const transport = this.transportFor(rec, c, redirect, kind);
+      const transport = await this.transportFor(rec, c, redirect, kind);
       const client = new Client({ name: "Raffia", version: this.opts.clientVersion ?? "0.1.0" }, { capabilities: { roots: { listChanged: false } } });
       client.setRequestHandler(ListRootsRequestSchema, async () => ({
         roots: [{ uri: pathToFileURL(this.opts.workspaceDir).href, name: "Raffia workspace" }],
@@ -906,7 +955,7 @@ export class McpManager {
       } catch (e) {
         lastError = e;
         await client.close().catch(() => undefined);
-        if (c.authUrl || e instanceof UnauthorizedError) {
+        if (c.authUrl || isUnauthorized(e)) {
           c.status = "needs_auth";
           c.error = c.authUrl ? undefined : friendlyError(e, rec);
           if (transport instanceof StreamableHTTPClientTransport || transport instanceof SSEClientTransport) c.authTransport = transport;
@@ -994,7 +1043,7 @@ export class McpManager {
     if (!t) {
       const redirect = a.pendingRedirect ?? this.redirectUrl(rec.id);
       const kind = rec.transport === "sse" || c.sseFallback ? "sse" : "http";
-      t = this.transportFor(rec, c, redirect, kind) as StreamableHTTPClientTransport | SSEClientTransport;
+      t = (await this.transportFor(rec, c, redirect, kind)) as StreamableHTTPClientTransport | SSEClientTransport;
     }
     await t.finishAuth(code);
     c.authTransport = undefined;
@@ -1101,7 +1150,7 @@ export class McpManager {
       return convertResult(result as Record<string, unknown>, ctx.lang);
     } catch (e) {
       if (ctx.signal?.aborted) return { output: L("Dibatalkan.", "Cancelled.") };
-      if (e instanceof UnauthorizedError) {
+      if (isUnauthorized(e)) {
         c.status = "needs_auth";
         return { output: L(`Login ${rec.name} sudah kedaluwarsa. Minta pengguna login ulang di Settings → MCP.`, `The ${rec.name} sign-in expired. Ask the user to sign in again in Settings → MCP.`) };
       }

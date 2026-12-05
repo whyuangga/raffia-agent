@@ -1,0 +1,7 @@
+{
+  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light.",
+  "entryJs": 125,
+  "entryCss": 26,
+  "chunkJs": 70,
+  "totalJs": 400
+}

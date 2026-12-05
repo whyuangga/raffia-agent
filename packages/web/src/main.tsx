@@ -9,6 +9,7 @@ import "@fontsource/noto-sans-runic/runic-400.css";
 import App from "./App";
 import { saveConnectionSettings } from "./api";
 import { takeTokenFromLocation } from "./phone";
+import { i18nReady } from "./i18n";
 import "./styles.css";
 import "./motion.css";
 
@@ -25,8 +26,11 @@ if (import.meta.env.PROD && !Capacitor.isNativePlatform() && "serviceWorker" in 
 // server (the page itself comes from it, so no Server URL) and strip it from the address bar.
 if (!Capacitor.isNativePlatform()) takeTokenFromLocation((token) => saveConnectionSettings("", token));
 
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
+// English users: the dictionary (its own chunk) arrives before the first render, so no Indonesian flash.
+void i18nReady().then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  )
 );

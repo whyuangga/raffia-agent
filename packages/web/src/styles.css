@@ -2017,6 +2017,44 @@ body.is-resizing .sidebar {
   margin: 0 0 12px;
 }
 
+/* A part of the UI that loads on demand could not be fetched (components/ChunkError.tsx) */
+.chunk-error {
+  margin: 24px auto;
+  max-width: 420px;
+  padding: 18px 20px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  text-align: center;
+}
+.chunk-error p {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.chunk-error-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.chunk-error-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--overlay);
+}
+
+/* A reply shown before the markdown chunk has loaded (only a moment, see components/Markdown.tsx) */
+.md-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .md h1,
 .md h2,
 .md h3,

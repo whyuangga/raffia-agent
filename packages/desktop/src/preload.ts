@@ -4,7 +4,7 @@
  * itself (see the IPC handlers in app.ts).
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
+import type { DesktopPerf, DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
 
 const STATE = "raffia:update:state";
 
@@ -40,6 +40,10 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     show: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:file:show", rel),
     /** A folder of the work folder ("" = the work folder itself) in the file manager */
     openFolder: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:folder:open", rel),
+  },
+  /** Settings → General → Performance: start-up time and memory of the app */
+  perf: {
+    get: (): Promise<DesktopPerf | null> => ipcRenderer.invoke("raffia:perf:get"),
   },
   /** Settings → Editor (ACP) */
   acp: {

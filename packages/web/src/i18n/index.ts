@@ -1,6 +1,7 @@
 import { Fragment, createElement, useSyncExternalStore, type ReactNode } from "react";
 import { parseUiLang, type UiLang } from "@raffia/shared";
-import { en } from "./en";
+import type { en } from "./en";
+import { loadChunk } from "../lazyChunk";
 
 /**
  * Raffia UI translations, gettext style.
@@ -15,6 +16,10 @@ import { en } from "./en";
  * JSX inside a sentence: `tx("Buka {link} lalu …", { link: <a …>…</a> })`.
  *
  * Adding a language later = one more dictionary typed `Record<TKey, string>`.
+ *
+ * The English dictionary is loaded on demand (its own chunk): Indonesian users never download it, and
+ * English users get it before the first render (`i18nReady()` in main.tsx). Switching to English later
+ * re-renders once it has arrived; until then the Indonesian text shows.
  */
 
 export type TKey = keyof typeof en;
@@ -23,6 +28,13 @@ type Params = Record<string, string | number>;
 
 const STORAGE_KEY = "raffia.lang";
 const listeners = new Set<() => void>();
+/** Bumped on every change (language or dictionary loaded), so useLang() re-renders even when the language stays the same */
+let revision = 0;
+function notify() {
+  revision++;
+  listeners.forEach((l) => l());
+}
+const getRevision = () => revision;
 
 function readPref(): LangPref {
   try {
@@ -45,6 +57,30 @@ export function detectLang(): UiLang {
 
 let pref: LangPref = readPref();
 let lang: UiLang = pref === "auto" ? detectLang() : pref;
+
+/** English texts, once loaded (null = not yet) */
+let dict: Record<string, string> | null = null;
+let loading: Promise<void> | null = null;
+
+/** Load the English dictionary (once); listeners re-render when it arrives. */
+export function loadEnglish(): Promise<void> {
+  loading ??= loadChunk(() => import("./en"))().then(
+    (m) => {
+      dict = m.en;
+      notify();
+    },
+    (e: unknown) => {
+      loading = null; // try again on the next switch
+      throw e;
+    }
+  );
+  return loading;
+}
+
+/** Resolves when the current language can be shown (English: its dictionary is loaded). */
+export function i18nReady(): Promise<void> {
+  return lang === "en" ? loadEnglish().catch(() => undefined) : Promise.resolve();
+}
 
 function applyDocumentLang() {
   if (typeof document !== "undefined") document.documentElement.lang = lang;
@@ -72,7 +108,8 @@ export function setLangPref(next: LangPref): void {
     lang = resolved;
     applyDocumentLang();
   }
-  listeners.forEach((l) => l());
+  if (lang === "en" && !dict) void loadEnglish().catch(() => undefined);
+  notify();
 }
 
 function subscribe(l: () => void) {
@@ -82,7 +119,8 @@ function subscribe(l: () => void) {
 
 /** Re-render on language change. Call it in App (everything below re-renders) and in memo'd components. */
 export function useLang(): UiLang {
-  return useSyncExternalStore(subscribe, getLang, getLang);
+  useSyncExternalStore(subscribe, getRevision, getRevision);
+  return lang;
 }
 
 /** Same, but returns the stored preference ("auto" | "id" | "en") — for the language picker. */
@@ -96,8 +134,8 @@ function fill(text: string, params?: Params): string {
 }
 
 function pick(key: TKey, params?: Params): string {
-  if (lang === "id") return key;
-  const value: string = en[key] ?? key;
+  if (lang === "id" || !dict) return key;
+  const value: string = dict[key] ?? key;
   if (value.includes("|") && params && typeof params.n === "number") {
     const [one, other] = value.split("|");
     return params.n === 1 ? one : other;
@@ -112,7 +150,7 @@ export function t(key: TKey, params?: Params): string {
 
 /** Translate text that may or may not be a known key (e.g. preset hints from @raffia/shared); unknown text is returned as is. */
 export function tMaybe(text: string, params?: Params): string {
-  return Object.prototype.hasOwnProperty.call(en, text) ? t(text as TKey, params) : fill(text, params);
+  return dict && Object.prototype.hasOwnProperty.call(dict, text) ? t(text as TKey, params) : fill(text, params);
 }
 
 /** Mark a string as translatable without translating it yet (module-level tables); call t() at render time. */

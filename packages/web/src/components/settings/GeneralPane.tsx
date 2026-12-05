@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { AccentTheme, DesktopUpdateState, PublicConfig, UpdateInfo } from "@raffia/shared";
+import { useCallback, useEffect, useState } from "react";
+import type { AccentTheme, DesktopPerf, DesktopUpdateState, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { getUpdateInfo, isNativeApp, setUpdateConfig, testServerConnection } from "../../api";
 import { IconCheck, IconDownload, IconMoon, IconQr, IconRefresh, IconSun } from "../icons";
 import QrScanner from "../QrScanner";
@@ -8,7 +8,7 @@ import { setExamplesHidden, useExamplesHidden } from "../../examples";
 import { setAutoOpen, useAutoOpen } from "../../files";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
-import { desktopUpdate, useDesktopUpdate } from "../../desktop";
+import { desktopPerf, desktopUpdate, perfRows, useDesktopUpdate } from "../../desktop";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
   { id: "primal", label: "Primal", hex: "#F42992" },
@@ -193,6 +193,8 @@ export default function GeneralPane(p: Props) {
 
       <UpdateCard onUpdateInfo={p.onUpdateInfo} />
 
+      <PerfCard />
+
       {p.canInstallPwa && (
         <section className="pane-card">
           <div className="pane-card-head">
@@ -207,6 +209,47 @@ export default function GeneralPane(p: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+/** Desktop app only: how fast Raffia opened and how much memory it uses right now (a number on the user's own PC). */
+function PerfCard() {
+  const [perf, setPerf] = useState<DesktopPerf | null>(null);
+  const [busy, setBusy] = useState(false);
+  const measure = useCallback(async () => {
+    setBusy(true);
+    setPerf(await desktopPerf());
+    setBusy(false);
+  }, []);
+  useEffect(() => {
+    void measure();
+  }, [measure]);
+  if (!perf) return null;
+  const rows = perfRows(perf);
+  return (
+    <section className="pane-card">
+      <div className="pane-card-head">
+        <div>
+          <div className="pane-card-title">{t("Kinerja")}</div>
+          <div className="pane-card-sub">{t("Waktu buka dan memori Raffia di PC ini.")}</div>
+        </div>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => void measure()}>
+          {t("Ukur ulang")}
+        </button>
+      </div>
+      <div className="kv">
+        <span>{t("Waktu buka")}</span>
+        <span className="mono-xs">{rows.open}</span>
+      </div>
+      <div className="kv">
+        <span>{t("Memori")}</span>
+        <span className="mono-xs">{rows.memory}</span>
+      </div>
+      <div className="kv">
+        <span>{t("Rincian memori")}</span>
+        <span className="mono-xs">{rows.parts}</span>
+      </div>
+    </section>
   );
 }
 

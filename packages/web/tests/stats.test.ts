@@ -33,10 +33,11 @@ describe("session stats row", () => {
 
   it("shows turns, steps, speed, tokens and the cache share", async () => {
     storage();
-    const { setLangPref } = await import("../src/i18n");
+    const { i18nReady, setLangPref } = await import("../src/i18n");
     const { default: SessionStats } = await import("../src/components/SessionStats");
     const usage = { input: 200_000, output: 26_000, cached: 136_000, cacheBase: 200_000, calls: 14, tps: 120 };
     setLangPref("en");
+    await i18nReady();
     expect(text(renderToStaticMarkup(createElement(SessionStats, { turns: 3, steps: 11, usage })))).toBe(
       "3 messages · 11 steps · 120 tok/s 226K tokens · Cache hit 68%"
     );
@@ -48,9 +49,10 @@ describe("session stats row", () => {
 
   it("hides what the session doesn't have: no cache info, estimates marked, empty session shows nothing", async () => {
     storage();
-    const { setLangPref } = await import("../src/i18n");
+    const { i18nReady, setLangPref } = await import("../src/i18n");
     const { default: SessionStats, cacheHitPct } = await import("../src/components/SessionStats");
     setLangPref("en");
+    await i18nReady();
     const html = renderToStaticMarkup(
       createElement(SessionStats, { turns: 2, steps: 1, usage: { input: 900, output: 100, cached: 0, cacheBase: 0, calls: 2, estimated: true } })
     );

@@ -6,7 +6,6 @@
  *   http://100.101.2.3:8787/#raffia-token=abc123
  * The fragment never leaves the browser (not sent to the server, not in its logs).
  */
-import qrcode from "qrcode-generator";
 
 export const TOKEN_PARAM = "raffia-token";
 
@@ -60,24 +59,5 @@ export function takeTokenFromLocation(save: (token: string) => void, loc: Locati
   return true;
 }
 
-/** QR code as an SVG path (1 unit per module, quiet zone included). */
-export function qrPath(text: string, margin = 4): { size: number; d: string } {
-  const qr = qrcode(0, "M");
-  qr.addData(text, "Byte");
-  qr.make();
-  const n = qr.getModuleCount();
-  const parts: string[] = [];
-  for (let r = 0; r < n; r++) {
-    let c = 0;
-    while (c < n) {
-      if (!qr.isDark(r, c)) {
-        c++;
-        continue;
-      }
-      const start = c;
-      while (c < n && qr.isDark(r, c)) c++;
-      parts.push(`M${start + margin} ${r + margin}h${c - start}v1h-${c - start}z`);
-    }
-  }
-  return { size: n + margin * 2, d: parts.join("") };
-}
+/** Settings reopens on this tab after the desktop app restarts its server (the window reloads). */
+export const REOPEN_KEY = "raffia.reopenSettings";

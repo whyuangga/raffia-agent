@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PROVIDER_PRESETS } from "@raffia/shared";
 import { en } from "../src/i18n/en";
 import { getLang, locale, setLangPref, t, tMaybe } from "../src/i18n";
@@ -108,5 +108,24 @@ describe("locale()", () => {
     Object.defineProperty(navigator, "language", { value: "en-GB", configurable: true });
     expect(locale()).toBe("en-GB");
     setLangPref("id");
+  });
+});
+
+describe("English dictionary on demand", () => {
+  it("is loaded only when needed: Indonesian text until it arrives, then English", async () => {
+    vi.resetModules();
+    const i18n = await import("../src/i18n");
+    i18n.setLangPref("id");
+    expect(i18n.t("Simpan")).toBe("Simpan");
+    i18n.setLangPref("en");
+    // Switching starts the load; meanwhile the key (Indonesian) shows instead of an empty string
+    expect(i18n.t("Simpan")).toBe("Simpan");
+    expect(i18n.tMaybe("Simpan")).toBe("Simpan");
+    await i18n.i18nReady();
+    expect(i18n.t("Simpan")).toBe(en["Simpan"]);
+    expect(i18n.tMaybe("Simpan")).toBe(en["Simpan"]);
+    i18n.setLangPref("id");
+    await expect(i18n.i18nReady()).resolves.toBeUndefined();
+    expect(i18n.t("Simpan")).toBe("Simpan");
   });
 });

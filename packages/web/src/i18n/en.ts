@@ -13,6 +13,8 @@ export const en = {
   "Tugas terjadwal": "Scheduled tasks",
   "Kategori settings": "Settings categories",
   "Tutup": "Close",
+  // components/ChunkError.tsx (a part of the UI that loads on demand could not be fetched)
+  "Bagian ini gagal dimuat. Pastikan server Raffia masih jalan, lalu muat ulang.": "This part could not be loaded. Make sure the Raffia server is still running, then reload.",
   // components/Thread.tsx
   "Butuh izin": "Needs approval",
   "Izinkan {tool} menjalankan {action}?": "Allow {tool} to run {action}?",
@@ -1282,4 +1284,13 @@ export const en = {
   "Tombol \"Cek sekarang\" setelah agent mengubah file": "\"Check now\" button after the agent changes files",
   "Satu klik menjalankan tes proyekmu (npm test, pytest, cargo test, go test, … ditebak otomatis; bisa diganti lewat menu ⋯ workspace → Perintah tes). Kalau tesnya gagal, hasilnya langsung dikirim ke agent untuk diperbaiki.":
     "One click runs your project's tests (npm test, pytest, cargo test, go test, … guessed automatically; change it in the workspace ⋯ menu → Test command). If they fail, the result goes straight to the agent to fix.",
+  // components/settings/GeneralPane.tsx + desktop.ts (Performance: start-up time and memory of the desktop app)
+  "Kinerja": "Performance",
+  "Waktu buka dan memori Raffia di PC ini.": "How fast Raffia opens and how much memory it uses on this PC.",
+  "Ukur ulang": "Measure again",
+  "Waktu buka": "Start-up time",
+  "Rincian memori": "Memory breakdown",
+  "Masih membuka…": "Still opening…",
+  "{s} dtk (server siap {server} dtk)": "{s} s (server ready in {server} s)",
+  "Aplikasi {app} · Jendela {window} · Server {server} · Lainnya {other} MB": "App {app} · Window {window} · Server {server} · Other {other} MB",
 } as const satisfies Record<string, string>;
