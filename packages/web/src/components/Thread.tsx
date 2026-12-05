@@ -1,20 +1,17 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
-import type { AskPrompt, ConfirmPrompt } from "../App";
+import type { AskPrompt } from "../App";
 import { AskCard } from "./AskCard";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
-import { DiffView } from "./DiffView";
 import ChatSearch from "./ChatSearch";
 import EditMessageBox, { type EditInfo } from "./EditMessageBox";
-import { t, tx } from "../i18n";
+import { t } from "../i18n";
 
 interface Props {
   messages: ChatMessage[];
   liveActivities: ToolActivity[];
   streaming: boolean;
-  confirmPrompt: ConfirmPrompt | null;
-  onConfirm: (id: string, approved: boolean) => void;
   askPrompt?: AskPrompt | null;
   onAsk?: (id: string, body: AskResponse) => void;
   onFork: (upToTurn: number, turnId?: number) => void;
@@ -44,8 +41,6 @@ export default function Thread({
   messages,
   liveActivities,
   streaming,
-  confirmPrompt,
-  onConfirm,
   askPrompt,
   onAsk,
   onFork,
@@ -101,7 +96,7 @@ export default function Thread({
       el.scrollTop = el.scrollHeight;
     }
     updateScrollState();
-  }, [messages, liveActivities, streaming, confirmPrompt, askPrompt, updateScrollState]);
+  }, [messages, liveActivities, streaming, askPrompt, updateScrollState]);
 
   // Content also grows between renders (smooth text reveal, images, expanding steps): keep following the bottom
   useEffect(() => {
@@ -209,37 +204,6 @@ export default function Thread({
 
           {streaming && !lastIsEmptyAssistant && liveActivities.length > 0 && (
             <ToolSteps activities={liveActivities} live />
-          )}
-
-          {confirmPrompt && (
-            <div className="confirm-card" key={confirmPrompt.id}>
-              <div className="confirm-text">
-                <span className="confirm-badge">{t("Butuh izin")}</span>
-                {confirmPrompt.reason ? (
-                  <span>{confirmPrompt.reason}</span>
-                ) : (
-                  <span>
-                    {tx("Izinkan {tool} menjalankan {action}?", {
-                      tool: <strong>{confirmPrompt.tool}</strong>,
-                      action: <strong>{confirmPrompt.action}</strong>,
-                    })}
-                  </span>
-                )}
-                {confirmPrompt.diffs?.length ? (
-                  <DiffView diffs={confirmPrompt.diffs} />
-                ) : (
-                  <code>{JSON.stringify(confirmPrompt.args)}</code>
-                )}
-              </div>
-              <div className="confirm-actions">
-                <button type="button" className="btn-secondary" onClick={() => onConfirm(confirmPrompt.id, false)}>
-                  {t("Tolak")}
-                </button>
-                <button type="button" className="btn-primary" onClick={() => onConfirm(confirmPrompt.id, true)}>
-                  {t("Izinkan")}
-                </button>
-              </div>
-            </div>
           )}
 
           {askPrompt && onAsk && <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />}

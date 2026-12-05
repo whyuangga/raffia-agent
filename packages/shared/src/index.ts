@@ -108,6 +108,8 @@ export interface Conversation {
   workspaceDir?: string | null;
   /** Tokens this session used so far (the row under the chat box); absent until the first reply */
   usage?: ConversationUsage;
+  /** When the session was pinned to the top of its workspace (absent = not pinned) */
+  pinnedAt?: number | null;
 }
 
 /** Token use of one model call, as the provider reports it (or estimated from the text length). */
@@ -155,6 +157,8 @@ export interface Folder {
   id: string;
   name: string;
   createdAt: number;
+  /** When the workspace was pinned to the top of the list (absent = not pinned) */
+  pinnedAt?: number | null;
 }
 
 /** Base64 image returned by a tool (e.g. browser screenshot), sent to vision-capable models. */
@@ -301,6 +305,8 @@ export type ChatEvent =
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
     }
+  /** Approved without asking: the user chose "Approve all" earlier in this reply */
+  | { type: "confirm_auto"; tool: string; action: string }
   /** Older messages are being summarized (near the context limit) / were summarized */
   | {
       type: "compact";

@@ -3058,10 +3058,6 @@ button.summary-file:hover {
   border-top: 1px solid var(--line);
 }
 
-.confirm-card .diff-view {
-  margin-top: 2px;
-}
-
 /* Working indicator */
 .working {
   display: flex;
@@ -3098,19 +3094,7 @@ button.summary-file:hover {
   }
 }
 
-/* Confirmation */
-.confirm-card {
-  margin: 12px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
-  background: var(--card);
-  box-shadow: var(--card-shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
+/* Confirmation (badge/actions also used by the agent's questions card) */
 .confirm-text {
   display: flex;
   flex-direction: column;
@@ -6494,6 +6478,103 @@ a.source-spec:hover {
 }
 
 /* ---------- Message queue ("Antre") + steering ("Arahkan sekarang"), above the chat box ---------- */
+/* ---------- Permission requests: one bar above the chat box ---------- */
+.approval-bar {
+  margin: 0 8px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  font-size: 13px;
+  animation: fade-in 0.15s ease-out;
+  overflow: hidden;
+}
+.approval-bar.auto {
+  border-color: var(--card-border);
+  box-shadow: none;
+}
+.approval-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 6px 6px 11px;
+}
+.approval-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.approval-bar.auto .approval-icon {
+  color: var(--muted);
+}
+.approval-text {
+  flex: 1;
+  min-width: 140px;
+  color: var(--text);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.approval-bar.auto .approval-text {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.approval-count {
+  color: var(--faint);
+}
+.approval-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.approval-more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.approval-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.approval-actions .sm {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+/* Narrow screens: the request gets a full line (file names stay readable), the buttons go below */
+@media (max-width: 640px) {
+  .approval-bar:not(.auto) .approval-text {
+    flex-basis: calc(100% - 30px);
+    -webkit-line-clamp: 3;
+  }
+  .approval-bar:not(.auto) .approval-more {
+    padding-left: 4px;
+  }
+}
+.approval-detail {
+  max-height: min(45vh, 360px);
+  overflow: auto;
+  border-bottom: 1px solid var(--card-border);
+  padding: 8px 10px;
+}
+.approval-detail code {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
 .queue-rows {
   display: flex;
   flex-direction: column;
@@ -7418,6 +7499,29 @@ button.update-link .spinner {
 .editor-pane code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 12px;
+}
+
+/* Sidebar: pinned sessions sit at the top of their workspace */
+.sb-row-pin {
+  flex-shrink: 0;
+  margin-right: 6px;
+  color: var(--muted);
+  transform: rotate(35deg);
+}
+
+/* A pinned workspace: small pin after its name */
+.sb-ws-pin {
+  flex-shrink: 0;
+  margin-left: 6px;
+  color: var(--muted);
+  transform: rotate(35deg);
+}
+
+/* Pins with no time labels after them: a thin line marks where they end */
+.sb-pinned.sep {
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--card-border);
 }
 
 /* Sidebar: a session started from a code editor (ACP) */

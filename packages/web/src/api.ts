@@ -195,6 +195,12 @@ export const renameFolder = (id: string, name: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   }).then(json<{ ok: boolean }>);
+export const pinFolder = (id: string, pinned: boolean) =>
+  apiFetch(`/api/folders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pinned }),
+  }).then(json<{ ok: boolean; folder: Folder }>);
 export const deleteFolder = (id: string) =>
   apiFetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 
@@ -225,7 +231,7 @@ export async function steerConversation(id: string, message: string): Promise<"o
 
 export const updateConversation = (
   id: string,
-  patch: { title?: string; folderId?: string | null }
+  patch: { title?: string; folderId?: string | null; pinned?: boolean }
 ) =>
   apiFetch(`/api/conversations/${id}`, {
     method: "PATCH",
@@ -306,12 +312,17 @@ export function forgetPreviewBase(): void {
   previewBase = null;
 }
 
-export const respondConfirmation = (id: string, approved: boolean) =>
+/** `all`: "Approve all" — this one and every later approval until the reply ends */
+export const respondConfirmation = (id: string, approved: boolean, all = false) =>
   apiFetch(`/api/confirm/${id}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ approved }),
+    body: JSON.stringify(all ? { approved, all } : { approved }),
   }).then(json<{ ok: boolean }>);
+
+/** Turn "Approve all" off again: the reply's next approvals are asked as usual */
+export const cancelAutoApprove = (conversationId: string) =>
+  apiFetch(`/api/conversations/${conversationId}/auto-approve`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 /** Answer (or skip) the agent's ask_user questions. */
 export const respondAsk = (id: string, body: AskResponse) =>

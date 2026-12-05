@@ -27,6 +27,7 @@ import {
   deleteConversation,
   deleteFolder,
   renameFolder,
+  pinFolder,
   forkConversation,
   getAuthToken,
   compactConversation,
@@ -43,12 +44,14 @@ import {
   listProviders,
   respondAsk,
   respondConfirmation,
+  cancelAutoApprove,
   saveConnectionSettings,
   steerConversation,
   streamChat,
   updateConversation,
 } from "./api";
 import QueueRows from "./components/QueueRows";
+import ApprovalBar from "./components/ApprovalBar";
 import {
   MAX_PENDING_MESSAGES,
   NEW_CHAT_KEY,
@@ -214,6 +217,8 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  /** "Approve all" is on for the running reply: approvals given since without asking (null = off) */
+  const [autoApproved, setAutoApproved] = useState<number | null>(null);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [lastSeen, setLastSeen] = useState<Record<string, number> | null>(() => readLastSeen());
   const [refreshToken, setRefreshToken] = useState(0);
@@ -496,6 +501,7 @@ export default function App() {
       setActiveId(id);
       setLiveActivities([]);
       setConfirmPrompt(null);
+      setAutoApproved(null);
       markSeen(id);
       if (window.location.hash !== `#/s/${id}`) {
         history.replaceState(null, "", `#/s/${id}`);
@@ -531,6 +537,7 @@ export default function App() {
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
+    setAutoApproved(null);
     setLiveActivities([]);
     setSelectedFolderId(folderId);
     setActiveId(null);
@@ -545,6 +552,7 @@ export default function App() {
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
+    setAutoApproved(null);
     setAskPrompt(null);
   }, []);
 
@@ -555,6 +563,17 @@ export default function App() {
       await updateConversation(id, { title });
     } catch (e) {
       setToast((e as Error)?.message || t("Gagal mengganti nama sesi"));
+    }
+    refresh();
+  };
+
+  const pinConversation = async (id: string, pinned: boolean) => {
+    // Move it right away; the list refresh brings the saved pin time
+    setConversations((list) => list.map((c) => (c.id === id ? { ...c, pinnedAt: pinned ? c.pinnedAt ?? Date.now() : null } : c)));
+    try {
+      await updateConversation(id, { pinned });
+    } catch (e) {
+      setToast((e as Error)?.message || (pinned ? t("Gagal menyematkan sesi") : t("Gagal melepas sematan")));
     }
     refresh();
   };
@@ -579,14 +598,23 @@ export default function App() {
     refresh();
   };
 
-  const handleConfirm = useCallback(async (id: string, approved: boolean) => {
+  const handleConfirm = useCallback(async (id: string, approved: boolean, all = false) => {
     setConfirmPrompt(null);
     try {
-      await respondConfirmation(id, approved);
-    } catch {
-      // ignore
+      await respondConfirmation(id, approved, all);
+      // "Approve all": the rest of this reply goes without asking (the bar shows it, with "Cancel")
+      // (an auto-approval may already have been counted before this answer came back: keep that count)
+      if (all) setAutoApproved((n) => n ?? 0);
+    } catch (e) {
+      // The request ran out (60 s) or the reply ended: the agent already moved on without it
+      if (all) setToast((e as Error)?.message || t("Permintaan izin ini sudah kedaluwarsa."));
     }
   }, []);
+
+  const cancelAuto = useCallback(async () => {
+    setAutoApproved(null);
+    if (streamingId) await cancelAutoApprove(streamingId).catch(() => {});
+  }, [streamingId]);
 
   const handleAsk = useCallback(async (id: string, body: AskResponse) => {
     setAskPrompt(null);
@@ -627,6 +655,7 @@ export default function App() {
     setStreaming(true);
     setLiveActivities([]);
     setConfirmPrompt(null);
+    setAutoApproved(null);
     const steer: SteerState = { sent: [], read: [], ended: false };
     steerRef.current = steer;
     setSteering([]);
@@ -754,6 +783,8 @@ export default function App() {
           if (ev.diffs?.length) setFileTick((n) => n + 1);
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
+        } else if (ev.type === "confirm_auto") {
+          setAutoApproved((n) => (n ?? 0) + 1);
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
         } else if (ev.type === "compact") {
@@ -866,6 +897,7 @@ export default function App() {
       setStreaming(false);
       setStreamingId(null);
       setConfirmPrompt(null);
+      setAutoApproved(null);
       setAskPrompt(null);
       setCompacting(false);
       if (convId && activeIdRef.current === convId) markSeen(convId);
@@ -1325,12 +1357,23 @@ export default function App() {
         }}
         onDeleteConversation={removeConversation}
         onRenameConversation={renameConversation}
+        onPinConversation={pinConversation}
         onCreateFolder={async (name) => {
           await createFolder(name);
           refresh();
         }}
         onRenameFolder={async (id, name) => {
           await renameFolder(id, name);
+          refresh();
+        }}
+        onPinFolder={async (id, pinned) => {
+          // Move it right away; the list refresh brings the saved pin time
+          setFolders((list) => list.map((f) => (f.id === id ? { ...f, pinnedAt: pinned ? f.pinnedAt ?? Date.now() : null } : f)));
+          try {
+            await pinFolder(id, pinned);
+          } catch (e) {
+            setToast((e as Error)?.message || (pinned ? t("Gagal menyematkan workspace") : t("Gagal melepas sematan")));
+          }
           refresh();
         }}
         onDeleteFolder={async (id) => {
@@ -1592,8 +1635,6 @@ export default function App() {
                 messages={messages}
                 liveActivities={liveActivities}
                 streaming={streaming}
-                confirmPrompt={confirmPrompt}
-                onConfirm={handleConfirm}
                 askPrompt={askPrompt}
                 onAsk={handleAsk}
                 onFork={handleFork}
@@ -1628,6 +1669,13 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                <ApprovalBar
+                  prompt={confirmPrompt}
+                  autoApproved={autoApproved}
+                  streaming={streaming}
+                  onAnswer={handleConfirm}
+                  onCancelAuto={cancelAuto}
+                />
                 <QueueRows
                   items={queueOf(queues, activeId)}
                   steering={streamingId === activeId ? steering : []}
