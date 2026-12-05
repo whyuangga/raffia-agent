@@ -1438,6 +1438,27 @@ body.is-resizing .sidebar {
   flex-direction: column;
 }
 
+/* A file from the right panel is dragged over the chat box */
+.composer.drop-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.composer-drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 550;
+  pointer-events: none;
+}
+
 .composer-hero {
   border: 1px solid var(--composer-hero-border);
   min-height: 110px;
@@ -3228,6 +3249,11 @@ button.summary-file:hover {
 
 .rp-eye {
   margin-left: auto;
+}
+
+/* "Open in file manager" sits right before the eye button */
+.rp-eye ~ .rp-eye {
+  margin-left: -4px;
 }
 
 .rp-seg {

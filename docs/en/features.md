@@ -57,6 +57,7 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - **Websites** (`.html` files) run live and refresh every time Raffia changes them. The `</>` button shows the code.
 - Markdown, text, code, pictures, audio and video show right in the panel.
 - **Excel, Word, PDF**: the PC app has an **Open in app** button; the browser and phone get a **Download** button.
+- **Open in file manager** (PC app): the folder button at the top of the right panel, or a workspace's **⋯** menu in the sidebar. All sidebar workspaces share the same working folder.
 - Turn it off in **Settings → General → Open result files automatically**. The file buttons under replies stay.
 - Previewed websites run locked down: they can't use the Raffia server, and the data they store is gone on reload. Programs and scripts are never run from the panel.
 
@@ -79,6 +80,8 @@ The result is a **Plan** card: a short summary, the files it will touch, things 
 ## @files and /commands
 
 Type **@** in the chat box to pick a file or folder from the workspace. Type part of its name, then pick it with the arrow keys and Enter (or click it). When you send the message, the file's contents go along with it, so Raffia doesn't have to look it up first. For a folder, its list of contents goes along. Secret files such as `.env` and keys are never included. In your message bubble, `@file` is highlighted and opens in the right panel when clicked.
+
+Another way: **drag a file or folder from the right panel into the chat box**, then write what to do, e.g. "delete @notes.md" or "tidy up @docs/". On a phone, open the file in the right panel and tap the **@** button (Mention in chat).
 
 Type **/** at the start of the chat box for quick commands:
 

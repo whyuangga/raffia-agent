@@ -57,6 +57,7 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - **Website** (file `.html`) tampil hidup dan ikut diperbarui setiap kali Raffia mengubahnya. Tombol `</>` menampilkan kodenya.
 - Markdown, teks, kode, gambar, audio, dan video tampil langsung di panel.
 - **Excel, Word, PDF**: di aplikasi PC ada tombol **Buka di aplikasi**; di browser dan HP ada tombol **Unduh**.
+- **Buka di file manager** (aplikasi PC): lewat tombol folder di atas panel kanan atau menu **⋯** workspace di sidebar. Semua workspace di sidebar memakai folder kerja yang sama.
 - Matikan di **Settings → General → Buka file hasil otomatis**. Tombol file di bawah jawaban tetap ada.
 - Website di pratinjau berjalan terkunci: tidak bisa memakai server Raffia, dan data yang disimpannya hilang saat dimuat ulang. Program dan skrip tidak pernah dijalankan dari panel.
 
@@ -79,6 +80,8 @@ Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yan
 ## @file dan /perintah
 
 Ketik **@** di kotak chat untuk memilih file atau folder dari workspace. Ketik saja sebagian namanya, lalu pilih dengan panah dan Enter (atau klik). Saat pesan dikirim, isi file itu langsung ikut terkirim ke Raffia, jadi dia tidak perlu mencarinya dulu. Untuk folder, yang ikut adalah daftar isinya. File rahasia seperti `.env` dan kunci tidak pernah ikut. Di gelembung pesanmu, `@file` tampil berwarna dan bisa diklik untuk membukanya di panel kanan.
+
+Cara lain: **seret file atau folder dari panel kanan ke kotak chat**, lalu tulis perintahnya, misalnya "hapus @catatan.md" atau "rapikan isi @docs/". Di HP, buka filenya di panel kanan lalu tekan tombol **@** (Sebut di chat).
 
 Ketik **/** di awal kotak chat untuk perintah cepat:
 

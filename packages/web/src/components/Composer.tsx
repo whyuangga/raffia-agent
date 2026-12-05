@@ -7,8 +7,10 @@ import { AccessModePicker } from "./AccessMode";
 import { t, useLang } from "../i18n";
 import { findWorkspaceFiles, transcribeAudio } from "../api";
 import {
+  PATH_DRAG_TYPE,
   commandDescription,
   commandName,
+  dropMention,
   exactCommand,
   insertMention,
   matchCommands,
@@ -186,6 +188,8 @@ export default function Composer(p: Props) {
   // ---------- "/" commands and the "@" file picker ----------
   const lang = useLang();
   const [caret, setCaret] = useState(0);
+  /** A file from the right panel is being dragged over the chat box */
+  const [dropActive, setDropActive] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
   /** Esc closes the menu until the text changes */
   const [menuClosedFor, setMenuClosedFor] = useState<string | null>(null);
@@ -580,8 +584,45 @@ export default function Composer(p: Props) {
         ? t("Tambah lanjutan…")
         : t("Tanya apa saja ke agent…");
 
+  const isPathDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(PATH_DRAG_TYPE);
+  /** A file / folder dropped from the right panel: its @mention goes in where the caret is */
+  const onDropPath = (e: React.DragEvent) => {
+    if (!isPathDrag(e)) return;
+    e.preventDefault();
+    setDropActive(false);
+    const path = e.dataTransfer.getData(PATH_DRAG_TYPE);
+    if (!path) return;
+    const ta = taRef.current;
+    const focused = ta && document.activeElement === ta;
+    const start = focused ? ta.selectionStart : p.input.length;
+    const end = focused ? ta.selectionEnd : p.input.length;
+    const next = dropMention(p.input, start, end, path);
+    p.setInput(next.text);
+    setMenuClosedFor(next.text);
+    requestAnimationFrame(() => {
+      const el = taRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+      setCaret(next.caret);
+    });
+  };
+
   return (
-    <div className={`composer composer-${p.variant}`}>
+    <div
+      className={`composer composer-${p.variant} ${dropActive ? "drop-active" : ""}`}
+      onDragOver={(e) => {
+        if (!isPathDrag(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        if (!dropActive) setDropActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+      }}
+      onDrop={onDropPath}
+    >
+      {dropActive && <div className="composer-drop-hint">{t("Lepas untuk menyebut file ini di chat")}</div>}
       {p.attachments.length > 0 && (
         <div className="composer-attachments">
           {p.attachments.map((att, idx) => (

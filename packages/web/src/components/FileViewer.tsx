@@ -5,7 +5,7 @@ import type { WorkspaceFileContent } from "@raffia/shared";
 import { forgetPreviewBase, isNativeApp, readWorkspaceFile, readWorkspaceRaw, workspacePreviewUrl } from "../api";
 import { desktopBridge } from "../desktop";
 import { baseName, canOpenExternally, fileKind } from "../files";
-import { IconChevronLeft, IconCode, IconDownload, IconExternal, IconEye, IconFile, IconFolderOpen, IconRefresh } from "./icons";
+import { IconAtSign, IconChevronLeft, IconCode, IconDownload, IconExternal, IconEye, IconFile, IconFolderOpen, IconRefresh } from "./icons";
 import { t } from "../i18n";
 
 interface Props {
@@ -13,13 +13,15 @@ interface Props {
   /** Changes when the file may have changed (a turn ended, an edit tool ran): the view reloads */
   reloadKey: string | number;
   onBack: () => void;
+  /** Puts this file's @mention in the chat box */
+  onMention?: (path: string) => void;
 }
 
 /**
  * One workspace file in the right panel: a web page runs live (sandboxed iframe), Markdown is rendered, pictures and
  * media play, text is shown as is. Office files and PDFs open in their own program (desktop) or download.
  */
-export default function FileViewer({ path, reloadKey, onBack }: Props) {
+export default function FileViewer({ path, reloadKey, onBack, onMention }: Props) {
   const kind = fileKind(path);
   const desktop = desktopBridge()?.files;
   // Rendered page / Markdown, or its source
@@ -130,6 +132,17 @@ export default function FileViewer({ path, reloadKey, onBack }: Props) {
           {path}
         </span>
         <span className="fv-actions">
+          {onMention && (
+            <button
+              type="button"
+              className="ghost-icon"
+              onClick={() => onMention(path)}
+              title={t("Sebut di chat")}
+              aria-label={t("Sebut di chat")}
+            >
+              <IconAtSign size={15} />
+            </button>
+          )}
           {canToggle && (
             <button
               type="button"

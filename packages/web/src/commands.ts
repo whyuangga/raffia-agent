@@ -69,10 +69,33 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
 export function insertMention(text: string, start: number, caret: number, path: string): { text: string; caret: number } {
   let end = caret;
   while (end < text.length && !/\s/.test(text[end]!)) end++;
-  const token = /\s/.test(path) ? `@"${path}"` : `@${path}`;
+  const token = mentionToken(path);
   const after = text.slice(end).replace(/^ /, "");
   const next = `${text.slice(0, start)}${token} ${after}`;
   return { text: next, caret: start + token.length + 1 };
+}
+
+/** Drag data of a file or folder dragged from the right panel (its workspace path) */
+export const PATH_DRAG_TYPE = "application/x-raffia-path";
+
+/** `@path`, quoted when the path has spaces */
+export function mentionToken(path: string): string {
+  return /\s/.test(path) ? `@"${path}"` : `@${path}`;
+}
+
+/**
+ * A file dragged from the right panel (or "Sebut di chat"): its @mention goes in at the selection,
+ * with a space on each side so it stays a separate word.
+ */
+export function dropMention(text: string, start: number, end: number, path: string): { text: string; caret: number } {
+  const s = Math.max(0, Math.min(start, text.length));
+  const e = Math.max(s, Math.min(end, text.length));
+  const before = text.slice(0, s);
+  const after = text.slice(e);
+  const lead = before && !/\s$/.test(before) ? " " : "";
+  const token = mentionToken(path);
+  const trail = /^\s/.test(after) ? "" : " ";
+  return { text: `${before}${lead}${token}${trail}${after}`, caret: s + lead.length + token.length + 1 };
 }
 
 /** A user message split into plain text and @mentions (shown as chips in the bubble). */

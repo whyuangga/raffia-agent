@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMMAND_ORDER,
   commandName,
+  dropMention,
   exactCommand,
   insertMention,
   matchCommands,
@@ -69,5 +70,25 @@ describe("@ mentions", () => {
     expect(splitPath("src/app/main.ts")).toEqual({ name: "main.ts", dir: "src/app" });
     expect(splitPath("docs/")).toEqual({ name: "docs/", dir: "" });
     expect(splitPath("a/b/")).toEqual({ name: "b/", dir: "a" });
+  });
+});
+
+describe("dropping a file into the chat box", () => {
+  it("puts the @mention at the caret as its own word", () => {
+    expect(dropMention("", 0, 0, "src/app.ts")).toEqual({ text: "@src/app.ts ", caret: 12 });
+    // after a word: a space goes in front
+    expect(dropMention("hapus", 5, 5, "a.txt")).toEqual({ text: "hapus @a.txt ", caret: 13 });
+    // in the middle of a sentence, next to existing spaces
+    const r = dropMention("edit  lalu simpan", 5, 5, "b.md");
+    expect(r.text).toBe("edit @b.md lalu simpan");
+    expect(r.text.slice(r.caret)).toBe("lalu simpan");
+    // a selection is replaced
+    expect(dropMention("ubah FILE ini", 5, 9, "c.ts").text).toBe("ubah @c.ts ini");
+    // spaces in the path: quoted, and it reads back as one mention
+    const q = dropMention("lihat", 5, 5, "Laporan Mei/data akhir.xlsx");
+    expect(q.text).toBe('lihat @"Laporan Mei/data akhir.xlsx" ');
+    expect(splitMentions(q.text).filter((p) => p.mention).map((p) => p.mention)).toEqual(["Laporan Mei/data akhir.xlsx"]);
+    // out-of-range caret is clamped
+    expect(dropMention("hai", 99, 99, "d/").text).toBe("hai @d/ ");
   });
 });

@@ -19,6 +19,7 @@ import {
 import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
+import { desktopBridge } from "../desktop";
 
 interface Props {
   open: boolean;
@@ -71,6 +72,8 @@ function loadPrefs(): Prefs {
 
 export default function Sidebar(props: Props) {
   const { open, folders, conversations, activeId } = props;
+  /** Desktop app: every workspace's sessions work in the same work folder, which this opens in the file manager */
+  const openFolder = desktopBridge()?.files?.openFolder;
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -404,7 +407,7 @@ export default function Sidebar(props: Props) {
                     >
                       <IconPencil size={13} />
                     </button>
-                    {!isDefault && (
+                    {(!isDefault || openFolder) && (
                       <button
                         type="button"
                         className="ghost-icon xs"
@@ -416,17 +419,33 @@ export default function Sidebar(props: Props) {
                       </button>
                     )}
                   </span>
-                  {wsMenuFor === ws.id && ws.folderId && (
+                  {wsMenuFor === ws.id && (
                     <WorkspaceMenu
                       onClose={() => setWsMenuFor(null)}
-                      onRename={() => {
-                        setWsMenuFor(null);
-                        setRenaming({ id: ws.id, name: ws.name });
-                      }}
-                      onDelete={() => {
-                        setWsMenuFor(null);
-                        props.onDeleteFolder(ws.folderId as string);
-                      }}
+                      onOpenFolder={
+                        openFolder
+                          ? () => {
+                              setWsMenuFor(null);
+                              void openFolder("");
+                            }
+                          : undefined
+                      }
+                      onRename={
+                        ws.folderId
+                          ? () => {
+                              setWsMenuFor(null);
+                              setRenaming({ id: ws.id, name: ws.name });
+                            }
+                          : undefined
+                      }
+                      onDelete={
+                        ws.folderId
+                          ? () => {
+                              setWsMenuFor(null);
+                              props.onDeleteFolder(ws.folderId as string);
+                            }
+                          : undefined
+                      }
                     />
                   )}
                 </div>
@@ -459,12 +478,16 @@ export default function Sidebar(props: Props) {
 
 function WorkspaceMenu({
   onClose,
+  onOpenFolder,
   onRename,
   onDelete,
 }: {
   onClose: () => void;
-  onRename: () => void;
-  onDelete: () => void;
+  /** Desktop app only: the work folder in the file manager */
+  onOpenFolder?: () => void;
+  /** Absent for the Default workspace */
+  onRename?: () => void;
+  onDelete?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -476,16 +499,29 @@ function WorkspaceMenu({
   }, [onClose]);
   return (
     <div className="menu-pop sb-row-menu" ref={ref}>
-      <button type="button" className="menu-item" onClick={onRename}>
-        <span>{t("Ganti nama")}</span>
-        <IconPencil size={14} />
-      </button>
-      <div className="menu-sep" />
-      <button type="button" className="menu-item danger" onClick={onDelete}>
-        <span>{t("Hapus workspace")}</span>
-        <IconTrash size={14} />
-      </button>
-      <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
+      {onOpenFolder && (
+        <button type="button" className="menu-item" onClick={onOpenFolder}>
+          <span>{t("Buka di file manager")}</span>
+          <IconFolderOpen size={14} />
+        </button>
+      )}
+      {onOpenFolder && onRename && <div className="menu-sep" />}
+      {onRename && (
+        <button type="button" className="menu-item" onClick={onRename}>
+          <span>{t("Ganti nama")}</span>
+          <IconPencil size={14} />
+        </button>
+      )}
+      {onDelete && (
+        <>
+          <div className="menu-sep" />
+          <button type="button" className="menu-item danger" onClick={onDelete}>
+            <span>{t("Hapus workspace")}</span>
+            <IconTrash size={14} />
+          </button>
+          <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
+        </>
+      )}
     </div>
   );
 }

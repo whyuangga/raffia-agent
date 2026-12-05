@@ -83,7 +83,7 @@ import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
-import type { CommandId } from "./commands";
+import { dropMention, type CommandId } from "./commands";
 
 export interface ConfirmPrompt {
   id: string;
@@ -1340,6 +1340,12 @@ export default function App() {
             onClose={toggleRight}
             openRequest={panelFile}
             fileTick={fileTick}
+            onMention={(path) => {
+              setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
+              // Phones: the panel covers the chat box, so close it to show where the file went
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+              else setToast(t("Ditambahkan ke kotak chat"));
+            }}
           />
         </>
       )}

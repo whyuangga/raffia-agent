@@ -1148,6 +1148,12 @@ export const en = {
   "Sesi dihapus": "Session deleted",
   "Gagal menghapus sesi": "Couldn't delete the session",
   "Gagal mengganti nama sesi": "Couldn't rename the session",
+  // Open in file manager / drag files into the chat box
+  "Buka di file manager": "Open in file manager",
+  "Seret ke kotak chat untuk menyebutnya": "Drag into the chat box to mention it",
+  "Lepas untuk menyebut file ini di chat": "Drop to mention this file in the chat",
+  "Sebut di chat": "Mention in chat",
+  "Ditambahkan ke kotak chat": "Added to the chat box",
   // "/" commands and the "@" file picker in the chat box
   "Mulai sesi baru": "Start a new session",
   "Nyalakan / matikan Mode Rencana": "Turn Plan mode on / off",
