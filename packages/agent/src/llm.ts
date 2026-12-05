@@ -3,7 +3,8 @@ import type { CallUsage } from "@raffia/shared";
 import type { ChatMessage } from "@raffia/shared";
 import { config } from "./config.js";
 
-export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionTool;
+/** A function tool (Raffia only sends function tools, never "custom" free-text tools) */
+export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionFunctionTool;
 
 export interface StreamYield {
   type: "text" | "tool_call" | "usage" | "done";
