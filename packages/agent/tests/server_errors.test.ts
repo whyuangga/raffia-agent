@@ -142,7 +142,7 @@ describe("server error handling", () => {
     });
   });
 
-  it("renames a session without moving it, and refuses an empty title", async () => {
+  it("renames or moves a session without changing its time, and refuses an empty title", async () => {
     delete process.env.RAFFIA_AUTH_TOKEN;
     const store = createRaffiaDb(":memory:");
     const app = createServer({ store, plugins: null, mcp: null, scheduler: null });
@@ -174,10 +174,17 @@ describe("server error handling", () => {
       expect((await (await patch({ title: " " }, "en")).json()).error).toBe("The session title can't be empty.");
       expect(store.getConversation(conv.id)!.title).toBe("a".repeat(120));
 
-      // moving to another workspace still counts as an update
+      // moving to another workspace (and back, the undo) keeps its time too
       const folder = store.createFolder("Toko");
       await new Promise((r) => setTimeout(r, 5));
       await patch({ folderId: folder.id });
+      expect(store.getConversation(conv.id)!.folderId).toBe(folder.id);
+      await patch({ folderId: null });
+      expect(store.getConversation(conv.id)!.folderId).toBeNull();
+      expect(store.getConversation(conv.id)!.updatedAt).toBe(conv.updatedAt);
+      // a change that comes with chatting (access mode) is an update
+      await new Promise((r) => setTimeout(r, 5));
+      store.updateConversation(conv.id, { accessMode: "danger-full-access" });
       expect(store.getConversation(conv.id)!.updatedAt).toBeGreaterThan(conv.updatedAt);
     });
   });

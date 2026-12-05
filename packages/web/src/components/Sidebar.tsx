@@ -7,6 +7,7 @@ import {
   IconCode,
   IconFolder,
   IconFolderOpen,
+  IconCheck,
   IconFolderPlus,
   IconMoreH,
   IconPanelLeft,
@@ -191,6 +192,8 @@ export default function Sidebar(props: Props) {
       onSelect={() => props.onSelectConversation(c.id)}
       onMove={(fid) => {
         setMenuFor(null);
+        // Show where it went (a closed workspace would hide it)
+        setCollapsed(fid ?? DEFAULT_WS, false);
         props.onMoveConversation(c.id, fid);
       }}
       onDelete={() => {
@@ -490,6 +493,7 @@ function WorkspaceMenu({
   onDelete?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
@@ -499,6 +503,15 @@ function WorkspaceMenu({
   }, [onClose]);
   return (
     <div className="menu-pop sb-row-menu" ref={ref}>
+      {confirming && onDelete ? (
+        <ConfirmDelete
+          title={t("Hapus workspace ini?")}
+          text={t("Sesinya tidak ikut terhapus: semuanya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}
+          onConfirm={onDelete}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : (
+      <>
       {onOpenFolder && (
         <button type="button" className="menu-item" onClick={onOpenFolder}>
           <span>{t("Buka di file manager")}</span>
@@ -515,12 +528,14 @@ function WorkspaceMenu({
       {onDelete && (
         <>
           <div className="menu-sep" />
-          <button type="button" className="menu-item danger" onClick={onDelete}>
+          <button type="button" className="menu-item danger" onClick={() => setConfirming(true)}>
             <span>{t("Hapus workspace")}</span>
             <IconTrash size={14} />
           </button>
           <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
         </>
+      )}
+      </>
       )}
     </div>
   );
@@ -560,6 +575,7 @@ function SessionRow({
   const menuRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const currentFolder = conv.folderId && folders.some((f) => f.id === conv.folderId) ? conv.folderId : null;
 
   // Closing the menu drops a half-done "Delete?" question
   useEffect(() => {
@@ -635,14 +651,24 @@ function SessionRow({
           </button>
           <div className="menu-sep" />
           <div className="menu-label">{t("Pindahkan ke")}</div>
-          <button type="button" className="menu-item" onClick={() => onMove(null)}>
-            {DEFAULT_WORKSPACE_NAME}
-          </button>
-          {folders.map((f) => (
-            <button key={f.id} type="button" className="menu-item" onClick={() => onMove(f.id)}>
-              {f.name}
-            </button>
-          ))}
+          {[{ id: null as string | null, name: DEFAULT_WORKSPACE_NAME }, ...folders].map((f) => {
+            // The workspace it's already in can't be picked (it would only look like something happened)
+            const here = f.id === currentFolder;
+            return (
+              <button
+                key={f.id ?? "default"}
+                type="button"
+                className="menu-item"
+                disabled={here}
+                aria-current={here || undefined}
+                title={here ? t("Sesi ini sudah di sini") : undefined}
+                onClick={() => onMove(f.id)}
+              >
+                <span>{f.name}</span>
+                {here && <IconCheck size={14} />}
+              </button>
+            );
+          })}
           <div className="menu-sep" />
           <button type="button" className="menu-item danger" onClick={() => setConfirming(true)}>
             <span>{t("Hapus sesi")}</span>

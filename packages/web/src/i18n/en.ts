@@ -1154,6 +1154,12 @@ export const en = {
   "Lepas untuk menyebut file ini di chat": "Drop to mention this file in the chat",
   "Sebut di chat": "Mention in chat",
   "Ditambahkan ke kotak chat": "Added to the chat box",
+  // Fewer surprises from a mis-click
+  "Sesi ini sudah di sini": "This session is already here",
+  "Dipindah ke {name}": "Moved to {name}",
+  "Gagal memindahkan sesi": "Couldn't move the session",
+  "Hapus workspace ini?": "Delete this workspace?",
+  "Sesinya tidak ikut terhapus: semuanya pindah ke {name}.": "Its sessions aren't deleted: they all move to {name}.",
   // "/" commands and the "@" file picker in the chat box
   "Mulai sesi baru": "Start a new session",
   "Nyalakan / matikan Mode Rencana": "Turn Plan mode on / off",

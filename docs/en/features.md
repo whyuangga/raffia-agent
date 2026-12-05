@@ -101,6 +101,8 @@ In the sidebar, the sessions in each workspace are grouped by when they were las
 
 **Rename & delete a session:** click **⋯** next to a session, or the **ⓘ** (session info) button at the top right while it's open. On a PC you can also double-click a session's title in the sidebar to rename it. Deleting always asks first. Only the chat history is deleted; files in the workspace stay. A session that's still running is stopped before it's deleted.
 
+**Move to another workspace:** a session's **⋯** menu → **Move to**. The workspace it's in is marked ✓. After a move, an **Undo** button shows for a few seconds in case of a mis-click. Renaming and moving don't change the order of sessions. Deleting a workspace asks first too, and its sessions aren't deleted.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.

@@ -101,6 +101,8 @@ Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **
 
 **Ganti nama & hapus sesi:** klik **⋯** di samping sesi, atau tombol **ⓘ** (info sesi) di kanan atas saat sesi dibuka. Di PC, klik dua kali judul sesi di sidebar juga bisa untuk ganti nama. Menghapus sesi selalu ditanya dulu. Yang terhapus hanya riwayat chatnya; file di workspace tetap aman. Sesi yang sedang berjalan dihentikan dulu sebelum dihapus.
 
+**Pindah workspace:** menu **⋯** sesi → **Pindahkan ke**. Workspace tempat sesi itu berada diberi tanda ✓. Setelah dipindah, muncul tombol **Urungkan** selama beberapa detik kalau salah pencet. Ganti nama dan pindah workspace tidak mengubah urutan sesi. Menghapus workspace juga ditanya dulu, dan sesinya tidak ikut terhapus.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.

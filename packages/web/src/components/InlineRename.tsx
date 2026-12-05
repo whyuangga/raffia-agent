@@ -66,11 +66,21 @@ export function InlineRename({
 }
 
 /** "Delete this session?" with Cancel / Delete, shown in place of a menu's delete item */
-export function ConfirmDelete({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+export function ConfirmDelete({
+  onConfirm,
+  onCancel,
+  title = t("Hapus sesi ini?"),
+  text = t("Riwayat chatnya terhapus permanen. File di workspace tetap aman."),
+}: {
+  onConfirm: () => void;
+  onCancel: () => void;
+  title?: string;
+  text?: string;
+}) {
   return (
-    <div className="confirm-delete" role="alertdialog" aria-label={t("Hapus sesi ini?")}>
-      <div className="confirm-delete-title">{t("Hapus sesi ini?")}</div>
-      <div className="confirm-delete-text">{t("Riwayat chatnya terhapus permanen. File di workspace tetap aman.")}</div>
+    <div className="confirm-delete" role="alertdialog" aria-label={title}>
+      <div className="confirm-delete-title">{title}</div>
+      <div className="confirm-delete-text">{text}</div>
       <div className="confirm-delete-actions">
         <button type="button" className="btn-ghost-sm" onClick={onCancel}>
           {t("Batal")}

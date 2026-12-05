@@ -479,6 +479,13 @@ pre,
   color: var(--red);
 }
 
+/* Not available here (e.g. the workspace a session is already in) */
+.menu-item:disabled {
+  color: var(--faint);
+  cursor: default;
+  background: none;
+}
+
 .menu-item.tall > span {
   display: flex;
   flex-direction: column;
@@ -3760,6 +3767,26 @@ button.summary-file:hover {
 }
 
 /* ---------- Toast ---------- */
+.toast-undo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 8px;
+  word-break: normal;
+}
+
+.toast-action {
+  padding: 3px 10px;
+  border-radius: 7px;
+  color: inherit;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--card) 18%, transparent);
+}
+
+.toast-action:hover {
+  background: color-mix(in srgb, var(--card) 28%, transparent);
+}
+
 .toast {
   position: fixed;
   left: 50%;

@@ -403,9 +403,10 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const nextFolder = patch.folderId !== undefined ? patch.folderId : existing.folderId;
       const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
       const nextDir = patch.workspaceDir !== undefined ? patch.workspaceDir || null : existing.workspaceDir ?? null;
-      // Only renaming keeps the session where it is in the list (and in its time group)
-      const titleOnly = Object.entries(patch).every(([k, v]) => k === "title" || v === undefined);
-      const now = titleOnly ? existing.updatedAt : Date.now();
+      // Renaming or moving to another workspace keeps the session's time (its place in the list and its time
+      // group), so an undo puts it back exactly; only changes that come with chatting count as an update
+      const tidyOnly = Object.entries(patch).every(([k, v]) => k === "title" || k === "folderId" || v === undefined);
+      const now = tidyOnly ? existing.updatedAt : Date.now();
       db.prepare(
         "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, updated_at = ? WHERE id = ?"
       ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, now, id);

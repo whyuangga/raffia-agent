@@ -45,7 +45,7 @@ import {
   updateConversation,
 } from "./api";
 import { contextTokens, formatRelative, shortModelName } from "./format";
-import Sidebar from "./components/Sidebar";
+import Sidebar, { DEFAULT_WORKSPACE_NAME } from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
 import { RestoreDialog } from "./components/RestoreDialog";
@@ -157,6 +157,8 @@ export default function App() {
   /** Rename / delete started from the session info popover */
   const [infoAction, setInfoAction] = useState<"rename" | "delete" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** A toast with an "Urungkan" (undo) button, e.g. after moving a session by mistake */
+  const [undoToast, setUndoToast] = useState<{ text: string; undo: () => void } | null>(null);
 
   const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
   const [authToken, setAuthToken] = useState<string>(() => getAuthToken());
@@ -253,6 +255,12 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = setTimeout(() => setUndoToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [undoToast]);
 
   // Capture browser PWA install prompt when available
   useEffect(() => {
@@ -994,8 +1002,24 @@ export default function App() {
           await selectConversation(conv.id);
         }}
         onMoveConversation={async (convId, folderId) => {
-          await updateConversation(convId, { folderId });
+          const before = conversations.find((c) => c.id === convId)?.folderId ?? null;
+          try {
+            await updateConversation(convId, { folderId });
+          } catch (e) {
+            setToast((e as Error)?.message || t("Gagal memindahkan sesi"));
+            return;
+          }
           refresh();
+          const name = folders.find((f) => f.id === folderId)?.name ?? DEFAULT_WORKSPACE_NAME;
+          setToast(null);
+          setUndoToast({
+            text: t("Dipindah ke {name}", { name }),
+            undo: async () => {
+              setUndoToast(null);
+              await updateConversation(convId, { folderId: before }).catch(() => {});
+              refresh();
+            },
+          });
         }}
         onDeleteConversation={removeConversation}
         onRenameConversation={renameConversation}
@@ -1409,7 +1433,16 @@ export default function App() {
         <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {undoToast ? (
+        <div className="toast toast-undo" role="status">
+          <span>{undoToast.text}</span>
+          <button type="button" className="toast-action" onClick={undoToast.undo}>
+            {t("Urungkan")}
+          </button>
+        </div>
+      ) : (
+        toast && <div className="toast">{toast}</div>
+      )}
     </div>
   );
 }
