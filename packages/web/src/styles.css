@@ -2725,6 +2725,17 @@ button.summary-file:hover {
   margin: 10px 0 0 -4px;
 }
 
+/* "Berpikir 5 dtk" above a reply of a thinking model */
+.msg-thought {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* "Bekerja selama 2 mnt 14 dtk" (quiet, after the actions) */
 .msg-worked {
   margin-left: 8px;

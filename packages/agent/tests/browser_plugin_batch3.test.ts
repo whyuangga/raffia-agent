@@ -365,6 +365,11 @@ describe.skipIf(!process.env.RAFFIA_TEST_CDP)("browser plugin part 4 (real Chrom
       const reload = await c.run({ action: "reload" }, o);
       expect(reload.text).toContain("Memuat ulang Halaman A");
       expect((await c.run({ action: "get_text", selector: "#n" }, o)).text).toContain("0");
+      // The first page of a new tab: there is nothing before it (not the tab's empty start page)
+      const first = await c.run({ action: "back" }, o);
+      expect(first.ok).toBe(false);
+      expect(first.text).toContain("Tidak ada halaman sebelumnya");
+      expect((await c.run({ action: "snapshot" }, o)).text).toContain("Halaman A");
     } finally {
       await c.run({ action: "close_tab" }).catch(() => undefined);
       await c.dispose();

@@ -21,6 +21,7 @@ import {
   nativeImage,
   nativeTheme,
   Notification,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -235,6 +236,11 @@ async function restartServer(note = L("Memulai ulang server…", "Restarting the
   await bootServer(note, 3000);
 }
 
+/** Tray / menu "Restart server": asks first while an agent works. */
+async function restartServerAsked(): Promise<void> {
+  if (await confirmWhileBusy("restart")) await restartServer();
+}
+
 server.onUnexpectedExit = (code) => {
   origin = "";
   buildTray();
@@ -322,6 +328,10 @@ function createWindow(hidden: boolean): BrowserWindow {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(rememberBounds, 600);
   };
+  // Windows shuts down or the user logs off: quit without asking
+  w.on("session-end", () => {
+    quitting = true;
+  });
   w.on("resize", queueSave);
   w.on("move", queueSave);
   w.on("close", (e) => {
@@ -426,6 +436,10 @@ async function setLan(on: boolean, fromSettings = false): Promise<boolean> {
       return false;
     }
   }
+  if (!(await confirmWhileBusy("restart"))) {
+    buildTray();
+    return false;
+  }
   cfg.lan = on;
   save();
   await restartServer(on ? L("Membuka akses dari HP…", "Opening phone access…") : L("Menutup akses dari HP…", "Closing phone access…"));
@@ -444,6 +458,7 @@ async function resetToken(fromSettings = false): Promise<boolean> {
     cancelId: 1,
   });
   if (r.response !== 0) return false;
+  if (cfg.lan && !(await confirmWhileBusy("restart"))) return false;
   cfg.token = newToken();
   save();
   if (cfg.lan) {
@@ -461,6 +476,7 @@ async function chooseWorkspace(): Promise<void> {
     properties: ["openDirectory", "createDirectory"],
   });
   if (r.canceled || !r.filePaths[0]) return;
+  if (!(await confirmWhileBusy("restart"))) return;
   cfg.workspace = r.filePaths[0];
   save();
   await restartServer(L("Pindah folder kerja…", "Switching work folder…"));
@@ -559,20 +575,38 @@ function busyText(b: DesktopBusy): string {
 let askingQuit = false;
 /** Quit, but ask first while an agent is working so its work is not cut off by accident. */
 async function confirmQuit(): Promise<boolean> {
+  return confirmWhileBusy("quit");
+}
+
+/**
+ * Quitting or restarting the server (tray / menu "Restart server", phone access, new token, another work folder)
+ * stops whatever the agent is doing: ask first while it works. true = go ahead.
+ */
+async function confirmWhileBusy(kind: "quit" | "restart"): Promise<boolean> {
   if (askingQuit) return false;
   const b = await agentBusy();
   if (!b?.busy) return true;
   askingQuit = true;
   try {
+    const isQuit = kind === "quit";
     const opts: Electron.MessageBoxOptions = {
       type: "warning",
       title: "Raffia",
-      message: L("Agent masih bekerja. Tetap keluar?", "An agent is still working. Quit anyway?"),
-      detail: L(
-        `Masih berjalan: ${busyText(b)}. Kalau Raffia ditutup sekarang, pekerjaannya berhenti di tengah jalan.`,
-        `Still running: ${busyText(b)}. Quitting now stops this work halfway.`
-      ),
-      buttons: [L("Tetap keluar", "Quit anyway"), L("Batal", "Cancel")],
+      message: isQuit
+        ? L("Agent masih bekerja. Tetap keluar?", "An agent is still working. Quit anyway?")
+        : L("Agent masih bekerja. Tetap mulai ulang server?", "An agent is still working. Restart the server anyway?"),
+      detail: isQuit
+        ? L(
+            `Masih berjalan: ${busyText(b)}. Kalau Raffia ditutup sekarang, pekerjaannya berhenti di tengah jalan.`,
+            `Still running: ${busyText(b)}. Quitting now stops this work halfway.`
+          )
+        : L(
+            `Masih berjalan: ${busyText(b)}. Kalau server dimulai ulang sekarang, pekerjaannya berhenti di tengah jalan.`,
+            `Still running: ${busyText(b)}. Restarting the server now stops this work halfway.`
+          ),
+      buttons: isQuit
+        ? [L("Tetap keluar", "Quit anyway"), L("Batal", "Cancel")]
+        : [L("Tetap mulai ulang", "Restart anyway"), L("Batal", "Cancel")],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -586,9 +620,16 @@ async function confirmQuit(): Promise<boolean> {
 }
 
 let readyNotified = "";
+let trayUpdateKey = "";
 function onUpdateState(s: DesktopUpdateState): void {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed() && isAppUrl(w.webContents.getURL())) w.webContents.send("raffia:update:state", s);
+  }
+  // The tray menu shows the update too: rebuild it when its part changes (ready / waiting for the agent / installing)
+  const key = `${s.stage}|${s.version ?? ""}|${s.waiting === true}|${s.installing === true}`;
+  if (key !== trayUpdateKey) {
+    trayUpdateKey = key;
+    buildTray();
   }
   if (s.stage === "ready" && s.version && readyNotified !== s.version) {
     readyNotified = s.version;
@@ -695,6 +736,20 @@ ipcMain.handle("raffia:perf:get", (e) => (fromApp(e) ? summarizePerf(marks, app.
 ipcMain.handle("raffia:acp:info", (e) => (fromApp(e) ? { ...acpCommand(process.execPath, APPIMAGE), platform: process.platform, packaged: app.isPackaged } : null));
 
 // ---------- tray & menu ----------
+/** The update in the tray menu: install it, or — while it waits for the agent to finish — that wait with "Cancel". */
+function trayUpdateItems(s: DesktopUpdateState): MenuItemConstructorOptions[] {
+  if (s.stage !== "ready") return [];
+  const v = s.version ?? "";
+  if (s.installing) return [{ label: L(`Memasang versi ${v}…`, `Installing version ${v}…`), enabled: false }];
+  if (s.waiting) {
+    return [
+      { label: L(`Menunggu agent selesai, lalu restart (versi ${v})`, `Waiting for the agent to finish, then restarting (version ${v})`), enabled: false },
+      { label: L("Batalkan restart", "Cancel the restart"), click: () => void updater.cancelWait() },
+    ];
+  }
+  return [{ label: L(`Restart untuk memasang versi ${v}`, `Restart to install version ${v}`), click: () => void updater.restart() }];
+}
+
 function buildTray(): void {
   if (!tray) return;
   const status = origin
@@ -705,14 +760,7 @@ function buildTray(): void {
   const template: MenuItemConstructorOptions[] = [
     { label: `Raffia ${app.getVersion()}`, enabled: false },
     { label: status, enabled: false },
-    ...(updater.get().stage === "ready"
-      ? ([
-          {
-            label: L(`Restart untuk memasang versi ${updater.get().version ?? ""}`, `Restart to install version ${updater.get().version ?? ""}`),
-            click: () => void updater.restart(),
-          },
-        ] as MenuItemConstructorOptions[])
-      : []),
+    ...trayUpdateItems(updater.get()),
     { type: "separator" },
     { label: L("Buka Raffia", "Open Raffia"), click: showWindow },
     { label: L("Buka di browser", "Open in browser"), enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
@@ -746,7 +794,7 @@ function buildTray(): void {
       },
     },
     { type: "separator" },
-    { label: L("Mulai ulang server", "Restart server"), click: () => void restartServer() },
+    { label: L("Mulai ulang server", "Restart server"), click: () => void restartServerAsked() },
     { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
     { label: L("Buka folder data", "Open data folder"), click: () => void shell.openPath(USER_DATA) },
     { type: "separator" },
@@ -763,7 +811,7 @@ function buildAppMenu(): void {
       submenu: [
         { label: L("Info koneksi HP…", "Phone connection info…"), click: () => void phoneInfo() },
         { label: L("Ganti folder kerja…", "Change work folder…"), click: () => void chooseWorkspace() },
-        { label: L("Mulai ulang server", "Restart server"), click: () => void restartServer() },
+        { label: L("Mulai ulang server", "Restart server"), click: () => void restartServerAsked() },
         { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
         { type: "separator" },
         { label: L("Keluar", "Quit"), accelerator: "CmdOrCtrl+Q", click: () => void quit() },
@@ -830,13 +878,22 @@ if (!app.requestSingleInstanceLock()) {
     tray.on("double-click", showWindow);
     buildTray();
 
+    // The system shuts down or logs out (Linux): never hold it up with a question (powerMonitor needs the app ready)
+    powerMonitor.on("shutdown", () => {
+      quitting = true;
+    });
+
     createWindow(startHidden);
     await bootServer();
   });
 
   app.on("activate", () => showWindow());
-  app.on("before-quit", () => {
-    quitting = true;
+  // A quit that didn't come through our own Quit (the OS, a second "quit" from the dock / taskbar menu, Ctrl+Q
+  // handlers of other code): ask first while an agent works, like the tray's Quit does
+  app.on("before-quit", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    void quit();
   });
   app.on("window-all-closed", () => {
     if (!cfg.closeToTray || !tray) void quit();

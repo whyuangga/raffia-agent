@@ -1872,7 +1872,9 @@ export function createServer(deps: ServerDeps = {}) {
       const before: Map<string, FileStamp> | null = watchFiles ? await snapshotFiles(workDir).catch(() => null) : null;
       const edited = new Set<string>();
       let finalId: number | undefined;
+      let thoughtMs = 0;
       const onEvent = (e: ChatEvent) => {
+        if (e.type === "thought") thoughtMs += e.ms;
         if (watchFiles && e.type === "tool_result") {
           for (const d of e.diffs ?? []) {
             const abs = d.kind === "move" ? d.newAbsPath : d.kind === "delete" ? undefined : d.absPath;
@@ -1924,7 +1926,7 @@ export function createServer(deps: ServerDeps = {}) {
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
-      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
+      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(thoughtMs >= 1000 ? { thoughtMs } : {}), ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
       send({ type: "worked", ms: workedMs });
       if (watchFiles) {
         const after = before ? await snapshotFiles(workDir).catch(() => null) : null;

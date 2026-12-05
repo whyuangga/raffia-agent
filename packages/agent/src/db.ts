@@ -970,11 +970,14 @@ export function isSteeredRow(r: { role: string; tool_meta?: string | null }): bo
 export const isTurnStart = (r: { role: string; tool_meta?: string | null }) => r.role === "user" && !isSteeredRow(r);
 
 /** How long the agent worked on a final reply, stored on its `tool_meta` (ignores malformed JSON). */
-export function workedField(meta: string | null | undefined): { workedMs?: number } {
+export function workedField(meta: string | null | undefined): { workedMs?: number; thoughtMs?: number } {
   if (!meta) return {};
   try {
-    const v = JSON.parse(meta) as { workedMs?: unknown };
-    return typeof v.workedMs === "number" && Number.isFinite(v.workedMs) && v.workedMs >= 0 ? { workedMs: Math.round(v.workedMs) } : {};
+    const v = JSON.parse(meta) as { workedMs?: unknown; thoughtMs?: unknown };
+    const ms = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.round(x) : undefined);
+    const worked = ms(v.workedMs);
+    const thought = ms(v.thoughtMs);
+    return { ...(worked !== undefined ? { workedMs: worked } : {}), ...(thought !== undefined ? { thoughtMs: thought } : {}) };
   } catch {
     return {};
   }

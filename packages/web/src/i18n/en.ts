@@ -1177,6 +1177,9 @@ export const en = {
   "{m} mnt": "{m}m",
   "{h} jam {m} mnt": "{h}h {m}m",
   "Bekerja selama {time}": "Worked for {time}",
+  "Berpikir {time}": "Thought for {time}",
+  "Tes proyek masih berjalan: pesan masuk antrean dan dikirim setelah tes selesai.": "Project tests are still running: the message is queued and goes out when they finish.",
+  "Lama model berpikir sebelum menjawab (semua langkah dijumlah)": "How long the model thought before answering (all steps added up)",
   "Sedang bekerja…": "Working…",
   // Summary card after long tasks + follow-up hint
   "Ringkasan": "Summary",

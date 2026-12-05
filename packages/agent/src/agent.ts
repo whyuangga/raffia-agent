@@ -342,6 +342,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       } else if (chunk.type === "usage" && chunk.usage) {
         onEvent({ type: "usage", ...chunk.usage });
       } else if (chunk.type === "notice") notice(chunk.notice);
+      else if (chunk.type === "thought" && typeof chunk.ms === "number") onEvent({ type: "thought", ms: Math.max(0, Math.round(chunk.ms)) });
     }
 
     if (toolCalls.length === 0) {

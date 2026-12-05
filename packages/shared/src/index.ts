@@ -37,6 +37,8 @@ export interface ChatMessage {
   files?: string[];
   /** role === "assistant": how long the agent worked on this reply in ms (time spent waiting for the user's answers not counted) */
   workedMs?: number;
+  /** role === "assistant": how long the model thought before answering, summed over its steps (ms) — "Berpikir 5 dtk" */
+  thoughtMs?: number;
   /** role === "assistant": the approved plan this reply carried out, with the tasks ticked off so far (Plan mode) */
   planProgress?: PlanProgress;
   /** role === "user": sent with "Arahkan sekarang" while the agent was working; it read it between two steps */
@@ -350,6 +352,8 @@ export type ChatEvent =
   | { type: "files"; files: string[] }
   /** After the reply: how long the agent worked on it (ms, waiting for the user's answers not counted) */
   | { type: "worked"; ms: number }
+  /** One model call thought before it answered (reasoning models): for how long, in ms */
+  | { type: "thought"; ms: number }
   /** Carrying out an approved plan: the tasks with what's done so far (sent at the start and after each tick) */
   | ({ type: "plan_progress" } & PlanProgress)
   /** A steering message ("Arahkan sekarang") was read by the agent: it shows as the user's message from here on */

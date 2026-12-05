@@ -20,6 +20,7 @@ import {
   IconX,
   IconSteer,
   IconFlask,
+  IconBrain,
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
@@ -126,6 +127,13 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
   return (
     <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
       {message.planProgress && <PlanProgressCard progress={message.planProgress} live={Boolean(streaming)} />}
+
+      {typeof message.thoughtMs === "number" && message.thoughtMs >= 1000 && (
+        <div className="msg-thought" title={t("Lama model berpikir sebelum menjawab (semua langkah dijumlah)")}>
+          <IconBrain size={13} />
+          <span>{t("Berpikir {time}", { time: formatWorked(message.thoughtMs) })}</span>
+        </div>
+      )}
 
       {activities.length > 0 && <ToolSteps activities={activities} live={live || Boolean(streaming)} />}
 

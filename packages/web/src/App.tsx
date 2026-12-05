@@ -65,6 +65,10 @@ import {
   removeQueued,
   takeFirst,
   unreadSteers,
+  loadQueues,
+  saveQueues,
+  heldAfterRestart,
+  steeredInLastTurn,
   type Queues,
 } from "./queue";
 import { contextTokens, formatRelative, shortModelName } from "./format";
@@ -78,7 +82,7 @@ import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
-import UpdateButton from "./components/UpdateButton";
+import UpdateButton, { updateKind } from "./components/UpdateButton";
 import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import type { SettingsTab } from "./components/Settings";
@@ -325,11 +329,13 @@ export default function App() {
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
   // Messages typed while the agent works ("Antre"), per session: they go out one by one when the reply ends
-  const [queues, setQueues] = useState<Queues>({});
+  // Kept across a restart; what was waiting then waits for "Kirim" again (nothing goes out by itself)
+  const [queues, setQueues] = useState<Queues>(() => loadQueues());
   const queuesRef = useRef(queues);
   queuesRef.current = queues;
+  useEffect(() => saveQueues(queues), [queues]);
   // Sessions whose queue waits for "Kirim" (the reply was stopped, failed, or ended while another chat was open)
-  const [heldQueues, setHeldQueues] = useState<Record<string, true>>({});
+  const [heldQueues, setHeldQueues] = useState<Record<string, true>>(() => heldAfterRestart(queuesRef.current));
   // A reply ended normally: the next waiting message of this session goes out
   const [drainFor, setDrainFor] = useState<string | null>(null);
   // "Arahkan sekarang" of the running reply: handed to the agent (sent) and read by it (read)
@@ -893,6 +899,14 @@ export default function App() {
             if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, workedMs: ev.ms };
             return copy;
           });
+        } else if (ev.type === "thought") {
+          // "Berpikir 5 dtk" above the reply: the model's thinking time, added up over its steps
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, thoughtMs: (last.thoughtMs ?? 0) + ev.ms };
+            return copy;
+          });
         } else if (ev.type === "notice") {
           // The model refused the thinking level: the reply came without it, and the menu goes back to "Otomatis"
           if (ev.code === "thinking_unsupported") {
@@ -935,12 +949,38 @@ export default function App() {
       steer.read = unreadSteers(steer.read, steer.sent);
       steer.sent = [];
       setSteering([]);
-      if (unread.length) setQueues((q) => prepend(q, queueKey, unread.map((x) => queuedMessage(x))));
-      if (controller.signal.aborted || failed) {
-        // Stopped or failed: the queue waits for "Kirim"
-        if (unread.length || queueOf(queuesRef.current, queueKey).length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
+      const requeue = (texts: string[]) => {
+        if (texts.length) setQueues((q) => prepend(q, queueKey, texts.map((x) => queuedMessage(x))));
+      };
+      if (controller.signal.aborted && unread.length && convId) {
+        // Stopped: the agent may have read a steering message right before the stop without its event arriving.
+        // Ask the server what it stored, so that message doesn't show twice (in the chat and back in the queue).
+        if (queueOf(queuesRef.current, queueKey).length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
+        void (async () => {
+          let left = unread;
+          try {
+            await new Promise((r) => setTimeout(r, 600));
+            const stored = await getConversationMessages(convId);
+            left = unreadSteers(unread, steeredInLastTurn(stored));
+            // Show it in the chat — unless a new reply started meanwhile (it has its own messages on screen)
+            if (left.length < unread.length && activeIdRef.current === convId && abortRef.current === controller) {
+              setMessages(stored);
+              setLoadSeq((n) => n + 1);
+            }
+          } catch {
+            /* server unreachable: keep everything in the queue (nothing is lost) */
+          }
+          requeue(left);
+          if (left.length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
+        })();
       } else {
-        setDrainFor(queueKey);
+        requeue(unread);
+        if (controller.signal.aborted || failed) {
+          // Stopped or failed: the queue waits for "Kirim"
+          if (unread.length || queueOf(queuesRef.current, queueKey).length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
+        } else {
+          setDrainFor(queueKey);
+        }
       }
       setStreaming(false);
       setStreamingId(null);
@@ -1185,7 +1225,13 @@ export default function App() {
   }, []);
   // ---------- "Cek sekarang": the project's tests; a failure goes straight back to the agent ----------
   const [check, setCheck] = useState<CheckState | null>(null);
+  const checkRef = useRef(check);
+  checkRef.current = check;
   const checkAbort = useRef<AbortController | null>(null);
+  /** The tests are over: messages queued meanwhile go out (or wait for "Kirim" when another chat is open) */
+  const releaseQueue = useCallback((convId: string) => {
+    if (queueOf(queuesRef.current, convId).length) setDrainFor(convId);
+  }, []);
   // The check may end after the user moved on: read the current chat / queue then, not when it started
   const checkLatest = useRef({ activeId, streaming, queues, send });
   checkLatest.current = { activeId, streaming, queues, send };
@@ -1201,8 +1247,8 @@ export default function App() {
       try {
         const r = await runCheck(convId, ac.signal);
         if (ac.signal.aborted) return;
-        if (r.status === "none") return setCheck({ ...at, phase: "none" });
-        if (r.ok) return setCheck({ ...at, phase: "done", result: r, sent: null });
+        if (r.status === "none") return setCheck({ ...at, phase: "none" }), releaseQueue(convId);
+        if (r.ok) return setCheck({ ...at, phase: "done", result: r, sent: null }), releaseQueue(convId);
         const text = fixMessage(r);
         const now = checkLatest.current;
         if (now.activeId === convId && !now.streaming) {
@@ -1215,6 +1261,7 @@ export default function App() {
         if (!next) {
           setCheck({ ...at, phase: "done", result: r, sent: null });
           setToast(t("Antrean penuh (maks. {n} pesan). Hapus salah satu atau tunggu balasan selesai.", { n: MAX_PENDING_MESSAGES }));
+          releaseQueue(convId);
           return;
         }
         setQueues(next);
@@ -1223,16 +1270,21 @@ export default function App() {
       } catch (e) {
         if (ac.signal.aborted) return;
         setCheck({ ...at, phase: "error", message: (e as Error)?.message || String(e) });
+        releaseQueue(convId);
       } finally {
         if (checkAbort.current === ac) checkAbort.current = null;
       }
     },
-    [activeId, holdQueue]
+    [activeId, holdQueue, releaseQueue]
   );
   const cancelCheck = useCallback(() => {
+    const running = checkRef.current?.phase === "running" ? checkRef.current.convId : null;
     checkAbort.current?.abort();
     setCheck(null);
-  }, []);
+    if (running) releaseQueue(running);
+  }, [releaseQueue]);
+  // While the tests run, Enter puts the message in the queue (the agent would change files under the running tests)
+  const checkBusy = Boolean(check && check.phase === "running" && check.convId === activeId);
 
   const editMessage = useCallback(
     (turnId: number, message: string, restoreFiles: boolean) => {
@@ -1382,7 +1434,14 @@ export default function App() {
     setInput,
     attachments,
     setAttachments,
-    onSend: () => (streaming ? void queueFromComposer() : void send()),
+    onSend: () => {
+      if (streaming) return void queueFromComposer();
+      if (checkBusy) {
+        if (queueFromComposer()) setToast(t("Tes proyek masih berjalan: pesan masuk antrean dan dikirim setelah tes selesai."));
+        return;
+      }
+      void send();
+    },
     onSteer: steerFromComposer,
     onStop: stopStreaming,
     streaming,
@@ -1621,6 +1680,12 @@ export default function App() {
               >
                 <IconPanelRight size={18} />
               </button>
+            </div>
+          )}
+          {/* The right panel hides the bar's buttons; a new version still shows (and can be installed) from here */}
+          {inSession && rightOpen && updateKind(deskUpdate, update) !== "idle" && (
+            <div className="topbar-right">
+              <UpdateButton desk={deskUpdate} info={update} onInfo={setUpdate} onToast={setToast} />
             </div>
           )}
         </header>

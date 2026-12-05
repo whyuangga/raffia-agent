@@ -1669,6 +1669,11 @@ export class BrowserController {
                 if (action !== "reload" && !res && t.page.url() === before) {
                     return fail(action === "back" ? "Tidak ada halaman sebelumnya di tab ini." : "Tidak ada halaman berikutnya di tab ini.", { tab: t.index });
                 }
+                // A new tab starts on an empty page: going back there is not a real previous page, so step forward again
+                if (action === "back" && t.page.url() === "about:blank" && before !== "about:blank") {
+                    await t.page.goForward(opts).catch(() => null);
+                    return fail("Tidak ada halaman sebelumnya di tab ini.", { tab: t.index });
+                }
                 const blocked = await this.leaveIfBlocked(t.page);
                 if (blocked)
                     return fail(blocked, { tab: t.index });
