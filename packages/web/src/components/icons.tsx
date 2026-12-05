@@ -522,3 +522,22 @@ export const IconQr = (p: IconProps) => (
     <path d="M14 14h3v3h-3zM20.5 14v.01M17 20.5h3.5V17M14 20.5v.01" />
   </Icon>
 );
+
+/** Plan mode: a list with ticks */
+export const IconListChecks = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m3 6 1.6 1.6L7.5 4.7" />
+    <path d="m3 13 1.6 1.6 2.9-2.9" />
+    <path d="M11 6h10" />
+    <path d="M11 13h10" />
+    <path d="M11 20h10" />
+    <path d="M4 20h2" />
+  </Icon>
+);
+
+/** An open task (not done yet) */
+export const IconCircle = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+  </Icon>
+);

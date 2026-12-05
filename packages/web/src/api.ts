@@ -409,6 +409,10 @@ export interface ChatOptions {
   folderId?: string | null;
   accessMode: AccessMode;
   attachments?: Attachment[];
+  /** Plan mode: research + propose a plan, nothing is changed */
+  plan?: boolean;
+  /** Carry out an approved plan (its tasks get ticked off) */
+  planTasks?: string[];
   signal?: AbortSignal;
 }
 

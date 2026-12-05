@@ -1950,6 +1950,380 @@ body.is-resizing .sidebar {
   white-space: nowrap;
 }
 
+/* Plan mode: the proposed plan (editable tasks + "Jalankan") and the ticked-off progress while carrying it out */
+.plan-card {
+  margin-top: 12px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.plan-card.progress {
+  margin: 0 0 10px;
+  padding: 10px 12px 8px;
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.plan-head svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.plan-title {
+  font-weight: 600;
+}
+
+.plan-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-summary {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.plan-section {
+  margin-top: 10px;
+}
+
+.plan-label {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--faint);
+}
+
+.plan-files,
+.plan-notes,
+.plan-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plan-files li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.plan-files li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-files svg {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+
+.plan-notes li {
+  position: relative;
+  padding: 1px 0 1px 14px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.plan-notes li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.7em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.plan-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.plan-num {
+  flex-shrink: 0;
+  min-width: 18px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.plan-input:hover {
+  border-color: var(--line);
+}
+
+.plan-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg, transparent);
+}
+
+.plan-remove {
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.plan-task:hover .plan-remove,
+.plan-task:focus-within .plan-remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .plan-remove {
+    opacity: 1;
+  }
+}
+
+.plan-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 0 18px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.plan-add:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.plan-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.plan-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plan-hint {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* progress: open tasks faint, the current one stands out, done ones ticked */
+.plan-card.progress .plan-task {
+  min-height: 24px;
+  color: var(--text-2);
+}
+
+.plan-check {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+
+.plan-task.done .plan-check {
+  color: var(--green);
+}
+
+.plan-task.done .plan-text {
+  color: var(--faint);
+}
+
+.plan-task.current .plan-text {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.plan-task.current .plan-check {
+  color: var(--accent);
+}
+
+/* Plan mode switch in the chat box */
+.plan-toggle {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.plan-toggle svg {
+  color: var(--muted);
+}
+
+.plan-toggle:hover {
+  background: var(--hover);
+}
+
+.plan-toggle.on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.plan-toggle.on svg {
+  color: var(--accent);
+}
+
+/* "Ringkasan" card after a long task: what was done + the changed files */
+.summary-card {
+  margin-top: 12px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.summary-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.summary-head svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.summary-title {
+  font-weight: 600;
+}
+
+.summary-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary-steps {
+  margin: 4px 0 0 21px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.summary-files {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.summary-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+button.summary-file {
+  cursor: pointer;
+}
+
+button.summary-file:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.summary-file svg {
+  flex-shrink: 0;
+}
+
+.summary-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.summary-file-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.summary-file .diff-counts {
+  margin-left: 4px;
+}
+
+.summary-more {
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.summary-more:hover {
+  color: var(--text);
+}
+
 .msg-actions {
   display: flex;
   align-items: center;

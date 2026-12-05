@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileDiff, type Folder, type ToolActivity } from "@raffia/shared";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -685,6 +685,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             ...limitFields(r.tool_meta),
             ...filesField(r.tool_meta),
             ...workedField(r.tool_meta),
+            ...planProgressField(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -908,6 +909,21 @@ export function workedField(meta: string | null | undefined): { workedMs?: numbe
   try {
     const v = JSON.parse(meta) as { workedMs?: unknown };
     return typeof v.workedMs === "number" && Number.isFinite(v.workedMs) && v.workedMs >= 0 ? { workedMs: Math.round(v.workedMs) } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The approved plan a reply carried out, with its ticked tasks (Plan mode), from its `tool_meta`. */
+export function planProgressField(meta: string | null | undefined): { planProgress?: PlanProgress } {
+  if (!meta) return {};
+  try {
+    const p = (JSON.parse(meta) as { planProgress?: { tasks?: unknown; done?: unknown } }).planProgress;
+    if (!p || !Array.isArray(p.tasks) || !Array.isArray(p.done)) return {};
+    const tasks = p.tasks.filter((x): x is string => typeof x === "string");
+    if (!tasks.length) return {};
+    const doneArr = p.done;
+    return { planProgress: { tasks, done: tasks.map((_, i) => doneArr[i] === true) } };
   } catch {
     return {};
   }

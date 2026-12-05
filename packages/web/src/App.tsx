@@ -202,6 +202,8 @@ export default function App() {
   });
   // Workspace access mode of the current chat; the last picked mode is the default for new chats.
   const [accessMode, setAccessMode] = useState<AccessMode>(() => loadAccessMode());
+  // Plan mode (Shift+Tab): the next messages only research and propose a plan; "Jalankan" turns it off
+  const [planMode, setPlanMode] = useState(false);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -498,7 +500,7 @@ export default function App() {
 
   // ---------- Send ----------
   /** Sends the composer's text, or `override` (e.g. the "Continue" button) without touching the composer. */
-  const send = useCallback(async (override?: string) => {
+  const send = useCallback(async (override?: string, extra?: { planTasks?: string[] }) => {
     const fromComposer = override === undefined;
     const text = (fromComposer ? input : override).trim();
     const currentAttachments = fromComposer ? [...attachments] : [];
@@ -541,6 +543,8 @@ export default function App() {
         folderId: targetFolderId,
         accessMode,
         attachments: currentAttachments,
+        // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
+        ...(extra?.planTasks?.length ? { planTasks: extra.planTasks } : planMode ? { plan: true } : {}),
         signal: controller.signal,
       });
 
@@ -642,6 +646,14 @@ export default function App() {
           // Show the main result in the right panel (Settings → General can turn this off)
           const pick = autoOpenEnabled() && activeIdRef.current === convId ? pickResultFile(ev.files) : null;
           if (pick) openInPanel(pick, window.innerWidth > PANEL_BP);
+        } else if (ev.type === "plan_progress") {
+          // Carrying out an approved plan: tick the tasks off on the reply
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, planProgress: { tasks: ev.tasks, done: ev.done } };
+            return copy;
+          });
         } else if (ev.type === "worked") {
           // "Worked for …" under the reply
           setMessages((prev) => {
@@ -681,9 +693,20 @@ export default function App() {
       refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, refresh, markSeen]);
+  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, planMode, refresh, markSeen]);
 
   /** "Continue" under a reply that stopped at the tool-step limit: asks the agent to go on (fresh step budget). */
+  /** "Jalankan" under a plan card: leave Plan mode and carry out the (edited) tasks */
+  const runPlan = useCallback(
+    (tasks: string[]) => {
+      if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
+      setPlanMode(false);
+      const list = tasks.map((x, i) => `${i + 1}. ${x}`).join("\n");
+      void send(`${t("Jalankan rencana ini:")}\n${list}`, { planTasks: tasks });
+    },
+    [send, model]
+  );
+
   const continueTask = useCallback(() => {
     // Without a model nothing would be sent: say so instead of a dead button
     if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
@@ -892,6 +915,7 @@ export default function App() {
     onSend: () => void send(),
     onStop: stopStreaming,
     streaming,
+    plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
     modelSelector: {
       model,
       providerId,
@@ -1161,6 +1185,7 @@ export default function App() {
                 loadSeq={loadSeq}
                 compacting={compacting}
                 onContinue={continueTask}
+                onRunPlan={runPlan}
                 onOpenFile={openInPanel}
               />
               <div className="thread-bottom">
@@ -1182,6 +1207,7 @@ export default function App() {
                 )}
                 <Composer
                   variant="thread"
+                  followUp={messages.some((m) => m.role === "assistant" && (m.content.trim() || m.activities?.length))}
                   {...composerProps}
                   accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
                 />

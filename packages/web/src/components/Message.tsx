@@ -1,19 +1,23 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ChatMessage, ToolActivity } from "@raffia/shared";
+import type { ChatMessage, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
-import { formatWorked, showWorked, stepLabel, stepsSummary } from "../steps";
+import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
   IconCheck,
   IconCheckCircle,
   IconChevronRight,
+  IconCircle,
   IconCopy,
   IconFile,
   IconFork,
+  IconListChecks,
   IconPlay,
+  IconPlus,
   IconUndo,
   IconWrench,
+  IconX,
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
@@ -33,6 +37,8 @@ interface Props {
   onContinue?: () => void;
   /** Result file chips under the reply open the file in the right panel */
   onOpenFile?: (path: string) => void;
+  /** The latest reply proposed a plan: "Jalankan" carries out its (edited) tasks */
+  onRunPlan?: (tasks: string[]) => void;
 }
 
 function Message(props: Props) {
@@ -49,16 +55,22 @@ function Message(props: Props) {
   return <AssistantMessage {...props} />;
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, enter }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, enter }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
   const content = useSmoothText(message.content, Boolean(streaming));
   const hasText = content.trim().length > 0;
-  const worked = !streaming && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
+  // Long tasks end with a "Ringkasan" card (what was done + the changed files); it also carries the work time
+  const summaryCard = !streaming && !live && activities.length > 0 && isLongTask(activities.length, message.workedMs);
+  const worked = !streaming && !summaryCard && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
+  // Plan mode: the proposed plan (editable + "Jalankan" on the latest reply); carrying one out: its ticked tasks
+  const plan = streaming ? null : planOf(activities);
 
   return (
     <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
+      {message.planProgress && <PlanProgressCard progress={message.planProgress} live={Boolean(streaming)} />}
+
       {activities.length > 0 && <ToolSteps activities={activities} live={live || Boolean(streaming)} />}
 
       {hasText && (
@@ -96,7 +108,11 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
-      {!streaming && onOpenFile && message.files && message.files.length > 0 && (
+      {plan && <PlanCard plan={plan} onRun={onRunPlan} />}
+
+      {summaryCard && <SummaryCard activities={activities} files={message.files} workedMs={message.workedMs} onOpen={onOpenFile} />}
+
+      {!streaming && !summaryCard && onOpenFile && message.files && message.files.length > 0 && (
         <ResultFiles files={message.files} onOpen={onOpenFile} />
       )}
 
@@ -145,6 +161,207 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 export default memo(Message);
 
 const VISIBLE_FILES = 4;
+
+/** Plan mode: the proposed plan as a small document. On the latest reply the tasks can be edited before "Jalankan". */
+function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[]) => void }) {
+  const [tasks, setTasks] = useState(plan.tasks);
+  const [focusLast, setFocusLast] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (!focusLast) return;
+    const inputs = listRef.current?.querySelectorAll("input");
+    inputs?.[inputs.length - 1]?.focus();
+    setFocusLast(false);
+  }, [focusLast]);
+  const editable = Boolean(onRun);
+  const ready = tasks.map((x) => x.trim()).filter(Boolean);
+  const setAt = (i: number, v: string) => setTasks((prev) => prev.map((x, j) => (j === i ? v : x)));
+  const add = () => {
+    setTasks((prev) => [...prev, ""]);
+    setFocusLast(true);
+  };
+  return (
+    <section className="plan-card" aria-label={t("Rencana")}>
+      <header className="plan-head">
+        <IconListChecks size={15} />
+        <span className="plan-title">{t("Rencana")}</span>
+        <span className="plan-count">{t("{n} tugas", { n: editable ? ready.length : plan.tasks.length })}</span>
+      </header>
+      <p className="plan-summary">{plan.summary}</p>
+      {plan.files && plan.files.length > 0 && (
+        <div className="plan-section">
+          <div className="plan-label">{t("File yang akan disentuh")}</div>
+          <ul className="plan-files">
+            {plan.files.map((f) => (
+              <li key={f} title={f}>
+                <IconFile size={12} />
+                <span>{f}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {plan.notes && plan.notes.length > 0 && (
+        <div className="plan-section">
+          <div className="plan-label">{t("Perlu diperhatikan")}</div>
+          <ul className="plan-notes">
+            {plan.notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="plan-section">
+        <div className="plan-label">{t("Tugas")}</div>
+        <ol className="plan-tasks" ref={listRef}>
+          {(editable ? tasks : plan.tasks).map((task, i) => (
+            <li key={i} className="plan-task">
+              <span className="plan-num">{i + 1}.</span>
+              {editable ? (
+                <>
+                  <input
+                    className="plan-input"
+                    value={task}
+                    aria-label={t("Tugas {n}", { n: i + 1 })}
+                    placeholder={t("Tulis tugasnya…")}
+                    onChange={(e) => setAt(i, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        add();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="ghost-icon sm plan-remove"
+                    title={t("Hapus tugas")}
+                    aria-label={t("Hapus tugas")}
+                    onClick={() => setTasks((prev) => prev.filter((_, j) => j !== i))}
+                  >
+                    <IconX size={13} />
+                  </button>
+                </>
+              ) : (
+                <span className="plan-text">{task}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+        {editable && (
+          <button type="button" className="plan-add" onClick={add}>
+            <IconPlus size={13} />
+            <span>{t("Tambah tugas")}</span>
+          </button>
+        )}
+      </div>
+      {editable && (
+        <footer className="plan-foot">
+          <button type="button" className="btn-primary plan-run" disabled={!ready.length} onClick={() => onRun!(ready)}>
+            <IconPlay size={13} />
+            <span>{t("Jalankan")}</span>
+          </button>
+          <span className="plan-hint">{t("Atau balas di chat untuk mengubah rencananya.")}</span>
+        </footer>
+      )}
+    </section>
+  );
+}
+
+/** Carrying out an approved plan: the tasks, ticked off as Raffia finishes them. */
+function PlanProgressCard({ progress, live }: { progress: PlanProgress; live: boolean }) {
+  const doneCount = progress.done.filter(Boolean).length;
+  const current = live ? progress.done.findIndex((d) => !d) : -1;
+  return (
+    <section className="plan-card progress" aria-label={t("Rencana")}>
+      <header className="plan-head">
+        <IconListChecks size={15} />
+        <span className="plan-title">{t("Rencana")}</span>
+        <span className="plan-count">{t("{done}/{n} selesai", { done: doneCount, n: progress.tasks.length })}</span>
+      </header>
+      <ol className="plan-tasks">
+        {progress.tasks.map((task, i) => (
+          <li key={i} className={`plan-task ${progress.done[i] ? "done" : ""} ${i === current ? "current" : ""}`}>
+            {progress.done[i] ? <IconCheckCircle size={14} className="plan-check" /> : <IconCircle size={14} className="plan-check" />}
+            <span className="plan-text">{task}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+const CARD_FILES = 5;
+
+/** After a long task: what Raffia did (step summary + work time) and the files it changed, each one click away. */
+function SummaryCard({
+  activities,
+  files,
+  workedMs,
+  onOpen,
+}: {
+  activities: ToolActivity[];
+  files?: string[];
+  workedMs?: number;
+  onOpen?: (path: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const changed = changedFiles(activities, files);
+  const shown = all ? changed : changed.slice(0, CARD_FILES);
+  return (
+    <section className="summary-card" aria-label={t("Ringkasan")}>
+      <header className="summary-head">
+        <IconCheckCircle size={15} />
+        <span className="summary-title">{t("Ringkasan")}</span>
+        {typeof workedMs === "number" && workedMs >= 1000 && (
+          <span className="summary-time" title={t("Waktu kerja Raffia untuk jawaban ini (tidak termasuk menunggu jawabanmu)")}>
+            {t("Bekerja selama {time}", { time: formatWorked(workedMs) })}
+          </span>
+        )}
+      </header>
+      <p className="summary-steps">{stepsSummary(activities)}</p>
+      {changed.length > 0 && (
+        <ul className="summary-files" aria-label={t("File yang berubah")}>
+          {shown.map((f) => (
+            <li key={f.path}>
+              <SummaryFile file={f} onOpen={onOpen} />
+            </li>
+          ))}
+          {!all && changed.length > CARD_FILES && (
+            <li>
+              <button type="button" className="summary-more" onClick={() => setAll(true)}>
+                {t("+{n} lainnya", { n: changed.length - CARD_FILES })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SummaryFile({ file, onOpen }: { file: ChangedFile; onOpen?: (path: string) => void }) {
+  const slash = file.path.lastIndexOf("/");
+  const dir = slash > 0 ? file.path.slice(0, slash) : "";
+  const body = (
+    <>
+      <IconFile size={13} />
+      <span className="summary-file-name">{baseName(file.path)}</span>
+      <span className="summary-file-dir">{dir}</span>
+      {file.kind === "create" && <span className="diff-kind create">{t("baru")}</span>}
+      {file.kind === "delete" && <span className="diff-kind delete">{t("dihapus")}</span>}
+      <DiffCounts added={file.added} removed={file.removed} />
+    </>
+  );
+  return onOpen && file.openable ? (
+    <button type="button" className="summary-file" onClick={() => onOpen(file.path)} title={t("Buka {path} di panel kanan", { path: file.path })}>
+      {body}
+    </button>
+  ) : (
+    <div className="summary-file static" title={file.path}>
+      {body}
+    </div>
+  );
+}
 
 /** Files the reply created or changed: one click shows the file in the right panel. */
 function ResultFiles({ files, onOpen }: { files: string[]; onOpen: (path: string) => void }) {

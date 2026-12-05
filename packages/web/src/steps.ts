@@ -1,4 +1,4 @@
-import type { ToolActivity } from "@raffia/shared";
+import { PLAN_PROGRESS_TOOL, PLAN_TOOL, type ProposedPlan, type ToolActivity } from "@raffia/shared";
 import { parseMcpToolName, toolLabel } from "./format";
 import { t } from "./i18n";
 
@@ -79,6 +79,13 @@ function plainStep(a: ToolActivity): string | null {
       const x = [action, u ? shortUrl(u) : ""].filter(Boolean).join(" ");
       return x ? (running ? t("Memakai browser: {x}", { x }) : t("Browser dipakai: {x}", { x })) : null;
     }
+    case PLAN_TOOL:
+      return running ? t("Menyusun rencana") : t("Rencana disusun");
+    case PLAN_PROGRESS_TOOL: {
+      const nums = Array.isArray(args.done) ? args.done.map(Number).filter((x) => Number.isInteger(x) && x > 0) : [];
+      const x = nums.length ? String(nums[nums.length - 1]) : "";
+      return x ? (running ? t("Mencentang tugas {x}", { x }) : t("Tugas {x} selesai", { x })) : null;
+    }
     case "ask_user": {
       const qs = Array.isArray(args.questions) ? (args.questions as { question?: unknown }[]) : [];
       const q = str(qs[0]?.question);
@@ -98,7 +105,7 @@ export function stepLabel(a: ToolActivity): string {
   return plainStep(a) ?? toolLabel(a);
 }
 
-type Kind = "read" | "search" | "web" | "change" | "shell" | "other";
+type Kind = "read" | "search" | "web" | "change" | "shell" | "plan" | "other";
 
 function kindOf(name: string): Kind {
   switch (name) {
@@ -117,6 +124,9 @@ function kindOf(name: string): Kind {
       return "change";
     case "shell":
       return "shell";
+    case PLAN_TOOL:
+    case PLAN_PROGRESS_TOOL:
+      return "plan";
     default:
       return "other";
   }
@@ -135,7 +145,7 @@ function stepFile(a: ToolActivity): string {
 export function stepsSummary(activities: ToolActivity[]): string {
   const read = new Set<string>();
   const changed = new Set<string>();
-  const n = { search: 0, web: 0, shell: 0, other: 0 };
+  const n = { search: 0, web: 0, shell: 0, plan: 0, other: 0 };
   for (const a of activities) {
     const k = kindOf(a.name);
     if (k === "read") read.add(stepFile(a));
@@ -149,6 +159,8 @@ export function stepsSummary(activities: ToolActivity[]): string {
   if (changed.size) parts.push(t("{n} file diubah", { n: changed.size }));
   if (n.shell) parts.push(t("{n} perintah", { n: n.shell }));
   if (n.other) parts.push(parts.length ? t("{n} langkah lain", { n: n.other }) : t("{n} langkah", { n: n.other }));
+  // Plan bookkeeping (propose / tick) isn't work of its own: only counted when there is nothing else
+  if (!parts.length && n.plan) parts.push(t("{n} langkah", { n: n.plan }));
   return parts.join(", ");
 }
 
@@ -166,4 +178,74 @@ export function formatWorked(ms: number): string {
 /** "Worked for …" is shown for replies that used tools or took a while (a quick answer doesn't need it). */
 export function showWorked(workedMs: number | undefined, steps: number): workedMs is number {
   return typeof workedMs === "number" && workedMs >= 1000 && (steps > 0 || workedMs >= 10_000);
+}
+
+/** Long tasks get the "Ringkasan" card under the reply (instead of the plain file chips). */
+export function isLongTask(steps: number, workedMs: number | undefined): boolean {
+  return steps >= 5 || (typeof workedMs === "number" && workedMs >= 60_000);
+}
+
+export interface ChangedFile {
+  /** Path as shown (workspace-relative when inside it); the new path for a move */
+  path: string;
+  added: number;
+  removed: number;
+  kind: "create" | "edit" | "delete";
+  /** One click opens it in the right panel (a result file of this reply that still exists) */
+  openable: boolean;
+}
+
+/**
+ * The files a reply changed, for its summary card: the result files (newest first, they also catch files made by
+ * shell commands) plus anything the edit tools changed, with the line counts summed per file.
+ */
+export function changedFiles(activities: ToolActivity[], files: string[] | undefined): ChangedFile[] {
+  const byPath = new Map<string, ChangedFile>();
+  const norm = (p: string) => p.replace(/\\/g, "/");
+  for (const a of activities) {
+    for (const d of a.diffs ?? []) {
+      if (d.kind === "move") {
+        const from = norm(d.path);
+        const prev = byPath.get(from);
+        byPath.delete(from);
+        const to = norm(d.newPath ?? d.path);
+        byPath.set(to, { path: to, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind: prev?.kind === "create" ? "create" : "edit", openable: false });
+        continue;
+      }
+      const p = norm(d.path);
+      const prev = byPath.get(p);
+      const kind: ChangedFile["kind"] =
+        d.kind === "delete" ? "delete" : prev ? (prev.kind === "delete" ? "edit" : prev.kind) : d.kind === "create" ? "create" : "edit";
+      byPath.set(p, { path: p, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind, openable: false });
+    }
+  }
+  const out: ChangedFile[] = [];
+  const seen = new Set<string>();
+  for (const f of files ?? []) {
+    const p = norm(f);
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const known = byPath.get(p);
+    out.push({ ...(known ?? { path: p, added: 0, removed: 0, kind: "edit" as const }), openable: known?.kind !== "delete" });
+  }
+  for (const [p, f] of byPath) if (!seen.has(p)) out.push(f);
+  return out;
+}
+
+/** The plan a reply proposed (Plan mode): its latest finished propose_plan step, cleaned up like the server does. */
+export function planOf(activities: ToolActivity[]): ProposedPlan | null {
+  for (let i = activities.length - 1; i >= 0; i--) {
+    const a = activities[i];
+    if (a.name !== PLAN_TOOL || a.status !== "done") continue;
+    if (/^(Diblokir|Blocked|Rencana belum lengkap|The plan is incomplete)/.test(a.output ?? "")) continue;
+    const args = a.args ?? {};
+    const items = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+    const tasks = items(args.tasks);
+    const summary = str(args.summary);
+    if (!tasks.length || !summary) continue;
+    const files = items(args.files);
+    const notes = items(args.notes);
+    return { summary, tasks, ...(files.length ? { files } : {}), ...(notes.length ? { notes } : {}) };
+  }
+  return null;
 }

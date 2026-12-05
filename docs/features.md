@@ -68,6 +68,14 @@ Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya
 
 Langkah Raffia ditulis dengan kata biasa: **Membaca laporan.docx** saat berjalan, lalu **Dibaca laporan.docx** setelah selesai. Bentuk teknisnya muncul kalau kursor diarahkan ke langkah itu. Kalau langkahnya banyak, judulnya merangkum semuanya, misalnya "12 file dibaca, 4 pencarian, 2 file diubah". Klik judul itu untuk melihat semua langkah. Di bawah jawaban yang memakai tool atau yang lama dikerjakan, muncul **Bekerja selama 2 mnt 14 dtk**. Waktu menunggu jawabanmu (persetujuan atau kartu pilihan) tidak dihitung.
 
+Setelah tugas panjang (5 langkah atau lebih, atau 1 menit atau lebih), di bawah jawaban muncul kartu **Ringkasan**: apa saja yang dikerjakan, lama kerjanya, dan daftar file yang berubah beserta jumlah baris yang ditambah dan dihapus. Klik nama file untuk membukanya di panel kanan. Setelah ada jawaban, kotak chat menampilkan **Tambah lanjutan…** supaya kamu bisa langsung meneruskan tugasnya.
+
+## Mode Rencana
+
+Klik **Rencana** di kotak chat (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
+
+Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode Rencana mati, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.

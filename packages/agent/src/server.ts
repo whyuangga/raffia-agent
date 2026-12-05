@@ -24,6 +24,7 @@ import type {
 import { config } from "./config.js";
 import { getStore, limitMeta, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
+import { sanitizeTasks } from "./plan.js";
 import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
@@ -1637,7 +1638,22 @@ export function createServer(deps: ServerDeps = {}) {
         }
         send(e);
       };
+      // Plan mode (research + propose a plan) or carrying out an approved plan (tasks ticked off as they get done)
+      const planMode = body.plan === true;
+      const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
+      let planDone = planTasks ? planTasks.map(() => false) : [];
+      if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
       await runAgent({
+        ...(planMode ? { plan: true } : {}),
+        ...(planTasks
+          ? {
+              planTasks,
+              onPlanProgress: (done: boolean[]) => {
+                planDone = done;
+                send({ type: "plan_progress", tasks: planTasks, done });
+              },
+            }
+          : {}),
         messages: history,
         model: effectiveModel,
         endpoint,
@@ -1655,7 +1671,7 @@ export function createServer(deps: ServerDeps = {}) {
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
-      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs });
+      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
       send({ type: "worked", ms: workedMs });
       if (watchFiles) {
         const after = before ? await snapshotFiles(workDir).catch(() => null) : null;

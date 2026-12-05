@@ -411,3 +411,19 @@ jobs:
           else
             gh release create "$TAG" dist/* --title "Raffia Agent $TAG" --notes-file notes.md --generate-notes --target "$GITHUB_SHA" --latest
           fi
+
+      # Old builds pile up fast (one per merge): keep the newest 3 releases (the latest feeds auto-update), delete the rest + their tags
+      - name: Remove old releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: 3
+        run: |
+          gh api "repos/$GH_REPO/releases?per_page=100" \
+            --jq "map(select(.draft == false and .prerelease == false)) | sort_by(.created_at) | reverse | .[$KEEP:] | .[] | \"\\(.id) \\(.tag_name)\"" |
+          while read -r id tag; do
+            [ -n "$id" ] || continue
+            echo "Removing $tag"
+            gh api -X DELETE "repos/$GH_REPO/releases/$id" && gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" || echo "::warning::could not remove $tag"
+          done

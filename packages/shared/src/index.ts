@@ -35,7 +35,29 @@ export interface ChatMessage {
   files?: string[];
   /** role === "assistant": how long the agent worked on this reply in ms (time spent waiting for the user's answers not counted) */
   workedMs?: number;
+  /** role === "assistant": the approved plan this reply carried out, with the tasks ticked off so far (Plan mode) */
+  planProgress?: PlanProgress;
 }
+
+/** Plan mode: the plan the agent proposes (read-only research first, nothing changed yet). */
+export interface ProposedPlan {
+  summary: string;
+  /** Files the work will touch */
+  files?: string[];
+  /** Things to watch out for */
+  notes?: string[];
+  tasks: string[];
+}
+
+/** An approved plan being carried out: `done[i]` = task i is finished. */
+export interface PlanProgress {
+  tasks: string[];
+  done: boolean[];
+}
+
+/** Tool names of the Plan-mode tools (handled by the agent loop itself). */
+export const PLAN_TOOL = "propose_plan";
+export const PLAN_PROGRESS_TOOL = "update_plan";
 
 export interface ToolActivity {
   name: string;
@@ -283,6 +305,8 @@ export type ChatEvent =
   | { type: "files"; files: string[] }
   /** After the reply: how long the agent worked on it (ms, waiting for the user's answers not counted) */
   | { type: "worked"; ms: number }
+  /** Carrying out an approved plan: the tasks with what's done so far (sent at the start and after each tick) */
+  | ({ type: "plan_progress" } & PlanProgress)
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -400,6 +424,10 @@ export interface ChatRequest {
    * (also from the app) keep using it. Absent = the conversation's folder, else the app's work folder.
    */
   workspaceDir?: string;
+  /** Plan mode: only research (read/search/web/ask) and propose a plan; nothing is changed */
+  plan?: boolean;
+  /** Carry out an approved plan: its tasks (ticked off one by one while the agent works) */
+  planTasks?: string[];
 }
 
 // ---------- Settings → Models (LLM providers) ----------
