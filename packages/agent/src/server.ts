@@ -1486,6 +1486,16 @@ export function createServer(deps: ServerDeps = {}) {
       }
     }
 
+    // Editing a sent message: the turn it replaces must be one of this session's own turns
+    const editTurnId = body.edit ? turnParam(body.edit.turnId) : undefined;
+    if (body.edit) {
+      const rows = convKey && editTurnId ? store.getMessageRows(convKey) : [];
+      if (!rows.some((r) => r.id === editTurnId && isTurnStart(r))) {
+        res.status(404).json({ error: pick(reqLang(req), "Pesan yang mau diedit tidak ditemukan. Muat ulang chat lalu coba lagi.", "The message to edit was not found. Reload the chat and try again.") });
+        return;
+      }
+    }
+
     // Code editors (ACP) send their project folder: it must be an existing absolute folder on this PC
     let requestedDir: string | null = null;
     if (typeof body.workspaceDir === "string" && body.workspaceDir.trim()) {
@@ -1592,12 +1602,22 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
 
+      const running = { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)), steer: [] as string[] };
+      if (editTurnId) {
+        // The session counts as busy while the old part is taken away (restoring files takes a moment)
+        runningId = conv.id;
+        runningChats.set(conv.id, running);
+        const cut = await restoreFrom(store, conv.id, editTurnId, { truncate: true, files: body.edit?.restoreFiles === true, lang });
+        if (!cut.truncated) throw new Error(pick(lang, "Pesan yang mau diedit tidak ditemukan.", "The message to edit was not found."));
+        send({ type: "edit", restored: cut.restored, failed: cut.failed });
+      }
       const turnId = store.addMessage(conv.id, "user", composedUserMessage);
-      // A new message moves the chat on: the last restore can no longer be undone
-      store.clearRestoreUndo(conv.id);
+      // A new message moves the chat on: the last restore can no longer be undone.
+      // An edit is the exception: its "Undo" brings the old part back until the next message.
+      if (editTurnId) store.markRestoreUndoEdit(conv.id, turnId);
+      else store.clearRestoreUndo(conv.id);
       send({ type: "turn", turnId });
       runningId = conv.id;
-      const running = { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)), steer: [] as string[] };
       runningChats.set(conv.id, running);
       // Near the context limit: summarize the older turns first (the chat goes on without them if this fails)
       const compactOpts: CompactOptions = {

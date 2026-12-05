@@ -11,12 +11,14 @@
  * - A restore records its own steps the same way, so it can be undone ("Undo") until the next chat message;
  *   undoing it also brings back the used-up checkpoints and the chat messages it removed.
  * - Forks copy the checkpoints of the turns they copy.
+ * - Editing a sent message is a restore that cuts the chat back (files optional) followed by the edited message;
+ *   its undo also takes the edited message, its reply and that reply's file changes back out.
  */
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, rename, rm, rmdir, cp, symlink, unlink, writeFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { RestoreFile, RestorePreview, RestoreResult, RestoreUndoInfo, UiLang, UndoRestoreResult } from "@raffia/shared";
-import { isTurnStart, type CheckpointRow, type MessageRow, type RaffiaStore } from "./db.js";
+import { isTurnStart, type CheckpointRow, type MessageRow, type RaffiaStore, type RestoreUndoSet } from "./db.js";
 import { config } from "./config.js";
 import { errMsg, pick } from "./i18n.js";
 
@@ -344,12 +346,16 @@ export async function restoreFrom(
   store: RaffiaStore,
   convId: string,
   turnId: number,
-  opts: { truncate?: boolean; lang?: UiLang } = {}
+  opts: { truncate?: boolean; lang?: UiLang; /** false: leave the files as they are (only with truncate) */ files?: boolean } = {}
 ): Promise<RestoreResult> {
   const { lang } = opts;
   const root = rootOf(store, convId);
   const ops = store.listCheckpoints(convId, turnId);
-  const { touched, failedAt, redo } = await undoOps(ops, lang);
+  // Keeping the files only makes sense when the chat is cut back (the used-up checkpoints still come back on undo)
+  const keepFiles = opts.files === false && opts.truncate === true;
+  const { touched, failedAt, redo } = keepFiles
+    ? { touched: new Set<string>(), failedAt: new Map<string, string>(), redo: [] as CheckpointOp[] }
+    : await undoOps(ops, lang);
   const failed = [...failedAt].map(([p, error]) => ({ path: display(p, root), error }));
 
   let prompt: string | undefined;
@@ -376,11 +382,19 @@ export async function restoreFrom(
   return { restored: Math.max(0, touched.size - failedAt.size), failed, truncated, ...(prompt !== undefined ? { prompt } : {}) };
 }
 
+/**
+ * The file operations undoing a restore takes back, oldest first: the restore's own steps, and after a message
+ * edit also the changes the edited message's turn made since (undone first, being newer).
+ */
+function undoSetOps(store: RaffiaStore, convId: string, set: RestoreUndoSet, withData: boolean): CheckpointRow[] {
+  return set.edit_turn ? [...set.redo, ...store.listCheckpoints(convId, set.edit_turn, withData)] : set.redo;
+}
+
 /** Whether the last "Restore" of a conversation can be undone, and what undoing it does. */
 export async function restoreUndoInfo(store: RaffiaStore, convId: string, lang?: UiLang): Promise<RestoreUndoInfo> {
   const set = store.getRestoreUndo(convId, false);
   if (!set) return { available: false, files: [], chat: false };
-  const files = await previewOps(set.redo, rootOf(store, convId), lang);
+  const files = await previewOps(undoSetOps(store, convId, set, false), rootOf(store, convId), lang);
   const prompt = set.messages?.find((m) => m.id === set.turn_id)?.content;
   return {
     available: true,
@@ -388,6 +402,7 @@ export async function restoreUndoInfo(store: RaffiaStore, convId: string, lang?:
     chat: Boolean(set.messages?.length),
     ...(prompt !== undefined ? { prompt } : {}),
     createdAt: set.created_at,
+    ...(set.edit_turn ? { edited: true } : {}),
   };
 }
 
@@ -398,7 +413,12 @@ export async function undoRestore(store: RaffiaStore, convId: string, lang?: UiL
     throw new Error(pick(lang, "Tidak ada pemulihan yang bisa diurungkan.", "There is no restore to undo."));
   }
   const root = rootOf(store, convId);
-  const { touched, failedAt } = await undoOps(set.redo, lang);
+  const { touched, failedAt } = await undoOps(undoSetOps(store, convId, set, true), lang);
+  if (set.edit_turn) {
+    // The edited message and everything after it make way for the old part of the chat
+    store.deleteCheckpoints(convId, set.edit_turn);
+    store.truncateConversation(convId, set.edit_turn);
+  }
   store.reinsertRows(set.messages ?? [], set.saved);
   store.clearRestoreUndo(convId);
   const prompt = set.messages?.find((m) => m.id === set.turn_id)?.content;

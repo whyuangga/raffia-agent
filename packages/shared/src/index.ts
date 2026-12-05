@@ -227,6 +227,8 @@ export interface RestoreUndoInfo {
   /** The removed turn's message (the app clears it from the composer when the chat comes back) */
   prompt?: string;
   createdAt?: number;
+  /** It was a message edit: undoing also removes the edited message and its reply */
+  edited?: boolean;
 }
 
 export interface UndoRestoreResult {
@@ -282,6 +284,8 @@ export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }
   /** The user message was saved: its id identifies this turn (restore points) */
   | { type: "turn"; turnId: number }
+  /** A message edit cut the chat back (and restored `restored` files when asked to; `failed` could not be) */
+  | { type: "edit"; restored: number; failed: { path: string; error: string }[] }
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
@@ -452,6 +456,12 @@ export interface ChatRequest {
   planTasks?: string[];
   /** How hard a reasoning model thinks; absent/"auto" = the provider's default (nothing is sent) */
   thinking?: ThinkingLevel;
+  /**
+   * Edit a sent message: the chat is cut back to before turn `turnId` (its stored user message id) and this
+   * message is sent in its place. `restoreFiles` also undoes the file changes made since then. The old part
+   * can be brought back with "Undo" (restore-undo) until the next message.
+   */
+  edit?: { turnId: number; restoreFiles?: boolean };
 }
 
 // ---------- Settings → Models (LLM providers) ----------
