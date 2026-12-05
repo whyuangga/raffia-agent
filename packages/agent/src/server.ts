@@ -830,6 +830,22 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.createFolder(name));
   });
   app.patch("/api/folders/:id", (req: Request, res: Response) => {
+    // Pin / unpin (to the top of the workspace list)
+    if (req.body?.pinned !== undefined) {
+      if (typeof req.body.pinned !== "boolean") {
+        res.status(400).json({ error: pick(reqLang(req), "Nilai sematan tidak valid.", "Invalid pin value.") });
+        return;
+      }
+      const folder = store.pinFolder(req.params.id, req.body.pinned);
+      if (!folder) {
+        res.status(404).json({ error: pick(reqLang(req), "Workspace tidak ditemukan.", "Workspace not found.") });
+        return;
+      }
+      if (req.body.name === undefined) {
+        res.json({ ok: true, folder });
+        return;
+      }
+    }
     const name = String(req.body?.name ?? "").trim();
     if (!name) {
       res.status(400).json({ error: "name required" });

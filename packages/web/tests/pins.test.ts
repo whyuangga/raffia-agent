@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPinned, splitPinned } from "../src/pins";
+import { isPinned, orderWorkspaces, splitPinned } from "../src/pins";
 
 describe("pinned sessions", () => {
   it("knows a pinned session by its pin time", () => {
@@ -24,5 +24,22 @@ describe("pinned sessions", () => {
   it("handles a workspace with no pins or only pins", () => {
     expect(splitPinned([{ id: "a" }]).pinned).toEqual([]);
     expect(splitPinned([{ id: "a", pinnedAt: 1 }]).rest).toEqual([]);
+  });
+});
+
+describe("pinned workspaces", () => {
+  it("puts pinned workspaces above the Default workspace, first pinned first", () => {
+    const def = { id: "default" };
+    const folders = [
+      { id: "kerja", pinnedAt: null },
+      { id: "toko", pinnedAt: 300 },
+      { id: "kuliah" },
+      { id: "rumah", pinnedAt: 100 },
+    ];
+    expect(orderWorkspaces(def, folders).map((w) => w.id)).toEqual(["rumah", "toko", "default", "kerja", "kuliah"]);
+  });
+
+  it("keeps the usual order when nothing is pinned", () => {
+    expect(orderWorkspaces({ id: "default" }, [{ id: "a" }, { id: "b" }]).map((w) => w.id)).toEqual(["default", "a", "b"]);
   });
 });

@@ -195,6 +195,12 @@ export const renameFolder = (id: string, name: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   }).then(json<{ ok: boolean }>);
+export const pinFolder = (id: string, pinned: boolean) =>
+  apiFetch(`/api/folders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pinned }),
+  }).then(json<{ ok: boolean; folder: Folder }>);
 export const deleteFolder = (id: string) =>
   apiFetch(`/api/folders/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 

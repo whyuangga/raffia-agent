@@ -21,7 +21,7 @@ import {
 } from "./icons";
 import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
-import { isPinned, splitPinned } from "../pins";
+import { isPinned, orderWorkspaces, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
 import { desktopBridge } from "../desktop";
 
@@ -43,6 +43,7 @@ interface Props {
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
   onRenameFolder: (id: string, name: string) => void;
+  onPinFolder: (id: string, pinned: boolean) => void;
   onOpenSettings: () => void;
 }
 
@@ -124,20 +125,22 @@ export default function Sidebar(props: Props) {
 
   const workspaces = useMemo(() => {
     const known = new Set(folders.map((f) => f.id));
-    return [
+    return orderWorkspaces(
       {
         id: DEFAULT_WS,
         folderId: null as string | null,
         name: DEFAULT_WORKSPACE_NAME,
+        pinnedAt: null as number | null | undefined,
         items: filtered.filter((c) => !c.folderId || !known.has(c.folderId)),
       },
-      ...folders.map((f) => ({
+      folders.map((f) => ({
         id: f.id,
         folderId: f.id as string | null,
         name: f.name,
+        pinnedAt: f.pinnedAt,
         items: filtered.filter((c) => c.folderId === f.id),
-      })),
-    ];
+      }))
+    );
   }, [folders, filtered]);
 
   const submitFolder = () => {
@@ -427,6 +430,9 @@ export default function Sidebar(props: Props) {
                       <IconFolderOpen size={16} className="sb-ws-icon" />
                     )}
                     <span className="sb-ws-name">{ws.name}</span>
+                    {isPinned(ws) && (
+                      <IconPin size={12} className="sb-ws-pin" role="img" aria-hidden={false} aria-label={t("Disematkan")} />
+                    )}
                     <IconChevronRight size={12} className={`sb-caret ${isCollapsed ? "" : "down"}`} />
                   </button>
                   )}
@@ -460,6 +466,15 @@ export default function Sidebar(props: Props) {
                           ? () => {
                               setWsMenuFor(null);
                               void openFolder("");
+                            }
+                          : undefined
+                      }
+                      pinned={isPinned(ws)}
+                      onPin={
+                        ws.folderId
+                          ? () => {
+                              setWsMenuFor(null);
+                              props.onPinFolder(ws.folderId as string, !isPinned(ws));
                             }
                           : undefined
                       }
@@ -512,10 +527,15 @@ export default function Sidebar(props: Props) {
 function WorkspaceMenu({
   onClose,
   onOpenFolder,
+  pinned,
+  onPin,
   onRename,
   onDelete,
 }: {
   onClose: () => void;
+  pinned: boolean;
+  /** Absent for the Default workspace (it sits right under the pinned ones) */
+  onPin?: () => void;
   /** Desktop app only: the work folder in the file manager */
   onOpenFolder?: () => void;
   /** Absent for the Default workspace */
@@ -548,7 +568,13 @@ function WorkspaceMenu({
           <IconFolderOpen size={14} />
         </button>
       )}
-      {onOpenFolder && onRename && <div className="menu-sep" />}
+      {onOpenFolder && (onPin || onRename) && <div className="menu-sep" />}
+      {onPin && (
+        <button type="button" className="menu-item" onClick={onPin}>
+          <span>{pinned ? t("Lepas sematan") : t("Sematkan workspace")}</span>
+          {pinned ? <IconPinOff size={14} /> : <IconPin size={14} />}
+        </button>
+      )}
       {onRename && (
         <button type="button" className="menu-item" onClick={onRename}>
           <span>{t("Ganti nama")}</span>

@@ -1150,7 +1150,9 @@ export const en = {
   "Sematkan": "Pin",
   "Lepas sematan": "Unpin",
   "Gagal menyematkan sesi": "Couldn't pin the session",
-  "Gagal melepas sematan": "Couldn't unpin the session",
+  "Gagal melepas sematan": "Couldn't unpin",
+  "Sematkan workspace": "Pin workspace",
+  "Gagal menyematkan workspace": "Couldn't pin the workspace",
   "Hanya saat diurutkan menurut terakhir diperbarui": "Only when sorted by last updated",
   // Rename / delete a session
   "Judul sesi": "Session title",

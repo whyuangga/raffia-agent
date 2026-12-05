@@ -7509,6 +7509,14 @@ button.update-link .spinner {
   transform: rotate(35deg);
 }
 
+/* A pinned workspace: small pin after its name */
+.sb-ws-pin {
+  flex-shrink: 0;
+  margin-left: 6px;
+  color: var(--muted);
+  transform: rotate(35deg);
+}
+
 /* Pins with no time labels after them: a thin line marks where they end */
 .sb-pinned.sep {
   padding-bottom: 4px;

@@ -94,4 +94,51 @@ describe("pinned sessions", () => {
     });
     store.close();
   });
+
+  it("pins a workspace over the API, keeps the first pin time and survives a backup", async () => {
+    delete process.env.RAFFIA_AUTH_TOKEN;
+    const store = createRaffiaDb(":memory:");
+    const app = createServer({ store, plugins: null, mcp: null, scheduler: null });
+    await withServer(app, async (base) => {
+      const toko = store.createFolder("Toko");
+      const patch = (id: string, body: unknown, lang = "id") =>
+        fetch(`${base}/api/folders/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "Accept-Language": lang },
+          body: JSON.stringify(body),
+        });
+      expect(store.listFolders()[0].pinnedAt).toBeUndefined();
+      const ok = await patch(toko.id, { pinned: true });
+      expect(ok.status).toBe(200);
+      const { folder } = (await ok.json()) as { folder: { pinnedAt?: number; name: string } };
+      expect(folder.pinnedAt).toBeGreaterThan(0);
+      expect(folder.name).toBe("Toko");
+      await new Promise((r) => setTimeout(r, 5));
+      await patch(toko.id, { pinned: true });
+      const listed = (await (await fetch(`${base}/api/folders`)).json()) as { id: string; pinnedAt?: number }[];
+      expect(listed[0].pinnedAt).toBe(folder.pinnedAt);
+
+      // renaming keeps the pin; pin + rename in one go works too
+      expect((await patch(toko.id, { name: "Toko online" })).status).toBe(200);
+      expect((await patch(toko.id, { name: "Toko batik", pinned: true })).status).toBe(200);
+      expect(store.listFolders()[0]).toMatchObject({ name: "Toko batik", pinnedAt: folder.pinnedAt });
+
+      // backup / restore keeps it
+      const other = createRaffiaDb(":memory:");
+      other.replaceTables(store.dumpTables());
+      expect(other.listFolders()[0].pinnedAt).toBe(folder.pinnedAt);
+      other.close();
+
+      for (const pinned of ["ya", 1, null]) expect((await patch(toko.id, { pinned })).status).toBe(400);
+      const missing = await patch("nope", { pinned: true }, "en");
+      expect(missing.status).toBe(404);
+      expect(((await missing.json()) as { error: string }).error).toBe("Workspace not found.");
+      // still the old rule for an empty rename
+      expect((await patch(toko.id, { name: "  " })).status).toBe(400);
+
+      await patch(toko.id, { pinned: false });
+      expect(store.listFolders()[0].pinnedAt).toBeUndefined();
+    });
+    store.close();
+  });
 });

@@ -157,6 +157,8 @@ export interface Folder {
   id: string;
   name: string;
   createdAt: number;
+  /** When the workspace was pinned to the top of the list (absent = not pinned) */
+  pinnedAt?: number | null;
 }
 
 /** Base64 image returned by a tool (e.g. browser screenshot), sent to vision-capable models. */

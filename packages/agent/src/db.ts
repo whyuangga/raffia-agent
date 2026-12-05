@@ -59,6 +59,8 @@ export interface RaffiaStore {
   listFolders(): Folder[];
   createFolder(name: string): Folder;
   renameFolder(id: string, name: string): void;
+  /** Pin to / unpin from the top of the list; pinning again keeps the first pin time. Undefined = no such folder */
+  pinFolder(id: string, pinned: boolean): Folder | undefined;
   deleteFolder(id: string): void;
 
   listConversations(folderId?: string | null): Conversation[];
@@ -313,6 +315,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!convCols.has("summary_upto")) db.exec("ALTER TABLE conversations ADD COLUMN summary_upto INTEGER");
   if (!convCols.has("usage")) db.exec("ALTER TABLE conversations ADD COLUMN usage TEXT");
   if (!convCols.has("pinned_at")) db.exec("ALTER TABLE conversations ADD COLUMN pinned_at INTEGER");
+  const folderCols = new Set((db.prepare("PRAGMA table_info(folders)").all() as { name: string }[]).map((c) => c.name));
+  if (!folderCols.has("pinned_at")) db.exec("ALTER TABLE folders ADD COLUMN pinned_at INTEGER");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
   const undoCols = new Set((db.prepare("PRAGMA table_info(restore_undo)").all() as { name: string }[]).map((c) => c.name));
@@ -321,6 +325,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   const CONV_COLS =
     "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt";
   type ConvRow = Omit<Conversation, "usage" | "pinnedAt"> & { usageJson: string | null; pinnedAt: number | null };
+  const toFolder = ({ pinnedAt, ...f }: Folder & { pinnedAt: number | null }): Folder => (pinnedAt ? { ...f, pinnedAt } : f);
   const toConversation = ({ usageJson, pinnedAt, ...c }: ConvRow): Conversation => {
     const usage = parseConversationUsage(usageJson);
     return { ...c, ...(usage ? { usage } : {}), ...(pinnedAt ? { pinnedAt } : {}) };
@@ -328,9 +333,11 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
   return {
     listFolders(): Folder[] {
-      return db
-        .prepare("SELECT id, name, created_at AS createdAt FROM folders ORDER BY created_at ASC")
-        .all() as Folder[];
+      return (
+        db
+          .prepare("SELECT id, name, created_at AS createdAt, pinned_at AS pinnedAt FROM folders ORDER BY created_at ASC")
+          .all() as (Folder & { pinnedAt: number | null })[]
+      ).map(toFolder);
     },
 
     createFolder(name: string): Folder {
@@ -342,6 +349,16 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     renameFolder(id: string, name: string): void {
       db.prepare("UPDATE folders SET name = ? WHERE id = ?").run(name, id);
+    },
+
+    pinFolder(id: string, pinned: boolean): Folder | undefined {
+      const row = db.prepare("SELECT id, name, created_at AS createdAt, pinned_at AS pinnedAt FROM folders WHERE id = ?").get(id) as
+        | (Folder & { pinnedAt: number | null })
+        | undefined;
+      if (!row) return undefined;
+      const next = pinned ? row.pinnedAt ?? Date.now() : null;
+      db.prepare("UPDATE folders SET pinned_at = ? WHERE id = ?").run(next, id);
+      return toFolder({ ...row, pinnedAt: next });
     },
 
     deleteFolder(id: string): void {

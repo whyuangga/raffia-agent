@@ -27,6 +27,7 @@ import {
   deleteConversation,
   deleteFolder,
   renameFolder,
+  pinFolder,
   forkConversation,
   getAuthToken,
   compactConversation,
@@ -1362,6 +1363,16 @@ export default function App() {
         }}
         onRenameFolder={async (id, name) => {
           await renameFolder(id, name);
+          refresh();
+        }}
+        onPinFolder={async (id, pinned) => {
+          // Move it right away; the list refresh brings the saved pin time
+          setFolders((list) => list.map((f) => (f.id === id ? { ...f, pinnedAt: pinned ? f.pinnedAt ?? Date.now() : null } : f)));
+          try {
+            await pinFolder(id, pinned);
+          } catch (e) {
+            setToast((e as Error)?.message || (pinned ? t("Gagal menyematkan workspace") : t("Gagal melepas sematan")));
+          }
           refresh();
         }}
         onDeleteFolder={async (id) => {
