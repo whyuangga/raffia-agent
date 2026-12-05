@@ -1272,6 +1272,9 @@ export class BrowserController {
         const t = await this.target(browser, args.tab).catch(() => null);
         if (t) await t.page.bringToFront().catch(() => undefined);
         const where = t ? ` (tab [${t.index}])` : "";
+        // The user sees the page title, not the internal tab number
+        const title = t ? ((await t.page.title().catch(() => "")) || hostOf(t.page.url())).replace(/\s+/g, " ").slice(0, 60) : "";
+        const shown = title ? ` (“${title}”)` : "";
         if (!o.ask) {
           return fail(
             `Tidak bisa menunggu pengguna di sini. Minta pengguna menyelesaikan ini di browser${where}: ${reason}. Setelah itu berhenti dan tunggu balasan pengguna.`
@@ -1283,8 +1286,8 @@ export class BrowserController {
           {
             id: "q1",
             question: en
-              ? `Please finish this in the browser yourself${where}: ${reason}. Click Continue when you're done.`
-              : `Selesaikan dulu di browser${where}: ${reason}. Klik Lanjutkan kalau sudah.`,
+              ? `Please finish this in the browser yourself${shown}: ${reason}. Click Continue when you're done.`
+              : `Selesaikan dulu di browser${shown}: ${reason}. Klik Lanjutkan kalau sudah.`,
             options: [
               { label: go, description: en ? "Done, the agent can go on" : "Sudah selesai, agent boleh lanjut" },
               { label: en ? "Cancel" : "Batalkan", description: en ? "Stop this browser task" : "Hentikan tugas browser ini" },
