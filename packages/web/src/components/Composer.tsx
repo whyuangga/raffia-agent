@@ -605,11 +605,11 @@ export default function Composer(p: Props) {
           id="composer-menu"
           className={`composer-menu ${p.variant === "hero" ? "down" : "up"}`}
           role="listbox"
-          aria-label={menuKind === "command" ? t("Perintah") : t("File")}
+          aria-label={menuKind === "command" ? t("Perintah cepat") : t("File di workspace")}
           // Keep the caret in the textarea while clicking an item
           onMouseDown={(e) => e.preventDefault()}
         >
-          <div className="composer-menu-head">{menuKind === "command" ? t("Perintah") : t("File di workspace")}</div>
+          <div className="composer-menu-head">{menuKind === "command" ? t("Perintah cepat") : t("File di workspace")}</div>
           {menuItems.length === 0 && <div className="composer-menu-empty">{t("Tidak ada file yang cocok")}</div>}
           {menuItems.map((item, i) => {
             const active = i === activeIndex;

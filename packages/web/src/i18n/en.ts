@@ -1138,6 +1138,7 @@ export const en = {
   "Ringkas percakapan supaya hemat konteks": "Summarize the conversation to save context",
   "Minta agent melanjutkan pekerjaannya": "Ask the agent to carry on",
   "Buka Settings": "Open Settings",
+  "Perintah cepat": "Commands",
   "File di workspace": "Files in the workspace",
   "Tidak ada file yang cocok": "No matching files",
   "/ perintah · @ file": "/ commands · @ files",
