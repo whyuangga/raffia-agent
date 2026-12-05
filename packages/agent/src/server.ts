@@ -187,7 +187,8 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // Pending risky-tool confirmations keyed by request id
-  const pendingConfirms = new Map<string, (approved: boolean) => void>();
+  /** `all`: approve this one and every later one until the reply ends ("Approve all") */
+  const pendingConfirms = new Map<string, (approved: boolean, all?: boolean) => void>();
   /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Longest session title a rename keeps */
@@ -198,7 +199,8 @@ export function createServer(deps: ServerDeps = {}) {
    * Conversations with a chat turn in progress (their files must not be restored meanwhile).
    * steer: messages sent with "Arahkan sekarang" that the agent hasn't read yet (it takes them between steps).
    */
-  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[] }>();
+  /** `autoApprove`: the user chose "Approve all" — the rest of this reply's approvals are given without asking */
+  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[]; autoApprove: boolean }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -1053,12 +1055,22 @@ export function createServer(deps: ServerDeps = {}) {
   app.post("/api/confirm/:id", (req: Request, res: Response) => {
     const resolver = pendingConfirms.get(req.params.id);
     if (!resolver) {
-      res.status(404).json({ error: "Confirmation expired or not found" });
+      res.status(404).json({
+        error: pick(reqLang(req), "Permintaan izin ini sudah kedaluwarsa atau tidak ditemukan.", "This approval request expired or was not found."),
+      });
       return;
     }
     pendingConfirms.delete(req.params.id);
-    resolver(Boolean(req.body?.approved));
+    const approved = req.body?.approved === true;
+    resolver(approved, approved && req.body?.all === true);
     res.json({ ok: true });
+  });
+
+  // "Approve all" off again: the reply's next approvals are asked as usual
+  app.delete("/api/conversations/:id/auto-approve", (req: Request, res: Response) => {
+    const run = runningChats.get(req.params.id);
+    if (run) run.autoApprove = false;
+    res.json({ ok: true, running: Boolean(run) });
   });
 
   // ---------- Summarize now (older messages → summary) ----------
@@ -1607,7 +1619,12 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
 
-      const running = { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)), steer: [] as string[] };
+      const running = {
+        signal: abortController.signal,
+        done: new Promise<void>((r) => (finishTurn = r)),
+        steer: [] as string[],
+        autoApprove: false,
+      };
       if (editTurnId) {
         // The session counts as busy while the old part is taken away (restoring files takes a moment)
         runningId = conv.id;
@@ -1656,6 +1673,11 @@ export function createServer(deps: ServerDeps = {}) {
         reason?: string,
         extra?: { diffs?: FileDiff[] }
       ): Promise<boolean> => {
+        // "Approve all" was chosen earlier in this reply: no need to ask again
+        if (running.autoApprove && !abortController.signal.aborted) {
+          send({ type: "confirm_auto", tool, action });
+          return Promise.resolve(true);
+        }
         const id = randomUUID();
         send({ type: "confirm_request", id, tool, action, args, ...(reason ? { reason } : {}), ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}) });
         return new Promise<boolean>((resolve) => {
@@ -1664,8 +1686,9 @@ export function createServer(deps: ServerDeps = {}) {
             resolve(false);
           }, 60_000);
 
-          pendingConfirms.set(id, (approved) => {
+          pendingConfirms.set(id, (approved, all) => {
             clearTimeout(timer);
+            if (all) running.autoApprove = true;
             resolve(approved);
           });
 

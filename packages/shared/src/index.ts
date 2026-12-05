@@ -303,6 +303,8 @@ export type ChatEvent =
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
     }
+  /** Approved without asking: the user chose "Approve all" earlier in this reply */
+  | { type: "confirm_auto"; tool: string; action: string }
   /** Older messages are being summarized (near the context limit) / were summarized */
   | {
       type: "compact";

@@ -306,12 +306,17 @@ export function forgetPreviewBase(): void {
   previewBase = null;
 }
 
-export const respondConfirmation = (id: string, approved: boolean) =>
+/** `all`: "Approve all" — this one and every later approval until the reply ends */
+export const respondConfirmation = (id: string, approved: boolean, all = false) =>
   apiFetch(`/api/confirm/${id}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ approved }),
+    body: JSON.stringify(all ? { approved, all } : { approved }),
   }).then(json<{ ok: boolean }>);
+
+/** Turn "Approve all" off again: the reply's next approvals are asked as usual */
+export const cancelAutoApprove = (conversationId: string) =>
+  apiFetch(`/api/conversations/${conversationId}/auto-approve`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 /** Answer (or skip) the agent's ask_user questions. */
 export const respondAsk = (id: string, body: AskResponse) =>
