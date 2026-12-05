@@ -3,6 +3,8 @@ import type {
   BackupConfig,
   BackupFileInfo,
   BackupInspectResult,
+  CheckCommandInfo,
+  CheckResult,
   BackupRestoreResult,
   BackupState,
   McpCatalogItem,
@@ -323,6 +325,20 @@ export const respondConfirmation = (id: string, approved: boolean, all = false) 
 /** Turn "Approve all" off again: the reply's next approvals are asked as usual */
 export const cancelAutoApprove = (conversationId: string) =>
   apiFetch(`/api/conversations/${conversationId}/auto-approve`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+
+/** "Cek sekarang": runs the project's tests for this session (aborting the request stops them) */
+export const runCheck = (conversationId: string, signal?: AbortSignal) =>
+  apiFetch(`/api/conversations/${conversationId}/check`, { method: "POST", signal }).then(json<CheckResult>);
+/** The test command of a workspace (null = the Default workspace) and what Raffia would guess */
+export const getCheckCommand = (folderId: string | null) =>
+  apiFetch(`/api/check-command${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(json<CheckCommandInfo>);
+/** "" = back to the guess */
+export const setCheckCommand = (folderId: string | null, command: string) =>
+  apiFetch("/api/check-command", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folderId, command }),
+  }).then(json<CheckCommandInfo>);
 
 /** Answer (or skip) the agent's ask_user questions. */
 export const respondAsk = (id: string, body: AskResponse) =>

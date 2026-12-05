@@ -403,7 +403,38 @@ export interface PublicConfig {
   baseTokens?: number;
   // "groq" when a Groq API key is set (mic records audio → POST /api/transcribe), else "browser" (Web Speech API)
   voice?: "groq" | "browser";
+  /** Settings → Agent loop → "Cek tes" is on: replies that changed files get a "Cek sekarang" button */
+  testCheck?: boolean;
 }
+
+// ---------- "Cek sekarang": the project's tests after the agent changed files ----------
+
+/** Where the test command comes from: typed in the workspace menu, or guessed from the project files */
+export type CheckSource = "custom" | "guess";
+
+/** GET /api/check-command?folderId= (folderId absent = the Default workspace) */
+export interface CheckCommandInfo {
+  /** Command typed for this workspace ("" = none: the guess is used) */
+  custom: string;
+  /** What Raffia would run without one (npm test, pytest, cargo test, go test, …); null = nothing recognised */
+  guessed: string | null;
+}
+
+/** POST /api/conversations/:id/check */
+export type CheckResult =
+  | { status: "none" }
+  | {
+      status: "done";
+      command: string;
+      source: CheckSource;
+      ok: boolean;
+      /** null when it was stopped (time limit) or could not start */
+      exitCode: number | null;
+      durationMs: number;
+      /** stdout + stderr, ANSI colours removed; long output keeps its beginning and end */
+      output: string;
+      timedOut?: boolean;
+    };
 
 // Workspace file browser (right panel)
 /** A file or folder offered by the @ picker in the chat box (folders end with "/") */
@@ -852,6 +883,8 @@ export interface AgentLoopSettings {
   compactAt: number;
   /** Context window of the models in tokens; null = LLM_CONTEXT_WINDOW (.env, default 128 000) */
   contextWindow: number | null;
+  /** "Cek sekarang" under a reply that changed files: runs the project's tests; a failure goes back to the agent */
+  testCheck: boolean;
 }
 
 // ---------- voice input (speech → text in the composer) ----------

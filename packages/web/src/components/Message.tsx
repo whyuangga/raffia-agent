@@ -20,6 +20,7 @@ import {
   IconWrench,
   IconX,
   IconSteer,
+  IconFlask,
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
@@ -46,6 +47,10 @@ interface Props {
   onEdit?: () => void;
   /** role === "user": the edit box shown instead of the bubble while editing */
   editBox?: ReactNode;
+  /** The latest reply changed files and "Cek tes" is on: "Cek sekarang" runs the project's tests */
+  onCheck?: () => void;
+  /** The result of "Cek sekarang" for this reply */
+  checkSlot?: ReactNode;
 }
 
 function Message(props: Props) {
@@ -107,7 +112,7 @@ function UserText({ text, onOpenFile }: { text: string; onOpenFile?: (path: stri
   );
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, enter }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, enter, onCheck, checkSlot }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
@@ -168,9 +173,15 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         <ResultFiles files={message.files} onOpen={onOpenFile} />
       )}
 
-      {(hasText || onRestore || worked !== undefined) && !streaming && (
+      {(hasText || onRestore || onCheck || worked !== undefined) && !streaming && (
         <div className="msg-actions">
           {hasText && <CopyButton value={message.content} />}
+          {onCheck && (
+            <button type="button" className="msg-restore msg-check" onClick={onCheck} title={t("Jalankan tes proyek untuk perubahan ini")}>
+              <IconFlask size={14} />
+              <span>{t("Cek sekarang")}</span>
+            </button>
+          )}
           {onRestore && (
             <button type="button" className="msg-restore" onClick={onRestore} title={t("Kembalikan file yang diubah sejak pesan ini")}>
               <IconUndo size={14} />
@@ -189,6 +200,8 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
           )}
         </div>
       )}
+
+      {!streaming && checkSlot}
 
       {onContinue && !streaming && message.limitDone && (
         <div className="msg-continue quiet">

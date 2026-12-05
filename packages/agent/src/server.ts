@@ -6,6 +6,8 @@ import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
+  CheckCommandInfo,
+  CheckResult,
   CompactResponse,
   ConversationUsage,
   AskAnswer,
@@ -61,6 +63,7 @@ import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
 import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
+import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 
 function isDirectory(p: string): boolean {
@@ -310,6 +313,7 @@ export function createServer(deps: ServerDeps = {}) {
       mcpTokens: mcp ? mcp.state().tokens : 0,
       baseTokens: Math.max(0, requestOverheadTokens() - (mcp ? mcp.state().tokens : 0)),
       voice: getSecrets().groqApiKey ? "groq" : "browser",
+      testCheck: getSettings().agent.testCheck,
     };
     res.json(pub);
   });
@@ -861,7 +865,90 @@ export function createServer(deps: ServerDeps = {}) {
   });
   app.delete("/api/folders/:id", (req: Request, res: Response) => {
     store.deleteFolder(req.params.id);
+    if (getCheckCommand(store, req.params.id)) setCheckCommand(store, req.params.id, "");
     res.json({ ok: true });
+  });
+
+  // ---------- "Cek sekarang": the project's tests after the agent changed files ----------
+  /** folderId absent / "" = the Default workspace; an unknown workspace → 404 */
+  const checkFolder = (req: Request, res: Response, raw: unknown): string | null | undefined => {
+    const id = typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    if (id && !store.listFolders().some((f) => f.id === id)) {
+      res.status(404).json({ error: pick(reqLang(req), "Workspace tidak ditemukan.", "Workspace not found.") });
+      return undefined;
+    }
+    return id;
+  };
+  app.get("/api/check-command", (req: Request, res: Response) => {
+    const folderId = checkFolder(req, res, req.query.folderId);
+    if (folderId === undefined) return;
+    const info: CheckCommandInfo = { custom: getCheckCommand(store, folderId), guessed: guessCheckCommand(config.workspaceDir) };
+    res.json(info);
+  });
+  app.put("/api/check-command", (req: Request, res: Response) => {
+    const folderId = checkFolder(req, res, req.body?.folderId);
+    if (folderId === undefined) return;
+    const command = req.body?.command;
+    if (typeof command !== "string" || command.length > CHECK_COMMAND_MAX) {
+      res.status(400).json({
+        error: pick(reqLang(req), `Perintah tes harus teks (maks. ${CHECK_COMMAND_MAX} karakter).`, `The test command must be text (max ${CHECK_COMMAND_MAX} characters).`),
+      });
+      return;
+    }
+    const info: CheckCommandInfo = { custom: setCheckCommand(store, folderId, command), guessed: guessCheckCommand(config.workspaceDir) };
+    res.json(info);
+  });
+  const runningChecks = new Set<string>();
+  app.post("/api/conversations/:id/check", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const convId = req.params.id;
+    const conv = store.getConversation(convId);
+    if (!conv) {
+      res.status(404).json({ error: pick(lang, "Sesi tidak ditemukan.", "Session not found.") });
+      return;
+    }
+    if (!getSettings().agent.testCheck) {
+      res.status(403).json({ error: pick(lang, "Cek tes dimatikan. Nyalakan di Pengaturan → Agent loop.", "Test checks are off. Turn them on in Settings → Agent loop.") });
+      return;
+    }
+    if (runningChats.has(convId)) {
+      res.status(409).json({ error: pick(lang, "Agent masih bekerja di sesi ini. Tunggu sampai selesai, lalu coba lagi.", "The agent is still working in this session. Wait until it finishes, then try again.") });
+      return;
+    }
+    if (runningChecks.has(convId)) {
+      res.status(409).json({ error: pick(lang, "Tes sesi ini sedang berjalan.", "This session's tests are already running.") });
+      return;
+    }
+    const dir = conv.workspaceDir && isDirectory(conv.workspaceDir) ? conv.workspaceDir : config.workspaceDir;
+    const cmd = resolveCheckCommand(store, conv.folderId, dir);
+    if (!cmd) {
+      const none: CheckResult = { status: "none" };
+      res.json(none);
+      return;
+    }
+    // Closing the request (the "Batalkan" button) stops the tests
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ac.abort();
+    });
+    runningChecks.add(convId);
+    try {
+      const r = await runCheck(cmd.command, dir, { shell: getSettings().shell, signal: ac.signal, lang });
+      if (r.cancelled || res.writableEnded) return;
+      const out: CheckResult = {
+        status: "done",
+        command: cmd.command,
+        source: cmd.source,
+        ok: r.ok,
+        exitCode: r.exitCode,
+        durationMs: r.durationMs,
+        output: r.output,
+        ...(r.timedOut ? { timedOut: true } : {}),
+      };
+      res.json(out);
+    } finally {
+      runningChecks.delete(convId);
+    }
   });
 
   // ---------- Conversations ----------

@@ -1247,4 +1247,35 @@ export const en = {
   "Urungkan edit pesan?": "Undo the message edit?",
   "Pesan yang diedit dan jawabannya dihapus, lalu percakapan sebelumnya kembali.": "The edited message and its reply are removed, and the earlier conversation comes back.",
   "File dikembalikan seperti sebelum pesan diedit.": "Files go back to how they were before the edit.",
+  // check.ts, components/CheckRow.tsx, components/CheckCommandForm.tsx ("Cek sekarang")
+  "Tes proyek (`{command}`) dihentikan karena terlalu lama setelah perubahan tadi. Tolong cari penyebabnya (mis. tes yang menggantung) dan perbaiki, lalu jalankan tesnya lagi.":
+    "The project's tests (`{command}`) were stopped for taking too long after the last changes. Please find the cause (e.g. a hanging test), fix it, then run the tests again.",
+  "Tes proyek gagal setelah perubahan tadi (`{command}`, kode keluar {code}). Tolong cari penyebabnya dan perbaiki, lalu jalankan tesnya lagi.":
+    "The project's tests failed after the last changes (`{command}`, exit code {code}). Please find the cause, fix it, then run the tests again.",
+  "Output tes (bagian akhir):": "Test output (the end):",
+  "Menjalankan tes proyek…": "Running the project's tests…",
+  "Raffia belum menemukan perintah tes di proyek ini. Isi sendiri lewat menu ⋯ workspace → Perintah tes.":
+    "Raffia didn't find a test command in this project. Set one in the workspace ⋯ menu → Test command.",
+  "Tes tidak bisa dijalankan: {message}": "Couldn't run the tests: {message}",
+  "dikirim ke agent untuk diperbaiki": "sent to the agent to fix",
+  "masuk antrean untuk agent": "queued for the agent",
+  "Tes lulus": "Tests passed",
+  "Tes dihentikan (lebih dari 10 menit)": "Tests stopped (over 10 minutes)",
+  "Tes gagal": "Tests failed",
+  "Perintah tes workspace ini": "This workspace's test command",
+  "Ditebak otomatis dari file proyek": "Guessed from the project files",
+  "kode {code}": "code {code}",
+  "Sembunyikan output": "Hide output",
+  "Lihat output": "Show output",
+  "Jalankan tes proyek untuk perubahan ini": "Run the project's tests for these changes",
+  "Perintah tes": "Test command",
+  "mis. npm test": "e.g. npm test",
+  "Kosong = ditebak otomatis: {command}": "Empty = guessed: {command}",
+  "Kosong = ditebak otomatis (npm test, pytest, cargo test, go test, …). Belum ada yang dikenali di proyek ini.":
+    "Empty = guessed (npm test, pytest, cargo test, go test, …). Nothing recognised in this project yet.",
+  // components/settings/BuiltinSettings.tsx ("Cek tes")
+  "Cek tes": "Test check",
+  "Tombol \"Cek sekarang\" setelah agent mengubah file": "\"Check now\" button after the agent changes files",
+  "Satu klik menjalankan tes proyekmu (npm test, pytest, cargo test, go test, … ditebak otomatis; bisa diganti lewat menu ⋯ workspace → Perintah tes). Kalau tesnya gagal, hasilnya langsung dikirim ke agent untuk diperbaiki.":
+    "One click runs your project's tests (npm test, pytest, cargo test, go test, … guessed automatically; change it in the workspace ⋯ menu → Test command). If they fail, the result goes straight to the agent to fix.",
 } as const satisfies Record<string, string>;

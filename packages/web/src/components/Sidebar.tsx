@@ -18,7 +18,9 @@ import {
   IconSliders,
   IconTrash,
   IconX,
+  IconFlask,
 } from "./icons";
+import CheckCommandForm from "./CheckCommandForm";
 import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { isPinned, orderWorkspaces, splitPinned } from "../pins";
@@ -45,6 +47,8 @@ interface Props {
   onRenameFolder: (id: string, name: string) => void;
   onPinFolder: (id: string, pinned: boolean) => void;
   onOpenSettings: () => void;
+  /** Settings → "Cek tes" is on: the workspace menu offers "Perintah tes" */
+  testCheck?: boolean;
 }
 
 /** Sessions without a folder live in the built-in "Default workspace". */
@@ -446,7 +450,7 @@ export default function Sidebar(props: Props) {
                     >
                       <IconPencil size={13} />
                     </button>
-                    {(!isDefault || openFolder) && (
+                    {(!isDefault || openFolder || props.testCheck) && (
                       <button
                         type="button"
                         className="ghost-icon xs"
@@ -470,6 +474,7 @@ export default function Sidebar(props: Props) {
                           : undefined
                       }
                       pinned={isPinned(ws)}
+                      checkFolderId={props.testCheck ? ws.folderId ?? null : undefined}
                       onPin={
                         ws.folderId
                           ? () => {
@@ -531,9 +536,12 @@ function WorkspaceMenu({
   onPin,
   onRename,
   onDelete,
+  checkFolderId,
 }: {
   onClose: () => void;
   pinned: boolean;
+  /** "Perintah tes" for this workspace (null = Default); absent when "Cek tes" is off */
+  checkFolderId?: string | null;
   /** Absent for the Default workspace (it sits right under the pinned ones) */
   onPin?: () => void;
   /** Desktop app only: the work folder in the file manager */
@@ -544,6 +552,7 @@ function WorkspaceMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
+  const [checkForm, setCheckForm] = useState(false);
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
@@ -553,7 +562,9 @@ function WorkspaceMenu({
   }, [onClose]);
   return (
     <div className="menu-pop sb-row-menu" ref={ref}>
-      {confirming && onDelete ? (
+      {checkForm && checkFolderId !== undefined ? (
+        <CheckCommandForm folderId={checkFolderId} onDone={onClose} />
+      ) : confirming && onDelete ? (
         <ConfirmDelete
           title={t("Hapus workspace ini?")}
           text={t("Sesinya tidak ikut terhapus: semuanya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}
@@ -568,7 +579,7 @@ function WorkspaceMenu({
           <IconFolderOpen size={14} />
         </button>
       )}
-      {onOpenFolder && (onPin || onRename) && <div className="menu-sep" />}
+      {onOpenFolder && (onPin || onRename || checkFolderId !== undefined) && <div className="menu-sep" />}
       {onPin && (
         <button type="button" className="menu-item" onClick={onPin}>
           <span>{pinned ? t("Lepas sematan") : t("Sematkan workspace")}</span>
@@ -579,6 +590,12 @@ function WorkspaceMenu({
         <button type="button" className="menu-item" onClick={onRename}>
           <span>{t("Ganti nama")}</span>
           <IconPencil size={14} />
+        </button>
+      )}
+      {checkFolderId !== undefined && (
+        <button type="button" className="menu-item" onClick={() => setCheckForm(true)}>
+          <span>{t("Perintah tes")}</span>
+          <IconFlask size={14} />
         </button>
       )}
       {onDelete && (
