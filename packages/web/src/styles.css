@@ -1957,6 +1957,15 @@ body.is-resizing .sidebar {
   margin: 10px 0 0 -4px;
 }
 
+/* "Bekerja selama 2 mnt 14 dtk" (quiet, after the actions) */
+.msg-worked {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .msg-restore {
   display: inline-flex;
   align-items: center;
@@ -2030,6 +2039,29 @@ body.is-resizing .sidebar {
 
 .steps-toggle:hover {
   color: var(--muted);
+}
+
+/* "12 file dibaca, 4 pencarian" (one line; long summaries end in "…") */
+.steps-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.steps-more {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--faint);
+  opacity: 0.75;
+}
+
+.steps-more:empty {
+  display: none;
+}
+
+.steps-toggle {
+  max-width: 100%;
 }
 
 .caret,

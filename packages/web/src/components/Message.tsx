@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
+import { formatWorked, showWorked, stepLabel, stepsSummary } from "../steps";
 import {
   IconCheck,
   IconCheckCircle,
@@ -54,6 +55,7 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
   // Streamed text is revealed smoothly instead of in network-sized jumps
   const content = useSmoothText(message.content, Boolean(streaming));
   const hasText = content.trim().length > 0;
+  const worked = !streaming && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
 
   return (
     <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
@@ -98,7 +100,7 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         <ResultFiles files={message.files} onOpen={onOpenFile} />
       )}
 
-      {(hasText || onRestore) && !streaming && (
+      {(hasText || onRestore || worked !== undefined) && !streaming && (
         <div className="msg-actions">
           {hasText && <CopyButton value={message.content} />}
           {onRestore && (
@@ -111,6 +113,11 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
             <button type="button" className="ghost-icon sm" onClick={onFork} title={t("Fork sesi dari sini")}>
               <IconFork size={15} />
             </button>
+          )}
+          {worked !== undefined && (
+            <span className="msg-worked" title={t("Waktu kerja Raffia untuk jawaban ini (tidak termasuk menunggu jawabanmu)")}>
+              {t("Bekerja selama {time}", { time: formatWorked(worked) })}
+            </span>
           )}
         </div>
       )}
@@ -224,14 +231,16 @@ export function ToolSteps({ activities, live }: { activities: ToolActivity[]; li
     );
   }
 
+  const summary = stepsSummary(activities);
   const hidden = activities.length - VISIBLE_STEPS;
   const visible = expandedAll || hidden <= 0 ? activities : activities.slice(-VISIBLE_STEPS);
 
   return (
     <div className={`steps ${live ? "live" : ""} ${expandedAll ? "expanded" : ""}`}>
-      <button type="button" className="steps-toggle" onClick={() => setExpandedAll((v) => !v)}>
+      <button type="button" className="steps-toggle" onClick={() => setExpandedAll((v) => !v)} title={summary}>
         <IconChevronRight size={12} className={`caret ${expandedAll ? "down" : ""}`} />
-        <span>{expandedAll ? t("Sembunyikan langkah") : t("Lihat {n} langkah", { n: activities.length })}</span>
+        <span className="steps-summary">{summary}</span>
+        <span className="steps-more">{expandedAll ? t("Sembunyikan") : hidden > 0 ? t("Lihat semua") : ""}</span>
       </button>
       <div className="steps-list">
         {visible.map((a, idx) => (
@@ -261,7 +270,9 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
             <IconWrench size={13} className="step-done-icon" />
           )}
         </span>
-        <span className="step-label">{toolLabel(activity)}</span>
+        <span className="step-label" title={toolLabel(activity)}>
+          {stepLabel(activity)}
+        </span>
         {diffs && <DiffCounts {...diffTotals(diffs)} />}
         {!single && activity.durationMs !== undefined && (
           <span className="step-time">{formatDuration(activity.durationMs)}</span>
@@ -287,7 +298,7 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
   );
 }
 
-export function WorkingIndicator({ label = "Working…" }: { label?: string }) {
+export function WorkingIndicator({ label }: { label?: string }) {
   return (
     <div className="working" role="status">
       <span aria-hidden="true" className="working-mark">
@@ -295,7 +306,7 @@ export function WorkingIndicator({ label = "Working…" }: { label?: string }) {
         <span className="working-halo delay" />
         <span className="raffia-logo working-logo" />
       </span>
-      <span className="working-text">{label}</span>
+      <span className="working-text">{label ?? t("Sedang bekerja…")}</span>
     </div>
   );
 }

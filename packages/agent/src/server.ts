@@ -1388,6 +1388,8 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   app.post("/api/chat", async (req: Request, res: Response) => {
+    // "Worked for …" under the reply: from the request to the end of the turn
+    const turnStartedAt = Date.now();
     const body = (req.body ?? {}) as ChatRequest;
     const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
@@ -1602,6 +1604,19 @@ export function createServer(deps: ServerDeps = {}) {
         });
       };
 
+      // Time spent waiting for the user (approvals, questions) is not "work"
+      let waitedMs = 0;
+      const timed =
+        <A extends unknown[], R>(fn: (...a: A) => Promise<R>) =>
+        async (...a: A): Promise<R> => {
+          const t0 = Date.now();
+          try {
+            return await fn(...a);
+          } finally {
+            waitedMs += Date.now() - t0;
+          }
+        };
+
       const convId = conv.id;
       // Result files (right panel + chips under the reply): only for the workspace the panel shows
       const watchFiles = path.resolve(workDir) === path.resolve(config.workspaceDir);
@@ -1629,8 +1644,8 @@ export function createServer(deps: ServerDeps = {}) {
         mode: accessMode,
         workspaceDir: workDir,
         signal: abortController.signal,
-        confirm,
-        ask,
+        confirm: timed(confirm),
+        ask: timed(ask),
         summary,
         streamFn: deps.streamFn,
         onEvent,
@@ -1639,6 +1654,9 @@ export function createServer(deps: ServerDeps = {}) {
         onStep: persistStep(convId, (id) => (finalId = id)),
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
+      const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
+      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs });
+      send({ type: "worked", ms: workedMs });
       if (watchFiles) {
         const after = before ? await snapshotFiles(workDir).catch(() => null) : null;
         const files = await resultFiles(workDir, before, after, edited);

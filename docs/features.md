@@ -64,6 +64,10 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 
 Kalau permintaanmu kurang jelas dan pilihannya mengubah hasil (format file, gaya, sasaran), Raffia bertanya lewat kartu pilihan: klik salah satu, tekan angka **1–9**, atau pilih **Tulis sendiri…**. **Lewati** membuat Raffia memilih sendiri yang paling masuk akal. Tidak dijawab 10 menit = dilewati. Di Zed, tiap pertanyaan muncul sebagai kotak izin dengan pilihan yang sama.
 
+## Langkah kerja
+
+Langkah Raffia ditulis dengan kata biasa: **Membaca laporan.docx** saat berjalan, lalu **Dibaca laporan.docx** setelah selesai. Bentuk teknisnya muncul kalau kursor diarahkan ke langkah itu. Kalau langkahnya banyak, judulnya merangkum semuanya, misalnya "12 file dibaca, 4 pencarian, 2 file diubah". Klik judul itu untuk melihat semua langkah. Di bawah jawaban yang memakai tool atau yang lama dikerjakan, muncul **Bekerja selama 2 mnt 14 dtk**. Waktu menunggu jawabanmu (persetujuan atau kartu pilihan) tidak dihitung.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.

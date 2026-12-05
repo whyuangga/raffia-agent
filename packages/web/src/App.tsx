@@ -642,6 +642,14 @@ export default function App() {
           // Show the main result in the right panel (Settings → General can turn this off)
           const pick = autoOpenEnabled() && activeIdRef.current === convId ? pickResultFile(ev.files) : null;
           if (pick) openInPanel(pick, window.innerWidth > PANEL_BP);
+        } else if (ev.type === "worked") {
+          // "Worked for …" under the reply
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, workedMs: ev.ms };
+            return copy;
+          });
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }

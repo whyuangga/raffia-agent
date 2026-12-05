@@ -684,6 +684,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             activities: pendingActivities.length ? [...pendingActivities] : undefined,
             ...limitFields(r.tool_meta),
             ...filesField(r.tool_meta),
+            ...workedField(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -896,6 +897,17 @@ export function filesField(meta: string | null | undefined): { files?: string[] 
     const v = JSON.parse(meta) as { files?: unknown };
     const files = Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string" && f.length > 0) : [];
     return files.length ? { files } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** How long the agent worked on a final reply, stored on its `tool_meta` (ignores malformed JSON). */
+export function workedField(meta: string | null | undefined): { workedMs?: number } {
+  if (!meta) return {};
+  try {
+    const v = JSON.parse(meta) as { workedMs?: unknown };
+    return typeof v.workedMs === "number" && Number.isFinite(v.workedMs) && v.workedMs >= 0 ? { workedMs: Math.round(v.workedMs) } : {};
   } catch {
     return {};
   }

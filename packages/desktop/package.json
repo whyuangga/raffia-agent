@@ -16,10 +16,11 @@
     "dist": "npm run build && npm run stage && npm run pack"
   },
   "devDependencies": {
-    "@types/node": "^20.16.10",
+    "@types/node": "^22.20.7",
     "electron": "45.6.0",
     "electron-builder": "^26.18.0",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

@@ -1,0 +1,169 @@
+import type { ToolActivity } from "@raffia/shared";
+import { parseMcpToolName, toolLabel } from "./format";
+import { t } from "./i18n";
+
+/*
+ * Plain-language tool steps ("Membaca laporan.docx" while it runs, "Dibaca laporan.docx" when done),
+ * the summary of a reply's steps ("12 file dibaca, 4 pencarian, 2 file diubah") and "Bekerja selama 2 mnt 14 dtk".
+ * The technical form (`toolLabel`, e.g. "Read(docs/laporan.docx)") stays available as the tooltip.
+ */
+
+const str = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+
+/** Last part of a path: "docs/laporan.docx" → "laporan.docx" (both separators). */
+function fileName(p: string): string {
+  const parts = p.replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || p;
+}
+
+function clip(s: string, max = 60): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** "https://www.example.com/a/b?x=1" → "example.com/a/b" */
+function shortUrl(u: string): string {
+  try {
+    const url = new URL(u);
+    const pathPart = url.pathname === "/" ? "" : url.pathname;
+    return clip(`${url.hostname.replace(/^www\./, "")}${pathPart}`);
+  } catch {
+    return clip(u);
+  }
+}
+
+/** The step in plain words; `null` when there is nothing better than the technical label. */
+function plainStep(a: ToolActivity): string | null {
+  const running = a.status === "running";
+  const args = a.args ?? {};
+  const path = str(args.path);
+  switch (a.name) {
+    case "read_file":
+      return path ? (running ? t("Membaca {x}", { x: fileName(path) }) : t("Dibaca {x}", { x: fileName(path) })) : null;
+    case "edit_file":
+      return path ? (running ? t("Mengedit {x}", { x: fileName(path) }) : t("Diedit {x}", { x: fileName(path) })) : null;
+    case "write_file":
+      return path ? (running ? t("Menulis {x}", { x: fileName(path) }) : t("Ditulis {x}", { x: fileName(path) })) : null;
+    case "delete_file":
+      return path ? (running ? t("Menghapus {x}", { x: fileName(path) }) : t("Dihapus {x}", { x: fileName(path) })) : null;
+    case "move_file": {
+      const from = str(args.from);
+      const to = str(args.to);
+      if (!from || !to) return null;
+      return (running ? t("Memindahkan {from} ke {to}", {
+        from: fileName(from),
+        to: fileName(to),
+      }) : t("Dipindahkan {from} ke {to}", {
+        from: fileName(from),
+        to: fileName(to),
+      }));
+    }
+    case "search_files": {
+      const q = str(args.pattern);
+      return q ? (running ? t("Mencari “{x}”", { x: clip(q, 50) }) : t("Dicari “{x}”", { x: clip(q, 50) })) : null;
+    }
+    case "web_search": {
+      const q = str(args.query);
+      return q ? (running ? t("Mencari di web “{x}”", { x: clip(q, 50) }) : t("Dicari di web “{x}”", { x: clip(q, 50) })) : null;
+    }
+    case "web_fetch": {
+      const u = str(args.url);
+      return u ? (running ? t("Membuka {x}", { x: shortUrl(u) }) : t("Dibuka {x}", { x: shortUrl(u) })) : null;
+    }
+    case "shell": {
+      const c = str(args.command);
+      return c ? (running ? t("Menjalankan {x}", { x: clip(c) }) : t("Dijalankan {x}", { x: clip(c) })) : null;
+    }
+    case "browser": {
+      const action = str(args.action);
+      const u = str(args.url);
+      const x = [action, u ? shortUrl(u) : ""].filter(Boolean).join(" ");
+      return x ? (running ? t("Memakai browser: {x}", { x }) : t("Browser dipakai: {x}", { x })) : null;
+    }
+    case "ask_user": {
+      const qs = Array.isArray(args.questions) ? (args.questions as { question?: unknown }[]) : [];
+      const q = str(qs[0]?.question);
+      return q ? (running ? t("Bertanya: {x}", { x: clip(q) }) : t("Ditanyakan: {x}", { x: clip(q) })) : null;
+    }
+    default: {
+      const mcp = parseMcpToolName(a.name);
+      if (!mcp) return null;
+      const x = `${mcp.server} · ${mcp.tool.replace(/_/g, " ")}`;
+      return running ? t("Memakai {x}", { x }) : t("Dipakai {x}", { x });
+    }
+  }
+}
+
+/** What a step row shows: plain words when Raffia knows the tool, else the technical label. */
+export function stepLabel(a: ToolActivity): string {
+  return plainStep(a) ?? toolLabel(a);
+}
+
+type Kind = "read" | "search" | "web" | "change" | "shell" | "other";
+
+function kindOf(name: string): Kind {
+  switch (name) {
+    case "read_file":
+      return "read";
+    case "search_files":
+    case "web_search":
+      return "search";
+    case "web_fetch":
+    case "browser":
+      return "web";
+    case "edit_file":
+    case "write_file":
+    case "move_file":
+    case "delete_file":
+      return "change";
+    case "shell":
+      return "shell";
+    default:
+      return "other";
+  }
+}
+
+/** Which file a read/change step is about (the same file twice counts once). */
+function stepFile(a: ToolActivity): string {
+  const args = a.args ?? {};
+  return str(a.name === "move_file" ? args.to : args.path) || `#${a.name}:${JSON.stringify(args)}`;
+}
+
+/**
+ * One line for all steps of a reply: "12 file dibaca, 4 pencarian, 2 file diubah, 1 perintah".
+ * Files are counted once each; steps Raffia can't group are "langkah lain".
+ */
+export function stepsSummary(activities: ToolActivity[]): string {
+  const read = new Set<string>();
+  const changed = new Set<string>();
+  const n = { search: 0, web: 0, shell: 0, other: 0 };
+  for (const a of activities) {
+    const k = kindOf(a.name);
+    if (k === "read") read.add(stepFile(a));
+    else if (k === "change") changed.add(stepFile(a));
+    else n[k]++;
+  }
+  const parts: string[] = [];
+  if (read.size) parts.push(t("{n} file dibaca", { n: read.size }));
+  if (n.search) parts.push(t("{n} pencarian", { n: n.search }));
+  if (n.web) parts.push(t("{n} halaman web dibuka", { n: n.web }));
+  if (changed.size) parts.push(t("{n} file diubah", { n: changed.size }));
+  if (n.shell) parts.push(t("{n} perintah", { n: n.shell }));
+  if (n.other) parts.push(parts.length ? t("{n} langkah lain", { n: n.other }) : t("{n} langkah", { n: n.other }));
+  return parts.join(", ");
+}
+
+/** "45 dtk", "2 mnt 14 dtk", "1 jam 3 mnt" (English: "45s", "2m 14s", "1h 3m"). */
+export function formatWorked(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 1000));
+  if (total < 60) return t("{s} dtk", { s: total });
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return t("{h} jam {m} mnt", { h, m });
+  return s ? t("{m} mnt {s} dtk", { m, s }) : t("{m} mnt", { m });
+}
+
+/** "Worked for …" is shown for replies that used tools or took a while (a quick answer doesn't need it). */
+export function showWorked(workedMs: number | undefined, steps: number): workedMs is number {
+  return typeof workedMs === "number" && workedMs >= 1000 && (steps > 0 || workedMs >= 10_000);
+}

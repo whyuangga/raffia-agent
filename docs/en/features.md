@@ -64,6 +64,10 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 
 When your request is unclear and the choice changes the result (file format, style, audience), Raffia asks with a choice card: click an option, press **1–9**, or pick **Write my own…**. **Skip** lets Raffia pick the most sensible option itself. No answer within 10 minutes counts as skipped. In Zed, each question shows up as a permission prompt with the same options.
 
+## Work steps
+
+Raffia's steps are written in plain words: **Reading report.docx** while it runs, then **Read report.docx** when done. Hover a step to see its technical form. When there are many steps, the heading sums them up, for example "12 files read, 4 searches, 2 files changed". Click it to see every step. Replies that used tools or took a while end with **Worked for 2m 14s**. Time spent waiting for you (approvals or choice cards) is not counted.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.
