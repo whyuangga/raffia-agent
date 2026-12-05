@@ -3902,6 +3902,84 @@ button.summary-file:hover {
   color: var(--faint);
 }
 
+/* ---------- "Tonton langsung": the browser page the agent works on ---------- */
+.live-card {
+  margin: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card);
+}
+.live-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  font-size: 12.5px;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex-shrink: 0;
+}
+.live-card.on .live-dot {
+  background: #d33;
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-card.on .live-dot {
+    animation: none;
+  }
+}
+.live-title {
+  font-weight: 550;
+  flex: 1;
+  min-width: 0;
+}
+.live-stop {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.live-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--hover);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.live-caption {
+  padding: 7px 12px 2px;
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-url {
+  padding: 0 12px 8px;
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d33;
+}
+
 /* ---------- Settings modal ---------- */
 .modal-backdrop {
   position: fixed;
@@ -6727,9 +6805,18 @@ a.source-spec:hover {
 }
 .approval-actions {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   flex-shrink: 0;
   margin-left: auto;
+  max-width: 100%;
+}
+.approval-site {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .approval-actions .sm {
   height: 28px;

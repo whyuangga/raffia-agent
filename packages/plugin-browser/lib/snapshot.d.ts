@@ -8,6 +8,8 @@ export interface SnapshotItem {
     role: string;
     name: string;
     extra: string;
+    /** Set for elements inside an embedded frame (iframe): its label, e.g. "pay.example.com" */
+    frame?: string;
 }
 export interface SnapshotData {
     items: SnapshotItem[];
@@ -22,8 +24,15 @@ export interface SnapshotData {
 }
 export declare const REF_ATTR = "data-raffia-ref";
 export declare const refSelector: (ref: number) => string;
-/** Executed with page.evaluate(collectSnapshot, max). Must stay self-contained. */
-export declare function collectSnapshot(max: number): SnapshotData;
+/**
+ * Executed with page.evaluate / frame.evaluate. Must stay self-contained (no imports, no outer helpers).
+ * Elements inside open shadow roots are included (Playwright's CSS engine finds them again by ref), and so are
+ * "fake buttons": divs/spans a site made clickable (hand cursor) without using a real button or link.
+ */
+export declare function collectSnapshot(arg: number | {
+    max: number;
+    start?: number;
+}): SnapshotData;
 export declare function formatSnapshot(d: SnapshotData, meta: {
     title: string;
     url: string;

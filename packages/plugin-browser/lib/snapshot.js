@@ -5,10 +5,15 @@
  */
 export const REF_ATTR = "data-raffia-ref";
 export const refSelector = (ref) => `[${REF_ATTR}="${ref}"]`;
-/** Executed with page.evaluate(collectSnapshot, max). Must stay self-contained. */
-export function collectSnapshot(max) {
+/**
+ * Executed with page.evaluate / frame.evaluate. Must stay self-contained (no imports, no outer helpers).
+ * Elements inside open shadow roots are included (Playwright's CSS engine finds them again by ref), and so are
+ * "fake buttons": divs/spans a site made clickable (hand cursor) without using a real button or link.
+ */
+export function collectSnapshot(arg) {
+    const max = typeof arg === "number" ? arg : arg.max;
+    const start = typeof arg === "number" ? 1 : Math.max(1, arg.start ?? 1);
     const ATTR = "data-raffia-ref";
-    document.querySelectorAll(`[${ATTR}]`).forEach((e) => e.removeAttribute(ATTR));
     const SEL = [
         "a[href]",
         "button",
@@ -22,15 +27,53 @@ export function collectSnapshot(max) {
         ...["button", "link", "checkbox", "radio", "tab", "menuitem", "menuitemcheckbox", "option", "switch", "textbox", "combobox", "searchbox", "slider", "treeitem"].map((r) => `[role='${r}']`),
     ].join(",");
     const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
-    const all = Array.from(document.querySelectorAll(SEL));
+    // Every element in document order, shadow roots included (open ones; closed ones are invisible to pages too).
+    const LIMIT = 20000;
+    const all = [];
+    const walk = (root) => {
+        for (const el of Array.from(root.querySelectorAll("*"))) {
+            if (all.length >= LIMIT)
+                return;
+            el.removeAttribute(ATTR);
+            all.push(el);
+            const sr = el.shadowRoot;
+            if (sr)
+                walk(sr);
+        }
+    };
+    document.querySelectorAll(`[${ATTR}]`).forEach((e) => e.removeAttribute(ATTR));
+    walk(document);
+    const containsControl = (el) => {
+        if (el.querySelector(SEL))
+            return true;
+        const sr = el.shadowRoot;
+        return Boolean(sr && sr.querySelector(SEL));
+    };
+    const pointer = (el) => Boolean(el && el instanceof HTMLElement && getComputedStyle(el).cursor === "pointer");
+    const parentOf = (el) => el.parentElement ?? (el.getRootNode().host || null);
+    let scannedPointer = 0;
     const items = [];
     let omitted = 0;
+    let total = 0;
     const vh = window.innerHeight;
-    for (const el of all) {
+    for (const node of all) {
+        if (!(node instanceof HTMLElement))
+            continue;
+        const el = node;
         const tag = el.tagName.toLowerCase();
+        const real = el.matches(SEL);
+        // A "fake button": the hand cursor starts here (its parent has none), it holds no real control and shows something
+        let fake = false;
+        if (!real && scannedPointer < 8000 && !["html", "body", "label", "img", "svg", "path", "option"].includes(tag)) {
+            scannedPointer++;
+            fake = pointer(el) && !pointer(parentOf(el)) && !containsControl(el);
+        }
+        if (!real && !fake)
+            continue;
+        total++;
         const isField = tag === "input" || tag === "textarea" || tag === "select";
         // Prefer the innermost control: a clickable wrapper that contains other controls is skipped.
-        if (!isField && el.querySelector(SEL))
+        if (real && !isField && containsControl(el))
             continue;
         const r = el.getBoundingClientRect();
         if (r.width < 2 || r.height < 2)
@@ -39,6 +82,8 @@ export function collectSnapshot(max) {
         if (cs.visibility === "hidden" || cs.display === "none" || cs.opacity === "0")
             continue;
         if (el.closest("[aria-hidden='true'],[inert]"))
+            continue;
+        if (fake && !clean(el.innerText) && !el.getAttribute("aria-label") && !el.getAttribute("title") && !el.querySelector("img[alt],svg"))
             continue;
         if (items.length >= max) {
             omitted++;
@@ -66,16 +111,18 @@ export function collectSnapshot(max) {
                                             : "textbox"
                                 : el.isContentEditable
                                     ? "textbox"
-                                    : "clickable");
+                                    : "item");
+        const root = el.getRootNode();
+        const byId = (id) => (root.getElementById ? root.getElementById(id) : null) ?? document.getElementById(id);
         const labelledBy = clean((el.getAttribute("aria-labelledby") ?? "")
             .split(/\s+/)
             .filter(Boolean)
-            .map((id) => document.getElementById(id)?.innerText ?? "")
+            .map((id) => byId(id)?.innerText ?? "")
             .join(" "));
         let label = "";
         if (isField) {
             const id = el.getAttribute("id");
-            const forLabel = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : null;
+            const forLabel = id ? root.querySelector(`label[for="${CSS.escape(id)}"]`) : null;
             label = clean(forLabel?.innerText ?? el.closest("label")?.innerText ?? "");
         }
         const input = el;
@@ -91,6 +138,9 @@ export function collectSnapshot(max) {
         if (name.length > 80)
             name = `${name.slice(0, 77)}…`;
         const extra = [];
+        // Not a real button/link/field (a div with a click handler or a hand cursor): still clickable
+        if (fake || role === "item")
+            extra.push("(bisa diklik)");
         if (tag === "input" && type && !["text", "checkbox", "radio", "submit", "button", "reset", "image", "search"].includes(type))
             extra.push(type);
         if ((tag === "input" || tag === "textarea") && input.value && type !== "password" && !["submit", "button", "reset", "checkbox", "radio"].includes(type)) {
@@ -118,7 +168,7 @@ export function collectSnapshot(max) {
         }
         if (r.bottom < 0 || r.top > vh)
             extra.push("(di luar layar)");
-        const ref = items.length + 1;
+        const ref = start + items.length;
         el.setAttribute(ATTR, String(ref));
         items.push({ ref, role, name, extra: extra.join(" ") });
     }
@@ -128,7 +178,7 @@ export function collectSnapshot(max) {
         .slice(0, 12);
     return {
         items,
-        total: all.length,
+        total,
         omitted,
         headings,
         scrollY: Math.round(window.scrollY),
@@ -137,15 +187,26 @@ export function collectSnapshot(max) {
     };
 }
 export function formatSnapshot(d, meta) {
-    const lines = d.items.map((i) => `[${i.ref}] ${i.role}${i.name ? ` "${i.name.replace(/"/g, "'")}"` : ""}${i.extra ? ` ${i.extra}` : ""}`);
+    const lines = [];
+    let frame;
+    if (d.items.some((i) => i.frame) && !d.items[0]?.frame)
+        lines.push("— halaman utama —");
+    for (const i of d.items) {
+        if (i.frame !== frame) {
+            frame = i.frame;
+            lines.push(frame ? `— di dalam kotak (iframe) ${frame} —` : "— halaman utama (lanjutan) —");
+        }
+        lines.push(`[${i.ref}] ${i.role}${i.name ? ` "${i.name.replace(/"/g, "'")}"` : ""}${i.extra ? ` ${i.extra}` : ""}`);
+    }
+    const count = d.items.length;
     const pos = d.height > d.viewport ? ` · scroll ${d.scrollY}/${Math.max(0, d.height - d.viewport)}px` : "";
     return [
         `# ${meta.title || "(tanpa judul)"}`,
         `${meta.url} · tab [${meta.tab}]${pos}`,
         d.headings.length ? `Judul: ${d.headings.join(" · ")}` : "",
         "",
-        lines.length
-            ? `Elemen interaktif (${lines.length}) — pakai ref=<nomor> untuk click / type / press:`
+        count
+            ? `Elemen interaktif (${count}) — pakai ref=<nomor> untuk click / type / press:`
             : "(tidak ada elemen interaktif yang terlihat)",
         ...lines,
         d.omitted ? `… ${d.omitted} elemen lain tidak dinomori (naikkan maxSnapshotElements, atau scroll lalu snapshot lagi).` : "",

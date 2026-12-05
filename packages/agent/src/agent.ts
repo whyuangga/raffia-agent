@@ -309,6 +309,12 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     } catch (e) {
       result = { output: `Tool ${call.name} gagal: ${(e as Error)?.message ?? String(e)}` };
     }
+    // The live picture (browser) goes to the right panel only: not to the model, not into the saved chat
+    if (result.view) {
+      const { view, ...rest } = result;
+      onEvent({ type: "browser_view", tool: call.name, ...view });
+      result = rest;
+    }
     call.result = result;
     onEvent({
       type: "tool_result",

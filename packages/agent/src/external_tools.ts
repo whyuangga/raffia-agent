@@ -1,4 +1,4 @@
-import type { AccessMode, ToolResult, UiLang } from "@raffia/shared";
+import type { AccessMode, ConfirmRemember, ToolResult, UiLang } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
 import type { AskFn } from "./ask.js";
 
@@ -8,8 +8,8 @@ export interface ExternalToolContext {
   mode: AccessMode;
   /** mode !== "read-only" (kept for older plugin hosts / gates) */
   trusted: boolean;
-  /** Ask the user to approve a step (Raffia's "Butuh izin" card) */
-  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
+  /** Ask the user to approve a step (Raffia's "Butuh izin" card); `extra.remember` adds "Selalu izinkan di <site>" */
+  confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string, extra?: { remember?: ConfirmRemember }) => Promise<boolean>;
   /** UI language of the chat, for Raffia's own messages */
   lang?: UiLang;
   /** The chat's work folder (files the tool saves or reads belong here) */

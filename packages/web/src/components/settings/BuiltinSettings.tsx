@@ -1365,6 +1365,10 @@ function browserDraft(c: Record<string, unknown>) {
     keepActiveInBackground: c.keepActiveInBackground !== false,
     autoCloseTabs: c.autoCloseTabs !== false,
     maxAgentTabs: typeof c.maxAgentTabs === "number" ? String(c.maxAgentTabs) : "5",
+    trustedHosts: (strList(c.trustedHosts) ?? []).join("\n"),
+    dialogPolicy: c.dialogPolicy === "accept" || c.dialogPolicy === "dismiss" ? (c.dialogPolicy as string) : "ask",
+    cookieBanners: c.cookieBanners !== false,
+    liveView: c.liveView !== false,
   };
 }
 
@@ -1388,7 +1392,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
     <div className="pane">
       <Head
         title="Browser"
-        desc={t("Plugin bawaan @raffia/dsh-browser: agent memakai Chrome/Edge/Brave/Helium kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, buka tab, unduh, dan unggah minta izin (kecuali mode Full access).")}
+        desc={t("Plugin bawaan @raffia/dsh-browser: agent memakai Chrome/Edge/Brave/Helium kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, buka tab, unduh, dan unggah minta izin (kecuali mode Full access dan situs yang selalu diizinkan).")}
         onBack={onBack}
       />
       <section className="pane-card">
@@ -1467,6 +1471,12 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           checked={d.readOnly}
           onChange={(v) => set("readOnly", v)}
         />
+        <Field
+          label={t("Situs yang selalu diizinkan")}
+          hint={t("Satu per baris, subdomain ikut. Di situs ini klik dan ketik agent tidak minta izin lagi (diisi juga lewat tombol “Selalu izinkan di …”). Mode akses Read-only tetap bertanya.")}
+        >
+          <textarea className="field mono-input" rows={3} value={d.trustedHosts} placeholder={"chatgpt.com"} onChange={(e) => set("trustedHosts", e.target.value)} />
+        </Field>
         <Field label={t("Domain yang boleh dibuka")} hint={t("Satu per baris; kosong = semua. Berlaku untuk open_url & navigate.")}>
           <textarea className="field mono-input" rows={3} value={d.allowHosts} placeholder={"tokopedia.com\nmail.google.com"} onChange={(e) => set("allowHosts", e.target.value)} />
         </Field>
@@ -1516,6 +1526,32 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
         </p>
       </section>
 
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Pop-up & tampilan")}</div>
+        <Field
+          label={t("Pop-up konfirmasi di halaman")}
+          hint={t("Mis. “Yakin mau menghapus?” atau “Yakin mau keluar?”. Pop-up pemberitahuan biasa selalu di-OK otomatis. Semua dilaporkan ke agent.")}
+        >
+          <select className="field" value={d.dialogPolicy} onChange={(e) => set("dialogPolicy", e.target.value)}>
+            <option value="ask">{t("Tanya agent dulu (halaman menunggu jawaban)")}</option>
+            <option value="accept">{t("Selalu terima (OK)")}</option>
+            <option value="dismiss">{t("Selalu tolak (Batal)")}</option>
+          </select>
+        </Field>
+        <Toggle
+          label={t("Tutup banner cookie otomatis")}
+          hint={t("Banner persetujuan cookie ditutup (pilih tolak/hanya yang perlu kalau ada) supaya tidak menghalangi agent.")}
+          checked={d.cookieBanners}
+          onChange={(v) => set("cookieBanners", v)}
+        />
+        <Toggle
+          label={t("Tonton langsung")}
+          hint={t("Gambar kecil halaman yang sedang dipakai agent muncul di panel kanan → Agent, lengkap dengan tombol Stop. Bisa dilihat juga dari HP.")}
+          checked={d.liveView}
+          onChange={(v) => set("liveView", v)}
+        />
+      </section>
+
       <Footer
         dirty={dirty}
         saving={saving}
@@ -1535,6 +1571,10 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
             keepActiveInBackground: d.keepActiveInBackground,
             autoCloseTabs: d.autoCloseTabs,
             maxAgentTabs: num(d.maxAgentTabs, 5),
+            trustedHosts: lines(d.trustedHosts),
+            dialogPolicy: d.dialogPolicy,
+            cookieBanners: d.cookieBanners,
+            liveView: d.liveView,
           };
           if (d.browserPath.trim()) config.browserPath = d.browserPath.trim();
           else delete config.browserPath;

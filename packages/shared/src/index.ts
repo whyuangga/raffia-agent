@@ -172,6 +172,25 @@ export interface ToolResult {
   images?: ToolImage[];
   /** Files this call changed (edit tools) */
   diffs?: FileDiff[];
+  /** A live picture of what a tool works on (the browser page) for the right panel; never sent to the model */
+  view?: ToolView;
+}
+
+/** Live picture of the page the browser tool works on ("Tonton langsung") */
+export interface ToolView {
+  /** base64 JPEG */
+  data: string;
+  mimeType: string;
+  /** e.g. "di chatgpt.com · klik “Kirim”" */
+  caption: string;
+  url: string;
+}
+
+/** "Selalu izinkan di <site>" offered on an approval (browser plugin) */
+export interface ConfirmRemember {
+  site: string;
+  /** Called when the user picks it */
+  onRemember: () => void;
 }
 
 export interface Attachment {
@@ -304,7 +323,11 @@ export type ChatEvent =
       reason?: string;
       /** File changes waiting for this approval (edit tools) */
       diffs?: FileDiff[];
+      /** The site "Selalu izinkan di …" would trust (answer with remember: true) */
+      remember?: string;
     }
+  /** The browser tool's live picture of the page (right panel → Browser) */
+  | ({ type: "browser_view"; tool: string } & ToolView)
   /** Approved without asking: the user chose "Approve all" earlier in this reply */
   | { type: "confirm_auto"; tool: string; action: string }
   /** Older messages are being summarized (near the context limit) / were summarized */

@@ -130,6 +130,20 @@ export interface ConfirmPrompt {
   reason?: string;
   /** File changes waiting for this approval (edit tools) */
   diffs?: FileDiff[];
+  /** "Selalu izinkan di <site>" can be offered */
+  remember?: string;
+}
+
+/** The browser page the agent works on, for the right panel ("Tonton langsung") */
+export interface BrowserView {
+  data: string;
+  mimeType: string;
+  caption: string;
+  url: string;
+  /** When it arrived (ms) */
+  at: number;
+  /** The conversation it belongs to */
+  conversationId: string | null;
 }
 
 export interface AskPrompt {
@@ -241,6 +255,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveActivities, setLiveActivities] = useState<ToolActivity[]>([]);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [browserView, setBrowserView] = useState<BrowserView | null>(null);
   /** "Approve all" is on for the running reply: approvals given since without asking (null = off) */
   const [autoApproved, setAutoApproved] = useState<number | null>(null);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
@@ -628,10 +643,11 @@ export default function App() {
     refresh();
   };
 
-  const handleConfirm = useCallback(async (id: string, approved: boolean, all = false) => {
+  const handleConfirm = useCallback(async (id: string, approved: boolean, all = false, remember = false) => {
     setConfirmPrompt(null);
     try {
-      await respondConfirmation(id, approved, all);
+      await respondConfirmation(id, approved, all, remember);
+      if (remember) setToast(t("Tersimpan: agent tidak bertanya lagi di situs ini"));
       // "Approve all": the rest of this reply goes without asking (the bar shows it, with "Cancel")
       // (an auto-approval may already have been counted before this answer came back: keep that count)
       if (all) setAutoApproved((n) => n ?? 0);
@@ -812,7 +828,9 @@ export default function App() {
           // A file changed: the file open in the panel (e.g. a website preview) reloads right away
           if (ev.diffs?.length) setFileTick((n) => n + 1);
         } else if (ev.type === "confirm_request") {
-          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs });
+          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember });
+        } else if (ev.type === "browser_view") {
+          setBrowserView({ data: ev.data, mimeType: ev.mimeType, caption: ev.caption, url: ev.url, at: Date.now(), conversationId: convId });
         } else if (ev.type === "confirm_auto") {
           setAutoApproved((n) => (n ?? 0) + 1);
         } else if (ev.type === "ask_request") {
@@ -1832,6 +1850,9 @@ export default function App() {
             streaming={streaming}
             model={model}
             accessMode={accessMode}
+            browserView={browserView && browserView.conversationId === activeId ? browserView : null}
+            browserLive={streaming && streamingId === activeId}
+            onStop={stopStreaming}
             onClose={toggleRight}
             openRequest={panelFile}
             fileTick={fileTick}

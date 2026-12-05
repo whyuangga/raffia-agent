@@ -24,6 +24,8 @@ dsh plugin --profile web add ./packages/plugin-browser
 | `wait` | — | `text?` (appears), `text_gone?` (disappears), `ref?` / `selector?` (visible), `timeout_s?` (default 30, max 300); or only `seconds` |
 | `downloads` | — | `wait?`, `timeout_s?` → list of saved downloads |
 | `handoff` | — | `reason`: hand the browser to the user for a moment (login, password, captcha, OTP); waits for **Lanjutkan** |
+| `extract_table` | — | `ref?` / `selector?`, `table?`, `format?` (`xlsx` default / `csv`), `filename?` → saves a table or repeated card list into `<work folder>/downloads`; without a target it lists the tables first |
+| `dialog` | ask for OK | `accept` (true = OK, false = Cancel), `text?` for prompts — answers a pop-up that froze the page |
 | `launch` | ask | `url?`: start the browser with a dedicated profile if CDP is not up |
 | `open_url` | ask | `url` (bare domains get `https://`), `new_tab?` — reuses the agent's work tab unless `new_tab` |
 | `navigate` | ask | `url`, `tab?` |
@@ -57,6 +59,33 @@ Elemen interaktif (9) — pakai ref=<nomor> untuk click / type / press:
 Elements are tagged with `data-raffia-ref="N"`, and their names come from aria-label, a `<label>`, placeholder, or text.
 Hidden elements and `aria-hidden` elements are skipped. A ref is valid until the next snapshot. If the page changed, the
 tool says so and asks for a new snapshot. The approval prompt names the element, e.g. *button "Beli sekarang" [ref 3]*.
+
+The snapshot also reaches inside open shadow roots and visible iframes (listed under *— di dalam kotak (iframe) host —*;
+refs keep counting, and click/type on them work inside the frame). Divs and spans a site made clickable (a click handler
+or a hand cursor) show as `item "…" (bisa diklik)`. `get_text` without a target reads the main part of the page
+(`<main>` / `<article>`), falling back to the whole page when that part is thin, and appends the text of iframes.
+
+### Pop-ups and cookie banners
+
+- Plain `alert()` notices are OK'd automatically and reported with the next result.
+- `confirm()`, `prompt()` and *"Leave site?"* (`beforeunload`) follow `dialogPolicy`: `ask` (default) freezes the page and
+  the action that opened it returns at once saying so; every other action is refused until the agent runs `dialog`.
+  `accept` / `dismiss` answer by themselves and report it. Pop-ups in the user's own tabs are left to the user.
+- With `cookieBanners`, consent banners are closed after `open_url` / `navigate` / `snapshot` (reject / necessary-only
+  preferred), and the result says which button was clicked.
+
+### Tables → Excel / CSV
+
+`extract_table` reads `<table>`s (colspan/rowspan aware), ARIA grids and repeated cards (product lists, search results;
+one column per line plus a Link column). The `.xlsx` is written without dependencies: bold, frozen header row, numbers
+as real numbers (`Rp 1.250.000` → 1250000; Indonesian pages use the decimal comma), phone numbers and codes stay text.
+CSV gets a UTF-8 BOM so Excel shows accents correctly.
+
+### Watch live (Raffia)
+
+When the host is Raffia and `liveView` is on, every visible step returns a small JPEG of the agent's tab (≤480 px,
+via CDP) with a caption such as *di chatgpt.com · klik “Kirim”*. Raffia shows it in the right panel with a Stop button;
+it is never sent to the model or saved in the chat.
 
 ### Screenshots for vision models
 
@@ -122,6 +151,10 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 
 - Risky actions return `{ kind: 'ask', reason, displayReason }`. DSH shows its approval prompt and Raffia shows its
   "Butuh izin" card.
+- Raffia extension: the decision also carries `remember` (site, `configKey: "trustedHosts"`). Raffia offers
+  **Selalu izinkan di &lt;site&gt;**; when picked, the site is trusted right away and saved in the plugin config.
+- Actions on a site in `trustedHosts` (subdomains included) return `allow`, except in Raffia's Read-only access mode.
+- `dialog` with `accept: false` never asks.
 - With `readOnly: true`, risky actions return `deny` instead.
 
 ## Config (`cordis.patch.yml`)
@@ -130,7 +163,7 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 |---|---|---|
 | `cdpUrl` | `CDP_TARGET` or `http://127.0.0.1:9222` | CDP endpoint |
 | `autoLaunch` | `false` | start the browser when nothing listens on `cdpUrl` |
-| `readOnly` | `false` | only the reading actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait, downloads, handoff) |
+| `readOnly` | `false` | only the reading actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait, downloads, handoff, extract_table, dialog Cancel) |
 | `browser` | `auto` | `auto` (Chrome → Edge → Brave → Helium) / `chrome` / `edge` / `brave` / `helium` |
 | `browserPath` | auto-detect (`CHROME_BIN`, standard install paths) | always wins when set |
 | `userDataDir` | `~/.raffia-<browser>-profile` | Chrome 136+ blocks remote debugging on the default profile |
@@ -145,6 +178,10 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 | `timeoutMs` | `20000` | navigation / action timeout |
 | `maxSnapshotElements` | `150` | max numbered elements per `snapshot` (20–1000) |
 | `screenshotToModel` | `true` | attach screenshots for vision models (Raffia) |
+| `trustedHosts` | `[]` | sites where risky actions run without asking (filled by **Selalu izinkan di …**) |
+| `dialogPolicy` | `ask` | `ask` / `accept` / `dismiss` for confirm, prompt and "Leave site?" pop-ups |
+| `cookieBanners` | `true` | close cookie consent banners automatically |
+| `liveView` | `true` | live picture of the agent's tab for Raffia's right panel |
 
 ## Develop
 
@@ -152,7 +189,7 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 npm -w @raffia/dsh-browser run build   # src/ → lib/
 npm -w @raffia/agent run test          # tests/browser_plugin*.test.ts
 # real-Chromium tests (start a browser with --remote-debugging-port=9222 first):
-RAFFIA_TEST_CDP=http://127.0.0.1:9222 npx -w @raffia/agent vitest run tests/browser_plugin.test.ts tests/browser_plugin_more.test.ts
+RAFFIA_TEST_CDP=http://127.0.0.1:9222 npx -w @raffia/agent vitest run tests/browser_plugin.test.ts tests/browser_plugin_more.test.ts tests/browser_plugin_batch2.test.ts
 ```
 
 After rebuilding, click **Muat ulang** in Settings → Plugins (or restart Raffia).

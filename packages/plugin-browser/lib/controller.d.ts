@@ -1,10 +1,17 @@
 import type { Browser } from "playwright-core";
 import { type BrowserKind } from "./browsers.js";
-export declare const READ_ONLY_ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff"];
-export declare const RISKY_ACTIONS: readonly ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload"];
-export declare const ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload"];
+export declare const READ_ONLY_ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table"];
+export declare const RISKY_ACTIONS: readonly ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
+export declare const ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
 export type BrowserAction = (typeof ACTIONS)[number];
 export declare function isRiskyAction(action: unknown): boolean;
+/** Like isRiskyAction, but answering a pop-up with Cancel (dialog accept=false) is safe. */
+export declare function isRiskyCall(args: {
+    action?: unknown;
+    accept?: unknown;
+} | undefined): boolean;
+export declare const DIALOG_POLICIES: readonly ["ask", "accept", "dismiss"];
+export type DialogPolicy = (typeof DIALOG_POLICIES)[number];
 export interface BrowserConfig {
     /** CDP endpoint; default CDP_TARGET env or http://127.0.0.1:9222 */
     cdpUrl: string;
@@ -40,6 +47,14 @@ export interface BrowserConfig {
     maxAgentTabs: number;
     /** Keep pages running while the browser is minimized or behind other windows */
     keepActiveInBackground: boolean;
+    /** Sites where the agent may act without asking each time ("Selalu izinkan di chatgpt.com"); subdomains included */
+    trustedHosts: string[];
+    /** "Leave site?" / confirm / prompt pop-ups: the agent answers them (page frozen until then), or always OK / Cancel */
+    dialogPolicy: DialogPolicy;
+    /** Close cookie banners automatically (prefers "reject", else "accept") */
+    cookieBanners: boolean;
+    /** Send a small picture of the page after each step to Raffia's right panel (Raffia host only) */
+    liveView: boolean;
 }
 export declare function normalizeConfig(input: unknown): BrowserConfig;
 export interface BrowserArgs {
@@ -72,6 +87,12 @@ export interface BrowserArgs {
     wait?: boolean;
     /** handoff: what the user should do */
     reason?: string;
+    /** dialog: true = OK, false = Cancel */
+    accept?: boolean;
+    /** extract_table: xlsx (default) or csv */
+    format?: string;
+    /** extract_table: number from the list of tables on the page */
+    table?: number;
 }
 /** Question card of the host (Raffia's ask_user cards). */
 export type AskFn = (questions: {
@@ -100,7 +121,11 @@ export interface RunOptions {
     lang?: string;
     /** Id of the agent reply; tabs are tidied when the last reply that used the browser ends */
     turnId?: string;
+    /** The host shows a live picture of the page (Raffia's right panel): add a small JPEG to the results */
+    live?: boolean;
 }
+/** "www.chatgpt.com" → "chatgpt.com" (what "Selalu izinkan di …" remembers) */
+export declare const siteName: (host: string) => string;
 /** JSON value returned to the host; `text` is what the model reads. */
 export interface BrowserResult {
     action: string;
@@ -137,6 +162,16 @@ export declare class BrowserController {
     private workspaceDir;
     /** Agent replies that used the browser and are still running */
     private activeTurns;
+    /** Frame of each ref from the last snapshot that lives inside an iframe (absent = the page itself) */
+    private refFrames;
+    /** Pop-ups waiting for the agent's answer (dialogPolicy "ask") */
+    private pendingDialogs;
+    private dialogWaiters;
+    /** Things that happened by themselves (pop-ups answered, cookie banners closed): told with the next result */
+    private notes;
+    /** Tabs the tidy-up is closing: their "leave site?" prompt is answered "stay", so unsaved work is kept */
+    private closing;
+    private cdp;
     constructor(config: BrowserConfig, connectFn?: ConnectFn);
     /** Disconnect (never closes the user's browser or their tabs). */
     dispose(): Promise<void>;
@@ -157,13 +192,26 @@ export declare class BrowserController {
     private hookBrowser;
     private hookContext;
     private hookPage;
+    /**
+     * Pop-ups (alert / confirm / prompt / "leave site?"). On the user's own tabs they are left for the user.
+     * On the agent's tabs: plain notices are OK'd; the rest follow dialogPolicy — answered automatically, or
+     * (ask) kept open until the agent answers with the dialog action. Either way the agent is told.
+     */
+    private onDialog;
+    private dialogText;
+    private cdpFor;
+    /**
+     * Small JPEG of what the tab shows, for the live picture in Raffia's right panel (~480 px wide).
+     * Never waits long: a busy or hidden tab simply gives no picture this time.
+     */
+    private viewOf;
     /** A tab opened from one of the agent's tabs (target=_blank, window.open) belongs to the agent and becomes current. */
     private onNewPage;
     private adopt;
     /** Tell the page it has focus, so sites keep working while the window is in the background. */
     private keepActive;
     private enforceTabCap;
-    /** Close an agent tab unless it is downloading; a "leave site?" prompt keeps it open (Playwright dismisses it). */
+    /** Close an agent tab unless it is downloading; a "leave site?" prompt is answered "stay", so the tab stays open. */
     private closeAgentPage;
     /** The agent's work tab to reuse: its last tab, if the user has not taken it over (other site). */
     private workTab;
@@ -183,6 +231,31 @@ export declare class BrowserController {
      * With a ref the snapshot's page is used, so tab may be omitted.
      */
     private element;
+    /** Visible boxes embedded in the page (iframes), except blocked sites. */
+    private childFrames;
+    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. */
+    private snapshotAll;
+    /** Close a cookie banner on the agent's tab (reported with the result). */
+    private closeCookieBanner;
+    /** The site an action happens on (for "Selalu izinkan di …"), or null when unknown. */
+    siteFor(args: BrowserArgs): string | null;
+    isTrusted(site: string | null): boolean;
+    /** "Selalu izinkan di …": the agent may act on this site (and its subdomains) without asking. */
+    trust(site: string): void;
+    /** The pop-up waiting for an answer, for the approval text. */
+    pendingDialogInfo(): {
+        type: string;
+        message: string;
+    } | undefined;
+    /** "di chatgpt.com · klik “Kirim”" under the live picture */
+    private caption;
+    /** Notes that happened meanwhile + the live picture. */
+    private finish;
+    /**
+     * Run an action, but come back as soon as a pop-up freezes the page (dialogPolicy "ask"): the click or
+     * key press that opened it would otherwise hang until somebody answers it.
+     */
+    private raceDialog;
     private agentDownloadDir;
     private show;
     /**

@@ -14,6 +14,9 @@ import { DOWNLOAD_SUBDIR, displayPath, ensureDir, extForMime, nameFromDispositio
 import { launchBrowser, probeCdp } from "./launcher.js";
 import { DEFAULT_BLOCKED_HOSTS, blockedBy, cleanHosts, hostOf, maskCards, secretFieldReason } from "./safety.js";
 import { collectSnapshot, formatSnapshot, refSelector } from "./snapshot.js";
+import { dismissCookieBanner, readMainText } from "./pagetools.js";
+import { describeTable, previewTable, tableRows, tablesIn, toCsv } from "./table.js";
+import { writeXlsx } from "./xlsx.js";
 export const READ_ONLY_ACTIONS = [
     "status",
     "list_tabs",
@@ -24,12 +27,20 @@ export const READ_ONLY_ACTIONS = [
     "wait",
     "downloads",
     "handoff",
+    "extract_table",
 ];
-export const RISKY_ACTIONS = ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload"];
+export const RISKY_ACTIONS = ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
 export const ACTIONS = [...READ_ONLY_ACTIONS, ...RISKY_ACTIONS];
 export function isRiskyAction(action) {
     return RISKY_ACTIONS.includes(String(action));
 }
+/** Like isRiskyAction, but answering a pop-up with Cancel (dialog accept=false) is safe. */
+export function isRiskyCall(args) {
+    if (String(args?.action ?? "") === "dialog")
+        return args?.accept === true;
+    return isRiskyAction(args?.action);
+}
+export const DIALOG_POLICIES = ["ask", "accept", "dismiss"];
 export function normalizeConfig(input) {
     const c = (input && typeof input === "object" ? input : {});
     const str = (v, d) => (typeof v === "string" && v.trim() ? v.trim() : d);
@@ -54,8 +65,20 @@ export function normalizeConfig(input) {
         autoCloseTabs: c.autoCloseTabs !== false,
         maxAgentTabs: num(c.maxAgentTabs, 5, 1, 20),
         keepActiveInBackground: c.keepActiveInBackground !== false,
+        trustedHosts: Array.isArray(c.trustedHosts) ? cleanHosts(c.trustedHosts) : [],
+        dialogPolicy: DIALOG_POLICIES.includes(String(c.dialogPolicy)) ? c.dialogPolicy : "ask",
+        cookieBanners: c.cookieBanners !== false,
+        liveView: c.liveView !== false,
     };
 }
+/** Actions that may run while a pop-up waits for an answer */
+const DURING_DIALOG = new Set(["dialog", "status", "list_tabs", "downloads", "handoff", "launch"]);
+/** Actions after which the live picture is refreshed */
+const VIEW_ACTIONS = new Set(["open_url", "navigate", "click", "type", "press", "scroll", "wait", "upload", "download", "dialog", "snapshot", "handoff", "extract_table"]);
+const dialogKind = (type) => type === "beforeunload" ? "“Yakin mau keluar dari halaman?”" : type === "prompt" ? "isian" : type === "confirm" ? "konfirmasi" : "pemberitahuan";
+const quoteMsg = (m) => (m ? ` “${m.replace(/\s+/g, " ").slice(0, 200)}”` : "");
+/** "www.chatgpt.com" → "chatgpt.com" (what "Selalu izinkan di …" remembers) */
+export const siteName = (host) => host.toLowerCase().replace(/^www\./, "");
 const defaultConnect = async (cdpUrl, timeoutMs) => {
     let pw;
     try {
@@ -116,6 +139,18 @@ const sleep = (ms, signal) => new Promise((resolve) => {
         resolve();
     }, { once: true });
 });
+/** Rejects after `ms` (frames of other sites or a frozen page must not hang an action) */
+const withTimeout = (p, ms) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    t.unref?.();
+    p.then((v) => {
+        clearTimeout(t);
+        resolve(v);
+    }, (e) => {
+        clearTimeout(t);
+        reject(e);
+    });
+});
 const originOf = (url) => {
     try {
         return new URL(url).origin;
@@ -147,6 +182,16 @@ export class BrowserController {
     workspaceDir;
     /** Agent replies that used the browser and are still running */
     activeTurns = new Set();
+    /** Frame of each ref from the last snapshot that lives inside an iframe (absent = the page itself) */
+    refFrames = new Map();
+    /** Pop-ups waiting for the agent's answer (dialogPolicy "ask") */
+    pendingDialogs = new Map();
+    dialogWaiters = new Set();
+    /** Things that happened by themselves (pop-ups answered, cookie banners closed): told with the next result */
+    notes = [];
+    /** Tabs the tidy-up is closing: their "leave site?" prompt is answered "stay", so unsaved work is kept */
+    closing = new WeakSet();
+    cdp = new WeakMap();
     constructor(config, connectFn = defaultConnect) {
         this.config = config;
         this.connectFn = connectFn;
@@ -260,6 +305,8 @@ export class BrowserController {
             return;
         this.hooked.add(ctx);
         ctx.on?.("page", (p) => void this.onNewPage(p));
+        // With a listener Playwright no longer answers pop-ups by itself (it would OK "leave site?" and lose work)
+        ctx.on?.("dialog", (d) => void this.onDialog(d));
         for (const p of ctx.pages())
             this.hookPage(p);
     }
@@ -270,9 +317,87 @@ export class BrowserController {
         p.on?.("download", (d) => void this.onDownload(p, d));
         p.on?.("close", () => {
             this.agentPages.delete(p);
+            this.pendingDialogs.delete(p);
             if (this.current === p)
                 this.current = null;
         });
+        p.on?.("dialogclosed", (d) => {
+            // answered in the browser by the user (or by the dialog action)
+            if (this.pendingDialogs.get(p)?.dialog === d)
+                this.pendingDialogs.delete(p);
+        });
+    }
+    /**
+     * Pop-ups (alert / confirm / prompt / "leave site?"). On the user's own tabs they are left for the user.
+     * On the agent's tabs: plain notices are OK'd; the rest follow dialogPolicy — answered automatically, or
+     * (ask) kept open until the agent answers with the dialog action. Either way the agent is told.
+     */
+    async onDialog(d) {
+        const page = d.page?.() ?? null;
+        const type = d.type();
+        const message = d.message?.() ?? "";
+        if (page && this.closing.has(page)) {
+            // tidying up: a tab with unsaved work stays open
+            await (type === "beforeunload" ? d.dismiss() : d.accept()).catch(() => undefined);
+            return;
+        }
+        if (!page || !(this.agentPages.has(page) || page === this.current))
+            return; // the user's tab: theirs to answer
+        if (type === "alert") {
+            await d.accept().catch(() => undefined);
+            this.notes.push(`Pop-up pemberitahuan${quoteMsg(message)} muncul dan sudah di-OK otomatis.`);
+            return;
+        }
+        const policy = this.config.dialogPolicy;
+        if (policy !== "ask") {
+            const ok = policy === "accept";
+            await (ok ? d.accept(type === "prompt" ? d.defaultValue() : undefined) : d.dismiss()).catch(() => undefined);
+            this.notes.push(`Pop-up ${dialogKind(type)}${quoteMsg(message)} dijawab ${ok ? "OK" : "Batal"} otomatis (Pengaturan → Plugins → Browser).`);
+            return;
+        }
+        this.pendingDialogs.set(page, { dialog: d, type, message });
+        for (const w of [...this.dialogWaiters])
+            w();
+    }
+    dialogText(p) {
+        const prompt = p.type === "prompt" ? ", text=jawaban" : "";
+        return (`Muncul pop-up ${dialogKind(p.type)}${quoteMsg(p.message)}. Halaman membeku sampai pop-up dijawab: ` +
+            `jalankan aksi dialog dengan accept=true (OK${prompt}) atau accept=false (Batal). Kalau ragu, tanya pengguna dulu.`);
+    }
+    cdpFor(p) {
+        let s = this.cdp.get(p);
+        if (!s) {
+            s = Promise.resolve()
+                .then(() => p.context().newCDPSession(p))
+                .catch(() => null);
+            this.cdp.set(p, s);
+        }
+        return s;
+    }
+    /**
+     * Small JPEG of what the tab shows, for the live picture in Raffia's right panel (~480 px wide).
+     * Never waits long: a busy or hidden tab simply gives no picture this time.
+     */
+    async viewOf(p) {
+        if (p.isClosed() || this.pendingDialogs.has(p))
+            return null;
+        const shot = (async () => {
+            const s = await this.cdpFor(p);
+            if (s) {
+                const m = (await s.send("Runtime.evaluate", { expression: "[innerWidth, innerHeight]", returnByValue: true }).catch(() => null));
+                const [w, h] = m?.result?.value ?? [];
+                if (w && h) {
+                    const r = (await s
+                        .send("Page.captureScreenshot", { format: "jpeg", quality: 55, clip: { x: 0, y: 0, width: w, height: h, scale: Math.min(1, 480 / w) } })
+                        .catch(() => null));
+                    if (r?.data)
+                        return r.data;
+                }
+            }
+            const buf = await p.screenshot({ type: "jpeg", quality: 40, timeout: 2500 }).catch(() => null);
+            return buf && buf.length < 1_500_000 ? buf.toString("base64") : null;
+        })();
+        return Promise.race([shot, sleep(3000).then(() => null)]);
     }
     /** A tab opened from one of the agent's tabs (target=_blank, window.open) belongs to the agent and becomes current. */
     async onNewPage(p) {
@@ -297,8 +422,8 @@ export class BrowserController {
             return;
         this.focused.add(p);
         try {
-            const s = await p.context().newCDPSession(p);
-            await s.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+            const s = await this.cdpFor(p);
+            await s?.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         }
         catch {
             /* not supported (fake browser, other engine): the launch flags still help */
@@ -316,7 +441,7 @@ export class BrowserController {
                 extra--;
         }
     }
-    /** Close an agent tab unless it is downloading; a "leave site?" prompt keeps it open (Playwright dismisses it). */
+    /** Close an agent tab unless it is downloading; a "leave site?" prompt is answered "stay", so the tab stays open. */
     async closeAgentPage(p) {
         if (p.isClosed())
             return false;
@@ -325,8 +450,12 @@ export class BrowserController {
         const pages = this.browser ? this.pages(this.browser) : [];
         if (pages.length <= 1)
             return false; // never close the last tab: that would quit the browser
+        if (this.pendingDialogs.has(p))
+            return false; // a question is still open there
+        this.closing.add(p);
         await p.close({ runBeforeUnload: true }).catch(() => undefined);
         await sleep(300);
+        setTimeout(() => this.closing.delete(p), 3000).unref?.();
         if (p.isClosed()) {
             this.agentPages.delete(p);
             return true;
@@ -422,10 +551,15 @@ export class BrowserController {
             }
             const index = this.pages(browser).indexOf(page);
             const selector = refSelector(n);
-            const exists = await page.$(selector).catch(() => null);
+            // A ref inside an iframe is looked up in that frame (Playwright's CSS also finds it inside shadow roots)
+            const frame = this.refFrames.get(n);
+            if (frame?.isDetached?.())
+                return `ref ${n} ada di kotak (iframe) yang sudah hilang. Jalankan snapshot lagi.`;
+            const scope = (frame ?? page);
+            const exists = await scope.$(selector).catch(() => null);
             if (!exists)
                 return `ref ${n} sudah tidak ada di halaman (halaman berubah). Jalankan snapshot lagi.`;
-            return { page, index, selector, label: `ref ${n}${this.refLabels.get(n) ? ` (${this.refLabels.get(n)})` : ""}` };
+            return { page, scope, index, selector, label: `ref ${n}${this.refLabels.get(n) ? ` (${this.refLabels.get(n)})` : ""}` };
         }
         const selector = String(args.selector ?? "").trim();
         if (!selector && required) {
@@ -434,7 +568,173 @@ export class BrowserController {
         const t = await this.target(browser, args.tab);
         if (!t)
             return "Tidak ada tab terbuka.";
-        return { ...t, selector: selector || null, label: selector ? `"${selector}"` : "" };
+        return { ...t, scope: t.page, selector: selector || null, label: selector ? `"${selector}"` : "" };
+    }
+    // ---------- frames, cookie banners, trusted sites, live picture ----------
+    /** Visible boxes embedded in the page (iframes), except blocked sites. */
+    async childFrames(page) {
+        const main = page.mainFrame?.();
+        const frames = (page.frames?.() ?? []).filter((f) => f !== main && !f.isDetached());
+        const out = [];
+        for (const f of frames.slice(0, 15)) {
+            const url = f.url();
+            const host = hostOf(url);
+            if (host && blockedBy(host, this.config.blockHosts))
+                continue;
+            const el = await withTimeout(f.frameElement(), 1500).catch(() => null);
+            const box = el ? await withTimeout(el.boundingBox(), 1500).catch(() => null) : null;
+            if (!box || box.width < 20 || box.height < 20)
+                continue;
+            out.push({ frame: f, label: host || "halaman ini" });
+        }
+        return out;
+    }
+    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. */
+    async snapshotAll(page) {
+        const max = this.config.maxSnapshotElements;
+        const data = await page.evaluate(collectSnapshot, { max, start: 1 });
+        this.refFrames = new Map();
+        for (const { frame, label } of await this.childFrames(page)) {
+            const room = max - data.items.length;
+            if (room <= 0)
+                break;
+            const next = 1 + data.items.length;
+            const sub = await withTimeout(frame.evaluate(collectSnapshot, { max: room, start: next }), 2500).catch(() => null);
+            if (!sub?.items)
+                continue;
+            for (const it of sub.items) {
+                it.frame = label;
+                this.refFrames.set(it.ref, frame);
+            }
+            data.items.push(...sub.items);
+            data.total += sub.total;
+            data.omitted += sub.omitted;
+        }
+        return data;
+    }
+    /** Close a cookie banner on the agent's tab (reported with the result). */
+    async closeCookieBanner(page) {
+        if (!this.config.cookieBanners || !(this.agentPages.has(page) || page === this.current))
+            return;
+        const label = await withTimeout(page.evaluate(dismissCookieBanner), 2000).catch(() => null);
+        if (typeof label !== "string" || !label || label.length > 60)
+            return;
+        this.notes.push(`Banner cookie ditutup otomatis (klik “${label}”).`);
+        await sleep(300);
+    }
+    /** The site an action happens on (for "Selalu izinkan di …"), or null when unknown. */
+    siteFor(args) {
+        const action = String(args?.action ?? "");
+        const hasEl = (args.ref !== undefined && String(args.ref).trim() !== "") || Boolean(String(args.selector ?? "").trim());
+        const fromUrl = ["open_url", "navigate", "launch"].includes(action) || (action === "download" && !hasEl && !/^(blob|data):/i.test(String(args.url ?? "")));
+        if (fromUrl) {
+            if (!args.url)
+                return null;
+            try {
+                return siteName(hostOf(normalizeUrl(args.url))) || null;
+            }
+            catch {
+                return null;
+            }
+        }
+        let page = null;
+        if (action === "dialog")
+            page = [...this.pendingDialogs.keys()][0];
+        else if (args.ref !== undefined && String(args.ref).trim() !== "" && this.refPage && !this.refPage.isClosed())
+            page = this.refPage;
+        else if (typeof args.tab === "number" && this.browser?.isConnected())
+            page = this.pages(this.browser)[args.tab];
+        else if (this.current && !this.current.isClosed())
+            page = this.current;
+        const host = page ? hostOf(page.url()) : "";
+        return host ? siteName(host) : null;
+    }
+    isTrusted(site) {
+        return Boolean(site && blockedBy(site, this.config.trustedHosts));
+    }
+    /** "Selalu izinkan di …": the agent may act on this site (and its subdomains) without asking. */
+    trust(site) {
+        const s = siteName(site);
+        if (s && !this.config.trustedHosts.includes(s))
+            this.config.trustedHosts.push(s);
+    }
+    /** The pop-up waiting for an answer, for the approval text. */
+    pendingDialogInfo() {
+        const p = [...this.pendingDialogs.values()][0];
+        return p ? { type: p.type, message: p.message } : undefined;
+    }
+    /** "di chatgpt.com · klik “Kirim”" under the live picture */
+    caption(action, args, page, lang) {
+        const en = lang === "en";
+        const host = siteName(hostOf(page.url())) || page.url().slice(0, 40);
+        const label = args.ref !== undefined && String(args.ref).trim() !== "" ? this.refLabels.get(Number(args.ref)) : undefined;
+        const name = label ? (/"(.*)"/.exec(label)?.[1] ?? label) : args.selector ? String(args.selector) : "";
+        const q = (s) => `“${s.slice(0, 40)}”`;
+        const verbs = {
+            open_url: [`membuka ${host}`, `opening ${host}`],
+            navigate: [`membuka ${host}`, `opening ${host}`],
+            click: [name ? `klik ${q(name)}` : "klik", name ? `clicking ${q(name)}` : "clicking"],
+            type: [name ? `mengetik di ${q(name)}` : "mengetik", name ? `typing into ${q(name)}` : "typing"],
+            press: [`menekan ${args.key ?? "tombol"}`, `pressing ${args.key ?? "a key"}`],
+            scroll: ["menggulir halaman", "scrolling"],
+            wait: ["menunggu halaman", "waiting for the page"],
+            upload: ["mengunggah file", "uploading files"],
+            download: ["mengunduh file", "downloading a file"],
+            dialog: ["menjawab pop-up", "answering a pop-up"],
+            snapshot: ["membaca halaman", "reading the page"],
+            handoff: ["menunggu kamu", "waiting for you"],
+            extract_table: ["mengambil tabel", "taking a table"],
+        };
+        const v = verbs[action];
+        const verb = v ? v[en ? 1 : 0] : action;
+        return en ? `on ${host} · ${verb}` : `di ${host} · ${verb}`;
+    }
+    /** Notes that happened meanwhile + the live picture. */
+    async finish(result, action, args, o) {
+        if (this.notes.length) {
+            result.text += `\n${this.notes.map((n) => `ℹ ${n}`).join("\n")}`;
+            this.notes = [];
+        }
+        if (o.live && this.config.liveView && VIEW_ACTIONS.has(action)) {
+            const page = this.current;
+            if (page && !page.isClosed() && !this.blocked(page)) {
+                const img = await this.viewOf(page).catch(() => null);
+                if (img) {
+                    result.view = img;
+                    result.viewCaption = this.caption(action, args, page, o.lang);
+                    result.viewUrl = page.url();
+                }
+            }
+        }
+        return result;
+    }
+    /**
+     * Run an action, but come back as soon as a pop-up freezes the page (dialogPolicy "ask"): the click or
+     * key press that opened it would otherwise hang until somebody answers it.
+     */
+    async raceDialog(action, run) {
+        if (DURING_DIALOG.has(action))
+            return run;
+        let wake = () => undefined;
+        const appeared = new Promise((r) => (wake = () => r(null)));
+        this.dialogWaiters.add(wake);
+        try {
+            const r = await Promise.race([run, appeared]);
+            if (r)
+                return r;
+            run.catch(() => undefined);
+            const [page, pd] = [...this.pendingDialogs.entries()][0] ?? [];
+            const index = page && this.browser?.isConnected() ? this.pages(this.browser).indexOf(page) : -1;
+            return {
+                action,
+                ok: true,
+                text: `Aksi ${action} dijalankan${index >= 0 ? ` di tab [${index}]` : ""}, lalu ${pd ? this.dialogText(pd).replace(/^M/, "m") : "muncul pop-up."}`,
+                ...(index >= 0 ? { tab: index } : {}),
+            };
+        }
+        finally {
+            this.dialogWaiters.delete(wake);
+        }
     }
     // ---------- downloads ----------
     agentDownloadDir() {
@@ -567,11 +867,20 @@ export class BrowserController {
         if (!ACTIONS.includes(action)) {
             return fail(`Aksi tidak dikenal: "${args.action}". Pilihan: ${ACTIONS.join(", ")}.`);
         }
-        if (this.config.readOnly && isRiskyAction(action)) {
+        if (this.config.readOnly && isRiskyAction(action) && action !== "dialog") {
             return fail(`Plugin browser dalam mode read-only; aksi "${action}" dimatikan.`);
         }
         if (signal?.aborted)
             return fail("Dibatalkan.");
+        if (action === "dialog" && args.accept === true && this.config.readOnly) {
+            return fail('Plugin browser dalam mode read-only; pop-up hanya boleh dijawab Batal (accept=false).');
+        }
+        // A pop-up froze a page: it has to be answered first
+        if (!DURING_DIALOG.has(action)) {
+            const waiting = [...this.pendingDialogs.values()][0];
+            if (waiting)
+                return fail(this.dialogText(waiting));
+        }
         const timeout = this.config.timeoutMs;
         const toUrl = (raw) => normalizeUrl(raw, this.config.allowHosts, this.config.blockHosts);
         // Actions that do not need an existing connection.
@@ -623,7 +932,8 @@ export class BrowserController {
             return fail(this.help(e?.message?.split("\n")[0] ?? String(e)));
         }
         try {
-            return await this.act(browser, action, args, o, fail, timeout, toUrl, withImage);
+            const result = await this.raceDialog(action, this.act(browser, action, args, o, fail, timeout, toUrl, withImage));
+            return await this.finish(result, action, args, o);
         }
         catch (e) {
             const msg = e?.message ?? String(e);
@@ -682,6 +992,7 @@ export class BrowserController {
                 const blocked = await this.leaveIfBlocked(page);
                 if (blocked)
                     return fail(blocked, { tab: index });
+                await this.closeCookieBanner(page);
                 const d = await this.describe(page);
                 const how = reuse ? `Membuka di tab kerja agent [${index}]` : `Membuka tab baru [${index}]`;
                 return { action, ok: true, text: `${how}: ${d.title ? `${d.title} — ` : ""}${d.url}`, ...d, tab: index };
@@ -700,6 +1011,7 @@ export class BrowserController {
                 const blocked = await this.leaveIfBlocked(t.page);
                 if (blocked)
                     return fail(blocked, { tab: t.index });
+                await this.closeCookieBanner(t.page);
                 const d = await this.describe(t.page);
                 return { action, ok: true, text: `Tab [${t.index}] → ${d.title ? `${d.title} — ` : ""}${d.url}`, ...d, tab: t.index };
             }
@@ -717,7 +1029,7 @@ export class BrowserController {
                 const popupP = (t.page.waitForEvent?.("popup", { timeout: 2500 }) ?? Promise.resolve(null))
                     .then((p) => (popup = p))
                     .catch(() => null);
-                await t.page.click(t.selector, { timeout: Math.min(timeout, 10_000) });
+                await t.scope.click(t.selector, { timeout: Math.min(timeout, 10_000) });
                 await Promise.race([popupP, sleep(400)]);
                 if (popup) {
                     const p = popup;
@@ -755,7 +1067,7 @@ export class BrowserController {
                 this.current = t.page;
                 const dir = String(args.direction ?? "down").toLowerCase();
                 if (t.selector) {
-                    await t.page.locator(t.selector).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+                    await t.scope.locator(t.selector).first().scrollIntoViewIfNeeded({ timeout: 5000 });
                 }
                 else {
                     await t.page.evaluate((dirArg) => {
@@ -786,8 +1098,9 @@ export class BrowserController {
                 if (why)
                     return fail(why);
                 this.current = t.page;
+                await this.closeCookieBanner(t.page);
                 const d = await this.describe(t.page);
-                const data = await t.page.evaluate(collectSnapshot, this.config.maxSnapshotElements);
+                const data = await this.snapshotAll(t.page);
                 this.refPage = t.page;
                 this.refLabels = new Map(data.items.map((i) => [i.ref, maskCards(`${i.role}${i.name ? ` "${i.name.slice(0, 40)}"` : ""}`)]));
                 return {
@@ -810,7 +1123,7 @@ export class BrowserController {
                 const text = String(args.text ?? "");
                 this.current = t.page;
                 const info = await Promise.resolve()
-                    .then(() => t.page.$eval(selector, (el) => {
+                    .then(() => t.scope.$eval(selector, (el) => {
                     const e = el;
                     const lab = e.labels?.[0]?.innerText ?? "";
                     return {
@@ -833,16 +1146,16 @@ export class BrowserController {
                 let how = `Mengetik ${text.length} karakter ke ${t.label}`;
                 if (info?.tag === "select") {
                     // Dropdowns: pick the option by visible label, else by value.
-                    const picked = await t.page
+                    const picked = await t.scope
                         .selectOption(selector, { label: text }, { timeout: 5000 })
-                        .catch(() => t.page.selectOption(selector, text, { timeout: 5000 }));
+                        .catch(() => t.scope.selectOption(selector, text, { timeout: 5000 }));
                     how = `Memilih "${text}" di ${t.label}${picked.length ? "" : " (opsi tidak ditemukan)"}`;
                 }
                 else {
-                    await t.page.fill(selector, text, { timeout: Math.min(timeout, 10_000) });
+                    await t.scope.fill(selector, text, { timeout: Math.min(timeout, 10_000) });
                 }
                 if (args.submit) {
-                    await t.page.press(selector, "Enter", { timeout: 5000 });
+                    await t.scope.press(selector, "Enter", { timeout: 5000 });
                     await t.page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined);
                     const blocked = await this.leaveIfBlocked(t.page);
                     if (blocked)
@@ -868,7 +1181,7 @@ export class BrowserController {
                     return fail(why);
                 this.current = t.page;
                 if (t.selector)
-                    await t.page.press(t.selector, key, { timeout: 5000 });
+                    await t.scope.press(t.selector, key, { timeout: 5000 });
                 else
                     await t.page.keyboard.press(key);
                 const blocked = await this.leaveIfBlocked(t.page);
@@ -903,10 +1216,37 @@ export class BrowserController {
                 if (why)
                     return fail(why);
                 const d = await this.describe(t.page);
-                const sel = args.ref !== undefined && args.ref !== "" ? refSelector(Number(args.ref)) : args.selector ? String(args.selector) : "body";
-                const raw = await t.page
-                    .innerText(sel, { timeout: 5000 })
-                    .catch(async () => (await t.page.textContent(sel, { timeout: 3000 }).catch(() => "")) ?? "");
+                const hasRef = args.ref !== undefined && args.ref !== "";
+                let raw;
+                let part = "";
+                if (hasRef || args.selector) {
+                    let scope = t.page;
+                    if (hasRef) {
+                        const frame = this.refFrames.get(Number(args.ref));
+                        if (frame && !frame.isDetached())
+                            scope = frame;
+                    }
+                    const sel = hasRef ? refSelector(Number(args.ref)) : String(args.selector);
+                    raw = await scope
+                        .innerText(sel, { timeout: 5000 })
+                        .catch(async () => (await scope.textContent(sel, { timeout: 3000 }).catch(() => "")) ?? "");
+                }
+                else {
+                    // The main part of the page (article / <main>); the whole page when that part is nearly empty
+                    const r = (await t.page.evaluate(readMainText).catch(() => null));
+                    const m = r && typeof r === "object" && typeof r.text === "string"
+                        ? { text: r.text, main: r.main === true }
+                        : { text: await t.page.innerText("body", { timeout: 5000 }).catch(() => ""), main: false };
+                    raw = m.text;
+                    if (m.main)
+                        part = ' · bagian utama halaman (selector="body" untuk seluruh halaman)';
+                    // Boxes embedded in the page (payment forms, widgets): their text follows
+                    for (const { frame, label } of await this.childFrames(t.page)) {
+                        const ft = await withTimeout(frame.evaluate(() => document.body?.innerText ?? ""), 2500).catch(() => "");
+                        if (typeof ft === "string" && ft.trim())
+                            raw += `\n\n--- isi kotak (iframe) ${label} ---\n${ft}`;
+                    }
+                }
                 let body = maskCards(tidy(raw));
                 const max = this.config.maxTextChars;
                 const truncated = body.length > max;
@@ -926,7 +1266,7 @@ export class BrowserController {
                 return {
                     action,
                     ok: true,
-                    text: `# ${d.title || "(tanpa judul)"}\n${d.url} · tab [${t.index}]\n\n${body || "(halaman kosong)"}${links}`,
+                    text: `# ${d.title || "(tanpa judul)"}\n${d.url} · tab [${t.index}]${part}\n\n${body || "(halaman kosong)"}${links}`,
                     ...d,
                     tab: t.index,
                     truncated,
@@ -984,13 +1324,14 @@ export class BrowserController {
                 let page;
                 let index;
                 let selector = null;
+                let scope = null;
                 let label = "";
                 if (hasEl) {
                     // Wait for an element to become visible (a ref may not exist yet on a selector-based wait)
                     const t = await this.element(browser, args, false);
                     if (typeof t === "string")
                         return fail(t);
-                    ({ page, index, selector, label } = t);
+                    ({ page, index, selector, label, scope } = t);
                 }
                 else {
                     const t = await this.target(browser, args.tab);
@@ -1006,7 +1347,7 @@ export class BrowserController {
                 const deadline = started + maxS * 1000;
                 const check = async () => {
                     if (selector)
-                        return page.isVisible(selector).catch(() => false);
+                        return (scope ?? page).isVisible(selector).catch(() => false);
                     const body = await page.evaluate(() => document.body?.innerText ?? "").catch(() => null);
                     if (body === null)
                         return false; // navigating: try again
@@ -1075,7 +1416,7 @@ export class BrowserController {
                     return fail(why);
                 this.current = t.page;
                 const sel = t.selector;
-                const info = await t.page
+                const info = await t.scope
                     .$eval(sel, (el) => {
                     const e = el;
                     const tag = el.tagName.toLowerCase();
@@ -1088,7 +1429,7 @@ export class BrowserController {
                     .catch(() => null);
                 const media = info && ["img", "video", "audio", "source", "canvas"].includes(info.tag) ? info.src : "";
                 if (info?.tag === "canvas") {
-                    const data = await t.page.$eval(sel, (c) => c.toDataURL("image/png")).catch(() => "");
+                    const data = await t.scope.$eval(sel, (c) => c.toDataURL("image/png")).catch(() => "");
                     if (!data)
                         return fail("Canvas ini tidak bisa disimpan (dilindungi website).");
                     const e = await this.fetchToFile(t.page, data, filename ?? "gambar.png");
@@ -1100,7 +1441,7 @@ export class BrowserController {
                 }
                 // A link or button: click it and catch the download the site starts
                 const waitDl = t.page.waitForEvent("download", { timeout: Math.min(timeout, 15_000) }).catch(() => null);
-                await t.page.click(sel, { timeout: Math.min(timeout, 10_000) });
+                await t.scope.click(sel, { timeout: Math.min(timeout, 10_000) });
                 const dl = await waitDl;
                 if (dl) {
                     const entry = this.onDownload(this.current && this.agentPages.has(this.current) ? this.current : t.page, dl);
@@ -1150,22 +1491,140 @@ export class BrowserController {
                     return fail(why);
                 this.current = t.page;
                 const sel = t.selector;
-                const isInput = await t.page
+                const isInput = await t.scope
                     .$eval(sel, (el) => el.tagName === "INPUT" && el.type === "file")
                     .catch(() => false);
                 if (isInput) {
-                    await t.page.setInputFiles(sel, files, { timeout: Math.min(timeout, 10_000) });
+                    await t.scope.setInputFiles(sel, files, { timeout: Math.min(timeout, 10_000) });
                 }
                 else {
                     // A button that opens the "choose file" window: catch it and pick the files directly (no OS dialog)
                     const chooser = t.page.waitForEvent("filechooser", { timeout: 8000 });
-                    await t.page.click(sel, { timeout: Math.min(timeout, 10_000) });
+                    await t.scope.click(sel, { timeout: Math.min(timeout, 10_000) });
                     const fc = await chooser.catch(() => null);
                     if (!fc)
                         return fail(`Klik ${t.label} tidak membuka jendela pilih file. Coba upload tanpa ref (kolom file di halaman) atau ref lain.`);
                     await fc.setFiles(files);
                 }
                 return { action, ok: true, text: `Mengunggah ${files.length} file (${names}) lewat ${t.label} di tab [${t.index}].`, tab: t.index };
+            }
+            case "dialog": {
+                const entries = [...this.pendingDialogs.entries()];
+                const found = entries.find(([p]) => p === this.current) ?? entries[0];
+                if (!found)
+                    return fail("Tidak ada pop-up yang menunggu jawaban.");
+                const [page, pd] = found;
+                const accept = args.accept === true;
+                this.pendingDialogs.delete(page);
+                let note = "";
+                try {
+                    if (accept)
+                        await pd.dialog.accept(pd.type === "prompt" ? String(args.text ?? pd.dialog.defaultValue()) : undefined);
+                    else
+                        await pd.dialog.dismiss();
+                }
+                catch {
+                    note = " (ternyata sudah dijawab, mungkin oleh pengguna)";
+                }
+                this.current = page;
+                // "Yakin mau keluar?" answered OK: the page now leaves, wait for the next one
+                if (accept && pd.type === "beforeunload")
+                    await page.waitForEvent("load", { timeout: 8000 }).catch(() => undefined);
+                else
+                    await sleep(250);
+                await page.waitForLoadState("domcontentloaded", { timeout: 3000 }).catch(() => undefined);
+                const index = this.pages(browser).indexOf(page);
+                if (page.isClosed())
+                    return { action, ok: true, text: `Pop-up dijawab ${accept ? "OK" : "Batal"}${note}; tabnya tertutup.` };
+                const d = await this.describe(page);
+                return {
+                    action,
+                    ok: true,
+                    text: `Pop-up ${dialogKind(pd.type)} dijawab ${accept ? "OK" : "Batal"}${note} di tab [${index}] · sekarang di ${d.title ? `${d.title} — ` : ""}${d.url}`,
+                    ...d,
+                    tab: index,
+                };
+            }
+            case "extract_table": {
+                const fmt = String(args.format ?? "xlsx").toLowerCase() === "csv" ? "csv" : "xlsx";
+                const maxRows = 5000;
+                const hasEl = (args.ref !== undefined && String(args.ref).trim() !== "") || Boolean(String(args.selector ?? "").trim());
+                let page;
+                let index;
+                let cands = [];
+                if (hasEl) {
+                    const t = await this.element(browser, args, true);
+                    if (typeof t === "string")
+                        return fail(t);
+                    const why = this.blocked(t.page);
+                    if (why)
+                        return fail(why);
+                    ({ page, index } = t);
+                    cands = await t.scope.$eval(t.selector, tablesIn, maxRows).catch(() => []);
+                    if (!Array.isArray(cands) || !cands.length) {
+                        return fail(`Di ${t.label} tidak ada tabel atau daftar berulang. Jalankan extract_table tanpa ref untuk melihat tabel yang ada.`);
+                    }
+                }
+                else {
+                    const t = await this.target(browser, args.tab);
+                    if (!t)
+                        return fail("Tidak ada tab terbuka. Buka dulu dengan open_url.");
+                    const why = this.blocked(t.page);
+                    if (why)
+                        return fail(why);
+                    ({ page, index } = t);
+                    const found = await withTimeout(page.evaluate(tablesIn, { maxRows }), 8000).catch(() => []);
+                    cands = Array.isArray(found) ? found : [];
+                    for (const { frame, label } of await this.childFrames(page)) {
+                        const sub = await withTimeout(frame.evaluate(tablesIn, { maxRows }), 4000).catch(() => []);
+                        if (Array.isArray(sub))
+                            cands.push(...sub.map((c) => ({ ...c, label: c.label || `iframe ${label}` })));
+                    }
+                    if (!cands.length) {
+                        return fail("Tidak ada tabel atau daftar berulang di halaman ini. Kalau datanya baru muncul setelah scroll / klik, lakukan itu dulu; atau beri ref bagian halamannya.");
+                    }
+                    const choice = Number(args.table);
+                    if (Number.isInteger(choice) && choice >= 1) {
+                        if (!cands[choice - 1])
+                            return fail(`Tabel ${choice} tidak ada (ada ${cands.length}).`);
+                        cands = [cands[choice - 1]];
+                    }
+                    else if (cands.length > 1) {
+                        this.current = page;
+                        return {
+                            action,
+                            ok: true,
+                            text: maskCards(`Ada ${cands.length} tabel di halaman — jalankan extract_table lagi dengan table=<nomor>:\n${cands.map((c, i) => describeTable(c, i + 1)).join("\n")}`),
+                            tables: cands.length,
+                            tab: index,
+                        };
+                    }
+                }
+                this.current = page;
+                const c = cands[0];
+                const rows = tableRows(c, o.lang).map((r) => r.map((x) => maskCards(x)));
+                const hasHead = c.header || c.kind === "list";
+                const host = siteName(hostOf(page.url())) || "halaman";
+                const base = safeFileName(String(args.filename || c.label || `tabel ${host}`).slice(0, 80), "tabel").replace(/\.(xlsx|csv)$/i, "");
+                const dir = await ensureDir(this.agentDownloadDir());
+                const file = uniquePath(dir, `${base}.${fmt}`, this.reserved);
+                const idPage = (await page.evaluate(() => /^id\b/i.test(document.documentElement.lang || "")).catch(() => false)) === true;
+                const data = fmt === "csv"
+                    ? Buffer.from(toCsv(rows), "utf8")
+                    : writeXlsx(rows, { header: hasHead, sheet: c.label || host, decimalComma: idPage || /\.id$/.test(host) });
+                await writeFile(file, data);
+                this.downloadsList.push({ file, url: page.url(), status: "done", bytes: data.length, agent: true, page, done: Promise.resolve() });
+                const dataRows = rows.length - (hasHead ? 1 : 0);
+                const cut = c.totalRows > c.rows.length ? ` (halaman punya ${c.totalRows}; maks ${maxRows})` : "";
+                const listNote = c.kind === "list" ? "\nIni daftar berulang (kartu): kolomnya mengikuti urutan teks di tiap kartu, ditambah kolom Link." : "";
+                return {
+                    action,
+                    ok: true,
+                    text: `Tabel disimpan: ${this.show(file)} · ${dataRows} baris × ${rows[0]?.length ?? 0} kolom${cut}.\nPratinjau:\n${previewTable(rows)}${listNote}`,
+                    path: file,
+                    rows: dataRows,
+                    tab: index,
+                };
             }
             case "handoff": {
                 const reason = String(args.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || "langkah yang butuh kamu (login / captcha / kode)";

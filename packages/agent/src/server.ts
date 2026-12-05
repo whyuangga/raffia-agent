@@ -16,6 +16,7 @@ import type {
   AskResponse,
   ChatEvent,
   ChatRequest,
+  ConfirmRemember,
   FileDiff,
   HealthStatus,
   ProviderInput,
@@ -191,8 +192,8 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // Pending risky-tool confirmations keyed by request id
-  /** `all`: approve this one and every later one until the reply ends ("Approve all") */
-  const pendingConfirms = new Map<string, (approved: boolean, all?: boolean) => void>();
+  /** `all`: approve this one and every later one until the reply ends ("Approve all"); `remember`: "Always allow on <site>" */
+  const pendingConfirms = new Map<string, (approved: boolean, all?: boolean, remember?: boolean) => void>();
   /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Longest session title a rename keeps */
@@ -1171,7 +1172,7 @@ export function createServer(deps: ServerDeps = {}) {
     }
     pendingConfirms.delete(req.params.id);
     const approved = req.body?.approved === true;
-    resolver(approved, approved && req.body?.all === true);
+    resolver(approved, approved && req.body?.all === true, approved && req.body?.remember === true);
     res.json({ ok: true });
   });
 
@@ -1794,7 +1795,7 @@ export function createServer(deps: ServerDeps = {}) {
         action: string,
         args: Record<string, unknown>,
         reason?: string,
-        extra?: { diffs?: FileDiff[] }
+        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember }
       ): Promise<boolean> => {
         // "Approve all" was chosen earlier in this reply: no need to ask again
         if (running.autoApprove && !abortController.signal.aborted) {
@@ -1802,16 +1803,26 @@ export function createServer(deps: ServerDeps = {}) {
           return Promise.resolve(true);
         }
         const id = randomUUID();
-        send({ type: "confirm_request", id, tool, action, args, ...(reason ? { reason } : {}), ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}) });
+        send({
+          type: "confirm_request",
+          id,
+          tool,
+          action,
+          args,
+          ...(reason ? { reason } : {}),
+          ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}),
+          ...(extra?.remember?.site ? { remember: extra.remember.site } : {}),
+        });
         return new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => {
             pendingConfirms.delete(id);
             resolve(false);
           }, 60_000);
 
-          pendingConfirms.set(id, (approved, all) => {
+          pendingConfirms.set(id, (approved, all, remember) => {
             clearTimeout(timer);
             if (all) running.autoApprove = true;
+            if (remember) extra?.remember?.onRemember();
             resolve(approved);
           });
 

@@ -152,6 +152,42 @@ describe("Setujui semua (approve all for the rest of the reply)", () => {
     expect(await idle.json()).toEqual({ ok: true, running: false });
   });
 
+  it("“Selalu izinkan di <situs>”: offered on the card, saved only when approved, and the live picture skips the saved chat", async () => {
+    const remembered: string[] = [];
+    disposers.push(
+      externalTools.register({
+        name: "t_site",
+        description: "",
+        parameters: { type: "object", properties: {} },
+        owner: "test",
+        run: async (_args, ctx) => {
+          const ok = await ctx.confirm!("t_site", "click", {}, "Klik?", { remember: { site: "chatgpt.com", onRemember: () => remembered.push("chatgpt.com") } });
+          return { output: ok ? "diklik" : "ditolak", view: { data: "AAAA", mimeType: "image/jpeg", caption: "di chatgpt.com · klik", url: "https://chatgpt.com/" } };
+        },
+      })
+    );
+    const oneStep: StreamChatFn = async function* (msgs, tools) {
+      if (tools.length && !msgs.some((m) => m.role === "tool")) {
+        yield { type: "tool_call", name: "t_site", args: {} };
+        yield { type: "done", text: "" };
+      } else {
+        yield { type: "text", text: "Selesai" };
+        yield { type: "done", text: "Selesai" };
+      }
+    };
+    const { base, store } = await startServer(oneStep);
+    // Deny + remember: nothing is saved
+    const denied = await chat(base, { message: "klik" }, () => ({ approved: false, remember: true }));
+    expect(denied.sse).toContain('"remember":"chatgpt.com"');
+    expect(remembered).toEqual([]);
+    let convId = "";
+    const ok = await chat(base, { message: "klik" }, () => ({ approved: true, remember: true }), (id) => (convId = id));
+    expect(remembered).toEqual(["chatgpt.com"]);
+    expect(ok.sse).toContain('"type":"browser_view","tool":"t_site","data":"AAAA"');
+    expect(JSON.stringify(store.getMessageRows(convId))).toContain("diklik");
+    expect(JSON.stringify(store.getMessageRows(convId))).not.toContain("AAAA");
+  });
+
   it("an unknown or expired request says so in the user's language", async () => {
     const { base } = await startServer(twoSteps);
     const post = (lang: string) =>

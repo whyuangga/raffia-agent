@@ -3,16 +3,21 @@
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab, download, upload) are gated through the standard DSH
+ * click, type, press, close_tab, download, upload, dialog OK) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
- * shows its "Butuh izin" card. Read-only actions (status, list_tabs, snapshot, get_text,
- * screenshot, scroll, wait, downloads, handoff) run without asking.
+ * shows its "Butuh izin" card (with "Selalu izinkan di <situs>"). Sites the user trusts skip the
+ * question. Read-only actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait,
+ * downloads, handoff, extract_table) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
  */
-import { BrowserController, type BrowserConfig, type BrowserResult, type ConnectFn, type AskFn } from "./controller.js";
-export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
+import { BrowserController, type BrowserArgs, type BrowserConfig, type BrowserResult, type ConnectFn, type AskFn } from "./controller.js";
+export { BrowserController, normalizeConfig, isRiskyAction, isRiskyCall, siteName, ACTIONS, DIALOG_POLICIES } from "./controller.js";
+export { tablesIn, toCsv, tableRows, describeTable, previewTable, type TableCandidate } from "./table.js";
+export { writeXlsx, cellNumber, columnName, crc32 } from "./xlsx.js";
+export { dismissCookieBanner, readMainText } from "./pagetools.js";
+export { collectSnapshot, formatSnapshot } from "./snapshot.js";
 export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn } from "./controller.js";
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
@@ -37,7 +42,7 @@ export declare const PARAMETERS: {
     readonly properties: {
         readonly action: {
             readonly type: "string";
-            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload"];
+            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
             readonly description: "Aksi browser";
         };
         readonly url: {
@@ -123,6 +128,20 @@ export declare const PARAMETERS: {
             readonly type: "string";
             readonly description: "handoff: apa yang perlu pengguna lakukan (mis. \"login ke Tokopedia\", \"isi kode OTP\")";
         };
+        readonly accept: {
+            readonly type: "boolean";
+            readonly description: "dialog: true = OK / Ya / Keluar, false = Batal";
+        };
+        readonly format: {
+            readonly type: "string";
+            readonly enum: readonly ["xlsx", "csv"];
+            readonly description: "extract_table: xlsx (default, rapi di Excel) atau csv";
+        };
+        readonly table: {
+            readonly type: "integer";
+            readonly minimum: 1;
+            readonly description: "extract_table: nomor tabel dari daftar tabel di halaman";
+        };
     };
     readonly required: readonly ["action"];
 };
@@ -133,6 +152,8 @@ interface HostAgent {
     ask?: AskFn;
     lang?: unknown;
     turnId?: unknown;
+    /** Raffia: the chat's access mode ("read-only" keeps asking even on trusted sites) */
+    mode?: unknown;
 }
 /** The ToolDefinition object, as `defineTool()` would build it. */
 export declare function createBrowserTool(controller: BrowserController): {
@@ -165,6 +186,21 @@ interface PluginContext {
 interface PreExecuteExec {
     name: string;
     arguments?: unknown;
+    agent?: HostAgent;
+}
+/** What the gate may ask the controller (all optional, so the gate also works on its own). */
+export interface GateHooks {
+    /** Short label of a ref from the last snapshot */
+    describeRef?: (ref: unknown) => string | undefined;
+    /** The site the action happens on */
+    siteFor?: (args: BrowserArgs) => string | null;
+    /** Remember a trusted site in memory */
+    trust?: (site: string) => void;
+    /** The pop-up waiting for an answer */
+    dialogInfo?: () => {
+        type: string;
+        message: string;
+    } | undefined;
 }
 type PreToolDecision = {
     kind: "allow";
@@ -178,7 +214,21 @@ type PreToolDecision = {
         en: string;
         [locale: string]: string;
     };
+    /**
+     * Raffia extension: offer "Selalu izinkan di <site>". When the user picks it the host calls apply() and
+     * saves `value` into the plugin config list `configKey`, so later actions on that site run without asking.
+     */
+    remember?: {
+        site: string;
+        configKey: string;
+        value: string;
+        label: {
+            en: string;
+            [locale: string]: string;
+        };
+        apply: () => void;
+    };
 };
-/** Approval gate: ask for risky actions, deny them in read-only mode, allow the rest. */
-export declare function preExecuteGate(config: BrowserConfig, describeRef?: (ref: unknown) => string | undefined): (exec: PreExecuteExec, next: () => Promise<PreToolDecision>) => Promise<PreToolDecision>;
+/** Approval gate: ask for risky actions (not on trusted sites), deny them in read-only mode, allow the rest. */
+export declare function preExecuteGate(config: BrowserConfig, hooksOrDescribe?: GateHooks | ((ref: unknown) => string | undefined)): (exec: PreExecuteExec, next: () => Promise<PreToolDecision>) => Promise<PreToolDecision>;
 export declare function apply(ctx: PluginContext, rawConfig: unknown, connectFn?: ConnectFn): void;

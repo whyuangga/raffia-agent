@@ -3,16 +3,22 @@
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab, download, upload) are gated through the standard DSH
+ * click, type, press, close_tab, download, upload, dialog OK) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
- * shows its "Butuh izin" card. Read-only actions (status, list_tabs, snapshot, get_text,
- * screenshot, scroll, wait, downloads, handoff) run without asking.
+ * shows its "Butuh izin" card (with "Selalu izinkan di <situs>"). Sites the user trusts skip the
+ * question. Read-only actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait,
+ * downloads, handoff, extract_table) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
  */
-import { ACTIONS, BrowserController, isRiskyAction, normalizeConfig, } from "./controller.js";
-export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
+import { ACTIONS, BrowserController, isRiskyCall, normalizeConfig, } from "./controller.js";
+import { blockedBy } from "./safety.js";
+export { BrowserController, normalizeConfig, isRiskyAction, isRiskyCall, siteName, ACTIONS, DIALOG_POLICIES } from "./controller.js";
+export { tablesIn, toCsv, tableRows, describeTable, previewTable } from "./table.js";
+export { writeXlsx, cellNumber, columnName, crc32 } from "./xlsx.js";
+export { dismissCookieBanner, readMainText } from "./pagetools.js";
+export { collectSnapshot, formatSnapshot } from "./snapshot.js";
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
@@ -33,11 +39,15 @@ export const DESCRIPTION = "Kendalikan browser desktop milik pengguna (Chrome/Ed
     "Read-only tanpa izin: status, list_tabs, snapshot (elemen interaktif bernomor), get_text (opsi selector/ref, include_links), " +
     "screenshot (opsi full_page; model vision ikut melihat gambarnya), scroll (direction down/up/top/bottom, atau ref), " +
     "wait (tunggu text muncul / text_gone hilang / ref atau selector terlihat, timeout_s; atau seconds saja), downloads (daftar unduhan; wait=true menunggu selesai), " +
-    "handoff (serahkan browser ke pengguna sebentar: login, password, captcha, kode OTP/verifikasi; isi reason; agent menunggu sampai pengguna klik Lanjutkan). " +
+    "handoff (serahkan browser ke pengguna sebentar: login, password, captcha, kode OTP/verifikasi; isi reason; agent menunggu sampai pengguna klik Lanjutkan), " +
+    "extract_table (simpan tabel / daftar berulang di halaman jadi file Excel .xlsx atau format=csv di folder kerja/downloads; tanpa ref = daftar tabel, lalu pilih table=<nomor>; opsi filename). " +
     "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (memakai tab kerja agent; new_tab=true untuk tab baru), navigate, click, " +
     "type (isi input / pilih opsi dropdown; opsi submit=Enter), press (tombol keyboard), close_tab, " +
     "download (simpan file ke folder kerja/downloads: ref/selector gambar, link, atau tombol unduh, atau url; opsi filename), " +
-    "upload (files = path file di folder kerja, maks 10; ref tombol unggah atau tanpa ref untuk kolom file di halaman). " +
+    "upload (files = path file di folder kerja, maks 10; ref tombol unggah atau tanpa ref untuk kolom file di halaman), " +
+    "dialog (jawab pop-up konfirmasi / isian / \"Yakin mau keluar?\": accept=true OK, accept=false Batal, text untuk isian; selama pop-up terbuka halaman membeku dan aksi lain ditolak). " +
+    "Snapshot juga membaca isi kotak di dalam halaman (iframe) dan elemen yang bisa diklik walau bukan tombol asli (tanda \"(bisa diklik)\"). " +
+    "Banner cookie ditutup otomatis; pop-up pemberitahuan biasa di-OK otomatis — semuanya dilaporkan di hasil aksi. " +
     "File yang diunduh lewat klik biasa juga otomatis masuk folder kerja/downloads. " +
     "Aturan: password dan kode OTP/verifikasi SELALU diisi pengguna lewat handoff — jangan mengetiknya dan jangan membuka Gmail/SMS/authenticator untuk mengambil kode. " +
     "Situs di daftar terlarang (mis. internet banking) tidak boleh dibuka. Nomor kartu tampil sebagai ••••. " +
@@ -74,6 +84,9 @@ export const PARAMETERS = {
         filename: { type: "string", description: "download: nama file untuk disimpan" },
         wait: { type: "boolean", description: "downloads: tunggu unduhan yang sedang berjalan selesai" },
         reason: { type: "string", description: "handoff: apa yang perlu pengguna lakukan (mis. \"login ke Tokopedia\", \"isi kode OTP\")" },
+        accept: { type: "boolean", description: "dialog: true = OK / Ya / Keluar, false = Batal" },
+        format: { type: "string", enum: ["xlsx", "csv"], description: "extract_table: xlsx (default, rapi di Excel) atau csv" },
+        table: { type: "integer", minimum: 1, description: "extract_table: nomor tabel dari daftar tabel di halaman" },
     },
     required: ["action"],
 };
@@ -87,6 +100,8 @@ const RISK_TEXT = {
     close_tab: { id: "menutup tab", en: "close a tab" },
     download: { id: "menyimpan file ke folder kerja", en: "save a file into the work folder" },
     upload: { id: "mengunggah file dari folder kerja", en: "upload files from the work folder" },
+    dialog: { id: "menjawab OK pada pop-up", en: "answer OK to a pop-up" },
+    extract_table: { id: "menyimpan tabel jadi file di folder kerja", en: "save a table as a file in the work folder" },
 };
 function uploadNames(files) {
     const list = (Array.isArray(files) ? files : [files]).filter((f) => typeof f === "string" && Boolean(f.trim()));
@@ -103,6 +118,7 @@ function summarize(args, describeRef) {
         args.key,
         args.action === "upload" && uploadNames(args.files),
         args.action === "download" && args.filename && `→ ${args.filename}`,
+        args.action === "dialog" && args.text !== undefined && `jawaban "${String(args.text).slice(0, 60)}"`,
         args.tab !== undefined && `tab ${args.tab}`,
     ];
     return bits.filter(Boolean).join(" · ");
@@ -122,6 +138,10 @@ export function createBrowserTool(controller) {
                 if (typeof v?.image === "string" && v.image) {
                     blocks.push({ type: "image", data: v.image, mimeType: typeof v.imageMime === "string" ? v.imageMime : "image/jpeg" });
                 }
+                // Raffia extension: the live picture for the right panel (never sent to the model)
+                if (typeof v?.view === "string" && v.view) {
+                    blocks.push({ type: "raffia_view", data: v.view, mimeType: "image/jpeg", caption: v.viewCaption ?? "", url: v.viewUrl ?? "" });
+                }
                 return blocks;
             },
         },
@@ -135,6 +155,7 @@ export function createBrowserTool(controller) {
                 ask: typeof a?.ask === "function" ? a.ask : undefined,
                 lang: typeof a?.lang === "string" ? a.lang : undefined,
                 turnId: typeof a?.turnId === "string" ? a.turnId : undefined,
+                live: a?.id === "raffia",
             });
         },
         /** Raffia host: the reply ended → close the tabs the agent opened (the last one stays). */
@@ -144,19 +165,41 @@ export function createBrowserTool(controller) {
             args.ref === undefined,
     };
 }
-/** Approval gate: ask for risky actions, deny them in read-only mode, allow the rest. */
-export function preExecuteGate(config, describeRef) {
+/** Approval gate: ask for risky actions (not on trusted sites), deny them in read-only mode, allow the rest. */
+export function preExecuteGate(config, hooksOrDescribe) {
+    const hooks = typeof hooksOrDescribe === "function" ? { describeRef: hooksOrDescribe } : (hooksOrDescribe ?? {});
     return async (exec, next) => {
         if (exec?.name !== TOOL_NAME)
             return next();
         const args = (exec.arguments ?? {});
         const action = String(args.action ?? "");
-        if (!isRiskyAction(action))
+        // Saving a table writes into the work folder: Raffia's Read-only access mode asks first
+        const writesInReadOnly = action === "extract_table" && exec.agent?.mode === "read-only";
+        if (!isRiskyCall(args) && !writesInReadOnly)
             return next();
-        if (config.readOnly)
+        if (config.readOnly && !writesInReadOnly)
             return { kind: "deny", reason: `Plugin browser dalam mode read-only; aksi "${action}" dimatikan.` };
+        const site = hooks.siteFor?.(args) ?? null;
+        // "Selalu izinkan di …": no question on that site — except in the Read-only access mode, which always asks
+        if (site && blockedBy(site, config.trustedHosts) && exec.agent?.mode !== "read-only")
+            return { kind: "allow" };
         const t = RISK_TEXT[action] ?? { id: action, en: action };
-        const detail = summarize(args, describeRef);
+        const pop = action === "dialog" ? hooks.dialogInfo?.() : undefined;
+        const detail = [pop?.message && `“${pop.message.replace(/\s+/g, " ").slice(0, 80)}”`, summarize(args, hooks.describeRef)].filter(Boolean).join(" · ");
+        const remember = site && action !== "launch" && !writesInReadOnly
+            ? {
+                site,
+                configKey: "trustedHosts",
+                value: site,
+                label: { en: `Always allow on ${site}`, id: `Selalu izinkan di ${site}` },
+                apply: () => {
+                    if (hooks.trust)
+                        hooks.trust(site);
+                    else if (!config.trustedHosts.includes(site))
+                        config.trustedHosts.push(site);
+                },
+            }
+            : undefined;
         return {
             kind: "ask",
             reason: `browser ${action}${detail ? `: ${detail}` : ""}`,
@@ -164,6 +207,7 @@ export function preExecuteGate(config, describeRef) {
                 en: `Allow the agent to ${t.en} in your browser${detail ? ` (${detail})` : ""}?`,
                 id: `Izinkan agent ${t.id} di browser kamu${detail ? ` (${detail})` : ""}?`,
             },
+            ...(remember ? { remember } : {}),
         };
     };
 }
@@ -171,6 +215,11 @@ export function apply(ctx, rawConfig, connectFn) {
     const config = normalizeConfig(rawConfig);
     const controller = new BrowserController(config, connectFn);
     ctx.effect?.(() => () => controller.dispose());
-    ctx.on?.("tools/pre-execute", preExecuteGate(config, (ref) => controller.describeRef(ref)));
+    ctx.on?.("tools/pre-execute", preExecuteGate(config, {
+        describeRef: (ref) => controller.describeRef(ref),
+        siteFor: (args) => controller.siteFor(args),
+        trust: (site) => controller.trust(site),
+        dialogInfo: () => controller.pendingDialogInfo(),
+    }));
     ctx.tools.register(createBrowserTool(controller));
 }
