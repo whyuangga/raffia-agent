@@ -99,7 +99,7 @@ export default function ChatSearch({ scrollRef, onClose, focusTick }: Props) {
         aria-label={t("Cari di chat")}
         spellCheck={false}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();
             go(e.shiftKey ? -1 : 1);
           } else if (e.key === "Escape") {

@@ -10,6 +10,8 @@ export interface EditInfo {
   files: number;
   /** Shell commands run since (their changes can't be undone) */
   shell: number;
+  /** Of those files, how many were changed again outside Raffia (restoring overwrites that) */
+  conflicts?: number;
 }
 
 interface Props {
@@ -113,6 +115,9 @@ export default function EditMessageBox({ content, filesChanged, load, busy, onCa
           <span>{t("Kembalikan juga {n} file yang diubah sejak pesan ini", { n: files })}</span>
         </label>
       )}
+      {files > 0 && restore && info?.conflicts ? (
+        <div className="edit-note warn">{t("{n} file sudah diubah lagi setelah Raffia mengeditnya.", { n: info.conflicts })}</div>
+      ) : null}
       {files > 0 && restore && info && info.shell > 0 && (
         <div className="edit-note">{t("Perubahan dari perintah shell tidak ikut dikembalikan.")}</div>
       )}

@@ -1096,7 +1096,12 @@ export default function App() {
       opts.content ? getConversationMessages(convId) : null,
     ]);
     const content = stored?.find((m) => m.role === "user" && m.turnId === turnId)?.content;
-    return { files: preview?.files.length ?? 0, shell: preview?.shell ?? 0, ...(content !== undefined ? { content } : {}) };
+    return {
+      files: preview?.files.length ?? 0,
+      shell: preview?.shell ?? 0,
+      conflicts: preview?.files.filter((f) => f.conflict).length ?? 0,
+      ...(content !== undefined ? { content } : {}),
+    };
   }, []);
   const editMessage = useCallback(
     (turnId: number, message: string, restoreFiles: boolean) => {

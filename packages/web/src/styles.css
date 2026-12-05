@@ -1953,6 +1953,12 @@ body.is-resizing .sidebar {
   color: var(--faint);
   padding-left: 23px;
 }
+.edit-note.warn {
+  color: #b45309;
+}
+[data-theme="dark"] .edit-note.warn {
+  color: #fbbf24;
+}
 .edit-actions {
   display: flex;
   align-items: center;
