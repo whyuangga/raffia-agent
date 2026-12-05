@@ -873,6 +873,10 @@ export const en = {
   "Backup dihapus.": "Backup deleted.",
   // In-app updates (desktop)
   "Versi baru {version} siap": "New version {version} is ready",
+  "Versi baru {version} siap · menunggu agent selesai, lalu Raffia restart sendiri": "New version {version} is ready · waiting for the agent to finish, then Raffia restarts by itself",
+  "Menunggu agent selesai, lalu restart untuk memasang versi {version} — klik untuk membatalkan": "Waiting for the agent to finish, then restarting to install version {version} — click to cancel",
+  "Restart dibatalkan. Versi baru dipasang saat Raffia ditutup.": "Restart cancelled. The new version installs when Raffia quits.",
+  "Versi {version} siap. Menunggu agent selesai bekerja, lalu Raffia restart sendiri.": "Version {version} is ready. Waiting for the agent to finish its work, then Raffia restarts by itself.",
   "Restart sekarang": "Restart now",
   "Nanti": "Later",
   "Dipasang otomatis saat Raffia ditutup": "Installs automatically when Raffia quits",

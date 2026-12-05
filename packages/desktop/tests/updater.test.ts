@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type { DesktopUpdateState } from "@raffia/shared";
-import { classifyError, DesktopUpdater, detectSupport, feedOptions, packageTypeOf, type UpdateFeed, type UpdaterLike } from "../src/updater";
+import { classifyError, DesktopUpdater, detectSupport, feedOptions, packageTypeOf, WAIT_POLL_MS, type UpdateFeed, type UpdaterLike } from "../src/updater";
 import { desktopExecQuote, linuxAutostartEntry, linuxAutostartFile } from "../src/config";
 
 /** Stand-in for electron-updater's autoUpdater: records calls, events are emitted by the test. */
@@ -32,7 +32,7 @@ class FakeUpdater extends EventEmitter implements UpdaterLike {
   }
 }
 
-function setup(o: { feed?: UpdateFeed | null; unsupported?: DesktopUpdaterOptionsUnsupported } = {}) {
+function setup(o: { feed?: UpdateFeed | null; unsupported?: DesktopUpdaterOptionsUnsupported; busy?: () => Promise<boolean | null> } = {}) {
   const fake = new FakeUpdater();
   let feed: UpdateFeed | null = o.feed === undefined ? { repo: "whyuangga/raffia-agent", token: "", autoInstall: true } : o.feed;
   const states: DesktopUpdateState[] = [];
@@ -44,6 +44,7 @@ function setup(o: { feed?: UpdateFeed | null; unsupported?: DesktopUpdaterOption
     load,
     feed: async () => feed,
     onState: (s) => states.push(s),
+    ...(o.busy ? { busy: o.busy } : {}),
     beforeInstall: async () => {
       await new Promise((r) => setTimeout(r, 5));
       order.push("beforeInstall");
@@ -271,5 +272,112 @@ describe("linux autostart", () => {
     expect(e).toContain('Exec="/home/a/Apps/Raffia Agent.AppImage" --hidden\n');
     expect(linuxAutostartEntry("/home/a/Raffia.AppImage", ["--no-sandbox"])).toContain('Exec="/home/a/Raffia.AppImage" --hidden --no-sandbox\n');
     expect(desktopExecQuote('/a/"b"$c')).toBe('"/a/\\"b\\"\\$c"');
+  });
+});
+
+describe("updater: wait for the agent before restarting", () => {
+  async function readyWith(busy: () => Promise<boolean | null>) {
+    const r = setup({ busy });
+    await r.u.check();
+    r.fake.emit("update-downloaded", { version: "0.1.45" });
+    return r;
+  }
+
+  it("installs right away when no agent is working (or the server does not answer)", async () => {
+    const a = await readyWith(async () => false);
+    expect(await a.u.restart()).toBe(true);
+    expect(a.fake.installs).toHaveLength(1);
+    expect(a.u.get().waiting).toBeFalsy();
+
+    const b = await readyWith(async () => null);
+    expect(await b.u.restart()).toBe(true);
+    expect(b.fake.installs).toHaveLength(1);
+
+    const c = await readyWith(async () => {
+      throw new Error("ECONNREFUSED");
+    });
+    expect(await c.u.restart()).toBe(true);
+    expect(c.fake.installs).toHaveLength(1);
+  });
+
+  it("waits while busy, then installs after two quiet checks in a row", async () => {
+    vi.useFakeTimers();
+    try {
+      const answers = [true, true, false, true, false, false];
+      const busy = vi.fn(async () => answers.shift() ?? false);
+      const { u, fake, states } = await readyWith(busy);
+      expect(await u.restart()).toBe(true);
+      expect(u.get()).toMatchObject({ stage: "ready", waiting: true });
+      expect(states.at(-1)?.waiting).toBe(true);
+      expect(fake.installs).toHaveLength(0);
+      // A second click while waiting changes nothing
+      expect(await u.restart()).toBe(true);
+      expect(busy).toHaveBeenCalledTimes(1);
+
+      // busy, quiet, busy (a queued message started): the quiet count starts over
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 3);
+      expect(fake.installs).toHaveLength(0);
+      expect(u.get().waiting).toBe(true);
+      // quiet, quiet → install
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS);
+      expect(fake.installs).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 10);
+      expect(fake.installs).toEqual([[true, true]]);
+      // The window learns that the installer is starting (not "cancelled")
+      expect(u.get()).toMatchObject({ waiting: false, installing: true });
+      // No more polling afterwards
+      const calls = busy.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 5);
+      expect(busy.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancel stops waiting; the update stays ready and can be started again", async () => {
+    vi.useFakeTimers();
+    try {
+      let working = true;
+      const { u, fake } = await readyWith(async () => working);
+      await u.restart();
+      expect(u.get().waiting).toBe(true);
+      expect(u.cancelWait()).toBe(true);
+      expect(u.cancelWait()).toBe(false);
+      expect(u.get()).toMatchObject({ stage: "ready", waiting: false });
+      working = false;
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 5);
+      expect(fake.installs).toHaveLength(0);
+      // Restart now again: nobody works any more → installs
+      const again = u.restart();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await again).toBe(true);
+      expect(fake.installs).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a cancel while a check is on its way ignores its answer", async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (v: boolean) => void = () => undefined;
+      let first = true;
+      const { u, fake } = await readyWith(() => {
+        if (first) {
+          first = false;
+          return Promise.resolve(true);
+        }
+        return new Promise<boolean>((r) => (release = r));
+      });
+      await u.restart();
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS);
+      u.cancelWait();
+      release(false);
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 5);
+      expect(fake.installs).toHaveLength(0);
+      expect(u.get().waiting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

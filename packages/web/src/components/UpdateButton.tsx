@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DesktopUpdateState, UpdateInfo } from "@raffia/shared";
 import { getUpdateInfo } from "../api";
 import { desktopUpdate, selfUpdating } from "../desktop";
@@ -29,9 +29,18 @@ interface Props {
 export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
   const [busy, setBusy] = useState(false);
   const kind = updateKind(desk, info);
+  const waiting = kind === "ready" && desk?.waiting === true;
+  // The wait was cancelled (here, from the banner or from Settings): the button is free again
+  const wasWaiting = useRef(false);
+  const installing = desk?.installing === true;
+  useEffect(() => {
+    if (wasWaiting.current && !waiting && !installing) setBusy(false);
+    wasWaiting.current = waiting;
+  }, [waiting, installing]);
 
-  const title =
-    kind === "ready"
+  const title = waiting
+    ? t("Menunggu agent selesai, lalu restart untuk memasang versi {version} — klik untuk membatalkan", { version: desk!.version! })
+    : kind === "ready"
       ? t("Versi {version} siap — klik untuk restart dan memasangnya", { version: desk!.version! })
       : kind === "downloading"
         ? t("Mengunduh versi {version}… {percent}%", { version: desk!.version!, percent: desk!.percent ?? 0 })
@@ -62,8 +71,15 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
   };
 
   const onClick = async () => {
+    if (waiting) {
+      await desktopUpdate.cancelWait();
+      setBusy(false);
+      onToast(t("Restart dibatalkan. Versi baru dipasang saat Raffia ditutup."));
+      return;
+    }
     if (busy) return;
     if (kind === "ready") {
+      // Spins while installing, or while it waits for the agent to finish (desk.waiting)
       setBusy(true);
       if (!(await desktopUpdate.restart())) {
         setBusy(false);
@@ -95,9 +111,9 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
       onClick={onClick}
       title={title}
       aria-label={title}
-      aria-busy={busy || undefined}
+      aria-busy={busy || waiting || undefined}
     >
-      {busy ? <span className="spinner" /> : <IconDownload size={17} />}
+      {busy || waiting ? <span className="spinner" /> : <IconDownload size={17} />}
       {(kind === "ready" || kind === "available") && <span className="update-dot" aria-hidden="true" />}
       {kind === "downloading" && (
         <span className="update-bar" aria-hidden="true">

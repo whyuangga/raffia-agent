@@ -234,6 +234,12 @@ export default function App() {
   const deskUpdate = useDesktopUpdate();
   const [updateLater, setUpdateLater] = useState(() => sessionStorage.getItem("raffia.updateLater") ?? "");
   const [installing, setInstalling] = useState(false);
+  // "Restart now" waited for the agent and that wait was cancelled (banner, top bar or Settings): the banner is free again
+  const deskWaiting = deskUpdate?.waiting === true;
+  const deskInstalling = deskUpdate?.installing === true;
+  useEffect(() => {
+    if (!deskWaiting && !deskInstalling) setInstalling(false);
+  }, [deskWaiting, deskInstalling]);
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
   const [model, setModel] = useState<string>(() => localStorage.getItem("raffia.model") ?? "");
@@ -1579,7 +1585,22 @@ export default function App() {
           )}
         </header>
 
-        {deskUpdate?.stage === "ready" && deskUpdate.version && updateLater !== deskUpdate.version ? (
+        {deskUpdate?.stage === "ready" && deskUpdate.version && deskUpdate.waiting ? (
+          <div className="update-banner" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>{tx("Versi baru {version} siap · menunggu agent selesai, lalu Raffia restart sendiri", { version: <strong>{deskUpdate.version}</strong> })}</span>
+            <button
+              type="button"
+              className="update-link subtle"
+              onClick={async () => {
+                await desktopUpdate.cancelWait();
+                setInstalling(false);
+              }}
+            >
+              {t("Batalkan")}
+            </button>
+          </div>
+        ) : deskUpdate?.stage === "ready" && deskUpdate.version && updateLater !== deskUpdate.version ? (
           <div className="update-banner" role="status">
             <IconDownload size={14} />
             <span>{tx("Versi baru {version} siap", { version: <strong>{deskUpdate.version}</strong> })}</span>

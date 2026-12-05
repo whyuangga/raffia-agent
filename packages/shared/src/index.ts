@@ -1145,6 +1145,21 @@ export interface DesktopUpdateState {
   /** Technical detail of the error (English, from electron-updater) */
   errorDetail: string | null;
   checkedAt: number | null;
+  /** "Restart now" was pressed while an agent was working: it installs once every agent is done */
+  waiting?: boolean;
+  /** The installer is starting (Raffia closes in a moment) */
+  installing?: boolean;
+}
+
+/** What the agent is doing right now (desktop shell only: update/quit wait for it). */
+export interface DesktopBusy {
+  busy: boolean;
+  /** Sessions with a turn in progress (chat, phone, code editor) */
+  chats: number;
+  /** "Check now" test runs in progress */
+  checks: number;
+  /** A scheduled task is running or waiting in line */
+  schedules: number;
 }
 
 // ---------- MCP (Model Context Protocol) servers ----------

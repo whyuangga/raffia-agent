@@ -291,6 +291,12 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
   const [token, setToken] = useState("");
   const desk = useDesktopUpdate();
   const [installing, setInstalling] = useState(false);
+  // A wait for the agent that was cancelled elsewhere (banner / top bar) frees the button here too
+  const deskWaiting = desk?.waiting === true;
+  const deskInstalling = desk?.installing === true;
+  useEffect(() => {
+    if (!deskWaiting && !deskInstalling) setInstalling(false);
+  }, [deskWaiting, deskInstalling]);
   /** The desktop app installs updates itself here (Windows installer, Linux AppImage) */
   const canSelfUpdate = Boolean(desk && desk.stage !== "unsupported");
 
@@ -383,6 +389,10 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
             setInstalling(true);
             if (!(await desktopUpdate.restart())) setInstalling(false);
           }}
+          onCancelWait={async () => {
+            await desktopUpdate.cancelWait();
+            setInstalling(false);
+          }}
         />
       )}
 
@@ -446,7 +456,17 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
 }
 
 /** What the desktop app's own updater is doing (Windows installer / Linux AppImage). */
-function DesktopUpdateStatus({ s, installing, onRestart }: { s: DesktopUpdateState; installing: boolean; onRestart: () => void }) {
+function DesktopUpdateStatus({
+  s,
+  installing,
+  onRestart,
+  onCancelWait,
+}: {
+  s: DesktopUpdateState;
+  installing: boolean;
+  onRestart: () => void;
+  onCancelWait: () => void;
+}) {
   if (s.stage === "unsupported") {
     if (s.unsupported !== "deb") return null;
     return (
@@ -454,6 +474,19 @@ function DesktopUpdateStatus({ s, installing, onRestart }: { s: DesktopUpdateSta
         {tx("Versi .deb tidak bisa memperbarui dirinya sendiri. Unduh .deb terbaru lalu pasang dengan {cmd}, atau pakai versi AppImage yang bisa memperbarui otomatis.", {
           cmd: <span className="mono-xs">sudo apt install ./Raffia-Agent-….deb</span>,
         })}
+      </div>
+    );
+  }
+  if (s.stage === "ready" && s.waiting) {
+    return (
+      <div className="pane-notice ok update-row">
+        <span>
+          <span className="spinner" aria-hidden="true" />{" "}
+          {tx("Versi {version} siap. Menunggu agent selesai bekerja, lalu Raffia restart sendiri.", { version: <strong>{s.version ?? ""}</strong> })}
+        </span>
+        <button type="button" className="btn-secondary" onClick={onCancelWait}>
+          {t("Batalkan")}
+        </button>
       </div>
     );
   }

@@ -6,6 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
+  DesktopBusy,
   CheckCommandInfo,
   CheckResult,
   CompactResponse,
@@ -1576,6 +1577,20 @@ export function createServer(deps: ServerDeps = {}) {
     }
     res.setHeader("Cache-Control", "no-store");
     res.json(await desktopFeed());
+  });
+
+  // Desktop shell only: is an agent working? "Restart now" (update) and Quit wait for / ask about it.
+  app.get("/api/desktop/busy", (req: Request, res: Response) => {
+    if (!desktopKeyMatches(req.header("X-Raffia-Desktop-Key"))) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    const chats = runningChats.size;
+    const checks = runningChecks.size;
+    const schedules = getScheduler()?.busy() ? 1 : 0;
+    const out: DesktopBusy = { busy: chats + checks + schedules > 0, chats, checks, schedules };
+    res.json(out);
   });
 
   app.post("/api/chat", async (req: Request, res: Response) => {

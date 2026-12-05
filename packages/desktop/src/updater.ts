@@ -3,6 +3,8 @@
  *
  * - Windows (NSIS installer) and Linux AppImage: a new version downloads in the background; when it is ready
  *   the window shows "New version ready — Restart now / Later". Later = it installs when Raffia quits.
+ * - "Restart now" while an agent is working (a chat, a phone or editor session, tests, a scheduled task) does not
+ *   cut it off: Raffia waits until every agent is done, then restarts by itself. The wait can be cancelled.
  * - A .deb install would need root to update, a dev build has nothing to update: both report "unsupported"
  *   and the window keeps the plain "new version available · Download" notice from the server.
  * - The release feed is GitHub Releases. The repo may be private, so the token saved in Settings (or the
@@ -43,6 +45,8 @@ export interface DesktopUpdaterOptions {
   /** Feed settings from the running agent; null while the server is down */
   feed: () => Promise<UpdateFeed | null>;
   onState: (s: DesktopUpdateState) => void;
+  /** Is an agent working right now? null / an error = unknown (server down) and counts as not working */
+  busy?: () => Promise<boolean | null>;
   /** Runs (and is awaited) before quitAndInstall: stop the server so no process holds the app's files */
   beforeInstall?: () => void | Promise<void>;
   /**
@@ -59,6 +63,10 @@ export interface DesktopUpdaterOptions {
 
 export const FIRST_CHECK_MS = 45_000;
 export const CHECK_EVERY_MS = 6 * 60 * 60_000;
+/** While waiting for the agent: how often to ask, and how many quiet answers in a row before installing (a queued
+ *  message is sent right after a turn ends, so one quiet moment is not enough) */
+export const WAIT_POLL_MS = 3_000;
+export const WAIT_IDLE_POLLS = 2;
 
 /** Can this install update itself? */
 export function detectSupport(o: {
@@ -110,6 +118,9 @@ export class DesktopUpdater {
   private first: ReturnType<typeof setTimeout> | null = null;
   private checking: Promise<void> | null = null;
   private installing = false;
+  /** Bumped by every start / cancel of a wait, so an answer that comes back late is ignored */
+  private waitGen = 0;
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
   /** AppImage only: the file the update was written to (when its name changed) */
   private renamedTo: string | undefined;
   private readonly now: () => number;
@@ -258,10 +269,66 @@ export class DesktopUpdater {
     this.timer = null;
   }
 
-  /** "Restart now": install the downloaded version and start it again. */
+  private async agentBusy(): Promise<boolean> {
+    try {
+      return (await this.o.busy?.()) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * "Restart now": install the downloaded version and start it again. While an agent is working it waits (state
+   * `waiting`) and installs once the agent is done. true = installing or waiting.
+   */
   async restart(): Promise<boolean> {
     if (this.state.stage !== "ready" || !this.updater || this.installing) return false;
+    if (this.state.waiting) return true;
+    const gen = ++this.waitGen;
+    const busy = await this.agentBusy();
+    // A second click meanwhile took over (it waits or installs): nothing more to do here
+    if (gen !== this.waitGen || this.installing) return true;
+    if (!busy) return this.install();
+    this.log("an agent is working: waiting before installing");
+    this.set({ waiting: true });
+    this.pollWait(gen, 0);
+    return true;
+  }
+
+  private pollWait(gen: number, quiet: number): void {
+    this.waitTimer = setTimeout(async () => {
+      if (gen !== this.waitGen) return;
+      const busy = await this.agentBusy();
+      if (gen !== this.waitGen) return;
+      const n = busy ? 0 : quiet + 1;
+      if (n < WAIT_IDLE_POLLS) {
+        this.pollWait(gen, n);
+        return;
+      }
+      this.waitTimer = null;
+      this.log("the agent is done: installing");
+      await this.install();
+    }, WAIT_POLL_MS);
+  }
+
+  /** Stop waiting for the agent (the update stays ready: "Restart now" again, or it installs on quit). */
+  cancelWait(): boolean {
+    if (!this.state.waiting) return false;
+    this.waitGen++;
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+    this.log("waiting cancelled");
+    this.set({ waiting: false });
+    return true;
+  }
+
+  private async install(): Promise<boolean> {
+    if (this.state.stage !== "ready" || !this.updater || this.installing) return false;
     this.installing = true;
+    this.waitGen++;
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+    this.set({ waiting: false, installing: true });
     this.log(`install ${this.state.version ?? "?"}`);
     this.stop();
     try {
