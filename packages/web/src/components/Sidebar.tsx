@@ -17,6 +17,7 @@ import {
   IconX,
 } from "./icons";
 import { locale, t, tk } from "../i18n";
+import { groupByTime, timeGroupLabel } from "../sessionGroups";
 
 interface Props {
   open: boolean;
@@ -47,6 +48,8 @@ const PREFS_KEY = "raffia.sidebar";
 interface Prefs {
   sort: SortMode;
   showTime: boolean;
+  /** Sessions grouped by time (Today, Yesterday, This week…) when sorted by last update */
+  groupByTime: boolean;
   collapsed: Record<string, boolean>;
 }
 
@@ -56,10 +59,11 @@ function loadPrefs(): Prefs {
     return {
       sort: raw.sort === "title" ? "title" : "updated",
       showTime: raw.showTime !== false,
+      groupByTime: raw.groupByTime !== false,
       collapsed: raw.collapsed && typeof raw.collapsed === "object" ? raw.collapsed : {},
     };
   } catch {
-    return { sort: "updated", showTime: true, collapsed: {} };
+    return { sort: "updated", showTime: true, groupByTime: true, collapsed: {} };
   }
 }
 
@@ -152,6 +156,19 @@ export default function Sidebar(props: Props) {
 
   const setAllCollapsed = (value: boolean) =>
     setPrefs((p) => ({ ...p, collapsed: Object.fromEntries(workspaces.map((w) => [w.id, value])) }));
+
+  /** A workspace's sessions, under "Today / Yesterday / This week…" labels when they span more than one period */
+  const renderItems = (items: Conversation[]) => {
+    if (!prefs.groupByTime || prefs.sort !== "updated") return items.map(renderRow);
+    const groups = groupByTime(items, now);
+    if (groups.length < 2) return items.map(renderRow);
+    return groups.map((g) => (
+      <div className="sb-group" key={g.group} role="group" aria-label={timeGroupLabel(g.group)}>
+        <div className="sb-group-label">{timeGroupLabel(g.group)}</div>
+        {g.items.map(renderRow)}
+      </div>
+    ));
+  };
 
   const renderRow = (c: Conversation) => (
     <SessionRow
@@ -259,6 +276,18 @@ export default function Sidebar(props: Props) {
                   >
                     <span>{t("Tampilkan waktu")}</span>
                     {prefs.showTime && <span className="sb-check">✓</span>}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={prefs.groupByTime}
+                    disabled={prefs.sort !== "updated"}
+                    title={prefs.sort !== "updated" ? t("Hanya saat diurutkan menurut terakhir diperbarui") : undefined}
+                    className="menu-item"
+                    onClick={() => setPrefs((p) => ({ ...p, groupByTime: !p.groupByTime }))}
+                  >
+                    <span>{t("Kelompokkan per waktu")}</span>
+                    {prefs.groupByTime && prefs.sort === "updated" && <span className="sb-check">✓</span>}
                   </button>
                   <div className="menu-sep" />
                   <button type="button" className="menu-item" onClick={() => setAllCollapsed(false)}>
@@ -405,7 +434,7 @@ export default function Sidebar(props: Props) {
                         {query ? t("Tidak ada hasil") : t("Belum ada sesi — mulai baru")}
                       </button>
                     ) : (
-                      ws.items.map(renderRow)
+                      renderItems(ws.items)
                     )}
                   </div>
                 )}

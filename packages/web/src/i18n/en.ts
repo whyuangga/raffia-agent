@@ -1132,6 +1132,14 @@ export const en = {
   "Ringkasan": "Summary",
   "File yang berubah": "Changed files",
   "Tambah lanjutan…": "Add a follow-up…",
+  // Sidebar sessions grouped by time
+  "Hari ini": "Today",
+  "Kemarin": "Yesterday",
+  "Minggu ini": "This week",
+  "Bulan ini": "This month",
+  "Lebih lama": "Older",
+  "Kelompokkan per waktu": "Group by time",
+  "Hanya saat diurutkan menurut terakhir diperbarui": "Only when sorted by last updated",
   // "/" commands and the "@" file picker in the chat box
   "Mulai sesi baru": "Start a new session",
   "Nyalakan / matikan Mode Rencana": "Turn Plan mode on / off",
