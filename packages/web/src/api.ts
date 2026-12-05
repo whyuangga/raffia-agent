@@ -225,7 +225,7 @@ export async function steerConversation(id: string, message: string): Promise<"o
 
 export const updateConversation = (
   id: string,
-  patch: { title?: string; folderId?: string | null }
+  patch: { title?: string; folderId?: string | null; pinned?: boolean }
 ) =>
   apiFetch(`/api/conversations/${id}`, {
     method: "PATCH",

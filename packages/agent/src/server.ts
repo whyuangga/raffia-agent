@@ -860,9 +860,14 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
     }
+    if (req.body?.pinned !== undefined && typeof req.body.pinned !== "boolean") {
+      res.status(400).json({ error: pick(reqLang(req), "Nilai sematan tidak valid.", "Invalid pin value.") });
+      return;
+    }
     const updated = store.updateConversation(req.params.id, {
       title,
       folderId: req.body?.folderId,
+      pinned: req.body?.pinned,
       ...(req.body?.accessMode !== undefined ? { accessMode: normalizeAccessMode(req.body.accessMode) } : {}),
     });
     if (!updated) {

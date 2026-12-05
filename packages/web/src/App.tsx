@@ -559,6 +559,17 @@ export default function App() {
     refresh();
   };
 
+  const pinConversation = async (id: string, pinned: boolean) => {
+    // Move it right away; the list refresh brings the saved pin time
+    setConversations((list) => list.map((c) => (c.id === id ? { ...c, pinnedAt: pinned ? c.pinnedAt ?? Date.now() : null } : c)));
+    try {
+      await updateConversation(id, { pinned });
+    } catch (e) {
+      setToast((e as Error)?.message || (pinned ? t("Gagal menyematkan sesi") : t("Gagal melepas sematan")));
+    }
+    refresh();
+  };
+
   const removeConversation = async (id: string) => {
     // A session that's still working is stopped first, then deleted
     if (streamingId === id) stopStreaming();
@@ -1325,6 +1336,7 @@ export default function App() {
         }}
         onDeleteConversation={removeConversation}
         onRenameConversation={renameConversation}
+        onPinConversation={pinConversation}
         onCreateFolder={async (name) => {
           await createFolder(name);
           refresh();

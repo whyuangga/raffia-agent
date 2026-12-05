@@ -108,6 +108,8 @@ export interface Conversation {
   workspaceDir?: string | null;
   /** Tokens this session used so far (the row under the chat box); absent until the first reply */
   usage?: ConversationUsage;
+  /** When the session was pinned to the top of its workspace (absent = not pinned) */
+  pinnedAt?: number | null;
 }
 
 /** Token use of one model call, as the provider reports it (or estimated from the text length). */

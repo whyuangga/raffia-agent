@@ -67,7 +67,7 @@ export interface RaffiaStore {
   createConversation(folderId: string | null, title: string, accessMode?: AccessMode | null, workspaceDir?: string | null, id?: string): Conversation;
   updateConversation(
     id: string,
-    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null }
+    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
   /** Adds one model call's tokens to the session's totals (returns the new totals) */
@@ -312,17 +312,18 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!convCols.has("summary")) db.exec("ALTER TABLE conversations ADD COLUMN summary TEXT");
   if (!convCols.has("summary_upto")) db.exec("ALTER TABLE conversations ADD COLUMN summary_upto INTEGER");
   if (!convCols.has("usage")) db.exec("ALTER TABLE conversations ADD COLUMN usage TEXT");
+  if (!convCols.has("pinned_at")) db.exec("ALTER TABLE conversations ADD COLUMN pinned_at INTEGER");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
   const undoCols = new Set((db.prepare("PRAGMA table_info(restore_undo)").all() as { name: string }[]).map((c) => c.name));
   if (!undoCols.has("edit_turn")) db.exec("ALTER TABLE restore_undo ADD COLUMN edit_turn INTEGER");
 
   const CONV_COLS =
-    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson";
-  type ConvRow = Omit<Conversation, "usage"> & { usageJson: string | null };
-  const toConversation = ({ usageJson, ...c }: ConvRow): Conversation => {
+    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt";
+  type ConvRow = Omit<Conversation, "usage" | "pinnedAt"> & { usageJson: string | null; pinnedAt: number | null };
+  const toConversation = ({ usageJson, pinnedAt, ...c }: ConvRow): Conversation => {
     const usage = parseConversationUsage(usageJson);
-    return usage ? { ...c, usage } : c;
+    return { ...c, ...(usage ? { usage } : {}), ...(pinnedAt ? { pinnedAt } : {}) };
   };
 
   return {
@@ -401,7 +402,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     updateConversation(
       id: string,
-      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null }
+      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean }
     ): Conversation | undefined {
       const existing = this.getConversation(id);
       if (!existing) return undefined;
@@ -409,14 +410,28 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const nextFolder = patch.folderId !== undefined ? patch.folderId : existing.folderId;
       const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
       const nextDir = patch.workspaceDir !== undefined ? patch.workspaceDir || null : existing.workspaceDir ?? null;
-      // Renaming or moving to another workspace keeps the session's time (its place in the list and its time
-      // group), so an undo puts it back exactly; only changes that come with chatting count as an update
-      const tidyOnly = Object.entries(patch).every(([k, v]) => k === "title" || k === "folderId" || v === undefined);
+      // Pinning again keeps the original pin time (the order of pinned sessions stays put)
+      const nextPin =
+        patch.pinned === undefined ? existing.pinnedAt ?? null : patch.pinned ? existing.pinnedAt ?? Date.now() : null;
+      // Renaming, moving to another workspace or pinning keeps the session's time (its place in the list and its
+      // time group), so an undo puts it back exactly; only changes that come with chatting count as an update
+      const tidyOnly = Object.entries(patch).every(
+        ([k, v]) => k === "title" || k === "folderId" || k === "pinned" || v === undefined
+      );
       const now = tidyOnly ? existing.updatedAt : Date.now();
       db.prepare(
-        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, updated_at = ? WHERE id = ?"
-      ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, now, id);
-      return { ...existing, title: nextTitle, folderId: nextFolder ?? null, accessMode: nextMode, workspaceDir: nextDir, updatedAt: now };
+        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, pinned_at = ?, updated_at = ? WHERE id = ?"
+      ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, nextPin, now, id);
+      const { pinnedAt: _old, ...rest } = existing;
+      return {
+        ...rest,
+        title: nextTitle,
+        folderId: nextFolder ?? null,
+        accessMode: nextMode,
+        workspaceDir: nextDir,
+        updatedAt: now,
+        ...(nextPin ? { pinnedAt: nextPin } : {}),
+      };
     },
 
     deleteConversation(id: string): void {

@@ -12,6 +12,8 @@ import {
   IconMoreH,
   IconPanelLeft,
   IconPencil,
+  IconPin,
+  IconPinOff,
   IconSearch,
   IconSliders,
   IconTrash,
@@ -19,6 +21,7 @@ import {
 } from "./icons";
 import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
+import { isPinned, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
 import { desktopBridge } from "../desktop";
 
@@ -36,6 +39,7 @@ interface Props {
   onMoveConversation: (convId: string, folderId: string | null) => void;
   onDeleteConversation: (id: string) => void;
   onRenameConversation: (id: string, title: string) => void;
+  onPinConversation: (id: string, pinned: boolean) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
   onRenameFolder: (id: string, name: string) => void;
@@ -163,17 +167,39 @@ export default function Sidebar(props: Props) {
   const setAllCollapsed = (value: boolean) =>
     setPrefs((p) => ({ ...p, collapsed: Object.fromEntries(workspaces.map((w) => [w.id, value])) }));
 
-  /** A workspace's sessions, under "Today / Yesterday / This week…" labels when they span more than one period */
+  /**
+   * A workspace's sessions: pinned ones first under "Pinned", then the rest under "Today / Yesterday / This week…"
+   * labels when they span more than one period (or follow a "Pinned" label, so it's clear where the pins end)
+   */
   const renderItems = (items: Conversation[]) => {
-    if (!prefs.groupByTime || prefs.sort !== "updated") return items.map(renderRow);
-    const groups = groupByTime(items, now);
-    if (groups.length < 2) return items.map(renderRow);
-    return groups.map((g) => (
-      <div className="sb-group" key={g.group} role="group" aria-label={timeGroupLabel(g.group)}>
-        <div className="sb-group-label">{timeGroupLabel(g.group)}</div>
-        {g.items.map(renderRow)}
-      </div>
-    ));
+    const { pinned, rest } = splitPinned(items);
+    const grouped = prefs.groupByTime && prefs.sort === "updated";
+    const groups = grouped ? groupByTime(rest, now) : [];
+    const timeLabels = grouped && (groups.length >= 2 || (pinned.length > 0 && groups.length > 0));
+    const pinnedBlock =
+      pinned.length > 0 && rest.length > 0 ? (
+        <div
+          className={`sb-group sb-pinned ${timeLabels ? "" : "sep"}`}
+          key="__pinned__"
+          role="group"
+          aria-label={t("Disematkan")}
+        >
+          <div className="sb-group-label">{t("Disematkan")}</div>
+          {pinned.map(renderRow)}
+        </div>
+      ) : (
+        pinned.map(renderRow)
+      );
+    if (!timeLabels) return [pinnedBlock, ...rest.map(renderRow)];
+    return [
+      pinnedBlock,
+      ...groups.map((g) => (
+        <div className="sb-group" key={g.group} role="group" aria-label={timeGroupLabel(g.group)}>
+          <div className="sb-group-label">{timeGroupLabel(g.group)}</div>
+          {g.items.map(renderRow)}
+        </div>
+      )),
+    ];
   };
 
   const renderRow = (c: Conversation) => (
@@ -201,6 +227,10 @@ export default function Sidebar(props: Props) {
         props.onDeleteConversation(c.id);
       }}
       onRename={(title) => props.onRenameConversation(c.id, title)}
+      onPin={() => {
+        setMenuFor(null);
+        props.onPinConversation(c.id, !isPinned(c));
+      }}
     />
   );
 
@@ -556,6 +586,7 @@ function SessionRow({
   onMove,
   onDelete,
   onRename,
+  onPin,
 }: {
   conv: Conversation;
   now: number;
@@ -571,7 +602,9 @@ function SessionRow({
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
   onRename: (title: string) => void;
+  onPin: () => void;
 }) {
+  const pinned = isPinned(conv);
   const menuRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -613,6 +646,7 @@ function SessionRow({
           onDoubleClick={() => setRenaming(true)}
           title={`${conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}\n${t("Klik dua kali untuk ganti nama")}`}
         >
+          {pinned && <IconPin size={12} className="sb-row-pin" aria-label={t("Disematkan")} role="img" aria-hidden={false} />}
           {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
           <span className="sb-row-title">{conv.title}</span>
         </button>
@@ -638,6 +672,10 @@ function SessionRow({
             <ConfirmDelete onConfirm={onDelete} onCancel={() => setConfirming(false)} />
           ) : (
           <>
+          <button type="button" className="menu-item" onClick={onPin}>
+            <span>{pinned ? t("Lepas sematan") : t("Sematkan")}</span>
+            {pinned ? <IconPinOff size={14} /> : <IconPin size={14} />}
+          </button>
           <button
             type="button"
             className="menu-item"

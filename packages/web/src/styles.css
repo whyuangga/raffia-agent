@@ -7420,6 +7420,21 @@ button.update-link .spinner {
   font-size: 12px;
 }
 
+/* Sidebar: pinned sessions sit at the top of their workspace */
+.sb-row-pin {
+  flex-shrink: 0;
+  margin-right: 6px;
+  color: var(--muted);
+  transform: rotate(35deg);
+}
+
+/* Pins with no time labels after them: a thin line marks where they end */
+.sb-pinned.sep {
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--card-border);
+}
+
 /* Sidebar: a session started from a code editor (ACP) */
 .sb-row-editor {
   flex-shrink: 0;

@@ -1138,6 +1138,11 @@ export const en = {
   "Bulan ini": "This month",
   "Lebih lama": "Older",
   "Kelompokkan per waktu": "Group by time",
+  "Disematkan": "Pinned",
+  "Sematkan": "Pin",
+  "Lepas sematan": "Unpin",
+  "Gagal menyematkan sesi": "Couldn't pin the session",
+  "Gagal melepas sematan": "Couldn't unpin the session",
   "Hanya saat diurutkan menurut terakhir diperbarui": "Only when sorted by last updated",
   // Rename / delete a session
   "Judul sesi": "Session title",
