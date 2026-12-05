@@ -89,4 +89,45 @@ describe("tool steps in plain words", () => {
     expect(en.formatWorked(134_000)).toBe("2m 14s");
     expect(en.formatWorked(3_780_000)).toBe("1h 3m");
   });
+
+  it("decides which replies get the summary card", async () => {
+    const { isLongTask } = await load("id");
+    expect(isLongTask(5, 2_000)).toBe(true);
+    expect(isLongTask(2, 61_000)).toBe(true);
+    expect(isLongTask(4, 30_000)).toBe(false);
+    expect(isLongTask(4, undefined)).toBe(false);
+  });
+
+  it("lists the changed files once, with summed line counts", async () => {
+    const { changedFiles } = await load("id");
+    const diff = (path: string, kind: "create" | "edit" | "delete" | "move", added: number, removed: number, newPath?: string) => ({
+      path,
+      absPath: "/ws/" + path,
+      kind,
+      added,
+      removed,
+      hunks: [],
+      ...(newPath ? { newPath } : {}),
+    });
+    const acts: ToolActivity[] = [
+      { ...step("write_file", { path: "laporan.md" }), diffs: [diff("laporan.md", "create", 10, 0)] },
+      { ...step("edit_file", { path: "src/app.ts" }), diffs: [diff("src/app.ts", "edit", 3, 1)] },
+      { ...step("edit_file", { path: "laporan.md" }), diffs: [diff("laporan.md", "edit", 2, 1)] },
+      { ...step("delete_file", { path: "old.txt" }), diffs: [diff("old.txt", "delete", 0, 4)] },
+      { ...step("move_file", { from: "a.txt", to: "docs/a.txt" }), diffs: [diff("a.txt", "move", 0, 0, "docs/a.txt")] },
+      { ...step("edit_file", { path: "C:/luar/x.txt" }), diffs: [diff("C:\\luar\\x.txt", "edit", 1, 0)] },
+    ];
+    // result files of the turn come first (newest first); one was made by a shell command
+    const out = changedFiles(acts, ["docs/a.txt", "build.log", "laporan.md", "src/app.ts"]);
+    expect(out.map((f) => [f.path, f.kind, f.added, f.removed, f.openable])).toEqual([
+      ["docs/a.txt", "edit", 0, 0, true],
+      ["build.log", "edit", 0, 0, true],
+      ["laporan.md", "create", 12, 1, true],
+      ["src/app.ts", "edit", 3, 1, true],
+      ["old.txt", "delete", 0, 4, false],
+      ["C:/luar/x.txt", "edit", 1, 0, false],
+    ]);
+    expect(changedFiles([step("read_file", { path: "a" })], undefined)).toEqual([]);
+  });
 });
+

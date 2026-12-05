@@ -68,6 +68,8 @@ When your request is unclear and the choice changes the result (file format, sty
 
 Raffia's steps are written in plain words: **Reading report.docx** while it runs, then **Read report.docx** when done. Hover a step to see its technical form. When there are many steps, the heading sums them up, for example "12 files read, 4 searches, 2 files changed". Click it to see every step. Replies that used tools or took a while end with **Worked for 2m 14s**. Time spent waiting for you (approvals or choice cards) is not counted.
 
+After a long task (5 steps or more, or 1 minute or more), the reply ends with a **Summary** card: what was done, how long it took, and the changed files with lines added and removed. Click a file name to open it in the right panel. Once there is a reply, the chat box says **Add a follow-up…** so you can carry on right away.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.

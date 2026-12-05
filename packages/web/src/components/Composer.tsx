@@ -11,6 +11,8 @@ import { motionEnabled, useMotionEnabled } from "../motion";
 
 interface Props {
   variant: "hero" | "thread";
+  /** The session already has a reply: the hint offers a follow-up ("Tambah lanjutan…") */
+  followUp?: boolean;
   input: string;
   setInput: (v: string) => void;
   attachments: Attachment[];
@@ -487,7 +489,9 @@ export default function Composer(p: Props) {
     ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
     : p.variant === "hero"
       ? t("Jelaskan tugas untuk memulai sesi baru…")
-      : t("Tanya apa saja ke agent…");
+      : p.followUp
+        ? t("Tambah lanjutan…")
+        : t("Tanya apa saja ke agent…");
 
   return (
     <div className={`composer composer-${p.variant}`}>

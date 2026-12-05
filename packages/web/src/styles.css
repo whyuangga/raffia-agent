@@ -1950,6 +1950,116 @@ body.is-resizing .sidebar {
   white-space: nowrap;
 }
 
+/* "Ringkasan" card after a long task: what was done + the changed files */
+.summary-card {
+  margin-top: 12px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.summary-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.summary-head svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.summary-title {
+  font-weight: 600;
+}
+
+.summary-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary-steps {
+  margin: 4px 0 0 21px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.summary-files {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.summary-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+button.summary-file {
+  cursor: pointer;
+}
+
+button.summary-file:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.summary-file svg {
+  flex-shrink: 0;
+}
+
+.summary-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.summary-file-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.summary-file .diff-counts {
+  margin-left: 4px;
+}
+
+.summary-more {
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.summary-more:hover {
+  color: var(--text);
+}
+
 .msg-actions {
   display: flex;
   align-items: center;

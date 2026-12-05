@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
-import { formatWorked, showWorked, stepLabel, stepsSummary } from "../steps";
+import { changedFiles, formatWorked, isLongTask, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
   IconCheck,
   IconCheckCircle,
@@ -55,7 +55,9 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
   // Streamed text is revealed smoothly instead of in network-sized jumps
   const content = useSmoothText(message.content, Boolean(streaming));
   const hasText = content.trim().length > 0;
-  const worked = !streaming && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
+  // Long tasks end with a "Ringkasan" card (what was done + the changed files); it also carries the work time
+  const summaryCard = !streaming && !live && activities.length > 0 && isLongTask(activities.length, message.workedMs);
+  const worked = !streaming && !summaryCard && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
 
   return (
     <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
@@ -96,7 +98,9 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
-      {!streaming && onOpenFile && message.files && message.files.length > 0 && (
+      {summaryCard && <SummaryCard activities={activities} files={message.files} workedMs={message.workedMs} onOpen={onOpenFile} />}
+
+      {!streaming && !summaryCard && onOpenFile && message.files && message.files.length > 0 && (
         <ResultFiles files={message.files} onOpen={onOpenFile} />
       )}
 
@@ -145,6 +149,78 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 export default memo(Message);
 
 const VISIBLE_FILES = 4;
+const CARD_FILES = 5;
+
+/** After a long task: what Raffia did (step summary + work time) and the files it changed, each one click away. */
+function SummaryCard({
+  activities,
+  files,
+  workedMs,
+  onOpen,
+}: {
+  activities: ToolActivity[];
+  files?: string[];
+  workedMs?: number;
+  onOpen?: (path: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const changed = changedFiles(activities, files);
+  const shown = all ? changed : changed.slice(0, CARD_FILES);
+  return (
+    <section className="summary-card" aria-label={t("Ringkasan")}>
+      <header className="summary-head">
+        <IconCheckCircle size={15} />
+        <span className="summary-title">{t("Ringkasan")}</span>
+        {typeof workedMs === "number" && workedMs >= 1000 && (
+          <span className="summary-time" title={t("Waktu kerja Raffia untuk jawaban ini (tidak termasuk menunggu jawabanmu)")}>
+            {t("Bekerja selama {time}", { time: formatWorked(workedMs) })}
+          </span>
+        )}
+      </header>
+      <p className="summary-steps">{stepsSummary(activities)}</p>
+      {changed.length > 0 && (
+        <ul className="summary-files" aria-label={t("File yang berubah")}>
+          {shown.map((f) => (
+            <li key={f.path}>
+              <SummaryFile file={f} onOpen={onOpen} />
+            </li>
+          ))}
+          {!all && changed.length > CARD_FILES && (
+            <li>
+              <button type="button" className="summary-more" onClick={() => setAll(true)}>
+                {t("+{n} lainnya", { n: changed.length - CARD_FILES })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SummaryFile({ file, onOpen }: { file: ChangedFile; onOpen?: (path: string) => void }) {
+  const slash = file.path.lastIndexOf("/");
+  const dir = slash > 0 ? file.path.slice(0, slash) : "";
+  const body = (
+    <>
+      <IconFile size={13} />
+      <span className="summary-file-name">{baseName(file.path)}</span>
+      <span className="summary-file-dir">{dir}</span>
+      {file.kind === "create" && <span className="diff-kind create">{t("baru")}</span>}
+      {file.kind === "delete" && <span className="diff-kind delete">{t("dihapus")}</span>}
+      <DiffCounts added={file.added} removed={file.removed} />
+    </>
+  );
+  return onOpen && file.openable ? (
+    <button type="button" className="summary-file" onClick={() => onOpen(file.path)} title={t("Buka {path} di panel kanan", { path: file.path })}>
+      {body}
+    </button>
+  ) : (
+    <div className="summary-file static" title={file.path}>
+      {body}
+    </div>
+  );
+}
 
 /** Files the reply created or changed: one click shows the file in the right panel. */
 function ResultFiles({ files, onOpen }: { files: string[]; onOpen: (path: string) => void }) {

@@ -1182,6 +1182,7 @@ export default function App() {
                 )}
                 <Composer
                   variant="thread"
+                  followUp={messages.some((m) => m.role === "assistant" && (m.content.trim() || m.activities?.length))}
                   {...composerProps}
                   accessMode={{ mode: accessMode, workspaceName, onChange: changeAccessMode }}
                 />

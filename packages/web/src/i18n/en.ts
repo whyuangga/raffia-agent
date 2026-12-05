@@ -1128,5 +1128,9 @@ export const en = {
   "{h} jam {m} mnt": "{h}h {m}m",
   "Bekerja selama {time}": "Worked for {time}",
   "Sedang bekerja…": "Working…",
+  // Summary card after long tasks + follow-up hint
+  "Ringkasan": "Summary",
+  "File yang berubah": "Changed files",
+  "Tambah lanjutan…": "Add a follow-up…",
   "Waktu kerja Raffia untuk jawaban ini (tidak termasuk menunggu jawabanmu)": "How long Raffia worked on this reply (not counting the wait for your answers)",
 } as const satisfies Record<string, string>;

@@ -167,3 +167,55 @@ export function formatWorked(ms: number): string {
 export function showWorked(workedMs: number | undefined, steps: number): workedMs is number {
   return typeof workedMs === "number" && workedMs >= 1000 && (steps > 0 || workedMs >= 10_000);
 }
+
+/** Long tasks get the "Ringkasan" card under the reply (instead of the plain file chips). */
+export function isLongTask(steps: number, workedMs: number | undefined): boolean {
+  return steps >= 5 || (typeof workedMs === "number" && workedMs >= 60_000);
+}
+
+export interface ChangedFile {
+  /** Path as shown (workspace-relative when inside it); the new path for a move */
+  path: string;
+  added: number;
+  removed: number;
+  kind: "create" | "edit" | "delete";
+  /** One click opens it in the right panel (a result file of this reply that still exists) */
+  openable: boolean;
+}
+
+/**
+ * The files a reply changed, for its summary card: the result files (newest first, they also catch files made by
+ * shell commands) plus anything the edit tools changed, with the line counts summed per file.
+ */
+export function changedFiles(activities: ToolActivity[], files: string[] | undefined): ChangedFile[] {
+  const byPath = new Map<string, ChangedFile>();
+  const norm = (p: string) => p.replace(/\\/g, "/");
+  for (const a of activities) {
+    for (const d of a.diffs ?? []) {
+      if (d.kind === "move") {
+        const from = norm(d.path);
+        const prev = byPath.get(from);
+        byPath.delete(from);
+        const to = norm(d.newPath ?? d.path);
+        byPath.set(to, { path: to, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind: prev?.kind === "create" ? "create" : "edit", openable: false });
+        continue;
+      }
+      const p = norm(d.path);
+      const prev = byPath.get(p);
+      const kind: ChangedFile["kind"] =
+        d.kind === "delete" ? "delete" : prev ? (prev.kind === "delete" ? "edit" : prev.kind) : d.kind === "create" ? "create" : "edit";
+      byPath.set(p, { path: p, added: (prev?.added ?? 0) + d.added, removed: (prev?.removed ?? 0) + d.removed, kind, openable: false });
+    }
+  }
+  const out: ChangedFile[] = [];
+  const seen = new Set<string>();
+  for (const f of files ?? []) {
+    const p = norm(f);
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const known = byPath.get(p);
+    out.push({ ...(known ?? { path: p, added: 0, removed: 0, kind: "edit" as const }), openable: known?.kind !== "delete" });
+  }
+  for (const [p, f] of byPath) if (!seen.has(p)) out.push(f);
+  return out;
+}
