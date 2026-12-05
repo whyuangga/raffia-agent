@@ -24,7 +24,8 @@ import {
 } from "./plan.js";
 
 export interface StepRecord {
-  role: "assistant" | "tool";
+  /** "user": a steering message read between two steps ("Arahkan sekarang") */
+  role: "assistant" | "tool" | "user";
   content: string;
   toolName?: string;
   toolArgs?: Record<string, unknown>;
@@ -71,6 +72,11 @@ export interface RunOptions {
   planTasks?: string[];
   /** How hard a reasoning model thinks (absent/"auto" = the provider's default) */
   thinking?: ThinkingLevel;
+  /**
+   * Messages the user sent while the agent works ("Arahkan sekarang"), taken (and removed) before each model call.
+   * Each one joins the history as a user message, so the next step already follows it.
+   */
+  takeSteering?: () => string[];
   /** The ticked tasks changed (planTasks runs) */
   onPlanProgress?: (done: boolean[]) => void;
   onEvent: (e: ChatEvent) => void;
@@ -204,6 +210,17 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   const history: ChatMessage[] = [...messages];
 
+  /** Steering messages that arrived meanwhile: into the history (and storage), shown as the user's messages */
+  const takeSteering = (): boolean => {
+    const texts = (opts.takeSteering?.() ?? []).map((x) => x.trim()).filter(Boolean);
+    for (const text of texts) {
+      history.push({ role: "user", content: text });
+      onStep?.({ role: "user", content: text });
+      onEvent({ type: "steered", text });
+    }
+    return texts.length > 0;
+  };
+
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
     // Plan mode is enforced here, before any tool runs (not only asked of the model)
@@ -295,6 +312,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   for (let turn = 0; turn < s.maxSteps; turn++) {
     let text = "";
     const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
+    if (turn > 0) takeSteering();
 
     const stream = streamFn(toModel(history), toolSchemas(), model, signal, endpoint, sampling);
     for await (const chunk of stream) {
@@ -311,6 +329,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     if (toolCalls.length === 0) {
       history.push({ role: "assistant", content: text });
       onStep?.({ role: "assistant", content: text });
+      // A steering message came in while this answer was being written: go on with it instead of stopping
+      if (!signal?.aborted && takeSteering()) continue;
       onEvent({ type: "message_end" });
       return text;
     }

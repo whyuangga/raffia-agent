@@ -33,7 +33,10 @@ interface Props {
   setInput: (v: string) => void;
   attachments: Attachment[];
   setAttachments: React.Dispatch<React.SetStateAction<Attachment[]>>;
+  /** Send; while the agent works the message joins the queue instead */
   onSend: () => void;
+  /** Ctrl+Enter while the agent works: slip the message into the running reply ("Arahkan sekarang") */
+  onSteer?: () => void;
   onStop: () => void;
   streaming: boolean;
   modelSelector: ModelSelectorProps;
@@ -71,6 +74,11 @@ function pickRecorderMime(): string {
   if (typeof MediaRecorder === "undefined") return "";
   const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/aac"];
   return candidates.find((m) => MediaRecorder.isTypeSupported?.(m)) ?? "";
+}
+
+/** Touch screen (phones): no Ctrl+Enter hint, steering goes through ➜ on a queued message */
+function coarsePointer(): boolean {
+  return typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
 }
 
 function canRecord(): boolean {
@@ -260,7 +268,8 @@ export default function Composer(p: Props) {
   useEffect(() => {
     if (!sendNowRef.current) return;
     sendNowRef.current = false;
-    if (!p.streaming && p.input.trim() && p.modelSelector.model.trim()) p.onSend();
+    // While the agent works, onSend puts it in the queue
+    if (p.input.trim() && p.modelSelector.model.trim()) p.onSend();
   }, [p.input, p.streaming, p.modelSelector.model, p.onSend]);
 
   useEffect(
@@ -332,8 +341,7 @@ export default function Composer(p: Props) {
       return;
     }
     if (send) {
-      if (p.streaming) setVoiceNote({ text: t("Belum terkirim: agent masih bekerja. Tekan Enter setelah selesai.") });
-      else if (!p.modelSelector.model.trim()) setVoiceNote({ text: t("Belum terkirim: pilih model dulu."), err: true });
+      if (!p.modelSelector.model.trim()) setVoiceNote({ text: t("Belum terkirim: pilih model dulu."), err: true });
       else sendNowRef.current = true;
     }
     p.setInput(joinText(inputRef.current, clean));
@@ -580,6 +588,10 @@ export default function Composer(p: Props) {
       ? t("Jelaskan apa yang mau direncanakan…")
       : p.variant === "hero"
       ? t("Jelaskan tugas untuk memulai sesi baru…")
+      : p.streaming && p.onSteer
+        ? coarsePointer()
+          ? t("Pesan berikutnya masuk antrean…")
+          : t("Enter: masuk antrean · Ctrl+Enter: arahkan sekarang…")
       : p.followUp
         ? t("Tambah lanjutan…")
         : t("Tanya apa saja ke agent…");
@@ -738,7 +750,10 @@ export default function Composer(p: Props) {
             // A command typed in full ("/baru") runs instead of being sent
             const cmd = p.commands ? exactCommand(p.input, p.commands.available) : null;
             if (cmd) runCommand(cmd);
-            else if (!p.streaming && canSend) p.onSend();
+            else if (!canSend) return;
+            // Ctrl/⌘+Enter while working: the agent reads it at its next step; plain Enter queues it
+            else if ((e.ctrlKey || e.metaKey) && p.streaming && p.onSteer) p.onSteer();
+            else p.onSend();
           }
         }}
       />
@@ -849,9 +864,22 @@ export default function Composer(p: Props) {
         <div className="composer-tools-right">
           <ModelSelector {...p.modelSelector} placement={p.variant === "hero" ? "down" : "up"} />
           {p.streaming ? (
-            <button type="button" className="send-btn stop" onClick={p.onStop} title={t("Hentikan")} aria-label={t("Hentikan")}>
-              <span className="stop-square" />
-            </button>
+            <>
+              {canSend && (
+                <button
+                  type="button"
+                  className="send-btn queue ready"
+                  onClick={p.onSend}
+                  title={t("Masukkan ke antrean (dikirim setelah balasan selesai)")}
+                  aria-label={t("Masukkan ke antrean")}
+                >
+                  <IconArrowUp size={16} />
+                </button>
+              )}
+              <button type="button" className="send-btn stop" onClick={p.onStop} title={t("Hentikan")} aria-label={t("Hentikan")}>
+                <span className="stop-square" />
+              </button>
+            </>
           ) : (
             <button
               type="button"

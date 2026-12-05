@@ -137,6 +137,14 @@ export const IconArrowUp = (p: IconProps) => (
   </Icon>
 );
 
+/** "Arahkan sekarang": a message slipped into the running reply (corner arrow) */
+export const IconSteer = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 5v6a3 3 0 0 0 3 3h13" />
+    <path d="m15 9 5 5-5 5" />
+  </Icon>
+);
+
 export const IconMonitor = (p: IconProps) => (
   <Icon {...p}>
     <rect x="2" y="3" width="20" height="14" rx="2" />

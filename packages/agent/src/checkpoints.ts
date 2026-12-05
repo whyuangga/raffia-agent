@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readlink, rename, rm, rmdir, cp, symlink, unlink, writeFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { RestoreFile, RestorePreview, RestoreResult, RestoreUndoInfo, UiLang, UndoRestoreResult } from "@raffia/shared";
-import type { CheckpointRow, MessageRow, RaffiaStore } from "./db.js";
+import { isTurnStart, type CheckpointRow, type MessageRow, type RaffiaStore } from "./db.js";
 import { config } from "./config.js";
 import { errMsg, pick } from "./i18n.js";
 
@@ -111,9 +111,9 @@ function rootOf(store: RaffiaStore, convId: string): string {
   return path.resolve(store.getConversation(convId)?.workspaceDir || config.workspaceDir);
 }
 
-/** The user message rows of a conversation (turn index = position). */
+/** The user message rows that start a turn (turn index = position; steering messages are part of their turn). */
 function userTurns(store: RaffiaStore, convId: string) {
-  return store.getMessageRows(convId).filter((r) => r.role === "user");
+  return store.getMessageRows(convId).filter(isTurnStart);
 }
 
 /** Turns of a conversation whose edit tools changed files. */

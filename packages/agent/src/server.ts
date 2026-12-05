@@ -21,9 +21,9 @@ import type {
   PublicConfig,
   WebSearchProvider,
 } from "@raffia/shared";
-import { isThinkingLevel } from "@raffia/shared";
+import { MAX_PENDING_MESSAGES, isThinkingLevel } from "@raffia/shared";
 import { config } from "./config.js";
-import { getStore, limitMeta, type RaffiaStore } from "./db.js";
+import { getStore, isTurnStart, limitMeta, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
 import { findWorkspaceFiles, resolveMentions } from "./mentions.js";
@@ -192,8 +192,13 @@ export function createServer(deps: ServerDeps = {}) {
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Longest session title a rename keeps */
   const MAX_TITLE_CHARS = 120;
-  /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
-  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
+  /** Longest steering message ("Arahkan sekarang"); longer texts are queued as ordinary messages by the app */
+  const MAX_STEER_CHARS = 20_000;
+  /**
+   * Conversations with a chat turn in progress (their files must not be restored meanwhile).
+   * steer: messages sent with "Arahkan sekarang" that the agent hasn't read yet (it takes them between steps).
+   */
+  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[] }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -879,13 +884,38 @@ export function createServer(deps: ServerDeps = {}) {
     store.deleteConversation(req.params.id);
     res.json({ ok: true });
   });
+  // "Arahkan sekarang": a message for the agent working on this session; it reads it before its next step.
+  // Not working (finished, stopped) → 409, and the app sends it as an ordinary message instead.
+  app.post("/api/conversations/:id/steer", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const run = runningChats.get(req.params.id);
+    if (!run || run.signal.aborted) {
+      res.status(409).json({ error: pick(lang, "Agent tidak sedang bekerja di sesi ini.", "The agent is not working in this session."), notRunning: true });
+      return;
+    }
+    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    if (!message) {
+      res.status(400).json({ error: pick(lang, "Pesan kosong.", "Empty message.") });
+      return;
+    }
+    if (message.length > MAX_STEER_CHARS) {
+      res.status(400).json({ error: pick(lang, "Pesan terlalu panjang untuk diselipkan.", "The message is too long to send while the agent works.") });
+      return;
+    }
+    if (run.steer.length >= MAX_PENDING_MESSAGES) {
+      res.status(429).json({ error: pick(lang, "Terlalu banyak pesan menunggu dibaca. Tunggu sebentar.", "Too many messages waiting to be read. Wait a moment.") });
+      return;
+    }
+    run.steer.push(message);
+    res.json({ ok: true, pending: run.steer.length });
+  });
   app.post("/api/conversations/:id/fork", (req: Request, res: Response) => {
     const raw = req.body?.upToTurn;
     let upToTurn = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
     // The stored id of the turn's message is exact (the app's own count can include messages that failed to send)
     const byId = req.body?.upToTurnId;
     if (typeof byId === "number") {
-      const idx = store.getMessageRows(req.params.id).filter((r) => r.role === "user").findIndex((r) => r.id === byId);
+      const idx = store.getMessageRows(req.params.id).filter(isTurnStart).findIndex((r) => r.id === byId);
       if (idx >= 0) upToTurn = idx;
     }
     const forked = store.forkConversation(req.params.id, upToTurn);
@@ -927,7 +957,7 @@ export function createServer(deps: ServerDeps = {}) {
     const lang = reqLang(req);
     const convId = req.params.id;
     const turnId = turnParam(req.body?.turnId);
-    if (!store.getConversation(convId) || !turnId || !store.getMessageRows(convId).some((r) => r.id === turnId && r.role === "user")) {
+    if (!store.getConversation(convId) || !turnId || !store.getMessageRows(convId).some((r) => r.id === turnId && isTurnStart(r))) {
       res.status(404).json({ error: pick(lang, "Titik pemulihan tidak ditemukan.", "Restore point not found.") });
       return;
     }
@@ -1095,7 +1125,10 @@ export function createServer(deps: ServerDeps = {}) {
   const persistStep =
     (convId: string, onFinal?: (messageId: number) => void) =>
     (step: StepRecord) => {
-      if (step.role === "assistant" && step.toolName) {
+      if (step.role === "user") {
+        // A steering message read between two steps: stored as the user's message (marked, it is not a new turn)
+        store.addMessage(convId, "user", step.content, null, null, null, null, JSON.stringify({ steered: true }));
+      } else if (step.role === "assistant" && step.toolName) {
         store.addMessage(convId, "assistant", step.content, step.toolName, JSON.stringify(step.toolArgs ?? {}), null, step.toolCallId ?? null);
       } else if (step.role === "tool") {
         // Diffs are stored without the full file texts (hunks only)
@@ -1564,7 +1597,8 @@ export function createServer(deps: ServerDeps = {}) {
       store.clearRestoreUndo(conv.id);
       send({ type: "turn", turnId });
       runningId = conv.id;
-      runningChats.set(conv.id, { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)) });
+      const running = { signal: abortController.signal, done: new Promise<void>((r) => (finishTurn = r)), steer: [] as string[] };
+      runningChats.set(conv.id, running);
       // Near the context limit: summarize the older turns first (the chat goes on without them if this fails)
       const compactOpts: CompactOptions = {
         store,
@@ -1704,6 +1738,7 @@ export function createServer(deps: ServerDeps = {}) {
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
         lang,
         onStep: persistStep(convId, (id) => (finalId = id)),
+        takeSteering: () => running.steer.splice(0),
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);

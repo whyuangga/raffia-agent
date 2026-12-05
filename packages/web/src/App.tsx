@@ -43,9 +43,24 @@ import {
   respondAsk,
   respondConfirmation,
   saveConnectionSettings,
+  steerConversation,
   streamChat,
   updateConversation,
 } from "./api";
+import QueueRows from "./components/QueueRows";
+import {
+  MAX_PENDING_MESSAGES,
+  NEW_CHAT_KEY,
+  enqueue,
+  moveQueue,
+  prepend,
+  queueOf,
+  queuedMessage,
+  removeQueued,
+  takeFirst,
+  unreadSteers,
+  type Queues,
+} from "./queue";
 import { contextTokens, formatRelative, shortModelName } from "./format";
 import Sidebar, { DEFAULT_WORKSPACE_NAME } from "./components/Sidebar";
 import Home from "./components/Home";
@@ -101,6 +116,13 @@ export interface ConfirmPrompt {
 export interface AskPrompt {
   id: string;
   questions: AskQuestion[];
+}
+
+/** "Arahkan sekarang" messages of one reply: handed to the agent (sent), read by it (read), reply over (ended) */
+interface SteerState {
+  sent: string[];
+  read: string[];
+  ended: boolean;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -238,6 +260,17 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
+  // Messages typed while the agent works ("Antre"), per session: they go out one by one when the reply ends
+  const [queues, setQueues] = useState<Queues>({});
+  const queuesRef = useRef(queues);
+  queuesRef.current = queues;
+  // Sessions whose queue waits for "Kirim" (the reply was stopped, failed, or ended while another chat was open)
+  const [heldQueues, setHeldQueues] = useState<Record<string, true>>({});
+  // A reply ended normally: the next waiting message of this session goes out
+  const [drainFor, setDrainFor] = useState<string | null>(null);
+  // "Arahkan sekarang" of the running reply: handed to the agent (sent) and read by it (read)
+  const steerRef = useRef<SteerState>({ sent: [], read: [], ended: true });
+  const [steering, setSteering] = useState<string[]>([]);
 
   // ---------- Persisted preferences ----------
   useEffect(() => {
@@ -521,6 +554,12 @@ export default function App() {
       setToast((e as Error)?.message || t("Gagal menghapus sesi"));
       return;
     }
+    setQueues((q) => {
+      if (!q[id]) return q;
+      const next = { ...q };
+      delete next[id];
+      return next;
+    });
     if (activeId === id) newChat(null);
     setToast(t("Sesi dihapus"));
     refresh();
@@ -557,10 +596,10 @@ export default function App() {
 
   // ---------- Send ----------
   /** Sends the composer's text, or `override` (e.g. the "Continue" button) without touching the composer. */
-  const send = useCallback(async (override?: string, extra?: { planTasks?: string[] }) => {
+  const send = useCallback(async (override?: string, extra?: { planTasks?: string[]; attachments?: Attachment[] }) => {
     const fromComposer = override === undefined;
     const text = (fromComposer ? input : override).trim();
-    const currentAttachments = fromComposer ? [...attachments] : [];
+    const currentAttachments = fromComposer ? [...attachments] : (extra?.attachments ?? []);
     if (!text && currentAttachments.length === 0) return;
     if (!model.trim()) return;
 
@@ -571,6 +610,10 @@ export default function App() {
     setStreaming(true);
     setLiveActivities([]);
     setConfirmPrompt(null);
+    const steer: SteerState = { sent: [], read: [], ended: false };
+    steerRef.current = steer;
+    setSteering([]);
+    let failed = false;
 
     const activeConv = conversations.find((c) => c.id === activeId);
     const targetFolderId = activeConv ? activeConv.folderId : selectedFolderId;
@@ -611,6 +654,11 @@ export default function App() {
         if (ev.type === "conversation") {
           convId = ev.conversation.id;
           setStreamingId(convId);
+          // Messages queued before a new chat had its session move along with it
+          if (activeId === null) {
+            const id = convId;
+            setQueues((q) => moveQueue(q, NEW_CHAT_KEY, id));
+          }
           if (activeIdRef.current === null || activeIdRef.current === convId) {
             setActiveId(convId);
             history.replaceState(null, "", `#/s/${convId}`);
@@ -625,6 +673,24 @@ export default function App() {
             const copy = [...prev];
             copy[i] = { ...copy[i], turnId: ev.turnId };
             return copy;
+          });
+        } else if (ev.type === "steered") {
+          // The agent read an "Arahkan sekarang" message: the steps so far stay on the reply above it,
+          // the message shows as the user's, and the rest of the reply goes below it
+          steer.read.push(ev.text);
+          setSteering(unreadSteers(steer.sent, steer.read));
+          const doneSteps = [...turnActivities];
+          turnActivities.length = 0;
+          callIds.length = 0;
+          startedAt.length = 0;
+          setLiveActivities([]);
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant" && doneSteps.length) {
+              copy[copy.length - 1] = { ...last, activities: [...(last.activities ?? []), ...doneSteps] };
+            }
+            return [...copy, { role: "user", content: ev.text, steered: true }, { role: "assistant", content: "" }];
           });
         } else if (ev.type === "token") {
           setMessages((prev) => {
@@ -728,6 +794,7 @@ export default function App() {
             setThinkingByModel((prev) => withThinking(prev, sentThinkingKey, "auto"));
           }
         } else if (ev.type === "error") {
+          failed = true;
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
       }
@@ -745,9 +812,24 @@ export default function App() {
       }
     } catch (e: unknown) {
       if ((e as Error)?.name !== "AbortError") {
+        failed = true;
         appendToLastAssistant(`⚠️ ${(e as Error)?.message ?? String(e)}`);
       }
     } finally {
+      // "Arahkan sekarang" the agent didn't get to read goes back to the front of the queue: nothing is lost
+      steer.ended = true;
+      const queueKey = convId ?? NEW_CHAT_KEY;
+      const unread = unreadSteers(steer.sent, steer.read);
+      steer.read = unreadSteers(steer.read, steer.sent);
+      steer.sent = [];
+      setSteering([]);
+      if (unread.length) setQueues((q) => prepend(q, queueKey, unread.map((x) => queuedMessage(x))));
+      if (controller.signal.aborted || failed) {
+        // Stopped or failed: the queue waits for "Kirim"
+        if (unread.length || queueOf(queuesRef.current, queueKey).length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
+      } else {
+        setDrainFor(queueKey);
+      }
       setStreaming(false);
       setStreamingId(null);
       setConfirmPrompt(null);
@@ -759,6 +841,120 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, planMode, thinkingLevel, currentThinkingKey, refresh, markSeen]);
+
+  // ---------- Queue ("Antre") and steering ("Arahkan sekarang") ----------
+  const queueKey = activeId ?? NEW_CHAT_KEY;
+  const holdQueue = useCallback((key: string) => setHeldQueues((h) => (h[key] ? h : { ...h, [key]: true })), []);
+
+  // A reply ended normally: the next waiting message goes out (with the Plan / access mode active now)
+  useEffect(() => {
+    if (!drainFor || streaming || confirmPrompt || askPrompt) return;
+    const key = drainFor;
+    setDrainFor(null);
+    if (heldQueues[key]) return;
+    const next = takeFirst(queues, key);
+    if (!next) return;
+    // Another chat is open now, or no model: it waits for "Kirim" there
+    if ((activeId ?? NEW_CHAT_KEY) !== key || !model.trim()) return holdQueue(key);
+    setQueues(next.rest);
+    void send(next.item.text, { attachments: next.item.attachments });
+  }, [drainFor, streaming, confirmPrompt, askPrompt, heldQueues, queues, activeId, model, send, holdQueue]);
+
+  // An emptied queue isn't held anymore
+  useEffect(() => {
+    setHeldQueues((h) => {
+      const stale = Object.keys(h).filter((k) => !queues[k]?.length);
+      if (!stale.length) return h;
+      const next = { ...h };
+      for (const k of stale) delete next[k];
+      return next;
+    });
+  }, [queues]);
+
+  /** Puts a message at the front of the queue (steering that couldn't be handed over) */
+  const requeueFront = useCallback(
+    (key: string, text: string) => {
+      setQueues((q) => prepend(q, key, [queuedMessage(text)]));
+      if (!heldQueues[key]) setDrainFor(key);
+    },
+    [heldQueues]
+  );
+
+  /** Enter while the agent works: the composer's message waits in the queue (at most MAX_PENDING_MESSAGES) */
+  const queueFromComposer = () => {
+    const text = input.trim();
+    if (!text && attachments.length === 0) return false;
+    const next = enqueue(queues, activeId, queuedMessage(text, [...attachments]));
+    if (!next) {
+      setToast(t("Antrean penuh (maks. {n} pesan). Hapus salah satu atau tunggu balasan selesai.", { n: MAX_PENDING_MESSAGES }));
+      return false;
+    }
+    setQueues(next);
+    setInput("");
+    setAttachments([]);
+    return true;
+  };
+
+  /** Hands a message to the working agent; it reads it before its next step. Falls back to the queue. */
+  const steerText = async (text: string) => {
+    const target = streamingId;
+    const key = target ?? queueKey;
+    const st = steerRef.current;
+    if (!streaming || !target || st.ended) return requeueFront(key, text);
+    let result: "ok" | "not-running";
+    try {
+      result = await steerConversation(target, text);
+    } catch (e) {
+      setToast((e as Error)?.message || t("Gagal menyelipkan pesan"));
+      return requeueFront(key, text);
+    }
+    if (result === "ok" && !st.ended) {
+      st.sent.push(text);
+      setSteering(unreadSteers(st.sent, st.read));
+      return;
+    }
+    // The reply ended meanwhile: read already (its event came first), or it goes out as an ordinary message
+    const i = result === "ok" ? st.read.indexOf(text) : -1;
+    if (i >= 0) st.read.splice(i, 1);
+    else requeueFront(key, text);
+  };
+
+  /** Ctrl+Enter while the agent works */
+  const steerFromComposer = () => {
+    const text = input.trim();
+    if (!text) return;
+    if (attachments.length) {
+      if (queueFromComposer()) setToast(t("Pesan berlampiran tidak bisa diselipkan, jadi masuk antrean."));
+      return;
+    }
+    setInput("");
+    void steerText(text);
+  };
+
+  const queueActions = {
+    onEdit: (id: string) => {
+      const item = queueOf(queues, activeId).find((m) => m.id === id);
+      if (!item) return;
+      setQueues((q) => removeQueued(q, activeId, id));
+      setInput((cur) => (cur.trim() ? `${cur.trimEnd()}\n${item.text}` : item.text));
+      if (item.attachments.length) setAttachments((prev) => [...prev, ...item.attachments]);
+    },
+    onRemove: (id: string) => setQueues((q) => removeQueued(q, activeId, id)),
+    onSteer: (id: string) => {
+      const item = queueOf(queues, activeId).find((m) => m.id === id);
+      if (!item || item.attachments.length) return;
+      setQueues((q) => removeQueued(q, activeId, id));
+      void steerText(item.text);
+    },
+    onResume: () => {
+      setHeldQueues((h) => {
+        const next = { ...h };
+        delete next[queueKey];
+        return next;
+      });
+      if (!streaming) setDrainFor(queueKey);
+    },
+  };
 
   /** "Continue" under a reply that stopped at the tool-step limit: asks the agent to go on (fresh step budget). */
   /** "Jalankan" under a plan card: leave Plan mode and carry out the (edited) tasks */
@@ -977,7 +1173,8 @@ export default function App() {
     setInput,
     attachments,
     setAttachments,
-    onSend: () => void send(),
+    onSend: () => (streaming ? void queueFromComposer() : void send()),
+    onSteer: steerFromComposer,
     onStop: stopStreaming,
     streaming,
     plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
@@ -1339,6 +1536,13 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                <QueueRows
+                  items={queueOf(queues, activeId)}
+                  steering={streamingId === activeId ? steering : []}
+                  held={Boolean(heldQueues[queueKey])}
+                  streaming={streaming}
+                  {...queueActions}
+                />
                 <Composer
                   variant="thread"
                   followUp={messages.some((m) => m.role === "assistant" && (m.content.trim() || m.activities?.length))}
@@ -1347,7 +1551,7 @@ export default function App() {
                 />
                 <div className="composer-meta">
                   <SessionStats
-                    turns={messages.filter((m) => m.role === "user").length}
+                    turns={messages.filter((m) => m.role === "user" && !m.steered).length}
                     steps={messages.reduce((n, m) => n + (m.activities?.length ?? 0), 0) + (streamingId === activeId ? liveActivities.length : 0)}
                     usage={activeConversation?.usage}
                   />

@@ -208,6 +208,21 @@ export const createConversation = (folderId: string | null, title?: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ folderId, title }),
   }).then(json<Conversation>);
+/**
+ * "Arahkan sekarang": hands a message to the agent working on this session (read before its next step).
+ * "not-running" = the turn already ended, so the app sends it as an ordinary message instead.
+ */
+export async function steerConversation(id: string, message: string): Promise<"ok" | "not-running"> {
+  const res = await apiFetch(`/api/conversations/${id}/steer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message }),
+  });
+  if (res.status === 409) return "not-running";
+  await json<{ ok: true }>(res);
+  return "ok";
+}
+
 export const updateConversation = (
   id: string,
   patch: { title?: string; folderId?: string | null }
