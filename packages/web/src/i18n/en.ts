@@ -641,6 +641,8 @@ export const en = {
   "Tutup banner cookie otomatis": "Close cookie banners automatically",
   "Banner persetujuan cookie ditutup (pilih tolak/hanya yang perlu kalau ada) supaya tidak menghalangi agent.": "Cookie consent banners are closed (choosing reject / necessary only when offered) so they don't get in the agent's way.",
   "Tonton langsung": "Watch live",
+  "Kirim isi halaman setelah tiap langkah": "Send the page after every step",
+  "Setelah klik, ketik, atau pindah halaman, agent langsung menerima daftar elemen terbaru. Langkahnya lebih sedikit dan lebih cepat, tapi tiap langkah memakai sedikit lebih banyak token.": "After a click, typing or a page change, the agent gets the fresh list of elements right away. Fewer, faster steps, but each step uses a few more tokens.",
   "Gambar kecil halaman yang sedang dipakai agent muncul di panel kanan → Agent, lengkap dengan tombol Stop. Bisa dilihat juga dari HP.": "A small picture of the page the agent is using appears in the right panel → Agent, with a Stop button. It works from your phone too.",
   "Selalu izinkan di {site}": "Always allow on {site}",
   "Izinkan ini, dan jangan tanya lagi untuk aksi agent di {site} (bisa dihapus di Pengaturan → Plugin → Browser)": "Allow this, and stop asking for the agent's actions on {site} (remove it in Settings → Plugins → Browser)",

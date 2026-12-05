@@ -48,10 +48,18 @@ export function collectSnapshot(arg: number | { max: number; start?: number }): 
     "[contenteditable='']",
     "[contenteditable='true']",
     "[onclick]",
+    "[draggable='true']",
+    "[ondrop]",
+    "[aria-dropeffect]:not([aria-dropeffect='none'])",
+    "[class*='dropzone' i]",
+    "[class*='drop-zone' i]",
     ...["button", "link", "checkbox", "radio", "tab", "menuitem", "menuitemcheckbox", "option", "switch", "textbox", "combobox", "searchbox", "slider", "treeitem"].map(
       (r) => `[role='${r}']`
     ),
   ].join(",");
+  // Drag & drop: things that can be dragged, and the boxes they can be dropped on (kept even when they hold controls)
+  const DND = "[draggable='true'],[ondrop],[aria-dropeffect]:not([aria-dropeffect='none']),[class*='dropzone' i],[class*='drop-zone' i]";
+  const DROP = "[ondrop],[aria-dropeffect]:not([aria-dropeffect='none']),[class*='dropzone' i],[class*='drop-zone' i]";
   const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   // Every element in document order, shadow roots included (open ones; closed ones are invisible to pages too).
   const LIMIT = 20000;
@@ -94,7 +102,8 @@ export function collectSnapshot(arg: number | { max: number; start?: number }): 
     total++;
     const isField = tag === "input" || tag === "textarea" || tag === "select";
     // Prefer the innermost control: a clickable wrapper that contains other controls is skipped.
-    if (real && !isField && containsControl(el)) continue;
+    const dnd = real && el.matches(DND);
+    if (real && !isField && !dnd && containsControl(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     const cs = getComputedStyle(el);
@@ -142,7 +151,11 @@ export function collectSnapshot(arg: number | { max: number; start?: number }): 
     if (isField) {
       const id = el.getAttribute("id");
       const forLabel = id ? root.querySelector<HTMLElement>(`label[for="${CSS.escape(id)}"]`) : null;
-      label = clean(forLabel?.innerText ?? el.closest("label")?.innerText ?? "");
+      const lab = forLabel ?? el.closest("label");
+      label = clean(lab?.innerText ?? "");
+      // A dropdown / text area inside its own label: its options or text are not part of the name
+      const own = el.tagName === "SELECT" || el.tagName === "TEXTAREA" ? clean(el.innerText) : "";
+      if (own && lab?.contains(el) && label.endsWith(own)) label = clean(label.slice(0, label.length - own.length));
     }
     const input = el as HTMLInputElement;
     let name =
@@ -158,7 +171,12 @@ export function collectSnapshot(arg: number | { max: number; start?: number }): 
     if (name.length > 80) name = `${name.slice(0, 77)}…`;
     const extra: string[] = [];
     // Not a real button/link/field (a div with a click handler or a hand cursor): still clickable
-    if (fake || role === "item") extra.push("(bisa diklik)");
+    if (fake || (role === "item" && !dnd)) extra.push("(bisa diklik)");
+    // Opens a menu / list (often only on hover): hover or click it, then look again
+    const popup = (el.getAttribute("aria-haspopup") ?? "").toLowerCase();
+    if (popup && popup !== "false") extra.push("(menu)");
+    if (el.getAttribute("draggable") === "true") extra.push("(bisa diseret)");
+    if (el.matches(DROP)) extra.push("(tempat taruh)");
     if (tag === "input" && type && !["text", "checkbox", "radio", "submit", "button", "reset", "image", "search"].includes(type)) extra.push(type);
     if ((tag === "input" || tag === "textarea") && input.value && type !== "password" && !["submit", "button", "reset", "checkbox", "radio"].includes(type)) {
       extra.push(`value="${clean(input.value).slice(0, 40)}"`);
@@ -199,7 +217,8 @@ export function collectSnapshot(arg: number | { max: number; start?: number }): 
 
 export function formatSnapshot(
   d: SnapshotData,
-  meta: { title: string; url: string; tab: number }
+  meta: { title: string; url: string; tab: number },
+  opts: { auto?: boolean } = {}
 ): string {
   const lines: string[] = [];
   let frame: string | undefined;
@@ -222,7 +241,11 @@ export function formatSnapshot(
       ? `Elemen interaktif (${count}) — pakai ref=<nomor> untuk click / type / press:`
       : "(tidak ada elemen interaktif yang terlihat)",
     ...lines,
-    d.omitted ? `… ${d.omitted} elemen lain tidak dinomori (naikkan maxSnapshotElements, atau scroll lalu snapshot lagi).` : "",
+    d.omitted
+      ? opts.auto
+        ? `… ${d.omitted} elemen lain tidak dinomori (jalankan snapshot untuk daftar lengkap).`
+        : `… ${d.omitted} elemen lain tidak dinomori (naikkan maxSnapshotElements, atau scroll lalu snapshot lagi).`
+      : "",
     "Ref berlaku sampai snapshot berikutnya atau halaman berubah.",
   ]
     .filter((l, i) => l !== "" || i === 3)

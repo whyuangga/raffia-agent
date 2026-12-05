@@ -56,6 +56,7 @@ const TOOL_LABELS: Record<string, string> = {
   preview_skills: "PreviewSkills",
   install_skill: "InstallSkill",
   set_skill: "SetSkill",
+  save_skill: "SaveSkill",
   find_plugins: "FindPlugins",
   install_plugin: "InstallPlugin",
   set_plugin: "SetPlugin",

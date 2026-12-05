@@ -1369,6 +1369,7 @@ function browserDraft(c: Record<string, unknown>) {
     dialogPolicy: c.dialogPolicy === "accept" || c.dialogPolicy === "dismiss" ? (c.dialogPolicy as string) : "ask",
     cookieBanners: c.cookieBanners !== false,
     liveView: c.liveView !== false,
+    snapshotAfterAction: c.snapshotAfterAction !== false,
   };
 }
 
@@ -1550,6 +1551,12 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           checked={d.liveView}
           onChange={(v) => set("liveView", v)}
         />
+        <Toggle
+          label={t("Kirim isi halaman setelah tiap langkah")}
+          hint={t("Setelah klik, ketik, atau pindah halaman, agent langsung menerima daftar elemen terbaru. Langkahnya lebih sedikit dan lebih cepat, tapi tiap langkah memakai sedikit lebih banyak token.")}
+          checked={d.snapshotAfterAction}
+          onChange={(v) => set("snapshotAfterAction", v)}
+        />
       </section>
 
       <Footer
@@ -1575,6 +1582,7 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
             dialogPolicy: d.dialogPolicy,
             cookieBanners: d.cookieBanners,
             liveView: d.liveView,
+            snapshotAfterAction: d.snapshotAfterAction,
           };
           if (d.browserPath.trim()) config.browserPath = d.browserPath.trim();
           else delete config.browserPath;

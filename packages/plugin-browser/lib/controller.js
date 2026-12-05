@@ -14,7 +14,8 @@ import { DOWNLOAD_SUBDIR, displayPath, ensureDir, extForMime, nameFromDispositio
 import { launchBrowser, probeCdp } from "./launcher.js";
 import { DEFAULT_BLOCKED_HOSTS, blockedBy, cleanHosts, hostOf, maskCards, secretFieldReason } from "./safety.js";
 import { collectSnapshot, formatSnapshot, refSelector } from "./snapshot.js";
-import { dismissCookieBanner, readMainText } from "./pagetools.js";
+import { clearMarks, dismissCookieBanner, drawMarks, readMainText } from "./pagetools.js";
+import { splitParts } from "./textparts.js";
 import { describeTable, previewTable, tableRows, tablesIn, toCsv } from "./table.js";
 import { writeXlsx } from "./xlsx.js";
 export const READ_ONLY_ACTIONS = [
@@ -28,8 +29,26 @@ export const READ_ONLY_ACTIONS = [
     "downloads",
     "handoff",
     "extract_table",
+    "hover",
+    "recipe",
 ];
-export const RISKY_ACTIONS = ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
+export const RISKY_ACTIONS = [
+    "launch",
+    "open_url",
+    "navigate",
+    "click",
+    "type",
+    "press",
+    "close_tab",
+    "download",
+    "upload",
+    "dialog",
+    "fill_form",
+    "drag",
+    "back",
+    "forward",
+    "reload",
+];
 export const ACTIONS = [...READ_ONLY_ACTIONS, ...RISKY_ACTIONS];
 export function isRiskyAction(action) {
     return RISKY_ACTIONS.includes(String(action));
@@ -69,12 +88,68 @@ export function normalizeConfig(input) {
         dialogPolicy: DIALOG_POLICIES.includes(String(c.dialogPolicy)) ? c.dialogPolicy : "ask",
         cookieBanners: c.cookieBanners !== false,
         liveView: c.liveView !== false,
+        snapshotAfterAction: c.snapshotAfterAction !== false,
     };
 }
+const hasTarget = (a) => (a.ref !== undefined && a.ref !== null && String(a.ref).trim() !== "") || Boolean(String(a.selector ?? "").trim());
+const numOf = (v) => typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null;
+/** x/y of a point on the screen, or null */
+const pointOf = (x, y) => {
+    const a = numOf(x);
+    const b = numOf(y);
+    return a !== null && b !== null && a >= 0 && b >= 0 ? { x: Math.round(a), y: Math.round(b) } : null;
+};
+/** "true" / "ya" / "on" / 1 → tick the checkbox */
+const truthy = (v) => v === true || v === 1 || /^(true|ya|yes|y|on|1|centang|checked|v|✓)$/i.test(String(v ?? "").trim());
 /** Actions that may run while a pop-up waits for an answer */
-const DURING_DIALOG = new Set(["dialog", "status", "list_tabs", "downloads", "handoff", "launch"]);
+const DURING_DIALOG = new Set(["dialog", "status", "list_tabs", "downloads", "handoff", "launch", "recipe"]);
 /** Actions after which the live picture is refreshed */
-const VIEW_ACTIONS = new Set(["open_url", "navigate", "click", "type", "press", "scroll", "wait", "upload", "download", "dialog", "snapshot", "handoff", "extract_table"]);
+const VIEW_ACTIONS = new Set([
+    "open_url",
+    "navigate",
+    "click",
+    "type",
+    "press",
+    "scroll",
+    "wait",
+    "upload",
+    "download",
+    "dialog",
+    "snapshot",
+    "handoff",
+    "extract_table",
+    "fill_form",
+    "hover",
+    "drag",
+    "back",
+    "forward",
+    "reload",
+]);
+/** Actions whose result ends with a fresh snapshot (snapshotAfterAction) */
+const AUTO_SNAPSHOT = new Set(["open_url", "navigate", "click", "type", "press", "scroll", "dialog", "fill_form", "hover", "drag", "back", "forward", "reload"]);
+/** Actions remembered for "Simpan sebagai resep" */
+const RECIPE_ACTIONS = new Set([
+    "open_url",
+    "navigate",
+    "click",
+    "type",
+    "press",
+    "fill_form",
+    "hover",
+    "drag",
+    "back",
+    "forward",
+    "reload",
+    "scroll",
+    "wait",
+    "download",
+    "upload",
+    "dialog",
+    "extract_table",
+    "handoff",
+]);
+/** Elements in the automatic snapshot (the full list is one snapshot away) */
+const AUTO_SNAPSHOT_MAX = 60;
 const dialogKind = (type) => type === "beforeunload" ? "“Yakin mau keluar dari halaman?”" : type === "prompt" ? "isian" : type === "confirm" ? "konfirmasi" : "pemberitahuan";
 const quoteMsg = (m) => (m ? ` “${m.replace(/\s+/g, " ").slice(0, 200)}”` : "");
 /** "www.chatgpt.com" → "chatgpt.com" (what "Selalu izinkan di …" remembers) */
@@ -192,6 +267,8 @@ export class BrowserController {
     /** Tabs the tidy-up is closing: their "leave site?" prompt is answered "stay", so unsaved work is kept */
     closing = new WeakSet();
     cdp = new WeakMap();
+    /** Browser steps that worked (newest last), for "Simpan sebagai resep" */
+    steps = [];
     constructor(config, connectFn = defaultConnect) {
         this.config = config;
         this.connectFn = connectFn;
@@ -589,11 +666,12 @@ export class BrowserController {
         }
         return out;
     }
-    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. */
-    async snapshotAll(page) {
-        const max = this.config.maxSnapshotElements;
-        const data = await page.evaluate(collectSnapshot, { max, start: 1 });
-        this.refFrames = new Map();
+    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. Null when the page can't be read. */
+    async snapshotAll(page, max = this.config.maxSnapshotElements) {
+        const data = (await page.evaluate(collectSnapshot, { max, start: 1 }));
+        if (!data || typeof data !== "object" || !Array.isArray(data.items))
+            return null;
+        const frames = new Map();
         for (const { frame, label } of await this.childFrames(page)) {
             const room = max - data.items.length;
             if (room <= 0)
@@ -604,13 +682,35 @@ export class BrowserController {
                 continue;
             for (const it of sub.items) {
                 it.frame = label;
-                this.refFrames.set(it.ref, frame);
+                frames.set(it.ref, frame);
             }
             data.items.push(...sub.items);
             data.total += sub.total;
             data.omitted += sub.omitted;
         }
-        return data;
+        return { data, frames };
+    }
+    /** Make a snapshot's numbers the ones ref=N points to. */
+    setRefs(page, snap) {
+        this.refPage = page;
+        this.refFrames = snap.frames;
+        this.refLabels = new Map(snap.data.items.map((i) => [i.ref, maskCards(`${i.role}${i.name ? ` "${i.name.slice(0, 40)}"` : ""}`)]));
+    }
+    /** The fresh snapshot added to an action's result (snapshotAfterAction). */
+    async autoSnapshot() {
+        const page = this.current;
+        if (!page || page.isClosed() || this.pendingDialogs.size || this.blocked(page))
+            return null;
+        await sleep(150);
+        if (page.isClosed() || this.pendingDialogs.size)
+            return null;
+        const snap = await withTimeout(this.snapshotAll(page, Math.min(this.config.maxSnapshotElements, AUTO_SNAPSHOT_MAX)), 6000).catch(() => null);
+        if (!snap)
+            return null;
+        const d = await this.describe(page);
+        const index = this.browser?.isConnected() ? this.pages(this.browser).indexOf(page) : -1;
+        this.setRefs(page, snap);
+        return maskCards(`Halaman sekarang (snapshot otomatis — ref di bawah ini yang berlaku):\n${formatSnapshot(snap.data, { ...d, tab: index }, { auto: true })}`);
     }
     /** Close a cookie banner on the agent's tab (reported with the result). */
     async closeCookieBanner(page) {
@@ -638,9 +738,11 @@ export class BrowserController {
             }
         }
         let page = null;
+        const field = Array.isArray(args.fields) ? args.fields.find((f) => f && f.ref !== undefined && String(f.ref).trim() !== "") : undefined;
+        const ref = args.ref ?? field?.ref;
         if (action === "dialog")
             page = [...this.pendingDialogs.keys()][0];
-        else if (args.ref !== undefined && String(args.ref).trim() !== "" && this.refPage && !this.refPage.isClosed())
+        else if (ref !== undefined && String(ref).trim() !== "" && this.refPage && !this.refPage.isClosed())
             page = this.refPage;
         else if (typeof args.tab === "number" && this.browser?.isConnected())
             page = this.pages(this.browser)[args.tab];
@@ -673,7 +775,11 @@ export class BrowserController {
         const verbs = {
             open_url: [`membuka ${host}`, `opening ${host}`],
             navigate: [`membuka ${host}`, `opening ${host}`],
-            click: [name ? `klik ${q(name)}` : "klik", name ? `clicking ${q(name)}` : "clicking"],
+            click: args.double
+                ? [name ? `klik dua kali ${q(name)}` : "klik dua kali", name ? `double-clicking ${q(name)}` : "double-clicking"]
+                : args.button === "right"
+                    ? [name ? `klik kanan ${q(name)}` : "klik kanan", name ? `right-clicking ${q(name)}` : "right-clicking"]
+                    : [name ? `klik ${q(name)}` : "klik", name ? `clicking ${q(name)}` : "clicking"],
             type: [name ? `mengetik di ${q(name)}` : "mengetik", name ? `typing into ${q(name)}` : "typing"],
             press: [`menekan ${args.key ?? "tombol"}`, `pressing ${args.key ?? "a key"}`],
             scroll: ["menggulir halaman", "scrolling"],
@@ -684,6 +790,12 @@ export class BrowserController {
             snapshot: ["membaca halaman", "reading the page"],
             handoff: ["menunggu kamu", "waiting for you"],
             extract_table: ["mengambil tabel", "taking a table"],
+            fill_form: ["mengisi formulir", "filling in a form"],
+            hover: [name ? `mengarahkan kursor ke ${q(name)}` : "mengarahkan kursor", name ? `hovering over ${q(name)}` : "hovering"],
+            drag: ["menyeret elemen", "dragging"],
+            back: ["kembali ke halaman sebelumnya", "going back"],
+            forward: ["maju ke halaman berikutnya", "going forward"],
+            reload: ["memuat ulang halaman", "reloading the page"],
         };
         const v = verbs[action];
         const verb = v ? v[en ? 1 : 0] : action;
@@ -694,6 +806,11 @@ export class BrowserController {
         if (this.notes.length) {
             result.text += `\n${this.notes.map((n) => `ℹ ${n}`).join("\n")}`;
             this.notes = [];
+        }
+        if (result.ok && this.config.snapshotAfterAction && AUTO_SNAPSHOT.has(action) && args.with_snapshot !== false) {
+            const snap = await this.autoSnapshot().catch(() => null);
+            if (snap)
+                result.text += `\n\n${snap}`;
         }
         if (o.live && this.config.liveView && VIEW_ACTIONS.has(action)) {
             const page = this.current;
@@ -858,6 +975,179 @@ export class BrowserController {
         clearTimeout(timer);
         return !timedOut;
     }
+    // ---------- form fields, points on the screen ----------
+    /** What kind of field this is (tag, type, label …), to spot password / OTP fields. */
+    async fieldInfo(scope, selector) {
+        const info = await Promise.resolve()
+            .then(() => scope.$eval(selector, (el) => {
+            const e = el;
+            const lab = e.labels?.[0]?.innerText ?? "";
+            return {
+                tag: el.tagName.toLowerCase(),
+                type: e.type || "",
+                autocomplete: el.getAttribute("autocomplete") || "",
+                name: el.getAttribute("name") || "",
+                id: el.id || "",
+                label: `${el.getAttribute("aria-label") || ""} ${lab} ${el.getAttribute("placeholder") || ""}`.trim(),
+            };
+        }, undefined))
+            .catch(() => null);
+        return info && typeof info === "object" && typeof info.tag === "string" ? info : null;
+    }
+    /** A point inside the visible part of the tab, or an error. */
+    async pointIn(page, p) {
+        const size = (await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight })).catch(() => null));
+        const w = typeof size?.w === "number" ? size.w : 0;
+        const h = typeof size?.h === "number" ? size.h : 0;
+        if (w && h && (p.x > w || p.y > h)) {
+            return `Titik (${p.x}, ${p.y}) di luar layar tab (${w}×${h}). Koordinat dihitung dari pojok kiri atas bagian yang terlihat; scroll dulu kalau perlu, lalu screenshot marks=true.`;
+        }
+        return null;
+    }
+    /** click x/y: for things without a ref (canvas, maps, pictures), read off a screenshot with marks. */
+    async clickAt(browser, args, at, fail) {
+        const t = await this.target(browser, args.tab);
+        if (!t)
+            return fail("Tidak ada tab terbuka.");
+        const why = this.blocked(t.page);
+        if (why)
+            return fail(why);
+        const out = await this.pointIn(t.page, at);
+        if (out)
+            return fail(out);
+        this.current = t.page;
+        const before = t.page.url();
+        const button = args.button === "right" ? "right" : "left";
+        if (args.double)
+            await t.page.mouse.dblclick(at.x, at.y, { button });
+        else
+            await t.page.mouse.click(at.x, at.y, { button });
+        await sleep(300);
+        await t.page.waitForLoadState("domcontentloaded", { timeout: 3000 }).catch(() => undefined);
+        const blocked = await this.leaveIfBlocked(t.page);
+        if (blocked)
+            return fail(blocked, { tab: t.index });
+        const d = await this.describe(t.page);
+        const how = args.double ? "Klik dua kali" : button === "right" ? "Klik kanan" : "Klik";
+        const moved = d.url !== before ? ` · pindah ke ${d.title ? `${d.title} — ` : ""}${d.url}` : ` · masih di ${d.url}`;
+        return { action: "click", ok: true, text: `${how} di titik (${at.x}, ${at.y}) di tab [${t.index}]${moved}`, ...d, tab: t.index };
+    }
+    /** Middle of an element, in the tab's coordinates (also for elements inside an iframe). */
+    async centerOf(scope, selector) {
+        const handle = await scope.$(selector).catch(() => null);
+        if (!handle)
+            return null;
+        await handle.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => undefined);
+        const box = await handle.boundingBox().catch(() => null);
+        return box && box.width > 0 && box.height > 0 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+    }
+    // ---------- recipes ("Simpan sebagai resep") ----------
+    /** A step in words, with the element's label instead of its ref number (numbers change, labels don't). */
+    stepText(action, args) {
+        const label = (ref, sel) => {
+            if (ref !== undefined && ref !== null && String(ref).trim() !== "") {
+                return this.refLabels.get(Number(String(ref).replace(/^\[|\]$/g, ""))) ?? `ref ${ref}`;
+            }
+            return sel ? `"${String(sel)}"` : "";
+        };
+        const el = label(args.ref, args.selector);
+        const q = (s, n = 80) => `"${maskCards(String(s ?? "")).replace(/\s+/g, " ").slice(0, n)}"`;
+        const at = pointOf(args.x, args.y);
+        switch (action) {
+            case "open_url":
+            case "navigate":
+                return `buka ${args.url}`;
+            case "click": {
+                const how = args.double ? "klik dua kali" : args.button === "right" ? "klik kanan" : "klik";
+                if (el)
+                    return `${how} ${el}`;
+                return at ? `${how} di titik (${at.x}, ${at.y}) — posisi bisa berubah, cek dengan screenshot marks=true` : how;
+            }
+            case "type":
+                return `ketik ${q(args.text)} di ${el}${args.submit ? " lalu Enter" : ""}`;
+            case "fill_form": {
+                const fields = Array.isArray(args.fields) ? args.fields : [];
+                return `isi formulir: ${fields.map((f) => `${label(f?.ref, f?.selector)} = ${q(f?.value, 40)}`).join("; ")}${args.submit ? " lalu Enter" : ""}`;
+            }
+            case "press":
+                return `tekan ${args.key}${el ? ` di ${el}` : ""}`;
+            case "hover":
+                return el ? `arahkan kursor ke ${el}` : at ? `arahkan kursor ke titik (${at.x}, ${at.y})` : "arahkan kursor";
+            case "drag": {
+                const to = label(args.to_ref, args.to_selector) || (pointOf(args.to_x, args.to_y) ? `titik (${args.to_x}, ${args.to_y})` : "?");
+                return `seret ${el} ke ${to}`;
+            }
+            case "back":
+                return "kembali ke halaman sebelumnya";
+            case "forward":
+                return "maju ke halaman berikutnya";
+            case "reload":
+                return "muat ulang halaman";
+            case "scroll":
+                return el ? `gulir ke ${el}` : `gulir ${args.direction ?? "down"}`;
+            case "wait":
+                if (args.text)
+                    return `tunggu sampai teks ${q(args.text)} muncul`;
+                if (args.text_gone)
+                    return `tunggu sampai teks ${q(args.text_gone)} hilang`;
+                return el ? `tunggu sampai ${el} terlihat` : `tunggu ${numOf(args.seconds) ?? 2} detik`;
+            case "download":
+                return `unduh ${el || args.url}${args.filename ? ` sebagai ${q(args.filename)}` : ""}`;
+            case "upload": {
+                const files = (Array.isArray(args.files) ? args.files : [args.files]).filter(Boolean).map((f) => path.basename(String(f)));
+                return `unggah ${files.join(", ") || "file"}${el ? ` lewat ${el}` : ""}`;
+            }
+            case "dialog":
+                return `jawab pop-up ${args.accept === true ? "OK" : "Batal"}${args.text !== undefined ? ` dengan ${q(args.text)}` : ""}`;
+            case "extract_table":
+                return `simpan tabel${args.table ? ` nomor ${args.table}` : ""} jadi ${String(args.format ?? "xlsx").toLowerCase() === "csv" ? "CSV" : "Excel"}`;
+            case "handoff":
+                return `minta pengguna menyelesaikan sendiri: ${String(args.reason ?? "login / kode").slice(0, 120)}`;
+        }
+        return null;
+    }
+    /** The site a step happens on (before it runs; opening a page names its address itself). */
+    stepSite(action) {
+        if (action === "open_url" || action === "navigate")
+            return "";
+        const page = this.refPage && !this.refPage.isClosed() ? (this.current ?? this.refPage) : this.current;
+        return page && !page.isClosed() ? siteName(hostOf(page.url())) : "";
+    }
+    remember(turn, site, text) {
+        this.steps.push({ turn: turn ?? "", site, text });
+        if (this.steps.length > 100)
+            this.steps.splice(0, this.steps.length - 100);
+    }
+    /** The steps that worked, grouped per reply: material for a SKILL.md the agent writes and saves. */
+    recipe(o) {
+        const list = this.steps.slice(-60);
+        if (!list.length) {
+            return {
+                action: "recipe",
+                ok: false,
+                text: "Belum ada langkah browser yang berhasil untuk dijadikan resep. Kerjakan tugasnya dulu sampai berhasil.",
+            };
+        }
+        const groups = [];
+        for (const s of list) {
+            const g = groups[groups.length - 1];
+            if (g && g[0].turn === s.turn)
+                g.push(s);
+            else
+                groups.push([s]);
+        }
+        const lines = ["Langkah browser yang berhasil (terlama di atas):"];
+        groups.forEach((g, i) => {
+            const mine = o.turnId && g[0].turn === o.turnId ? " (pesan ini)" : "";
+            lines.push(`Pesan ${i + 1}${mine}:`);
+            g.forEach((s, j) => lines.push(`  ${j + 1}. ${s.site ? `[${s.site}] ` : ""}${s.text}`));
+        });
+        lines.push("", "Untuk menyimpannya sebagai resep: ambil langkah yang perlu saja, ganti nilai yang berubah-ubah dengan {placeholder} (mis. {nama produk}), " +
+            "tulis label tombol/kolom (bukan nomor ref), tambahkan cara memastikan berhasil, lalu simpan sebagai skill " +
+            '(Raffia: save_skill dengan name, description "Pakai saat …", body = langkah dalam Markdown, requires=["browser"]). ' +
+            "Password dan kode OTP tidak ditulis di resep: di langkah itu pakai handoff.");
+        return { action: "recipe", ok: true, text: lines.join("\n"), steps: list.length };
+    }
     // ---------- actions ----------
     async exec(args, o) {
         const { signal } = o;
@@ -884,6 +1174,8 @@ export class BrowserController {
         const timeout = this.config.timeoutMs;
         const toUrl = (raw) => normalizeUrl(raw, this.config.allowHosts, this.config.blockHosts);
         // Actions that do not need an existing connection.
+        if (action === "recipe")
+            return this.recipe(o);
         if (action === "status") {
             const version = await probeCdp(this.config.cdpUrl);
             if (!version)
@@ -932,7 +1224,11 @@ export class BrowserController {
             return fail(this.help(e?.message?.split("\n")[0] ?? String(e)));
         }
         try {
+            const step = RECIPE_ACTIONS.has(action) ? this.stepText(action, args) : null;
+            const site = step ? this.stepSite(action) : "";
             const result = await this.raceDialog(action, this.act(browser, action, args, o, fail, timeout, toUrl, withImage));
+            if (step && result.ok)
+                this.remember(o.turnId, site, step);
             return await this.finish(result, action, args, o);
         }
         catch (e) {
@@ -1016,6 +1312,9 @@ export class BrowserController {
                 return { action, ok: true, text: `Tab [${t.index}] → ${d.title ? `${d.title} — ` : ""}${d.url}`, ...d, tab: t.index };
             }
             case "click": {
+                const at = pointOf(args.x, args.y);
+                if (!hasTarget(args) && at)
+                    return this.clickAt(browser, args, at, fail);
                 const t = await this.element(browser, args, true);
                 if (typeof t === "string")
                     return fail(t);
@@ -1029,7 +1328,11 @@ export class BrowserController {
                 const popupP = (t.page.waitForEvent?.("popup", { timeout: 2500 }) ?? Promise.resolve(null))
                     .then((p) => (popup = p))
                     .catch(() => null);
-                await t.scope.click(t.selector, { timeout: Math.min(timeout, 10_000) });
+                const button = args.button === "right" ? "right" : "left";
+                if (args.double)
+                    await t.scope.dblclick(t.selector, { timeout: Math.min(timeout, 10_000), button });
+                else
+                    await t.scope.click(t.selector, { timeout: Math.min(timeout, 10_000), button });
                 await Promise.race([popupP, sleep(400)]);
                 if (popup) {
                     const p = popup;
@@ -1055,7 +1358,8 @@ export class BrowserController {
                     : d.url !== before
                         ? ` · pindah ke ${d.title ? `${d.title} — ` : ""}${d.url}`
                         : ` · masih di ${d.url}`;
-                return { action, ok: true, text: `Klik ${t.label} di tab [${t.index}]${moved}`, ...d, tab: index };
+                const how = args.double ? "Klik dua kali" : button === "right" ? "Klik kanan" : "Klik";
+                return { action, ok: true, text: `${how} ${t.label} di tab [${t.index}]${moved}`, ...d, tab: index };
             }
             case "scroll": {
                 const t = await this.element(browser, args, false);
@@ -1100,16 +1404,17 @@ export class BrowserController {
                 this.current = t.page;
                 await this.closeCookieBanner(t.page);
                 const d = await this.describe(t.page);
-                const data = await this.snapshotAll(t.page);
-                this.refPage = t.page;
-                this.refLabels = new Map(data.items.map((i) => [i.ref, maskCards(`${i.role}${i.name ? ` "${i.name.slice(0, 40)}"` : ""}`)]));
+                const snap = await this.snapshotAll(t.page);
+                if (!snap)
+                    return fail("Halaman ini belum bisa dibaca (mungkin masih memuat). Tunggu sebentar lalu snapshot lagi.");
+                this.setRefs(t.page, snap);
                 return {
                     action,
                     ok: true,
-                    text: maskCards(formatSnapshot(data, { ...d, tab: t.index })),
+                    text: maskCards(formatSnapshot(snap.data, { ...d, tab: t.index })),
                     ...d,
                     tab: t.index,
-                    elements: data.items.length,
+                    elements: snap.data.items.length,
                 };
             }
             case "type": {
@@ -1122,20 +1427,7 @@ export class BrowserController {
                 const selector = t.selector;
                 const text = String(args.text ?? "");
                 this.current = t.page;
-                const info = await Promise.resolve()
-                    .then(() => t.scope.$eval(selector, (el) => {
-                    const e = el;
-                    const lab = e.labels?.[0]?.innerText ?? "";
-                    return {
-                        tag: el.tagName.toLowerCase(),
-                        type: e.type || "",
-                        autocomplete: el.getAttribute("autocomplete") || "",
-                        name: el.getAttribute("name") || "",
-                        id: el.id || "",
-                        label: `${el.getAttribute("aria-label") || ""} ${lab} ${el.getAttribute("placeholder") || ""}`.trim(),
-                    };
-                }, undefined))
-                    .catch(() => null);
+                const info = await this.fieldInfo(t.scope, selector);
                 const secret = info ? secretFieldReason(info) : null;
                 if (secret === "password") {
                     return fail(`${t.label} adalah kolom password. Password selalu diketik pengguna sendiri: jalankan aksi handoff (reason mis. "masukkan password") lalu lanjutkan setelah pengguna selesai.`);
@@ -1168,6 +1460,222 @@ export class BrowserController {
                     tab: t.index,
                     url: t.page.url(),
                 };
+            }
+            case "fill_form": {
+                const fields = Array.isArray(args.fields) ? args.fields.filter((f) => f && typeof f === "object") : [];
+                if (!fields.length)
+                    return fail('Parameter fields wajib diisi, mis. [{"ref":3,"value":"Budi"},{"ref":5,"value":"Jakarta"},{"ref":7,"value":true}].');
+                if (fields.length > 40)
+                    return fail("Maksimal 40 kolom sekali isi. Bagi jadi beberapa fill_form.");
+                const ready = [];
+                for (const [i, f] of fields.entries()) {
+                    if (!hasTarget(f))
+                        return fail(`Kolom ke-${i + 1} tidak punya ref atau selector.`);
+                    if (f.value === undefined || f.value === null)
+                        return fail(`Kolom ke-${i + 1} tidak punya value.`);
+                    const t = await this.element(browser, { ...args, ref: f.ref, selector: f.selector }, true);
+                    if (typeof t === "string")
+                        return fail(`Kolom ke-${i + 1}: ${t}`);
+                    const why = this.blocked(t.page);
+                    if (why)
+                        return fail(why);
+                    if (ready.length && ready[0].t.page !== t.page)
+                        return fail("Semua kolom harus ada di tab yang sama.");
+                    const info = await this.fieldInfo(t.scope, t.selector);
+                    const secret = info ? secretFieldReason(info) : null;
+                    if (secret === "password") {
+                        return fail(`Tidak ada yang diisi: ${t.label} adalah kolom password. Isi kolom lain tanpa kolom itu, lalu jalankan handoff supaya pengguna mengetik passwordnya sendiri.`);
+                    }
+                    if (secret === "otp") {
+                        return fail(`Tidak ada yang diisi: ${t.label} adalah kolom kode OTP/verifikasi. Kode selalu diisi pengguna sendiri lewat handoff — jangan membuka Gmail, SMS, atau authenticator.`);
+                    }
+                    ready.push({ t, info, value: f.value });
+                }
+                const page = ready[0].t.page;
+                this.current = page;
+                const lines = [];
+                let failed = 0;
+                for (const { t, info, value } of ready) {
+                    const sel = t.selector;
+                    const type = (info?.type ?? "").toLowerCase();
+                    try {
+                        if (info?.tag === "select") {
+                            const text = String(value);
+                            const picked = await t.scope
+                                .selectOption(sel, { label: text }, { timeout: 5000 })
+                                .catch(() => t.scope.selectOption(sel, text, { timeout: 5000 }));
+                            if (!picked.length)
+                                throw new Error(`opsi "${text}" tidak ditemukan`);
+                            lines.push(`✓ ${t.label}: pilih "${maskCards(text)}"`);
+                        }
+                        else if (type === "checkbox" || type === "radio") {
+                            const on = truthy(value);
+                            if (type === "radio" && !on) {
+                                lines.push(`– ${t.label}: dilewati (pilihan radio tidak bisa dikosongkan; pilih opsi lain)`);
+                                continue;
+                            }
+                            await t.scope.setChecked(sel, on, { timeout: 5000 });
+                            lines.push(`✓ ${t.label}: ${on ? "dicentang" : "tidak dicentang"}`);
+                        }
+                        else if (type === "file") {
+                            throw new Error("kolom file — pakai aksi upload");
+                        }
+                        else {
+                            const text = String(value);
+                            await t.scope.fill(sel, text, { timeout: Math.min(timeout, 10_000) });
+                            lines.push(`✓ ${t.label}: ${text.length} karakter`);
+                        }
+                    }
+                    catch (e) {
+                        failed++;
+                        const msg = (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 160);
+                        lines.push(`✗ ${t.label}: gagal (${msg})`);
+                    }
+                }
+                const index = this.pages(browser).indexOf(page);
+                let submitted = "";
+                if (args.submit && !failed) {
+                    const last = ready[ready.length - 1].t;
+                    await last.scope.press(last.selector, "Enter", { timeout: 5000 });
+                    await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined);
+                    const blocked = await this.leaveIfBlocked(page);
+                    if (blocked)
+                        return fail(blocked, { tab: index });
+                    submitted = " lalu Enter";
+                }
+                else if (args.submit) {
+                    submitted = " (Enter tidak ditekan karena ada kolom yang gagal)";
+                }
+                const done = ready.length - failed;
+                return {
+                    action,
+                    ok: failed === 0,
+                    text: `Mengisi ${done} dari ${ready.length} kolom di tab [${index}]${submitted}.\n${lines.join("\n")}`,
+                    tab: index,
+                    url: page.url(),
+                    filled: done,
+                };
+            }
+            case "hover": {
+                const at = pointOf(args.x, args.y);
+                if (!hasTarget(args) && at) {
+                    const t = await this.target(browser, args.tab);
+                    if (!t)
+                        return fail("Tidak ada tab terbuka.");
+                    const why = this.blocked(t.page);
+                    if (why)
+                        return fail(why);
+                    const out = await this.pointIn(t.page, at);
+                    if (out)
+                        return fail(out);
+                    this.current = t.page;
+                    await t.page.mouse.move(at.x, at.y, { steps: 4 });
+                    await sleep(400);
+                    return { action, ok: true, text: `Kursor di titik (${at.x}, ${at.y}) di tab [${t.index}]. Menu/tooltip yang muncul terlihat di snapshot.`, tab: t.index };
+                }
+                const t = await this.element(browser, args, true);
+                if (typeof t === "string")
+                    return fail(t);
+                const why = this.blocked(t.page);
+                if (why)
+                    return fail(why);
+                this.current = t.page;
+                await t.scope.hover(t.selector, { timeout: Math.min(timeout, 10_000) });
+                // Menus that open on hover need a moment
+                await sleep(400);
+                return { action, ok: true, text: `Kursor di atas ${t.label} di tab [${t.index}]. Menu/tooltip yang muncul terlihat di snapshot.`, tab: t.index };
+            }
+            case "drag": {
+                const fromPoint = pointOf(args.x, args.y);
+                const toPoint = pointOf(args.to_x, args.to_y);
+                const hasTo = hasTarget({ ref: args.to_ref, selector: args.to_selector });
+                if (!hasTarget(args) && !fromPoint)
+                    return fail("Butuh yang diseret: ref/selector (atau x,y), dan tujuannya: to_ref/to_selector (atau to_x,to_y).");
+                if (!hasTo && !toPoint)
+                    return fail("Butuh tujuan: to_ref / to_selector (dari snapshot), atau to_x + to_y.");
+                let page;
+                let index;
+                let from;
+                let fromLabel;
+                if (hasTarget(args)) {
+                    const t = await this.element(browser, args, true);
+                    if (typeof t === "string")
+                        return fail(t);
+                    page = t.page;
+                    index = t.index;
+                    from = await this.centerOf(t.scope, t.selector);
+                    if (!from)
+                        return fail(`${t.label} tidak terlihat di layar, jadi tidak bisa diseret.`);
+                    fromLabel = t.label;
+                }
+                else {
+                    const t = await this.target(browser, args.tab);
+                    if (!t)
+                        return fail("Tidak ada tab terbuka.");
+                    page = t.page;
+                    index = t.index;
+                    from = fromPoint;
+                    fromLabel = `titik (${fromPoint.x}, ${fromPoint.y})`;
+                }
+                const why = this.blocked(page);
+                if (why)
+                    return fail(why);
+                let to;
+                let toLabel;
+                if (hasTo) {
+                    const d = await this.element(browser, { ...args, ref: args.to_ref, selector: args.to_selector }, true);
+                    if (typeof d === "string")
+                        return fail(`Tujuan: ${d}`);
+                    if (d.page !== page)
+                        return fail("Yang diseret dan tujuannya harus ada di tab yang sama.");
+                    to = await this.centerOf(d.scope, d.selector);
+                    if (!to)
+                        return fail(`Tujuan ${d.label} tidak terlihat di layar.`);
+                    toLabel = d.label;
+                }
+                else {
+                    const out = await this.pointIn(page, toPoint);
+                    if (out)
+                        return fail(out);
+                    to = toPoint;
+                    toLabel = `titik (${toPoint.x}, ${toPoint.y})`;
+                }
+                this.current = page;
+                // The source may have moved while the target scrolled into view: measure it again
+                if (hasTarget(args)) {
+                    const t = await this.element(browser, args, true);
+                    if (typeof t !== "string")
+                        from = (await this.centerOf(t.scope, t.selector)) ?? from;
+                }
+                await page.mouse.move(from.x, from.y);
+                await page.mouse.down();
+                await page.mouse.move(from.x + 6, from.y + 6, { steps: 2 });
+                await page.mouse.move(to.x, to.y, { steps: 12 });
+                await sleep(150);
+                await page.mouse.up();
+                await sleep(300);
+                return { action, ok: true, text: `Menyeret ${fromLabel} ke ${toLabel} di tab [${index}]. Cek hasilnya dengan snapshot.`, tab: index };
+            }
+            case "back":
+            case "forward":
+            case "reload": {
+                const t = await this.target(browser, args.tab);
+                if (!t)
+                    return fail("Tidak ada tab terbuka.");
+                this.current = t.page;
+                const before = t.page.url();
+                const opts = { waitUntil: "domcontentloaded", timeout };
+                const res = action === "back" ? await t.page.goBack(opts) : action === "forward" ? await t.page.goForward(opts) : await t.page.reload(opts);
+                if (action !== "reload" && !res && t.page.url() === before) {
+                    return fail(action === "back" ? "Tidak ada halaman sebelumnya di tab ini." : "Tidak ada halaman berikutnya di tab ini.", { tab: t.index });
+                }
+                const blocked = await this.leaveIfBlocked(t.page);
+                if (blocked)
+                    return fail(blocked, { tab: t.index });
+                await this.closeCookieBanner(t.page);
+                const d = await this.describe(t.page);
+                const verb = action === "back" ? "Kembali ke" : action === "forward" ? "Maju ke" : "Memuat ulang";
+                return { action, ok: true, text: `${verb} ${d.title ? `${d.title} — ` : ""}${d.url} di tab [${t.index}].`, ...d, tab: t.index };
             }
             case "press": {
                 const key = String(args.key ?? "").trim();
@@ -1247,11 +1755,22 @@ export class BrowserController {
                             raw += `\n\n--- isi kotak (iframe) ${label} ---\n${ft}`;
                     }
                 }
-                let body = maskCards(tidy(raw));
+                // Long pages come in parts (part=2, 3 …) instead of being cut off
+                const full = maskCards(tidy(raw));
                 const max = this.config.maxTextChars;
-                const truncated = body.length > max;
-                if (truncated)
-                    body = `${body.slice(0, max)}\n…[dipotong, ${body.length - max} karakter lagi]`;
+                const parts = full.length > max ? splitParts(full, max) : [full];
+                const want = Math.max(1, Math.floor(numOf(args.part) ?? 1));
+                if (want > parts.length)
+                    return fail(`Bagian ${want} tidak ada: teks ini ${parts.length === 1 ? "hanya 1 bagian" : `hanya ${parts.length} bagian`}.`);
+                let body = parts[want - 1];
+                const later = parts.slice(want).reduce((n, p) => n + p.length, 0);
+                const truncated = want < parts.length;
+                if (truncated) {
+                    const same = hasRef || args.selector ? " dengan ref/selector yang sama" : "";
+                    body += `\n…[dipotong, ${later} karakter lagi — lanjutkan dengan get_text part=${want + 1}${same}]`;
+                }
+                if (parts.length > 1)
+                    part += ` · bagian ${want} dari ${parts.length}`;
                 let links = "";
                 if (args.include_links) {
                     const list = await t.page
@@ -1280,7 +1799,40 @@ export class BrowserController {
                 if (why)
                     return fail(why);
                 const d = await this.describe(t.page);
-                const buf = await t.page.screenshot({ type: "png", fullPage: Boolean(args.full_page), timeout });
+                // Vision mode: numbered boxes (= refs) and a 100 px grid drawn over the page for this one picture
+                let marked = "";
+                const markFrames = [];
+                if (args.marks) {
+                    this.current = t.page;
+                    const snap = await this.snapshotAll(t.page);
+                    if (snap) {
+                        this.setRefs(t.page, snap);
+                        await withTimeout(t.page.evaluate(drawMarks, { grid: true }), 3000).catch(() => 0);
+                        for (const f of new Set(snap.frames.values())) {
+                            markFrames.push(f);
+                            await withTimeout(f.evaluate(drawMarks, { grid: false }), 2000).catch(() => 0);
+                        }
+                        marked =
+                            "\nKotak bernomor = nomor ref di daftar bawah; garis merah putus-putus = koordinat tiap 100 px (x ke kanan, y ke bawah, dari pojok kiri atas layar). " +
+                                "Klik dengan ref=<nomor>, atau click x=<x> y=<y> untuk titik yang tidak bernomor (canvas, peta, gambar).\n\n" +
+                                maskCards(formatSnapshot(snap.data, { ...d, tab: t.index }));
+                    }
+                }
+                const unmark = async () => {
+                    if (!args.marks)
+                        return;
+                    await withTimeout(t.page.evaluate(clearMarks), 2000).catch(() => undefined);
+                    for (const f of markFrames)
+                        await withTimeout(f.evaluate(clearMarks), 1500).catch(() => undefined);
+                };
+                let buf;
+                try {
+                    buf = await t.page.screenshot({ type: "png", fullPage: Boolean(args.full_page) && !args.marks, timeout, ...(args.marks ? { scale: "css" } : {}) });
+                }
+                catch (e) {
+                    await unmark();
+                    throw e;
+                }
                 await mkdir(this.config.screenshotDir, { recursive: true });
                 const host = (() => {
                     try {
@@ -1295,15 +1847,19 @@ export class BrowserController {
                 let image;
                 if (withImage && this.config.screenshotToModel) {
                     // Viewport-only JPEG keeps the request small for vision models.
-                    const jpg = await t.page.screenshot({ type: "jpeg", quality: 60, timeout }).catch(() => null);
+                    // CSS pixels, so x/y read off the picture are the x/y a click needs
+                    const jpg = await t.page.screenshot({ type: "jpeg", quality: 60, timeout, scale: "css" }).catch(() => null);
                     if (jpg && jpg.length < 4_000_000)
                         image = jpg.toString("base64");
                 }
+                await unmark();
                 return {
                     action,
                     ok: true,
                     text: `Screenshot tab [${t.index}] (${d.title || d.url}) disimpan: ${file} (${Math.round(buf.length / 1024)} KB).` +
-                        (image ? " Gambar layar dilampirkan untuk model." : ""),
+                        (image ? " Gambar layar dilampirkan untuk model." : "") +
+                        (args.marks && !image ? " (Gambar tidak dikirim ke model: model ini tidak melihat gambar atau screenshotToModel mati.)" : "") +
+                        marked,
                     ...d,
                     tab: t.index,
                     path: file,

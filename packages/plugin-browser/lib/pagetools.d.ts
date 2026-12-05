@@ -16,3 +16,13 @@ export declare function readMainText(): {
     text: string;
     main: boolean;
 };
+/**
+ * Vision mode: draw a numbered box over every element of the last snapshot (same numbers as the refs) and, on the
+ * main page, a coordinate grid every 100 px, so a model that sees the screenshot can pick a ref or click at x/y.
+ * Drawn in a fixed overlay that ignores the mouse; clearMarks() removes it. Returns how many boxes it drew.
+ */
+export declare function drawMarks(opts: {
+    grid: boolean;
+}): number;
+/** Remove the vision-mode overlay again. */
+export declare function clearMarks(): void;

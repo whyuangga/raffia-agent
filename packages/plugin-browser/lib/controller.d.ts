@@ -1,8 +1,8 @@
 import type { Browser } from "playwright-core";
 import { type BrowserKind } from "./browsers.js";
-export declare const READ_ONLY_ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table"];
-export declare const RISKY_ACTIONS: readonly ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
-export declare const ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
+export declare const READ_ONLY_ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "hover", "recipe"];
+export declare const RISKY_ACTIONS: readonly ["launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog", "fill_form", "drag", "back", "forward", "reload"];
+export declare const ACTIONS: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "hover", "recipe", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog", "fill_form", "drag", "back", "forward", "reload"];
 export type BrowserAction = (typeof ACTIONS)[number];
 export declare function isRiskyAction(action: unknown): boolean;
 /** Like isRiskyAction, but answering a pop-up with Cancel (dialog accept=false) is safe. */
@@ -55,6 +55,8 @@ export interface BrowserConfig {
     cookieBanners: boolean;
     /** Send a small picture of the page after each step to Raffia's right panel (Raffia host only) */
     liveView: boolean;
+    /** After click / type / open … the result includes a fresh snapshot (fewer steps, more tokens per step) */
+    snapshotAfterAction: boolean;
 }
 export declare function normalizeConfig(input: unknown): BrowserConfig;
 export interface BrowserArgs {
@@ -93,6 +95,33 @@ export interface BrowserArgs {
     format?: string;
     /** extract_table: number from the list of tables on the page */
     table?: number;
+    /** fill_form: the fields to fill in one step */
+    fields?: FormField[];
+    /** click: double-click */
+    double?: boolean;
+    /** click: "right" for the context menu */
+    button?: string;
+    /** click / hover without ref: a point on the screen (CSS pixels from the top left, see screenshot marks) */
+    x?: number;
+    y?: number;
+    /** drag: where to drop (ref / selector, or a point) */
+    to_ref?: number | string;
+    to_selector?: string;
+    to_x?: number;
+    to_y?: number;
+    /** get_text: which part of a long page (1 = first) */
+    part?: number;
+    /** screenshot: numbered boxes over the elements + a coordinate grid (vision mode) */
+    marks?: boolean;
+    /** false = no automatic snapshot after this action */
+    with_snapshot?: boolean;
+}
+/** One field of fill_form */
+export interface FormField {
+    ref?: number | string;
+    selector?: string;
+    /** text to type, option to pick, or true/false for a checkbox */
+    value?: string | boolean | number;
 }
 /** Question card of the host (Raffia's ask_user cards). */
 export type AskFn = (questions: {
@@ -172,6 +201,8 @@ export declare class BrowserController {
     /** Tabs the tidy-up is closing: their "leave site?" prompt is answered "stay", so unsaved work is kept */
     private closing;
     private cdp;
+    /** Browser steps that worked (newest last), for "Simpan sebagai resep" */
+    private steps;
     constructor(config: BrowserConfig, connectFn?: ConnectFn);
     /** Disconnect (never closes the user's browser or their tabs). */
     dispose(): Promise<void>;
@@ -233,8 +264,12 @@ export declare class BrowserController {
     private element;
     /** Visible boxes embedded in the page (iframes), except blocked sites. */
     private childFrames;
-    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. */
+    /** Snapshot of the page plus the boxes inside it; refs keep counting up across frames. Null when the page can't be read. */
     private snapshotAll;
+    /** Make a snapshot's numbers the ones ref=N points to. */
+    private setRefs;
+    /** The fresh snapshot added to an action's result (snapshotAfterAction). */
+    private autoSnapshot;
     /** Close a cookie banner on the agent's tab (reported with the result). */
     private closeCookieBanner;
     /** The site an action happens on (for "Selalu izinkan di …"), or null when unknown. */
@@ -269,6 +304,21 @@ export declare class BrowserController {
     /** Give a finished download the name the agent asked for. */
     private renameEntry;
     private waitDownloads;
+    /** What kind of field this is (tag, type, label …), to spot password / OTP fields. */
+    private fieldInfo;
+    /** A point inside the visible part of the tab, or an error. */
+    private pointIn;
+    /** click x/y: for things without a ref (canvas, maps, pictures), read off a screenshot with marks. */
+    private clickAt;
+    /** Middle of an element, in the tab's coordinates (also for elements inside an iframe). */
+    private centerOf;
+    /** A step in words, with the element's label instead of its ref number (numbers change, labels don't). */
+    private stepText;
+    /** The site a step happens on (before it runs; opening a page names its address itself). */
+    private stepSite;
+    private remember;
+    /** The steps that worked, grouped per reply: material for a SKILL.md the agent writes and saves. */
+    private recipe;
     private exec;
     private act;
 }
