@@ -403,7 +403,9 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const nextFolder = patch.folderId !== undefined ? patch.folderId : existing.folderId;
       const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
       const nextDir = patch.workspaceDir !== undefined ? patch.workspaceDir || null : existing.workspaceDir ?? null;
-      const now = Date.now();
+      // Only renaming keeps the session where it is in the list (and in its time group)
+      const titleOnly = Object.entries(patch).every(([k, v]) => k === "title" || v === undefined);
+      const now = titleOnly ? existing.updatedAt : Date.now();
       db.prepare(
         "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, updated_at = ? WHERE id = ?"
       ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, now, id);

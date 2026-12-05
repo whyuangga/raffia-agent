@@ -141,4 +141,95 @@ describe("server error handling", () => {
       await next.text();
     });
   });
+
+  it("renames a session without moving it, and refuses an empty title", async () => {
+    delete process.env.RAFFIA_AUTH_TOKEN;
+    const store = createRaffiaDb(":memory:");
+    const app = createServer({ store, plugins: null, mcp: null, scheduler: null });
+    await withServer(app, async (base) => {
+      const conv = store.createConversation(null, "Percakapan lama", "read-only");
+      const patch = (body: unknown, lang = "id") =>
+        fetch(`${base}/api/conversations/${conv.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "Accept-Language": lang },
+          body: JSON.stringify(body),
+        });
+      await new Promise((r) => setTimeout(r, 5));
+      const ok = await patch({ title: "  Rencana   rilis\n v1 " });
+      expect(ok.status).toBe(200);
+      const after = store.getConversation(conv.id)!;
+      expect(after.title).toBe("Rencana rilis v1");
+      // still in the same place in the list (and the same time group)
+      expect(after.updatedAt).toBe(conv.updatedAt);
+      expect(((await ok.json()) as { title: string }).title).toBe("Rencana rilis v1");
+
+      const long = await patch({ title: "a".repeat(500) });
+      expect(((await long.json()) as { title: string }).title).toHaveLength(120);
+
+      for (const title of ["   ", "", 42]) {
+        const bad = await patch({ title });
+        expect(bad.status).toBe(400);
+        expect((await bad.json()).error).toBe("Judul sesi tidak boleh kosong.");
+      }
+      expect((await (await patch({ title: " " }, "en")).json()).error).toBe("The session title can't be empty.");
+      expect(store.getConversation(conv.id)!.title).toBe("a".repeat(120));
+
+      // moving to another workspace still counts as an update
+      const folder = store.createFolder("Toko");
+      await new Promise((r) => setTimeout(r, 5));
+      await patch({ folderId: folder.id });
+      expect(store.getConversation(conv.id)!.updatedAt).toBeGreaterThan(conv.updatedAt);
+    });
+  });
+
+  it("deletes a session, waiting for a just-stopped turn and refusing a running one", async () => {
+    delete process.env.RAFFIA_AUTH_TOKEN;
+    const store = createRaffiaDb(":memory:");
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const mockStream: StreamChatFn = async function* (_m, _t, _model, signal) {
+      // An already-stopped signal (slow CI) ends the wait too
+      await Promise.race([
+        gate,
+        new Promise((r) => {
+          if (signal?.aborted) setTimeout(r, 150);
+          else signal?.addEventListener("abort", () => setTimeout(r, 150), { once: true });
+        }),
+      ]);
+      yield { type: "done", text: "" };
+    };
+    const app = createServer({ store, streamFn: mockStream, plugins: null, mcp: null, scheduler: null });
+    await withServer(app, async (base) => {
+      const del = (id: string) => fetch(`${base}/api/conversations/${id}`, { method: "DELETE" });
+      // a quiet session just goes
+      const idle = store.createConversation(null, "idle", "read-only");
+      expect((await del(idle.id)).status).toBe(200);
+      expect(store.getConversation(idle.id)).toBeUndefined();
+
+      const conv = store.createConversation(null, "x", "read-only");
+      const ctl = new AbortController();
+      const run = await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "satu", model: "m", conversationId: conv.id }),
+        signal: ctl.signal,
+      });
+      for (let i = 0; i < 50 && store.getMessageRows(conv.id).length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      // still working (e.g. from another device): not deleted under it
+      const busy = await del(conv.id);
+      expect(busy.status).toBe(409);
+      expect((await busy.json()).error).toContain("Hentikan dulu");
+      expect(store.getConversation(conv.id)).toBeDefined();
+
+      // the app stops it first, then deletes: the turn winds down and the session goes
+      run.body?.cancel().catch(() => {});
+      ctl.abort();
+      await new Promise((r) => setTimeout(r, 30));
+      const gone = await del(conv.id);
+      expect(gone.status).toBe(200);
+      expect(store.getConversation(conv.id)).toBeUndefined();
+      expect(store.getMessageRows(conv.id)).toEqual([]);
+      release();
+    });
+  });
 });

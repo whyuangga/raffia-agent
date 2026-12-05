@@ -53,6 +53,7 @@ import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
 import UpdateButton from "./components/UpdateButton";
+import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
 import { REOPEN_KEY } from "./components/settings/PhonePane";
@@ -71,6 +72,8 @@ import {
 import {
   IconDownload,
   IconInfo,
+  IconPencil,
+  IconTrash,
   IconX,
   IconPanelLeftOpen,
   IconPanelRight,
@@ -151,6 +154,8 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(reopenTab ?? "general");
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
+  /** Rename / delete started from the session info popover */
+  const [infoAction, setInfoAction] = useState<"rename" | "delete" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
@@ -469,6 +474,31 @@ export default function App() {
     setConfirmPrompt(null);
     setAskPrompt(null);
   }, []);
+
+  const renameConversation = async (id: string, title: string) => {
+    // Show the new name right away; the list refresh confirms it
+    setConversations((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
+    try {
+      await updateConversation(id, { title });
+    } catch (e) {
+      setToast((e as Error)?.message || t("Gagal mengganti nama sesi"));
+    }
+    refresh();
+  };
+
+  const removeConversation = async (id: string) => {
+    // A session that's still working is stopped first, then deleted
+    if (streamingId === id) stopStreaming();
+    try {
+      await deleteConversation(id);
+    } catch (e) {
+      setToast((e as Error)?.message || t("Gagal menghapus sesi"));
+      return;
+    }
+    if (activeId === id) newChat(null);
+    setToast(t("Sesi dihapus"));
+    refresh();
+  };
 
   const handleConfirm = useCallback(async (id: string, approved: boolean) => {
     setConfirmPrompt(null);
@@ -967,11 +997,8 @@ export default function App() {
           await updateConversation(convId, { folderId });
           refresh();
         }}
-        onDeleteConversation={async (id) => {
-          await deleteConversation(id);
-          if (activeId === id) newChat(null);
-          refresh();
-        }}
+        onDeleteConversation={removeConversation}
+        onRenameConversation={renameConversation}
         onCreateFolder={async (name) => {
           await createFolder(name);
           refresh();
@@ -1023,7 +1050,10 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost-icon"
-                  onClick={() => setInfoOpen((o) => !o)}
+                  onClick={() => {
+                    setInfoOpen((o) => !o);
+                    setInfoAction(null);
+                  }}
                   title={t("Info sesi")}
                   aria-label={t("Info sesi")}
                 >
@@ -1031,9 +1061,25 @@ export default function App() {
                 </button>
                 {infoOpen && (
                   <>
-                    <div className="click-catcher" onClick={() => setInfoOpen(false)} />
+                    <div
+                      className="click-catcher"
+                      onClick={() => {
+                        setInfoOpen(false);
+                        setInfoAction(null);
+                      }}
+                    />
                     <div className="menu-pop info-pop">
-                      <div className="info-title">{activeConversation?.title ?? "New session"}</div>
+                      {infoAction === "rename" && activeConversation ? (
+                        <div className="info-title">
+                          <InlineRename
+                            value={activeConversation.title}
+                            onSave={(title) => renameConversation(activeConversation.id, title)}
+                            onDone={() => setInfoAction(null)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="info-title">{activeConversation?.title ?? "New session"}</div>
+                      )}
                       <div className="kv">
                         <span>Model</span>
                         <span className="mono-xs">{model ? shortModelName(model) : "—"}</span>
@@ -1060,6 +1106,29 @@ export default function App() {
                         <span>{t("Akses")}</span>
                         <span>{ACCESS_MODE_INFO[accessMode].label}</span>
                       </div>
+                      {activeConversation &&
+                        (infoAction === "delete" ? (
+                          <ConfirmDelete
+                            onCancel={() => setInfoAction(null)}
+                            onConfirm={() => {
+                              setInfoOpen(false);
+                              setInfoAction(null);
+                              removeConversation(activeConversation.id);
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <div className="menu-sep" />
+                            <button type="button" className="menu-item" onClick={() => setInfoAction("rename")}>
+                              <span>{t("Ganti nama")}</span>
+                              <IconPencil size={14} />
+                            </button>
+                            <button type="button" className="menu-item danger" onClick={() => setInfoAction("delete")}>
+                              <span>{t("Hapus sesi")}</span>
+                              <IconTrash size={14} />
+                            </button>
+                          </>
+                        ))}
                     </div>
                   </>
                 )}

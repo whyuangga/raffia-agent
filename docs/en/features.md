@@ -96,6 +96,8 @@ The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengatura
 
 In the sidebar, the sessions in each workspace are grouped by when they were last used: **Today**, **Yesterday**, **This week**, **This month** and **Older**. The group labels only appear when the sessions span more than one period. Grouping can be turned off with the view button in the sidebar (**Group by time**). Sessions sorted by title A–Z aren't grouped.
 
+**Rename & delete a session:** click **⋯** next to a session, or the **ⓘ** (session info) button at the top right while it's open. On a PC you can also double-click a session's title in the sidebar to rename it. Deleting always asks first. Only the chat history is deleted; files in the workspace stay. A session that's still running is stopped before it's deleted.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.

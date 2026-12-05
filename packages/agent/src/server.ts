@@ -190,6 +190,8 @@ export function createServer(deps: ServerDeps = {}) {
   /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
   /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
+  /** Longest session title a rename keeps */
+  const MAX_TITLE_CHARS = 120;
   const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
@@ -844,8 +846,16 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.createConversation(folderId, title));
   });
   app.patch("/api/conversations/:id", (req: Request, res: Response) => {
+    let title: string | undefined;
+    if (req.body?.title !== undefined) {
+      title = typeof req.body.title === "string" ? req.body.title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS) : "";
+      if (!title) {
+        res.status(400).json({ error: pick(reqLang(req), "Judul sesi tidak boleh kosong.", "The session title can't be empty.") });
+        return;
+      }
+    }
     const updated = store.updateConversation(req.params.id, {
-      title: req.body?.title,
+      title,
       folderId: req.body?.folderId,
       ...(req.body?.accessMode !== undefined ? { accessMode: normalizeAccessMode(req.body.accessMode) } : {}),
     });
@@ -855,7 +865,16 @@ export function createServer(deps: ServerDeps = {}) {
     }
     res.json(updated);
   });
-  app.delete("/api/conversations/:id", (req: Request, res: Response) => {
+  app.delete("/api/conversations/:id", async (req: Request, res: Response) => {
+    const run = runningChats.get(req.params.id);
+    if (run) {
+      // The app stops its own chat before deleting: let that turn wind down instead of deleting under it
+      if (!run.signal.aborted) {
+        res.status(409).json({ error: pick(reqLang(req), "Agent masih bekerja di sesi ini. Hentikan dulu, lalu coba lagi.", "The agent is still working in this session. Stop it first, then try again.") });
+        return;
+      }
+      await Promise.race([run.done, new Promise((r) => setTimeout(r, 5_000))]);
+    }
     store.deleteConversation(req.params.id);
     res.json({ ok: true });
   });

@@ -18,6 +18,7 @@ import {
 } from "./icons";
 import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
+import { ConfirmDelete, InlineRename } from "./InlineRename";
 
 interface Props {
   open: boolean;
@@ -32,6 +33,7 @@ interface Props {
   onCreateConversationInFolder: (folderId: string) => void;
   onMoveConversation: (convId: string, folderId: string | null) => void;
   onDeleteConversation: (id: string) => void;
+  onRenameConversation: (id: string, title: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
   onRenameFolder: (id: string, name: string) => void;
@@ -192,6 +194,7 @@ export default function Sidebar(props: Props) {
         setMenuFor(null);
         props.onDeleteConversation(c.id);
       }}
+      onRename={(title) => props.onRenameConversation(c.id, title)}
     />
   );
 
@@ -501,6 +504,7 @@ function SessionRow({
   onSelect,
   onMove,
   onDelete,
+  onRename,
 }: {
   conv: Conversation;
   now: number;
@@ -515,8 +519,16 @@ function SessionRow({
   onSelect: () => void;
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
+  onRename: (title: string) => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  // Closing the menu drops a half-done "Delete?" question
+  useEffect(() => {
+    if (!menuOpen) setConfirming(false);
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -536,17 +548,25 @@ function SessionRow({
   ) : null;
 
   return (
-    <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""}`}>
-      <button
-        type="button"
-        className="sb-row-main"
-        onClick={onSelect}
-        title={conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}
-      >
-        {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
-        <span className="sb-row-title">{conv.title}</span>
-      </button>
-      <span className="sb-row-meta">{meta}</span>
+    <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""} ${renaming ? "renaming" : ""}`}>
+      {renaming ? (
+        <div className="sb-row-main sb-row-rename">
+          <InlineRename value={conv.title} onSave={onRename} onDone={() => setRenaming(false)} />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-row-main"
+          onClick={onSelect}
+          onDoubleClick={() => setRenaming(true)}
+          title={`${conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}\n${t("Klik dua kali untuk ganti nama")}`}
+        >
+          {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
+          <span className="sb-row-title">{conv.title}</span>
+        </button>
+      )}
+      {!renaming && <span className="sb-row-meta">{meta}</span>}
+      {!renaming && (
       <button
         type="button"
         className="sb-row-more"
@@ -558,9 +578,26 @@ function SessionRow({
       >
         <IconMoreH size={15} />
       </button>
+      )}
 
       {menuOpen && (
         <div className="menu-pop sb-row-menu" ref={menuRef}>
+          {confirming ? (
+            <ConfirmDelete onConfirm={onDelete} onCancel={() => setConfirming(false)} />
+          ) : (
+          <>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              onCloseMenu();
+              setRenaming(true);
+            }}
+          >
+            <span>{t("Ganti nama")}</span>
+            <IconPencil size={14} />
+          </button>
+          <div className="menu-sep" />
           <div className="menu-label">{t("Pindahkan ke")}</div>
           <button type="button" className="menu-item" onClick={() => onMove(null)}>
             {DEFAULT_WORKSPACE_NAME}
@@ -571,9 +608,12 @@ function SessionRow({
             </button>
           ))}
           <div className="menu-sep" />
-          <button type="button" className="menu-item danger" onClick={onDelete}>
-            {t("Hapus sesi")}
+          <button type="button" className="menu-item danger" onClick={() => setConfirming(true)}>
+            <span>{t("Hapus sesi")}</span>
+            <IconTrash size={14} />
           </button>
+          </>
+          )}
         </div>
       )}
     </div>

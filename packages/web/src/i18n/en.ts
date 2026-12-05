@@ -1140,6 +1140,14 @@ export const en = {
   "Lebih lama": "Older",
   "Kelompokkan per waktu": "Group by time",
   "Hanya saat diurutkan menurut terakhir diperbarui": "Only when sorted by last updated",
+  // Rename / delete a session
+  "Judul sesi": "Session title",
+  "Klik dua kali untuk ganti nama": "Double-click to rename",
+  "Hapus sesi ini?": "Delete this session?",
+  "Riwayat chatnya terhapus permanen. File di workspace tetap aman.": "Its chat history is deleted for good. Files in the workspace stay.",
+  "Sesi dihapus": "Session deleted",
+  "Gagal menghapus sesi": "Couldn't delete the session",
+  "Gagal mengganti nama sesi": "Couldn't rename the session",
   // "/" commands and the "@" file picker in the chat box
   "Mulai sesi baru": "Start a new session",
   "Nyalakan / matikan Mode Rencana": "Turn Plan mode on / off",

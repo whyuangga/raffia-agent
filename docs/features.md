@@ -96,6 +96,8 @@ Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) j
 
 Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **Hari ini**, **Kemarin**, **Minggu ini**, **Bulan ini**, dan **Lebih lama**. Judul kelompok baru muncul kalau sesinya berasal dari lebih dari satu waktu. Pengelompokan bisa dimatikan lewat tombol tampilan di sidebar (**Kelompokkan per waktu**). Kalau diurutkan menurut judul A–Z, sesi tidak dikelompokkan.
 
+**Ganti nama & hapus sesi:** klik **⋯** di samping sesi, atau tombol **ⓘ** (info sesi) di kanan atas saat sesi dibuka. Di PC, klik dua kali judul sesi di sidebar juga bisa untuk ganti nama. Menghapus sesi selalu ditanya dulu. Yang terhapus hanya riwayat chatnya; file di workspace tetap aman. Sesi yang sedang berjalan dihentikan dulu sebelum dihapus.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.
