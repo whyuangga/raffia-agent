@@ -1194,4 +1194,12 @@ export const en = {
   "Atau balas di chat untuk mengubah rencananya.": "Or reply in the chat to change the plan.",
   "{done}/{n} selesai": "{done}/{n} done",
   "Waktu kerja Raffia untuk jawaban ini (tidak termasuk menunggu jawabanmu)": "How long Raffia worked on this reply (not counting the wait for your answers)",
+  // Thinking level (components/ModelSelector.tsx, App.tsx)
+  "Rendah": "Low",
+  "Menengah": "Medium",
+  "Tinggi": "High",
+  "Tingkat berpikir": "Thinking level",
+  "Berpikir: {level}": "Thinking: {level}",
+  "Makin tinggi, jawaban makin teliti tapi lebih lama dan lebih banyak token. Diingat untuk model ini.": "Higher means more careful answers, but slower and more tokens. Remembered for this model.",
+  "Model ini tidak mendukung tingkat berpikir, jadi dikirim tanpa pengaturan itu.": "This model doesn't support a thinking level, so it was sent without it.",
 } as const satisfies Record<string, string>;

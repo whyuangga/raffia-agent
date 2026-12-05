@@ -60,6 +60,7 @@ import type {
   AskResponse,
   CompactResponse,
   WorkspacePreview,
+  ThinkingLevel,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
@@ -419,6 +420,8 @@ export interface ChatOptions {
   plan?: boolean;
   /** Carry out an approved plan (its tasks get ticked off) */
   planTasks?: string[];
+  /** How hard a reasoning model thinks; absent = the provider's default */
+  thinking?: ThinkingLevel;
   signal?: AbortSignal;
 }
 

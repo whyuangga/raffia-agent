@@ -3775,6 +3775,11 @@ button.summary-file:hover {
   word-break: normal;
 }
 
+/* An info toast sits over the composer: clicks go through to the buttons under it (the undo toast keeps its button) */
+.toast:not(.toast-undo) {
+  pointer-events: none;
+}
+
 .toast-action {
   padding: 3px 10px;
   border-radius: 7px;
@@ -7114,4 +7119,51 @@ button.update-link .spinner {
   flex-shrink: 0;
   margin-right: 6px;
   color: var(--muted);
+}
+
+/* ---------- Thinking level (model menu) ---------- */
+.model-thinking-badge {
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.model-thinking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 6px;
+}
+
+.model-thinking .menu-label {
+  padding: 0;
+}
+
+.model-thinking-seg {
+  align-self: stretch;
+  display: flex;
+}
+
+.model-thinking-seg .seg-btn {
+  flex: 1;
+  justify-content: center;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12.5px;
+}
+
+.model-thinking-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--faint);
+}
+
+@media (max-width: 480px) {
+  .model-trigger-label {
+    max-width: 120px;
+  }
 }

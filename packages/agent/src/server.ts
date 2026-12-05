@@ -21,6 +21,7 @@ import type {
   PublicConfig,
   WebSearchProvider,
 } from "@raffia/shared";
+import { isThinkingLevel } from "@raffia/shared";
 import { config } from "./config.js";
 import { getStore, limitMeta, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
@@ -1688,6 +1689,7 @@ export function createServer(deps: ServerDeps = {}) {
             }
           : {}),
         ...(mentions?.note ? { systemNote: mentions.note } : {}),
+        ...(isThinkingLevel(body.thinking) && body.thinking !== "auto" ? { thinking: body.thinking } : {}),
         messages: history,
         model: effectiveModel,
         endpoint,
