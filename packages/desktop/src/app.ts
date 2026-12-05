@@ -36,6 +36,7 @@ import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
 import { SERVER_STATE_FILE } from "./acp-host.js";
 import { acpCommand, appImageSwitches } from "./acp-args.js";
+import { perfLogLine, SERVER_SERVICE, summarizePerf, type StartupMarks } from "./perf.js";
 
 const APP_ID = "com.whyuangga.raffia";
 
@@ -72,6 +73,10 @@ let quitting = false;
 let origin = ""; // http://127.0.0.1:<port> once the server is up
 let activeToken = ""; // token the running server requires ("" = none)
 let activePort = 0;
+/** Start-up timing (Settings → General → Performance) */
+const marks: StartupMarks = {};
+/** Old service-worker caches are cleared at start; the app page only loads once that is done */
+let storageReady: Promise<void> = Promise.resolve();
 const server = new RaffiaServer();
 const startHidden = process.argv.includes("--hidden");
 
@@ -169,11 +174,12 @@ async function startServer(settleMs = 0): Promise<void> {
     cwd: USER_DATA,
     logFile: LOG_FILE,
     forkUtility: (modulePath, childEnv, cwd) =>
-      utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: "Raffia server" }),
+      utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: SERVER_SERVICE }),
   });
   activePort = port;
   activeToken = token;
   origin = `http://127.0.0.1:${port}`;
+  marks.server ??= performance.now();
   writeServerState();
 }
 
@@ -211,6 +217,7 @@ async function bootServer(note?: string, settleMs = 0): Promise<void> {
     buildTray();
     return;
   }
+  await storageReady;
   go(`${origin}/`);
   buildTray();
   updater.start();
@@ -285,6 +292,12 @@ function createWindow(hidden: boolean): BrowserWindow {
   w.once("ready-to-show", () => {
     if (cfg.window?.maximized) w.maximize();
     if (!hidden) w.show();
+  });
+  // First time the app itself (not the splash page) has loaded: that is "Raffia is open"
+  w.webContents.on("did-finish-load", () => {
+    if (marks.window !== undefined || !isAppUrl(w.webContents.getURL())) return;
+    marks.window = performance.now();
+    console.log(perfLogLine(summarizePerf(marks, app.getAppMetrics())));
   });
 
   // Links to other sites open in the normal browser; the app itself stays in this window.
@@ -677,6 +690,8 @@ ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
   return true;
 });
 // Settings → Editor (ACP): the command code editors run to use Raffia as their agent
+// Settings → General → Performance: start-up time + memory of every Raffia process
+ipcMain.handle("raffia:perf:get", (e) => (fromApp(e) ? summarizePerf(marks, app.getAppMetrics()) : null));
 ipcMain.handle("raffia:acp:info", (e) => (fromApp(e) ? { ...acpCommand(process.execPath, APPIMAGE), platform: process.platform, packaged: app.isPackaged } : null));
 
 // ---------- tray & menu ----------
@@ -793,7 +808,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     // The packaged app always runs the matching UI version; a cached PWA shell would mask updates.
-    await session.defaultSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }).catch(() => {});
+    // Runs alongside the window + server start; the app page waits for it (bootServer).
+    storageReady = session.defaultSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }).catch(() => {});
     // AppImage moved or updated under a new name: start at login keeps working
     refreshAutostart();
 

@@ -1,4 +1,5 @@
-import OpenAI from "openai";
+// Types only: the SDK itself is loaded on the first model call (faster start-up of the server)
+import type OpenAI from "openai";
 import type { CallUsage } from "@raffia/shared";
 import type { ChatMessage, ThinkingLevel } from "@raffia/shared";
 import { isOpenRouter, thinkingLevels } from "@raffia/shared";
@@ -193,7 +194,8 @@ export const streamChat: StreamChatFn = async function* (
     );
   }
 
-  const client = new OpenAI({
+  const { default: OpenAIClient } = await import("openai");
+  const client = new OpenAIClient({
     // Local servers (Ollama / LM Studio) accept any key; the SDK requires a non-empty string.
     apiKey: target.apiKey || "raffia-local",
     baseURL: target.baseUrl,

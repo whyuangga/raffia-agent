@@ -13,6 +13,11 @@ directories:
 npmRebuild: false
 # Plain folders instead of app.asar: the agent loads plugins/web files from disk with ESM import().
 asar: false
+# Chromium's own texts (context menu, dialogs) only in the languages Raffia speaks: ~30 MB less on disk.
+# Other system languages get English, like Raffia itself.
+electronLanguages:
+  - en-US
+  - id
 
 files:
   - "**/*"
@@ -22,6 +27,13 @@ files:
   - "!**/node_modules/better-sqlite3/prebuilds/*-arm64.node"
   - "!**/node_modules/@types{,/**/*}"
   - "!**/*.{d.ts,map}"
+  # Not needed to run (lighter installer): TypeScript sources and type files, readmes/changelogs, build-only
+  # headers, and Playwright's trace viewer / recorder pages (Raffia only connects to Chrome over CDP).
+  # Licence files stay.
+  - "!**/node_modules/**/*.{ts,mts,cts}"
+  - "!**/node_modules/**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}*.md"
+  - "!**/node_modules/node-addon-api{,/**/*}"
+  - "!**/node_modules/playwright-core/lib/vite{,/**/*}"
 
 # In-app updates (electron-updater): the builds write latest.yml / latest-linux.yml (+ .blockmap) next to the
 # installers; the workflow uploads them to the GitHub Release. The app sets the feed (and the token of a

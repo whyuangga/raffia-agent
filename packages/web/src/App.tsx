@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type {
   AccentTheme,
@@ -71,6 +71,9 @@ import { contextTokens, formatRelative, shortModelName } from "./format";
 import Sidebar, { DEFAULT_WORKSPACE_NAME } from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
+import { preloadMarkdown } from "./components/Markdown";
+import ChunkError from "./components/ChunkError";
+import { loadChunk } from "./lazyChunk";
 import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
@@ -78,8 +81,8 @@ import SessionStats from "./components/SessionStats";
 import UpdateButton from "./components/UpdateButton";
 import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
-import Settings, { type SettingsTab } from "./components/Settings";
-import { REOPEN_KEY } from "./components/settings/PhonePane";
+import type { SettingsTab } from "./components/Settings";
+import { REOPEN_KEY } from "./phone";
 import type { BuiltinId } from "./components/settings/BuiltinSettings";
 import type { RecentModel } from "./components/ModelSelector";
 import { applyAccentIcons } from "./brand";
@@ -109,6 +112,15 @@ import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
+
+// Settings (all tabs, the QR code library, plugin/skill forms) is only loaded when it is first opened:
+// a lighter first screen.
+const Settings = lazy(
+  loadChunk(
+    () => import("./components/Settings").then((m) => ({ default: m.default })),
+    () => ({ default: ({ onClose }: { onClose: () => void }) => <ChunkError overlay onClose={onClose} /> })
+  )
+);
 
 export interface ConfirmPrompt {
   id: string;
@@ -184,6 +196,16 @@ export default function App() {
   });
   const [settingsOpen, setSettingsOpen] = useState(reopenTab !== null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(reopenTab ?? "general");
+  // The markdown renderer is its own chunk (lighter first screen): fetch it once the first screen is up
+  useEffect(() => {
+    const idle = window.requestIdleCallback;
+    if (idle) {
+      const id = idle(preloadMarkdown, { timeout: 2000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(preloadMarkdown, 500);
+    return () => window.clearTimeout(id);
+  }, []);
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
   // Ctrl+F: search box in the chat; the tick re-focuses it when Ctrl+F is pressed again
@@ -1824,36 +1846,38 @@ export default function App() {
       )}
 
       {settingsPresence.mounted && (
-        <Settings
-          closing={settingsPresence.closing}
-          theme={theme}
-          setTheme={setTheme}
-          accent={accent}
-          setAccent={setAccent}
-          serverConfig={serverConfig}
-          serverUrl={serverUrl}
-          authToken={authToken}
-          onSaveConnection={handleSaveConnection}
-          initialTab={settingsTab}
-          initialBuiltin={settingsBuiltin}
-          providers={providers}
-          onProvidersChanged={loadProviders}
-          canInstallPwa={Boolean(installPrompt)}
-          onInstallPwa={triggerPwaInstall}
-          currentModel={{ providerId, model }}
-          recentModels={recentModels}
-          folders={folders}
-          onOpenConversation={(id) => {
-            setSettingsOpen(false);
-            refresh().then(() => selectConversation(id));
-          }}
-          onUpdateInfo={setUpdate}
-          onClose={() => {
-            setSettingsOpen(false);
-            // The Groq key for voice input may have changed → refresh which mic engine the composer uses
-            void loadRuntimeConfig();
-          }}
-        />
+        <Suspense fallback={null}>
+          <Settings
+            closing={settingsPresence.closing}
+            theme={theme}
+            setTheme={setTheme}
+            accent={accent}
+            setAccent={setAccent}
+            serverConfig={serverConfig}
+            serverUrl={serverUrl}
+            authToken={authToken}
+            onSaveConnection={handleSaveConnection}
+            initialTab={settingsTab}
+            initialBuiltin={settingsBuiltin}
+            providers={providers}
+            onProvidersChanged={loadProviders}
+            canInstallPwa={Boolean(installPrompt)}
+            onInstallPwa={triggerPwaInstall}
+            currentModel={{ providerId, model }}
+            recentModels={recentModels}
+            folders={folders}
+            onOpenConversation={(id) => {
+              setSettingsOpen(false);
+              refresh().then(() => selectConversation(id));
+            }}
+            onUpdateInfo={setUpdate}
+            onClose={() => {
+              setSettingsOpen(false);
+              // The Groq key for voice input may have changed → refresh which mic engine the composer uses
+              void loadRuntimeConfig();
+            }}
+          />
+        </Suspense>
       )}
 
       {fullAccessAsk && (

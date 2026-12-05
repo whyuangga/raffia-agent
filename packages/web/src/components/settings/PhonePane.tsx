@@ -7,11 +7,9 @@ import type { NetworkAddress, NetworkInfo } from "@raffia/shared";
 import { getAuthToken, getNetworkInfo } from "../../api";
 import { desktopPhone, type DesktopPhoneState } from "../../desktop";
 import { t, type TKey } from "../../i18n";
-import { connectLink, qrPath } from "../../phone";
+import { connectLink, REOPEN_KEY } from "../../phone";
+import { qrPath } from "../../qr";
 import { IconCheck, IconCopy, IconExternal, IconEye, IconEyeOff, IconQr, IconRefresh } from "../icons";
-
-/** Settings reopens on this tab after the desktop app restarts its server (the window reloads). */
-export const REOPEN_KEY = "raffia.reopenSettings";
 
 const TAILSCALE_DOWNLOAD = "https://tailscale.com/download";
 const TAILSCALE_ANDROID = "https://play.google.com/store/apps/details?id=com.tailscale.ipn";

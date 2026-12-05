@@ -119,6 +119,10 @@ jobs:
       - name: Check update feed (latest.yml)
         run: npm -w @raffia/desktop run verify-release -- win
 
+      - name: Installer size limit
+        shell: bash
+        run: npm -w @raffia/desktop run check-size -- win
+
       - name: Smoke test (packaged server)
         shell: pwsh
         run: |
@@ -193,6 +197,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The first screen of the UI stays light (packages/web/size-budget.json)
+      - name: UI size limit
+        run: npm -w @raffia/web run size
+
       # The agent tests need better-sqlite3 for the CI's Node (the app itself uses its own prebuild)
       - name: Agent tests
         run: |
@@ -215,6 +223,7 @@ jobs:
       - name: Check packages + update feed (latest-linux.yml)
         run: |
           npm -w @raffia/desktop run verify-release -- linux
+          npm -w @raffia/desktop run check-size -- linux
           cd packages/desktop/release
           dpkg-deb --info Raffia-Agent-*.deb
           dpkg-deb --contents Raffia-Agent-*.deb > deb-contents.txt

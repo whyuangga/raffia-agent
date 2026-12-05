@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android",
-    "test": "vitest run"
+    "test": "vitest run",
+    "size": "node scripts/size-check.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

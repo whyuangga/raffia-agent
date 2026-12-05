@@ -1162,6 +1162,18 @@ export interface DesktopBusy {
   schedules: number;
 }
 
+/** Start-up time and memory of the desktop app (Settings → General → Performance). */
+export interface DesktopPerf {
+  /** From launching Raffia until the window showed the app (ms); null while it is still starting */
+  openMs: number | null;
+  /** Part of that: until the agent server answered (ms) */
+  serverMs: number | null;
+  /** Memory of all Raffia processes together (MB) */
+  memoryMb: number;
+  /** Per part (MB): app = main process + tray, window = the UI, server = the agent, other = GPU and helpers */
+  parts: { app: number; window: number; server: number; other: number };
+}
+
 // ---------- MCP (Model Context Protocol) servers ----------
 
 /** http = Streamable HTTP (current spec), sse = legacy HTTP+SSE, stdio = a local command */

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown from "./Markdown";
 import type { WorkspaceFileContent } from "@raffia/shared";
 import { forgetPreviewBase, isNativeApp, readWorkspaceFile, readWorkspaceRaw, workspacePreviewUrl } from "../api";
 import { desktopBridge } from "../desktop";
@@ -203,8 +202,7 @@ export default function FileViewer({ path, reloadKey, onBack, onMention }: Props
       ) : kind === "markdown" && !source ? (
         text && (
           <div className="fv-md md">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
+            <Markdown
               components={{
                 a: ({ href, children }) => (
                   <a href={href} target="_blank" rel="noreferrer">
@@ -216,7 +214,7 @@ export default function FileViewer({ path, reloadKey, onBack, onMention }: Props
               }}
             >
               {text.content}
-            </ReactMarkdown>
+            </Markdown>
             {text.truncated && <p className="fv-cut">{t("\n… (dipotong)")}</p>}
           </div>
         )

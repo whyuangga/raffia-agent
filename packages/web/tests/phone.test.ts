@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { connectLink, parseConnectLink, qrPath, takeTokenFromLocation, TOKEN_PARAM } from "../src/phone";
+import { connectLink, parseConnectLink, takeTokenFromLocation, TOKEN_PARAM } from "../src/phone";
+import { qrPath } from "../src/qr";
 
 describe("phone access link (QR code)", () => {
   it("puts the token in the fragment, never in the path or query", () => {

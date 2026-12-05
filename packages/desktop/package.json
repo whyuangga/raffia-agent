@@ -13,6 +13,7 @@
     "pack": "electron-builder --win --x64 --publish never",
     "pack:linux": "electron-builder --linux --x64 --publish never",
     "verify-release": "node scripts/verify-release.mjs",
+    "check-size": "node scripts/check-size.mjs",
     "dist": "npm run build && npm run stage && npm run pack"
   },
   "devDependencies": {

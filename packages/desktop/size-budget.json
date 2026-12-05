@@ -1,0 +1,5 @@
+{
+  "$comment": "Largest allowed installer size (MB), checked in CI by scripts/check-size.mjs after the build. Raise a limit only on purpose.",
+  "win": { "exe": 130 },
+  "linux": { "AppImage": 135, "deb": 110 }
+}

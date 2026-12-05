@@ -3,6 +3,8 @@ import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from
 import { tk, t, type TKey } from "../i18n";
 import { IconArchive, IconBook, IconBrain, IconClock, IconCode, IconDatabase, IconPhone, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
 import { isNativeApp } from "../api";
+import { loadChunk } from "../lazyChunk";
+import ChunkError from "./ChunkError";
 import GeneralPane from "./settings/GeneralPane";
 import ModelsPane from "./settings/ModelsPane";
 import PluginsPane from "./settings/PluginsPane";
@@ -15,7 +17,7 @@ import PhonePane from "./settings/PhonePane";
 import EditorPane from "./settings/EditorPane";
 
 // Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
-const McpPane = lazy(() => import("./settings/McpPane"));
+const McpPane = lazy(loadChunk(() => import("./settings/McpPane"), () => ({ default: () => <ChunkError /> })));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
