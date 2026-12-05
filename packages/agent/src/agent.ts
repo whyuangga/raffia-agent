@@ -312,7 +312,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   for (let turn = 0; turn < s.maxSteps; turn++) {
     let text = "";
     const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
-    if (turn > 0) takeSteering();
+    // Not after Stop: the app puts unread steering back in its queue, so taking it here would send it twice
+    if (turn > 0 && !signal?.aborted) takeSteering();
 
     const stream = streamFn(toModel(history), toolSchemas(), model, signal, endpoint, sampling);
     for await (const chunk of stream) {

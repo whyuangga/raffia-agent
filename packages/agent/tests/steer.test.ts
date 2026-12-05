@@ -84,6 +84,29 @@ describe("steering in the agent loop", () => {
     expect(events.filter((e) => e.type === "message_end")).toHaveLength(1);
   });
 
+  it("isn't taken after Stop (the app re-queues it, so it would be sent twice)", async () => {
+    const ctrl = new AbortController();
+    let took = 0;
+    const stream: StreamChatFn = async function* () {
+      yield { type: "tool_call", name: "missing_tool_x", args: {} };
+      yield { type: "done", text: "" };
+      ctrl.abort();
+    };
+    await runAgent({
+      messages: [{ role: "user", content: "kerjakan" }],
+      model: "m",
+      trusted: true,
+      streamFn: stream,
+      signal: ctrl.signal,
+      takeSteering: () => {
+        took++;
+        return ["telat"];
+      },
+      onEvent: () => {},
+    }).catch(() => "");
+    expect(took).toBe(0);
+  });
+
   it("isn't read when there is nothing to take (plain turn)", async () => {
     let took = 0;
     const stream: StreamChatFn = async function* () {
