@@ -1016,6 +1016,7 @@ function agentDraft(a: AgentLoopSettings) {
     autoCompact: a.autoCompact,
     compactAt: String(a.compactAt),
     contextWindow: a.contextWindow === null ? "" : String(a.contextWindow),
+    testCheck: a.testCheck,
   };
 }
 
@@ -1093,6 +1094,16 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
       </section>
 
       <section className="pane-card">
+        <div className="pane-card-title">{t("Cek tes")}</div>
+        <Toggle
+          label={t("Tombol \"Cek sekarang\" setelah agent mengubah file")}
+          hint={t("Satu klik menjalankan tes proyekmu (npm test, pytest, cargo test, go test, … ditebak otomatis; bisa diganti lewat menu ⋯ workspace → Perintah tes). Kalau tesnya gagal, hasilnya langsung dikirim ke agent untuk diperbaiki.")}
+          checked={d.testCheck}
+          onChange={(v) => set("testCheck", v)}
+        />
+      </section>
+
+      <section className="pane-card">
         <div className="pane-card-title">{t("Gambar dari tool (vision)")}</div>
         <div className="form-field">
           <span>{t("Kirim screenshot browser ke model")}</span>
@@ -1152,6 +1163,7 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               autoCompact: d.autoCompact,
               compactAt: num(d.compactAt, a.compactAt),
               contextWindow: numOrNull(d.contextWindow),
+              testCheck: d.testCheck,
             },
           });
           setSaving(false);

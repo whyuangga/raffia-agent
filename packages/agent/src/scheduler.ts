@@ -239,6 +239,11 @@ export class Scheduler {
     return this.enqueue(id);
   }
 
+  /** A task is running or waiting in line (updates wait for it). */
+  busy(): boolean {
+    return this.active !== null || this.queue.length > 0;
+  }
+
   isRunning(id: string): boolean {
     return this.active?.id === id || this.queue.includes(id);
   }

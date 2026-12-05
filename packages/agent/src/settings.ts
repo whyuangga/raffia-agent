@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     autoCompact: true,
     compactAt: 80,
     contextWindow: null,
+    testCheck: false,
   },
   voice: {
     model: "whisper-large-v3-turbo",
@@ -202,6 +203,7 @@ export function normalizeAgent(
     autoCompact: bool(x.autoCompact, base.autoCompact),
     compactAt: int(x.compactAt, base.compactAt, 50, 95),
     contextWindow: nullableNum(x.contextWindow, base.contextWindow, 4_000, 10_000_000, true),
+    testCheck: bool(x.testCheck, base.testCheck),
   };
 }
 

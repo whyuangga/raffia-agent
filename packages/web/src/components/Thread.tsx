@@ -7,6 +7,8 @@ import { IconChevronDown, IconChevronUp } from "./icons";
 import ChatSearch from "./ChatSearch";
 import EditMessageBox, { type EditInfo } from "./EditMessageBox";
 import { t } from "../i18n";
+import CheckRow from "./CheckRow";
+import { lastTurnChangedFiles, type CheckState } from "../check";
 
 interface Props {
   messages: ChatMessage[];
@@ -35,6 +37,11 @@ interface Props {
   onEditMessage?: (turnId: number, message: string, restoreFiles: boolean) => void;
   /** The edit box asks for the stored message / the files changed since that turn */
   loadEditInfo?: (turnId: number, opts: { files: boolean; content: boolean }) => Promise<EditInfo>;
+  /** "Cek tes" is on: "Cek sekarang" under the latest reply that changed files */
+  onCheck?: (turnId: number) => void;
+  /** This session's "Cek sekarang" (shown under the reply of its turn) */
+  check?: CheckState | null;
+  onCancelCheck?: () => void;
 }
 
 export default function Thread({
@@ -55,6 +62,9 @@ export default function Thread({
   search,
   onEditMessage,
   loadEditInfo,
+  onCheck,
+  check,
+  onCancelCheck,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -146,6 +156,7 @@ export default function Thread({
     const next = messages[i + 1];
     if (m.role === "assistant" && next?.role !== "assistant" && !next?.steered) lastOfTurn.add(i);
   });
+  const lastChanged = Boolean(onCheck) && !streaming && lastTurnChangedFiles(messages);
 
   return (
     <div className="thread-wrap">
@@ -182,6 +193,16 @@ export default function Thread({
                   onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
                   onRunPlan={onRunPlan && !streaming && idx === lastIdx && m.role === "assistant" ? onRunPlan : undefined}
                   onEdit={editable !== undefined && canFork && editingTurn === null ? () => setEditing({ turnId: editable, seq: loadSeq }) : undefined}
+                  onCheck={
+                    lastChanged && idx === lastIdx && m.role === "assistant" && myTurnId !== undefined && check?.phase !== "running"
+                      ? () => onCheck!(myTurnId)
+                      : undefined
+                  }
+                  checkSlot={
+                    check && m.role === "assistant" && lastOfTurn.has(idx) && myTurnId === check.turnId ? (
+                      <CheckRow state={check} onCancel={() => onCancelCheck?.()} onRetry={onCheck && !streaming ? () => onCheck(check.turnId) : undefined} />
+                    ) : undefined
+                  }
                   editBox={
                     isEditing && editable !== undefined ? (
                       <EditMessageBox

@@ -9,6 +9,7 @@ const KEY = vi.hoisted(() => {
 
 import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
+import { createProvider } from "../src/providers.js";
 import { desktopKeyMatches, pickInstaller, setUpdateConfig, setUpdateStore, updateInfo } from "../src/update.js";
 
 async function listen(app: ReturnType<typeof createServer>) {
@@ -97,6 +98,60 @@ describe("desktop update feed", () => {
       expect(await ok.json()).toEqual({ repo: "whyuangga/raffia-agent", token: "github_pat_feed", autoInstall: false });
     } finally {
       close();
+    }
+  });
+});
+
+describe("desktop busy (update / quit wait for the agent)", () => {
+  it("only the desktop shell may ask; idle server = not busy", async () => {
+    const store = createRaffiaDb(":memory:");
+    const app = createServer({ store, plugins: null, scheduler: null });
+    const { base, close } = await listen(app);
+    try {
+      expect((await fetch(`${base}/api/desktop/busy`)).status).toBe(404);
+      const ok = await fetch(`${base}/api/desktop/busy`, { headers: { "X-Raffia-Desktop-Key": KEY } });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("cache-control")).toBe("no-store");
+      expect(await ok.json()).toEqual({ busy: false, chats: 0, checks: 0, schedules: 0 });
+    } finally {
+      close();
+      store.close();
+    }
+  });
+
+  it("a chat turn in progress counts as busy until it ends", async () => {
+    const store = createRaffiaDb(":memory:");
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    // A model that answers only when the test lets it
+    createProvider(store, { name: "Local", baseUrl: "http://127.0.0.1:11434/v1", models: ["m1"] });
+    const streamFn = (async function* (_m: unknown, _t: unknown, _model: unknown, signal?: AbortSignal) {
+      await Promise.race([gate, new Promise((r) => signal?.addEventListener("abort", r))]);
+      yield { type: "text", text: "ok" };
+      yield { type: "done", text: "ok" };
+    }) as never;
+    const app = createServer({ store, streamFn, plugins: null, mcp: null, scheduler: null });
+    const { base, close } = await listen(app);
+    const busy = async () => (await (await fetch(`${base}/api/desktop/busy`, { headers: { "X-Raffia-Desktop-Key": KEY } })).json()) as { busy: boolean; chats: number };
+    try {
+      const chat = fetch(`${base}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "halo", model: "m1" }) }).then((r) => r.text());
+      let b = await busy();
+      for (let i = 0; i < 50 && !b.busy; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        b = await busy();
+      }
+      expect(b).toMatchObject({ busy: true, chats: 1 });
+      release();
+      await chat;
+      for (let i = 0; i < 50 && b.busy; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        b = await busy();
+      }
+      expect(b).toMatchObject({ busy: false, chats: 0 });
+    } finally {
+      release();
+      close();
+      store.close();
     }
   });
 });

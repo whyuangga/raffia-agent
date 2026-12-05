@@ -12,6 +12,8 @@ interface RaffiaDesktopBridge {
     check(): Promise<DesktopUpdateState | null>;
     refresh(): Promise<DesktopUpdateState | null>;
     restart(): Promise<boolean>;
+    /** Absent in desktop builds older than "wait for the agent" */
+    cancelWait?(): Promise<boolean>;
     onState(cb: (s: DesktopUpdateState) => void): () => void;
   };
   /** Settings → Phone access (absent in desktop builds older than this feature) */
@@ -88,6 +90,7 @@ export const desktopUpdate = {
   check: () => desktopBridge()?.update.check().catch(() => null) ?? Promise.resolve(null),
   refresh: () => desktopBridge()?.update.refresh().catch(() => null) ?? Promise.resolve(null),
   restart: () => desktopBridge()?.update.restart().catch(() => false) ?? Promise.resolve(false),
+  cancelWait: () => desktopBridge()?.update.cancelWait?.().catch(() => false) ?? Promise.resolve(false),
 };
 
 /** Phone-access controls of the desktop app; null outside it. */

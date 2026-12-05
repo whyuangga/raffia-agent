@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     refresh: (): Promise<DesktopUpdateState> => ipcRenderer.invoke("raffia:update:refresh"),
     /** Install the downloaded version and restart */
     restart: (): Promise<boolean> => ipcRenderer.invoke("raffia:update:restart"),
+    /** Stop waiting for the agent to finish (after "Restart now" while it was working) */
+    cancelWait: (): Promise<boolean> => ipcRenderer.invoke("raffia:update:cancel-wait"),
     onState: (cb: (s: DesktopUpdateState) => void): (() => void) => {
       const h = (_e: IpcRendererEvent, s: DesktopUpdateState) => cb(s);
       ipcRenderer.on(STATE, h);

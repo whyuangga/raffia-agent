@@ -30,7 +30,7 @@ import {
 } from "electron";
 import { findFreePort, lanUrls, linuxAutostartEntry, linuxAutostartFile, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
 import { DesktopUpdater, detectSupport, packageTypeOf, type UpdateFeed, type UpdaterLike } from "./updater.js";
-import type { DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
+import type { DesktopBusy, DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
 import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
 import { L, resolveLang, setLang } from "./i18n.js";
@@ -313,6 +313,12 @@ function createWindow(hidden: boolean): BrowserWindow {
   w.on("move", queueSave);
   w.on("close", (e) => {
     rememberBounds();
+    // Closing the window quits Raffia (no tray): ask first while an agent is working
+    if (!quitting && !(cfg.closeToTray && tray) && BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).length === 1) {
+      e.preventDefault();
+      void quit();
+      return;
+    }
     if (!quitting && cfg.closeToTray && tray) {
       e.preventDefault();
       w.hide();
@@ -512,6 +518,60 @@ async function updateFeed(): Promise<UpdateFeed | null> {
   }
 }
 
+/** Is an agent working (chat, phone / editor session, "Check now" tests, a scheduled task)? null = server down. */
+async function agentBusy(): Promise<DesktopBusy | null> {
+  if (!origin) return null;
+  try {
+    const res = await fetch(`${origin}/api/desktop/busy`, {
+      headers: { "X-Raffia-Desktop-Key": DESKTOP_KEY, ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}) },
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!res.ok) return null;
+    const b = (await res.json()) as Partial<DesktopBusy>;
+    return { busy: b.busy === true, chats: Number(b.chats) || 0, checks: Number(b.checks) || 0, schedules: Number(b.schedules) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** "What is still running" for the quit question. */
+function busyText(b: DesktopBusy): string {
+  const parts: string[] = [];
+  if (b.chats) parts.push(L(`${b.chats} sesi chat`, b.chats === 1 ? "1 chat session" : `${b.chats} chat sessions`));
+  if (b.checks) parts.push(L("tes proyek (Cek sekarang)", "project tests (Check now)"));
+  if (b.schedules) parts.push(L("tugas terjadwal", "a scheduled task"));
+  return parts.join(", ");
+}
+
+let askingQuit = false;
+/** Quit, but ask first while an agent is working so its work is not cut off by accident. */
+async function confirmQuit(): Promise<boolean> {
+  if (askingQuit) return false;
+  const b = await agentBusy();
+  if (!b?.busy) return true;
+  askingQuit = true;
+  try {
+    const opts: Electron.MessageBoxOptions = {
+      type: "warning",
+      title: "Raffia",
+      message: L("Agent masih bekerja. Tetap keluar?", "An agent is still working. Quit anyway?"),
+      detail: L(
+        `Masih berjalan: ${busyText(b)}. Kalau Raffia ditutup sekarang, pekerjaannya berhenti di tengah jalan.`,
+        `Still running: ${busyText(b)}. Quitting now stops this work halfway.`
+      ),
+      buttons: [L("Tetap keluar", "Quit anyway"), L("Batal", "Cancel")],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const parent = win && !win.isDestroyed() && win.isVisible() ? win : null;
+    const r = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+    return r.response === 0;
+  } finally {
+    askingQuit = false;
+  }
+}
+
 let readyNotified = "";
 function onUpdateState(s: DesktopUpdateState): void {
   for (const w of BrowserWindow.getAllWindows()) {
@@ -539,6 +599,7 @@ const updater = new DesktopUpdater({
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   load: () => (require("electron-updater") as { autoUpdater: UpdaterLike }).autoUpdater,
   feed: updateFeed,
+  busy: async () => (await agentBusy())?.busy ?? null,
   onState: onUpdateState,
   ...(APPIMAGE
     ? {
@@ -575,6 +636,7 @@ ipcMain.handle("raffia:update:refresh", async (e) => {
   return updater.get();
 });
 ipcMain.handle("raffia:update:restart", (e) => (fromApp(e) ? updater.restart() : false));
+ipcMain.handle("raffia:update:cancel-wait", (e) => (fromApp(e) ? updater.cancelWait() : false));
 // Settings → Phone access (QR code): the token only goes to the Raffia page itself
 ipcMain.handle("raffia:phone:get", (e) => (fromApp(e) ? { lan: cfg.lan, token: activeToken, port: activePort } : null));
 ipcMain.handle("raffia:phone:set-lan", (e, on: unknown) => (fromApp(e) ? setLan(on === true, true) : false));
@@ -673,7 +735,7 @@ function buildTray(): void {
     { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
     { label: L("Buka folder data", "Open data folder"), click: () => void shell.openPath(USER_DATA) },
     { type: "separator" },
-    { label: L("Keluar", "Quit"), click: () => quit() },
+    { label: L("Keluar", "Quit"), click: () => void quit() },
   ];
   tray.setToolTip(`Raffia — ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate(template));
@@ -689,7 +751,7 @@ function buildAppMenu(): void {
         { label: L("Mulai ulang server", "Restart server"), click: () => void restartServer() },
         { label: L("Buka log server", "Open server log"), click: () => void shell.openPath(LOG_FILE) },
         { type: "separator" },
-        { label: L("Keluar", "Quit"), accelerator: "CmdOrCtrl+Q", click: () => quit() },
+        { label: L("Keluar", "Quit"), accelerator: "CmdOrCtrl+Q", click: () => void quit() },
       ],
     },
     { role: "editMenu", label: "Edit" },
@@ -711,7 +773,10 @@ function buildAppMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function quit(): void {
+/** Tray / menu "Quit", or closing the window when it does not go to the tray: asks first while an agent works. */
+async function quit(): Promise<void> {
+  if (quitting) return;
+  if (!(await confirmQuit())) return;
   quitting = true;
   app.quit();
 }
@@ -758,7 +823,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
   });
   app.on("window-all-closed", () => {
-    if (!cfg.closeToTray || !tray) quit();
+    if (!cfg.closeToTray || !tray) void quit();
   });
 
   let stopped = false;

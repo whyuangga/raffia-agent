@@ -45,6 +45,7 @@ import {
   respondAsk,
   respondConfirmation,
   cancelAutoApprove,
+  runCheck,
   saveConnectionSettings,
   steerConversation,
   streamChat,
@@ -52,6 +53,7 @@ import {
 } from "./api";
 import QueueRows from "./components/QueueRows";
 import ApprovalBar from "./components/ApprovalBar";
+import { fixMessage, type CheckState } from "./check";
 import {
   MAX_PENDING_MESSAGES,
   NEW_CHAT_KEY,
@@ -232,6 +234,12 @@ export default function App() {
   const deskUpdate = useDesktopUpdate();
   const [updateLater, setUpdateLater] = useState(() => sessionStorage.getItem("raffia.updateLater") ?? "");
   const [installing, setInstalling] = useState(false);
+  // "Restart now" waited for the agent and that wait was cancelled (banner, top bar or Settings): the banner is free again
+  const deskWaiting = deskUpdate?.waiting === true;
+  const deskInstalling = deskUpdate?.installing === true;
+  useEffect(() => {
+    if (!deskWaiting && !deskInstalling) setInstalling(false);
+  }, [deskWaiting, deskInstalling]);
 
   // NO hardcoded default model: empty until loaded from LLM_MODEL or entered by user.
   const [model, setModel] = useState<string>(() => localStorage.getItem("raffia.model") ?? "");
@@ -1135,6 +1143,57 @@ export default function App() {
       ...(content !== undefined ? { content } : {}),
     };
   }, []);
+  // ---------- "Cek sekarang": the project's tests; a failure goes straight back to the agent ----------
+  const [check, setCheck] = useState<CheckState | null>(null);
+  const checkAbort = useRef<AbortController | null>(null);
+  // The check may end after the user moved on: read the current chat / queue then, not when it started
+  const checkLatest = useRef({ activeId, streaming, queues, send });
+  checkLatest.current = { activeId, streaming, queues, send };
+  const runCheckNow = useCallback(
+    async (turnId: number) => {
+      const convId = activeId;
+      if (!convId) return;
+      checkAbort.current?.abort();
+      const ac = new AbortController();
+      checkAbort.current = ac;
+      const at = { convId, turnId };
+      setCheck({ ...at, phase: "running" });
+      try {
+        const r = await runCheck(convId, ac.signal);
+        if (ac.signal.aborted) return;
+        if (r.status === "none") return setCheck({ ...at, phase: "none" });
+        if (r.ok) return setCheck({ ...at, phase: "done", result: r, sent: null });
+        const text = fixMessage(r);
+        const now = checkLatest.current;
+        if (now.activeId === convId && !now.streaming) {
+          setCheck({ ...at, phase: "done", result: r, sent: "sent" });
+          void now.send(text);
+          return;
+        }
+        // The agent is busy again, or another chat is open: the request waits in this session's queue
+        const next = enqueue(now.queues, convId, queuedMessage(text));
+        if (!next) {
+          setCheck({ ...at, phase: "done", result: r, sent: null });
+          setToast(t("Antrean penuh (maks. {n} pesan). Hapus salah satu atau tunggu balasan selesai.", { n: MAX_PENDING_MESSAGES }));
+          return;
+        }
+        setQueues(next);
+        if (now.activeId !== convId) holdQueue(convId);
+        setCheck({ ...at, phase: "done", result: r, sent: "queued" });
+      } catch (e) {
+        if (ac.signal.aborted) return;
+        setCheck({ ...at, phase: "error", message: (e as Error)?.message || String(e) });
+      } finally {
+        if (checkAbort.current === ac) checkAbort.current = null;
+      }
+    },
+    [activeId, holdQueue]
+  );
+  const cancelCheck = useCallback(() => {
+    checkAbort.current?.abort();
+    setCheck(null);
+  }, []);
+
   const editMessage = useCallback(
     (turnId: number, message: string, restoreFiles: boolean) => {
       if (streaming || !activeId) return;
@@ -1366,6 +1425,7 @@ export default function App() {
           await renameFolder(id, name);
           refresh();
         }}
+        testCheck={Boolean(serverConfig?.testCheck)}
         onPinFolder={async (id, pinned) => {
           // Move it right away; the list refresh brings the saved pin time
           setFolders((list) => list.map((f) => (f.id === id ? { ...f, pinnedAt: pinned ? f.pinnedAt ?? Date.now() : null } : f)));
@@ -1525,7 +1585,22 @@ export default function App() {
           )}
         </header>
 
-        {deskUpdate?.stage === "ready" && deskUpdate.version && updateLater !== deskUpdate.version ? (
+        {deskUpdate?.stage === "ready" && deskUpdate.version && deskUpdate.waiting ? (
+          <div className="update-banner" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>{tx("Versi baru {version} siap · menunggu agent selesai, lalu Raffia restart sendiri", { version: <strong>{deskUpdate.version}</strong> })}</span>
+            <button
+              type="button"
+              className="update-link subtle"
+              onClick={async () => {
+                await desktopUpdate.cancelWait();
+                setInstalling(false);
+              }}
+            >
+              {t("Batalkan")}
+            </button>
+          </div>
+        ) : deskUpdate?.stage === "ready" && deskUpdate.version && updateLater !== deskUpdate.version ? (
           <div className="update-banner" role="status">
             <IconDownload size={14} />
             <span>{tx("Versi baru {version} siap", { version: <strong>{deskUpdate.version}</strong> })}</span>
@@ -1649,6 +1724,9 @@ export default function App() {
                 search={searchOpen ? { focusTick: searchTick, onClose: closeSearch } : null}
                 onEditMessage={editMessage}
                 loadEditInfo={loadEditInfo}
+                onCheck={serverConfig?.testCheck && activeId ? runCheckNow : undefined}
+                check={check && check.convId === activeId ? check : null}
+                onCancelCheck={cancelCheck}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (

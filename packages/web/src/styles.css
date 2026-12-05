@@ -2712,6 +2712,154 @@ button.summary-file:hover {
   background: var(--hover);
 }
 
+/* "Cek sekarang": the project's tests under the reply that changed files */
+.check-block {
+  margin-top: 8px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.check-block .check-row {
+  margin-top: 0;
+}
+
+.check-row > svg {
+  flex: none;
+}
+
+.check-block.passed .check-row > svg {
+  color: var(--green);
+}
+
+.check-block.failed .check-row > svg,
+.check-row.failed > svg {
+  color: var(--red);
+}
+
+.check-title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.check-row.none .check-title,
+.check-row.running .check-title {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.check-cmd {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  font-size: 11.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.check-meta {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.check-meta.sent {
+  color: var(--muted);
+}
+
+.check-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.check-link:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.check-output {
+  margin: 6px 0 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  background: var(--card);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+/* Workspace menu → "Perintah tes" */
+.check-cmd-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* fits the narrowest sidebar (the menu opens to the left of its button) */
+  width: 228px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 6px 4px;
+}
+
+.check-cmd-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.check-cmd-form .field {
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.check-cmd-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.check-cmd-error {
+  font-size: 12px;
+  color: var(--red);
+}
+
+.check-cmd-form .confirm-delete-actions {
+  margin-top: 4px;
+}
+
+.btn-ghost-sm.primary {
+  color: var(--bg);
+  background: var(--text);
+  border-color: var(--text);
+}
+
+.btn-ghost-sm.primary:hover {
+  background: var(--text);
+  filter: brightness(1.15);
+}
+
+.btn-ghost-sm:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* "Continue" under a reply that stopped at the tool-step limit */
 .msg-continue {
   display: flex;
