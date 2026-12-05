@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import type { ProviderInfo } from "@raffia/shared";
 import { shortModelName } from "../format";
+import { menuSide } from "../popover";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
 import { t } from "../i18n";
 
@@ -25,12 +27,38 @@ interface Props extends ModelSelectorProps {
 
 const sameProvider = (a: string, b: string) => (a || "env") === (b || "env");
 
+/** Search row + "Manage providers" + padding, i.e. everything but the model list */
+const MENU_CHROME = 110;
+const MENU_WIDTH = 330;
+
+/** Touch screens: no auto-focus on the search box, or the keyboard pops up over the list */
+const coarsePointer = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
 export default function ModelSelector(p: Props) {
   const { model, providerId, providers, setModel, recentModels, placement = "up" } = p;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [targetProvider, setTargetProvider] = useState(providerId);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState<"up" | "down">(placement);
+  const [listMax, setListMax] = useState(300);
+  /** Width and right offset that keep the menu inside narrow screens */
+  const [box, setBox] = useState<{ width: number; right: number } | null>(null);
+
+  // Measure before painting, so the menu never flashes on the wrong side
+  useLayoutEffect(() => {
+    if (!open || !wrapRef.current) return;
+    const r = wrapRef.current.getBoundingClientRect();
+    const above = r.top - 8;
+    const below = window.innerHeight - r.bottom - 8;
+    const s = menuSide(placement, above, below);
+    setSide(s);
+    setListMax(Math.max(120, Math.min(300, (s === "down" ? below : above) - MENU_CHROME)));
+    // Anchored at the button's right edge; on a narrow phone it would stick out on the left
+    const width = Math.min(MENU_WIDTH, window.innerWidth - 16);
+    const overflow = 8 - (r.right - width);
+    setBox({ width, right: overflow > 0 ? -overflow : 0 });
+  }, [open, placement]);
 
   const usable = useMemo(() => providers.filter((x) => x.enabled), [providers]);
   const current = providers.find((x) => sameProvider(x.id, providerId));
@@ -82,7 +110,7 @@ export default function ModelSelector(p: Props) {
       </button>
 
       {open && (
-        <div className={`menu-pop model-pop ${placement}`}>
+        <div className={`menu-pop model-pop ${side}`} style={{ "--model-list-max": `${listMax}px`, ...(box ? { width: box.width, maxWidth: box.width, right: box.right } : {}) } as CSSProperties}>
           {usable.length === 0 ? (
             <div className="model-empty">
               <strong>{t("Belum ada provider")}</strong>
@@ -113,7 +141,7 @@ export default function ModelSelector(p: Props) {
                 <div className="model-search">
                   <IconSearch size={13} />
                   <input
-                    autoFocus
+                    autoFocus={!coarsePointer()}
                     type="text"
                     value={query}
                     placeholder={t("Cari atau ketik model ID…")}
