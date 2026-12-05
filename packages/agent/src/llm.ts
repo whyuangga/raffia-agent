@@ -20,7 +20,8 @@ export interface StreamYield {
 
 /** Providers (base URLs) that rejected `stream_options`: asked without it from then on. */
 const noUsageOption = new Set<string>();
-/** Models ("baseUrl|model") that rejected the thinking level: asked without it from then on. */
+/** Thinking levels a model rejected ("baseUrl|model|level"): asked without it from then on.
+ *  Per level: a model that refuses "off" (reasoning_effort "none") may still take "high". */
 const noThinking = new Set<string>();
 
 /** Request fields for a thinking level; null = send nothing ("auto", or a model without thinking control). */
@@ -198,7 +199,7 @@ export const streamChat: StreamChatFn = async function* (
     baseURL: target.baseUrl,
   });
 
-  const thinkingKey = `${target.baseUrl}|${model}`;
+  const thinkingKey = `${target.baseUrl}|${model}|${options.thinking ?? ""}`;
   const wanted = thinkingParams(options.thinking, model, target.baseUrl);
   const request = (withUsage: boolean, thinking: Record<string, unknown> | null) =>
     client.chat.completions.create(

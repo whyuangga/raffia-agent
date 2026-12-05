@@ -114,8 +114,8 @@ describe("streamChat with a thinking level", () => {
     expect(first.find((y) => y.type === "done")?.text).toBe("Siap");
     expect(first.filter((y) => y.type === "notice").map((y) => y.notice)).toEqual(["thinking_unsupported"]);
     expect(p.bodies.map((b) => b.reasoning_effort ?? null)).toEqual(["low", null]);
-    // Remembered for this provider + model: not tried again, but the user is still told
-    const second = await ask(p.baseUrl, "gpt-oss-20b", { thinking: "high" });
+    // Remembered for this provider + model + level: not tried again, but the user is still told
+    const second = await ask(p.baseUrl, "gpt-oss-20b", { thinking: "low" });
     expect(p.bodies.map((b) => b.reasoning_effort ?? null)).toEqual(["low", null, null]);
     expect(second.some((y) => y.type === "notice")).toBe(true);
     // stream_options stayed on: only the thinking level was the problem
@@ -127,6 +127,10 @@ describe("streamChat with a thinking level", () => {
     const out = await ask(p.baseUrl, "gpt-5.2-mini", { thinking: "off" });
     expect(out.find((y) => y.type === "done")?.text).toBe("Siap");
     expect(p.bodies.map((b) => b.reasoning_effort ?? null)).toEqual(["none", null]);
+    // Only "off" was refused: "high" on the same model is still sent
+    const high = await ask(p.baseUrl, "gpt-5.2-mini", { thinking: "high" });
+    expect(p.bodies.map((b) => b.reasoning_effort ?? null)).toEqual(["none", null, "high"]);
+    expect(high.some((y) => y.type === "notice")).toBe(false);
   });
 
   it("a server that rejects both stream_options and the thinking level still answers", async () => {
