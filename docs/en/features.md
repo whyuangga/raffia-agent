@@ -76,6 +76,22 @@ Click **Plan** in the chat box (or press **Shift+Tab**) to have Raffia draft a p
 
 The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: Plan mode turns off, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
 
+## @files and /commands
+
+Type **@** in the chat box to pick a file or folder from the workspace. Type part of its name, then pick it with the arrow keys and Enter (or click it). When you send the message, the file's contents go along with it, so Raffia doesn't have to look it up first. For a folder, its list of contents goes along. Secret files such as `.env` and keys are never included. In your message bubble, `@file` is highlighted and opens in the right panel when clicked.
+
+Type **/** at the start of the chat box for quick commands:
+
+| Command | What it does |
+|---|---|
+| `/new` | Start a new session |
+| `/plan` | Turn Plan mode on / off |
+| `/compact` | Summarize the conversation to save context |
+| `/continue` | Ask Raffia to carry on |
+| `/settings` | Open Settings |
+
+The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengaturan`) work too.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.

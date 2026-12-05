@@ -76,6 +76,22 @@ Klik **Rencana** di kotak chat (atau tekan **Shift+Tab**) supaya Raffia menyusun
 
 Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode Rencana mati, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
 
+## @file dan /perintah
+
+Ketik **@** di kotak chat untuk memilih file atau folder dari workspace. Ketik saja sebagian namanya, lalu pilih dengan panah dan Enter (atau klik). Saat pesan dikirim, isi file itu langsung ikut terkirim ke Raffia, jadi dia tidak perlu mencarinya dulu. Untuk folder, yang ikut adalah daftar isinya. File rahasia seperti `.env` dan kunci tidak pernah ikut. Di gelembung pesanmu, `@file` tampil berwarna dan bisa diklik untuk membukanya di panel kanan.
+
+Ketik **/** di awal kotak chat untuk perintah cepat:
+
+| Perintah | Fungsi |
+|---|---|
+| `/baru` | Mulai sesi baru |
+| `/rencana` | Nyalakan / matikan Mode Rencana |
+| `/ringkas` | Ringkas percakapan supaya hemat konteks |
+| `/lanjutkan` | Minta Raffia melanjutkan pekerjaannya |
+| `/pengaturan` | Buka Settings |
+
+Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) juga bisa dipakai.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.

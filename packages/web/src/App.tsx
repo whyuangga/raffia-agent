@@ -80,6 +80,7 @@ import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
+import type { CommandId } from "./commands";
 
 export interface ConfirmPrompt {
   id: string;
@@ -916,6 +917,19 @@ export default function App() {
     onStop: stopStreaming,
     streaming,
     plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
+    conversationId: activeId,
+    commands: {
+      available: (activeId ? ["new", "plan", "compact", "continue", "settings"] : ["new", "plan", "settings"]) as CommandId[],
+      run: (id: CommandId) => {
+        if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
+        else if (id === "plan") setPlanMode((v) => !v);
+        else if (id === "compact") void handleCompactNow();
+        else if (id === "continue") {
+          if (!streaming) void send(t("Lanjutkan"));
+        }
+        else openSettings("general");
+      },
+    },
     modelSelector: {
       model,
       providerId,

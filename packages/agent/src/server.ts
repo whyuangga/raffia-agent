@@ -25,6 +25,7 @@ import { config } from "./config.js";
 import { getStore, limitMeta, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
+import { findWorkspaceFiles, resolveMentions } from "./mentions.js";
 import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
@@ -959,6 +960,17 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
   });
+  /** Files and folders for the @ picker in the chat box (a session started from a code editor uses its project folder) */
+  app.get("/api/workspace/find", async (req: Request, res: Response) => {
+    try {
+      const conv = req.query.conversationId ? store.getConversation(String(req.query.conversationId)) : undefined;
+      const root = conv?.workspaceDir && isDirectory(conv.workspaceDir) ? conv.workspaceDir : config.workspaceDir;
+      const limit = Number(req.query.limit) || 20;
+      res.json(await findWorkspaceFiles(root, String(req.query.q ?? "").slice(0, 200), limit));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
   app.get("/api/workspace/changed", async (_req: Request, res: Response) => {
     res.json(await getChangedFiles(config.workspaceDir));
   });
@@ -1640,6 +1652,8 @@ export function createServer(deps: ServerDeps = {}) {
       };
       // Plan mode (research + propose a plan) or carrying out an approved plan (tasks ticked off as they get done)
       const planMode = body.plan === true;
+      // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
+      const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       let planDone = planTasks ? planTasks.map(() => false) : [];
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
@@ -1654,6 +1668,7 @@ export function createServer(deps: ServerDeps = {}) {
               },
             }
           : {}),
+        ...(mentions?.note ? { systemNote: mentions.note } : {}),
         messages: history,
         model: effectiveModel,
         endpoint,

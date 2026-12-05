@@ -2,10 +2,22 @@ import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArrowUp, IconListChecks, IconMic, IconPaperclip, IconX } from "./icons";
+import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMic, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
-import { t } from "../i18n";
-import { transcribeAudio } from "../api";
+import { t, useLang } from "../i18n";
+import { findWorkspaceFiles, transcribeAudio } from "../api";
+import {
+  commandDescription,
+  commandName,
+  exactCommand,
+  insertMention,
+  matchCommands,
+  mentionAt,
+  slashQuery,
+  splitPath,
+  type CommandId,
+} from "../commands";
+import type { WorkspaceMatch } from "@raffia/shared";
 import { isPttKey, pressKind, pttSendEnabled } from "../ptt";
 import { motionEnabled, useMotionEnabled } from "../motion";
 
@@ -29,7 +41,21 @@ interface Props {
   voice?: "groq" | "browser";
   /** Opens Settings where the Groq key for voice input is set */
   onVoiceSetup?: () => void;
+  /** "/" quick commands available here, and what they do */
+  commands?: { available: CommandId[]; run: (id: CommandId) => void };
+  /** Session whose project folder the @ file picker lists (sessions started from a code editor) */
+  conversationId?: string | null;
 }
+
+const COMMAND_ICONS: Record<CommandId, typeof IconFile> = {
+  new: IconPencil,
+  plan: IconListChecks,
+  compact: IconArchive,
+  continue: IconPlay,
+  settings: IconSettings,
+};
+
+type MenuItem = { kind: "command"; id: CommandId } | { kind: "file"; match: WorkspaceMatch };
 
 type VoiceState = "idle" | "listening" | "recording" | "transcribing";
 
@@ -156,6 +182,63 @@ export default function Composer(p: Props) {
   /** Push-to-talk released after a hold: send the transcript once it lands */
   const sendAfterRef = useRef(false);
   const sendNowRef = useRef(false);
+
+  // ---------- "/" commands and the "@" file picker ----------
+  const lang = useLang();
+  const [caret, setCaret] = useState(0);
+  const [menuIndex, setMenuIndex] = useState(0);
+  /** Esc closes the menu until the text changes */
+  const [menuClosedFor, setMenuClosedFor] = useState<string | null>(null);
+  const [fileMatches, setFileMatches] = useState<{ query: string; items: WorkspaceMatch[] } | null>(null);
+  const slash = p.commands ? slashQuery(p.input) : null;
+  const mention = slash === null ? mentionAt(p.input, caret) : null;
+  const mentionQuery = mention?.query ?? null;
+  useEffect(() => {
+    if (mentionQuery === null) return;
+    let alive = true;
+    const id = window.setTimeout(() => {
+      findWorkspaceFiles(mentionQuery, p.conversationId ?? undefined)
+        .then((items) => alive && setFileMatches({ query: mentionQuery, items }))
+        .catch(() => alive && setFileMatches({ query: mentionQuery, items: [] }));
+    }, 120);
+    return () => {
+      alive = false;
+      window.clearTimeout(id);
+    };
+  }, [mentionQuery, p.conversationId]);
+  const menuItems: MenuItem[] =
+    menuClosedFor === p.input
+      ? []
+      : slash !== null && p.commands
+        ? matchCommands(slash, p.commands.available).map((id) => ({ kind: "command" as const, id }))
+        : mention && fileMatches
+          ? fileMatches.items.slice(0, 8).map((match) => ({ kind: "file" as const, match }))
+          : [];
+  const menuKind: "command" | "file" | null = menuClosedFor === p.input ? null : slash !== null && p.commands ? "command" : mention ? "file" : null;
+  const fileMenuPending = menuKind === "file" && fileMatches?.query !== mentionQuery;
+  useEffect(() => setMenuIndex(0), [menuKind, slash, mentionQuery]);
+  const activeIndex = Math.min(menuIndex, Math.max(0, menuItems.length - 1));
+
+  const runCommand = (id: CommandId) => {
+    p.setInput("");
+    p.commands?.run(id);
+  };
+  const pickItem = (item: MenuItem) => {
+    if (item.kind === "command") {
+      runCommand(item.id);
+      return;
+    }
+    if (!mention) return;
+    const next = insertMention(p.input, mention.start, caret, item.match.path);
+    p.setInput(next.text);
+    setCaret(next.caret);
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(next.caret, next.caret);
+    });
+  };
 
   // Auto-grow textarea
   useLayoutEffect(() => {
@@ -517,14 +600,92 @@ export default function Composer(p: Props) {
         </div>
       )}
 
+      {menuKind && (menuItems.length > 0 || (menuKind === "file" && !fileMenuPending)) && (
+        <div
+          id="composer-menu"
+          className={`composer-menu ${p.variant === "hero" ? "down" : "up"}`}
+          role="listbox"
+          aria-label={menuKind === "command" ? t("Perintah") : t("File")}
+          // Keep the caret in the textarea while clicking an item
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="composer-menu-head">{menuKind === "command" ? t("Perintah") : t("File di workspace")}</div>
+          {menuItems.length === 0 && <div className="composer-menu-empty">{t("Tidak ada file yang cocok")}</div>}
+          {menuItems.map((item, i) => {
+            const active = i === activeIndex;
+            if (item.kind === "command") {
+              const Icon = COMMAND_ICONS[item.id];
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  role="option"
+                  aria-selected={active}
+                  className={`composer-menu-item ${active ? "active" : ""}`}
+                  onMouseEnter={() => setMenuIndex(i)}
+                  onClick={() => pickItem(item)}
+                >
+                  <Icon size={15} />
+                  <span className="cm-main">{commandName(item.id, lang)}</span>
+                  <span className="cm-sub">{commandDescription(item.id)}</span>
+                </button>
+              );
+            }
+            const { name, dir } = splitPath(item.match.path);
+            return (
+              <button
+                type="button"
+                key={item.match.path}
+                role="option"
+                aria-selected={active}
+                className={`composer-menu-item ${active ? "active" : ""}`}
+                onMouseEnter={() => setMenuIndex(i)}
+                onClick={() => pickItem(item)}
+                title={item.match.path}
+              >
+                {item.match.type === "dir" ? <IconFolder size={15} /> : <IconFile size={15} />}
+                <span className="cm-main">{name}</span>
+                {dir && <span className="cm-sub">{dir}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <textarea
         ref={taRef}
         className="composer-input"
         rows={p.variant === "hero" ? 2 : 1}
         value={p.input}
         placeholder={placeholder}
-        onChange={(e) => p.setInput(e.target.value)}
+        onChange={(e) => {
+          p.setInput(e.target.value);
+          setCaret(e.target.selectionStart ?? e.target.value.length);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+        aria-autocomplete="list"
+        aria-expanded={menuItems.length > 0}
+        aria-controls={menuKind ? "composer-menu" : undefined}
         onKeyDown={(e) => {
+          // The "/" or "@" menu is open: arrows move, Enter / Tab pick, Esc closes
+          if (menuItems.length > 0 && !e.nativeEvent.isComposing && !(e.key === "Tab" && e.shiftKey)) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const n = menuItems.length;
+              setMenuIndex((activeIndex + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+              return;
+            }
+            if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+              e.preventDefault();
+              pickItem(menuItems[activeIndex]!);
+              return;
+            }
+          }
+          if (e.key === "Escape" && menuKind) {
+            e.preventDefault();
+            setMenuClosedFor(p.input);
+            return;
+          }
           // Shift+Tab switches between Plan and normal mode (like Cursor / Claude Code)
           if (e.key === "Tab" && e.shiftKey && p.plan && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -533,7 +694,10 @@ export default function Composer(p: Props) {
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            if (!p.streaming && canSend) p.onSend();
+            // A command typed in full ("/baru") runs instead of being sent
+            const cmd = p.commands ? exactCommand(p.input, p.commands.available) : null;
+            if (cmd) runCommand(cmd);
+            else if (!p.streaming && canSend) p.onSend();
           }
         }}
       />
@@ -633,6 +797,11 @@ export default function Composer(p: Props) {
               onChange={p.accessMode.onChange}
               placement={p.variant === "hero" ? "down" : "up"}
             />
+          )}
+          {p.commands && !p.input && !p.streaming && voiceState === "idle" && !voiceNote && (
+            <span className="composer-hint" aria-hidden="true">
+              {t("/ perintah · @ file")}
+            </span>
           )}
         </div>
 

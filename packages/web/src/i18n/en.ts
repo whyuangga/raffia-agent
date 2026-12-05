@@ -1132,6 +1132,16 @@ export const en = {
   "Ringkasan": "Summary",
   "File yang berubah": "Changed files",
   "Tambah lanjutan…": "Add a follow-up…",
+  // "/" commands and the "@" file picker in the chat box
+  "Mulai sesi baru": "Start a new session",
+  "Nyalakan / matikan Mode Rencana": "Turn Plan mode on / off",
+  "Ringkas percakapan supaya hemat konteks": "Summarize the conversation to save context",
+  "Minta agent melanjutkan pekerjaannya": "Ask the agent to carry on",
+  "Buka Settings": "Open Settings",
+  "File di workspace": "Files in the workspace",
+  "Tidak ada file yang cocok": "No matching files",
+  "/ perintah · @ file": "/ commands · @ files",
+  "Buka {path}": "Open {path}",
   // Plan mode
   "Rencana": "Plan",
   "Mode Rencana aktif: Raffia hanya membaca, mencari, dan menyusun rencana. Tidak ada yang diubah sampai kamu klik Jalankan. (Shift+Tab)":
