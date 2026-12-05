@@ -189,9 +189,9 @@ export function createServer(deps: ServerDeps = {}) {
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
   /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
-  /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
   /** Longest session title a rename keeps */
   const MAX_TITLE_CHARS = 120;
+  /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
   const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
