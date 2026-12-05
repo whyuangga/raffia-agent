@@ -11,7 +11,8 @@ interface Props {
   autoApproved: number | null;
   /** The agent is still working on this reply */
   streaming: boolean;
-  onAnswer: (id: string, approved: boolean, all?: boolean) => void;
+  /** `remember`: "Always allow on <site>" (browser) — this one and later ones on that site go without asking */
+  onAnswer: (id: string, approved: boolean, all?: boolean, remember?: boolean) => void;
   onCancelAuto: () => void;
 }
 
@@ -62,6 +63,16 @@ export default function ApprovalBar({ prompt, autoApproved, streaming, onAnswer,
             <button type="button" className="btn-secondary sm" onClick={() => onAnswer(prompt.id, false)}>
               {t("Tolak")}
             </button>
+            {prompt.remember && (
+              <button
+                type="button"
+                className="btn-secondary sm approval-site"
+                onClick={() => onAnswer(prompt.id, true, false, true)}
+                title={t("Izinkan ini, dan jangan tanya lagi untuk aksi agent di {site} (bisa dihapus di Pengaturan → Plugin → Browser)", { site: prompt.remember })}
+              >
+                {t("Selalu izinkan di {site}", { site: prompt.remember })}
+              </button>
+            )}
             <button type="button" className="btn-secondary sm" onClick={() => onAnswer(prompt.id, true)}>
               {t("Izinkan")}
             </button>

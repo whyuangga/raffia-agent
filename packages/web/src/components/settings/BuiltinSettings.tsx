@@ -1321,19 +1321,58 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
 
 // ----- browser (bundled @raffia/dsh-browser plugin config) -----
 
+/** Same list as DEFAULT_BLOCKED_HOSTS in packages/plugin-browser/src/safety.ts (Indonesian internet banking). */
+const BROWSER_BLOCKED_DEFAULT = [
+  "klikbca.com",
+  "bca.co.id",
+  "bri.co.id",
+  "bankmandiri.co.id",
+  "bni.co.id",
+  "btn.co.id",
+  "bankbsi.co.id",
+  "cimbniaga.co.id",
+  "danamon.co.id",
+  "permatabank.com",
+  "ocbc.id",
+  "jenius.com",
+  "maybank.co.id",
+];
+
+const BROWSER_KINDS: { id: string; label: string }[] = [
+  { id: "auto", label: "" },
+  { id: "chrome", label: "Chrome" },
+  { id: "edge", label: "Edge" },
+  { id: "brave", label: "Brave" },
+  { id: "helium", label: "Helium" },
+];
+
+const strList = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === "string") : null);
+
 function browserDraft(c: Record<string, unknown>) {
   const str = (k: string) => (typeof c[k] === "string" ? (c[k] as string) : "");
+  const kind = str("browser").toLowerCase();
   return {
     cdpUrl: str("cdpUrl"),
     autoLaunch: c.autoLaunch === true,
     readOnly: c.readOnly === true,
     screenshotToModel: c.screenshotToModel !== false,
-    allowHosts: Array.isArray(c.allowHosts) ? (c.allowHosts as unknown[]).filter((x) => typeof x === "string").join("\n") : "",
+    allowHosts: (strList(c.allowHosts) ?? []).join("\n"),
+    blockHosts: (strList(c.blockHosts) ?? BROWSER_BLOCKED_DEFAULT).join("\n"),
     maxSnapshotElements: typeof c.maxSnapshotElements === "number" ? String(c.maxSnapshotElements) : "150",
+    browser: BROWSER_KINDS.some((k) => k.id === kind) ? kind : "auto",
     browserPath: str("browserPath"),
     userDataDir: str("userDataDir"),
+    keepActiveInBackground: c.keepActiveInBackground !== false,
+    autoCloseTabs: c.autoCloseTabs !== false,
+    maxAgentTabs: typeof c.maxAgentTabs === "number" ? String(c.maxAgentTabs) : "5",
+    trustedHosts: (strList(c.trustedHosts) ?? []).join("\n"),
+    dialogPolicy: c.dialogPolicy === "accept" || c.dialogPolicy === "dismiss" ? (c.dialogPolicy as string) : "ask",
+    cookieBanners: c.cookieBanners !== false,
+    liveView: c.liveView !== false,
   };
 }
+
+const BROWSER_DEFAULTS = browserDraft({});
 
 function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, onBrowserReload }: DetailProps) {
   const [d, setD] = useState(() => browserDraft(browser?.config ?? {}));
@@ -1348,11 +1387,12 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
   }
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
   const dirty = JSON.stringify(d) !== JSON.stringify(browserDraft(browser.config));
+  const profileHint = `~/.raffia-${d.browser === "auto" ? "chrome" : d.browser}-profile`;
   return (
     <div className="pane">
       <Head
         title="Browser"
-        desc={t("Plugin bawaan @raffia/dsh-browser: agent memakai Chrome/Edge/Brave kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, dan buka tab selalu minta izin.")}
+        desc={t("Plugin bawaan @raffia/dsh-browser: agent memakai Chrome/Edge/Brave/Helium kamu sendiri (beserta sesi login-nya) via CDP. Aksi baca bebas; klik, ketik, buka tab, unduh, dan unggah minta izin (kecuali mode Full access dan situs yang selalu diizinkan).")}
         onBack={onBack}
       />
       <section className="pane-card">
@@ -1391,14 +1431,32 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           checked={d.autoLaunch}
           onChange={(v) => set("autoLaunch", v)}
         />
+        <Field
+          label={t("Browser yang dipakai")}
+          hint={t("Otomatis = Chrome, lalu Edge, Brave, Helium (yang pertama terpasang). Tiap browser punya profil Raffia sendiri.")}
+        >
+          <select className="field" value={d.browser} onChange={(e) => set("browser", e.target.value)}>
+            {BROWSER_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.id === "auto" ? t("Otomatis") : k.label}
+              </option>
+            ))}
+          </select>
+        </Field>
         <div className="field-grid">
           <Field label={t("Path browser")} hint={t("Kosong = deteksi otomatis")}>
             <input className="field mono-input" value={d.browserPath} placeholder={t("otomatis")} onChange={(e) => set("browserPath", e.target.value)} />
           </Field>
-          <Field label={t("Folder profil")} hint="Default ~/.raffia-chrome-profile">
-            <input className="field mono-input" value={d.userDataDir} placeholder="~/.raffia-chrome-profile" onChange={(e) => set("userDataDir", e.target.value)} />
+          <Field label={t("Folder profil")} hint={t("Default {dir}", { dir: profileHint })}>
+            <input className="field mono-input" value={d.userDataDir} placeholder={profileHint} onChange={(e) => set("userDataDir", e.target.value)} />
           </Field>
         </div>
+        <Toggle
+          label={t("Tetap jalan saat diminimalkan")}
+          hint={t("Halaman tidak diperlambat saat jendela browser diminimalkan atau tertutup jendela lain. Berlaku saat Raffia yang membuka browser.")}
+          checked={d.keepActiveInBackground}
+          onChange={(v) => set("keepActiveInBackground", v)}
+        />
         <p className="pane-note">
           {t("Atau jalankan sendiri:")} <span className="mono-xs">scripts/launch-chrome.sh</span> /{" "}
           <span className="mono-xs">launch-chrome.ps1</span>.
@@ -1409,13 +1467,28 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
         <div className="pane-card-title">{t("Keamanan & cara kerja")}</div>
         <Toggle
           label={t("Mode read-only")}
-          hint={t("Hanya status, list_tabs, snapshot, get_text, screenshot, scroll. Klik/ketik/buka tab dimatikan total.")}
+          hint={t("Hanya melihat dan membaca halaman. Klik, ketik, buka tab, unduh, dan unggah dimatikan total.")}
           checked={d.readOnly}
           onChange={(v) => set("readOnly", v)}
         />
+        <Field
+          label={t("Situs yang selalu diizinkan")}
+          hint={t("Satu per baris, subdomain ikut. Di situs ini klik dan ketik agent tidak minta izin lagi (diisi juga lewat tombol “Selalu izinkan di …”). Mode akses Read-only tetap bertanya.")}
+        >
+          <textarea className="field mono-input" rows={3} value={d.trustedHosts} placeholder={"chatgpt.com"} onChange={(e) => set("trustedHosts", e.target.value)} />
+        </Field>
         <Field label={t("Domain yang boleh dibuka")} hint={t("Satu per baris; kosong = semua. Berlaku untuk open_url & navigate.")}>
           <textarea className="field mono-input" rows={3} value={d.allowHosts} placeholder={"tokopedia.com\nmail.google.com"} onChange={(e) => set("allowHosts", e.target.value)} />
         </Field>
+        <Field
+          label={t("Situs terlarang")}
+          hint={t("Satu per baris, subdomain ikut. Agent tidak boleh membuka, membaca, atau memakai situs ini. Bawaan: internet banking Indonesia.")}
+        >
+          <textarea className="field mono-input" rows={4} value={d.blockHosts} onChange={(e) => set("blockHosts", e.target.value)} />
+        </Field>
+        <p className="pane-note">
+          {t("Selalu: password dan kode OTP/verifikasi diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan. Nomor kartu disamarkan (••••) sebelum dibaca model.")}
+        </p>
         <div className="field-grid">
           <Field label={t("Maks elemen per snapshot")} hint={t("Elemen interaktif bernomor (ref) untuk model teks.")}>
             <NumberField value={d.maxSnapshotElements} min={20} max={1000} step={10} onChange={(v) => set("maxSnapshotElements", v)} />
@@ -1432,21 +1505,57 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
         </div>
       </section>
 
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Tab & file")}</div>
+        <div className="field-grid">
+          <div className="form-field">
+            <span>&nbsp;</span>
+            <Toggle
+              label={t("Rapikan tab otomatis")}
+              hint={t("Setelah agent selesai menjawab, tab yang dibukanya ditutup (tab terakhir tetap terbuka). Tab milikmu tidak pernah ditutup.")}
+              checked={d.autoCloseTabs}
+              onChange={(v) => set("autoCloseTabs", v)}
+            />
+          </div>
+          <Field label={t("Maks tab agent")} hint={t("Tab agent paling lama ditutup kalau lebih dari ini.")}>
+            <NumberField value={d.maxAgentTabs} min={1} max={20} step={1} onChange={(v) => set("maxAgentTabs", v)} />
+          </Field>
+        </div>
+        <p className="pane-note">
+          {t("File yang diunduh agent masuk ke folder kerja chat, di subfolder downloads. Agent hanya bisa mengunggah file dari folder kerja.")}
+        </p>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Pop-up & tampilan")}</div>
+        <Field
+          label={t("Pop-up konfirmasi di halaman")}
+          hint={t("Mis. “Yakin mau menghapus?” atau “Yakin mau keluar?”. Pop-up pemberitahuan biasa selalu di-OK otomatis. Semua dilaporkan ke agent.")}
+        >
+          <select className="field" value={d.dialogPolicy} onChange={(e) => set("dialogPolicy", e.target.value)}>
+            <option value="ask">{t("Tanya agent dulu (halaman menunggu jawaban)")}</option>
+            <option value="accept">{t("Selalu terima (OK)")}</option>
+            <option value="dismiss">{t("Selalu tolak (Batal)")}</option>
+          </select>
+        </Field>
+        <Toggle
+          label={t("Tutup banner cookie otomatis")}
+          hint={t("Banner persetujuan cookie ditutup (pilih tolak/hanya yang perlu kalau ada) supaya tidak menghalangi agent.")}
+          checked={d.cookieBanners}
+          onChange={(v) => set("cookieBanners", v)}
+        />
+        <Toggle
+          label={t("Tonton langsung")}
+          hint={t("Gambar kecil halaman yang sedang dipakai agent muncul di panel kanan → Agent, lengkap dengan tombol Stop. Bisa dilihat juga dari HP.")}
+          checked={d.liveView}
+          onChange={(v) => set("liveView", v)}
+        />
+      </section>
+
       <Footer
         dirty={dirty}
         saving={saving}
-        onReset={() =>
-          setD({
-            cdpUrl: "",
-            autoLaunch: false,
-            readOnly: false,
-            screenshotToModel: true,
-            allowHosts: "",
-            maxSnapshotElements: "150",
-            browserPath: "",
-            userDataDir: "",
-          })
-        }
+        onReset={() => setD(BROWSER_DEFAULTS)}
         onSave={async () => {
           setSaving(true);
           const config: Record<string, unknown> = {
@@ -1456,7 +1565,16 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
             readOnly: d.readOnly,
             screenshotToModel: d.screenshotToModel,
             allowHosts: lines(d.allowHosts),
+            blockHosts: lines(d.blockHosts),
             maxSnapshotElements: num(d.maxSnapshotElements, 150),
+            browser: d.browser,
+            keepActiveInBackground: d.keepActiveInBackground,
+            autoCloseTabs: d.autoCloseTabs,
+            maxAgentTabs: num(d.maxAgentTabs, 5),
+            trustedHosts: lines(d.trustedHosts),
+            dialogPolicy: d.dialogPolicy,
+            cookieBanners: d.cookieBanners,
+            liveView: d.liveView,
           };
           if (d.browserPath.trim()) config.browserPath = d.browserPath.trim();
           else delete config.browserPath;

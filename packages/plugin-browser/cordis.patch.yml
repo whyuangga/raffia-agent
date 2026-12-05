@@ -11,10 +11,22 @@
         cdpUrl: ''
         # Start the browser (dedicated profile) when nothing listens on cdpUrl.
         autoLaunch: false
-        # Only status / list_tabs / snapshot / get_text / screenshot / scroll.
+        # Which browser to start: auto (Chrome, Edge, Brave, Helium) / chrome / edge / brave / helium.
+        # Each one gets its own profile: ~/.raffia-<browser>-profile
+        browser: auto
+        # Only the reading actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait, downloads, handoff).
         readOnly: false
         # Restrict open_url / navigate to these hosts (empty = any).
         allowHosts: []
+        # Sites the agent may never open, read or act on (subdomains included).
+        # Leave the key out for the default list (Indonesian internet banking); [] = none.
+        # blockHosts: [klikbca.com, bri.co.id, ...]
+        # Close the tabs the agent opened when its reply ends (the last one stays; user tabs are never closed).
+        autoCloseTabs: true
+        # The oldest agent tab is closed beyond this many.
+        maxAgentTabs: 5
+        # Launch flags + focus emulation so pages keep working while the window is minimized.
+        keepActiveInBackground: true
         # Max numbered elements returned by snapshot.
         maxSnapshotElements: 150
         # Let vision models see screenshots (Raffia only; text models get the file path).

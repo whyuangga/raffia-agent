@@ -26,6 +26,7 @@ import type {
   PluginToolInfo,
   ToolImage,
   ToolResult,
+  ToolView,
   UiLang,
 } from "@raffia/shared";
 import type { PluginRow, RaffiaStore } from "./db.js";
@@ -187,11 +188,24 @@ export function renderToolResult(def: DshToolDefinition, args: unknown, value: u
   }
   let text = "";
   const images: ToolImage[] = [];
+  let view: ToolView | undefined;
   if (Array.isArray(blocks)) {
     text = blocks
       .map((b) => {
-        const blk = b as { type?: string; text?: string; data?: unknown; mimeType?: unknown; mediaType?: unknown };
+        const blk = b as { type?: string; text?: string; data?: unknown; mimeType?: unknown; mediaType?: unknown; caption?: unknown; url?: unknown };
         if (blk?.type === "text" && typeof blk.text === "string") return blk.text;
+        // Raffia extension: a live picture for the right panel, not for the model
+        if (blk?.type === "raffia_view") {
+          if (typeof blk.data === "string" && blk.data.length <= 2_000_000) {
+            view = {
+              data: blk.data,
+              mimeType: typeof blk.mimeType === "string" ? blk.mimeType : "image/jpeg",
+              caption: typeof blk.caption === "string" ? blk.caption.slice(0, 200) : "",
+              url: typeof blk.url === "string" ? blk.url.slice(0, 500) : "",
+            };
+          }
+          return "";
+        }
         if (blk?.type === "image") {
           const mime = typeof blk.mimeType === "string" ? blk.mimeType : typeof blk.mediaType === "string" ? blk.mediaType : "";
           if (typeof blk.data === "string" && /^image\/(png|jpe?g|webp|gif)$/.test(mime) && blk.data.length <= MAX_IMAGE_BASE64) {
@@ -208,7 +222,7 @@ export function renderToolResult(def: DshToolDefinition, args: unknown, value: u
     text = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
   }
   const output = text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}\n…[${pick(lang, "dipotong", "cut")}]` : text;
-  return images.length ? { output, images } : { output };
+  return { output, ...(images.length ? { images } : {}), ...(view ? { view } : {}) };
 }
 
 export interface DshToolDefinition {
@@ -218,6 +232,8 @@ export interface DshToolDefinition {
   output?: { render?: (args: unknown, value: unknown) => unknown };
   execute(args: unknown, exec: Record<string, unknown>): Promise<unknown> | unknown;
   isConcurrencySafe?: (args: unknown) => boolean;
+  /** Raffia extension: called when an agent reply that may have used the tool has finished */
+  onTurnEnd?: (turnId: string) => unknown;
 }
 
 interface Disposable {
@@ -423,6 +439,20 @@ export class PluginManager {
 
   private createToolsService(owner: string, record: LoadedPlugin) {
     const ownerTools = record;
+    /** "Selalu izinkan di …": add the value to a list in the plugin's saved config (no reload: the plugin applied it already) */
+    const store = this.store;
+    const saveRemembered = (key: string, value: string) => {
+      try {
+        const row = store.getPluginRow(owner);
+        if (!row) return;
+        const cfg = sanitizeConfig(safeJson(row.config));
+        const list = Array.isArray(cfg[key]) ? (cfg[key] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+        if (list.includes(value)) return;
+        store.upsertPluginRow({ ...row, config: JSON.stringify({ ...cfg, [key]: [...list, value] }) });
+      } catch {
+        /* remembered for this session at least */
+      }
+    };
     return class RaffiaToolsService extends Service {
       constructor(ctx: Context) {
         super(ctx, "tools");
@@ -447,6 +477,7 @@ export class PluginManager {
           ...(typeof def.isConcurrencySafe === "function"
             ? { isConcurrencySafe: (a: Record<string, unknown>) => Boolean(def.isConcurrencySafe?.(a)) }
             : {}),
+          ...(typeof def.onTurnEnd === "function" ? { onTurnEnd: (id: string) => def.onTurnEnd?.(id) as void } : {}),
           run: async (args: Record<string, unknown>, rctx: ExternalToolContext): Promise<ToolResult> => {
             const signal = rctx.signal;
             const ac = new AbortController();
@@ -460,9 +491,15 @@ export class PluginManager {
               agent: {
                 id: "raffia",
                 inject: () => undefined,
+                // Raffia extensions (DSH hosts leave them out): the chat's work folder, question cards, reply id
+                workspaceDir: rctx.workspaceDir,
+                ask: rctx.ask,
+                lang: rctx.lang,
+                turnId: rctx.turnId,
+                mode: rctx.mode,
               },
             };
-            const gate = await this.preExecute(exec, name, args, rctx);
+            const gate = await this.preExecute(exec, name, args, rctx, saveRemembered);
             if (gate) return { output: gate };
             const value = await def.execute(args, exec);
             return renderToolResult(def, args, value, rctx.lang);
@@ -494,9 +531,11 @@ export class PluginManager {
         exec: Record<string, unknown>,
         toolName: string,
         args: Record<string, unknown>,
-        rctx: ExternalToolContext
+        rctx: ExternalToolContext,
+        saveRemembered?: (key: string, value: string) => void
       ): Promise<string | null> {
-        type Decision = { kind?: string; reason?: string; displayReason?: Record<string, string> };
+        type Remember = { site?: unknown; configKey?: unknown; value?: unknown; apply?: unknown };
+        type Decision = { kind?: string; reason?: string; displayReason?: Record<string, string>; remember?: Remember };
         let gate: Decision = { kind: "allow" };
         try {
           const waterfall = (this.ctx as unknown as { waterfall?: (...a: unknown[]) => Promise<Decision> }).waterfall;
@@ -514,8 +553,24 @@ export class PluginManager {
           const action = typeof args.action === "string" ? args.action : toolName;
           const prompt = gate.displayReason?.id ?? gate.displayReason?.en ?? gate.reason;
           learn(gate.displayReason?.id, gate.displayReason?.en);
+          // Raffia extension: "Selalu izinkan di <site>" (the plugin applies it; Raffia saves it in the plugin config)
+          const rem = gate.remember;
+          const remember =
+            rem && typeof rem.site === "string" && rem.site
+              ? {
+                  site: rem.site,
+                  onRemember: () => {
+                    try {
+                      if (typeof rem.apply === "function") (rem.apply as () => void)();
+                    } catch {
+                      /* the plugin's own bookkeeping failed: the saved config still applies after a reload */
+                    }
+                    if (typeof rem.configKey === "string" && typeof rem.value === "string") saveRemembered?.(rem.configKey, rem.value);
+                  },
+                }
+              : undefined;
           if (rctx.confirm) {
-            const ok = await rctx.confirm(toolName, action, args, prompt);
+            const ok = await rctx.confirm(toolName, action, args, prompt, remember ? { remember } : undefined);
             if (!ok) return pick(rctx.lang, `Aksi ${toolName} "${action}" ditolak oleh pengguna.`, `Action ${toolName} "${action}" was refused by the user.`);
           } else if (!rctx.trusted) {
             return pick(

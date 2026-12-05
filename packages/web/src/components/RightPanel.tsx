@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry } from "@raffia/shared";
+import type { BrowserView } from "../App";
 import { ACCESS_MODE_INFO } from "./AccessMode";
 import FileViewer from "./FileViewer";
 import { listChangedFiles, listWorkspaceTree } from "../api";
@@ -40,18 +41,33 @@ interface Props {
   fileTick?: number;
   /** Puts a file's / folder's @mention in the chat box (the "@" button; phones can't drag) */
   onMention?: (path: string) => void;
+  /** The browser page the agent works on in this chat ("Tonton langsung") */
+  browserView?: BrowserView | null;
+  /** The agent is still working on this chat (the picture is live) */
+  browserLive?: boolean;
+  /** Stop the agent */
+  onStop?: () => void;
 }
 
 export default function RightPanel(props: Props) {
   const [tab, setTab] = useState<Tab>("files");
   const [openPath, setOpenPath] = useState<string | null>(null);
-  const { openRequest } = props;
+  const { openRequest, browserView, browserLive } = props;
 
   useEffect(() => {
     if (!openRequest) return;
     setTab("files");
     setOpenPath(openRequest.path);
   }, [openRequest]);
+
+  // The agent starts working in the browser: show the live picture once (unless a file is open)
+  const shownFor = useRef<string | null>(null);
+  const viewKey = browserView ? `${browserView.conversationId ?? ""}` : null;
+  useEffect(() => {
+    if (!viewKey || !browserLive || shownFor.current === viewKey) return;
+    shownFor.current = viewKey;
+    if (!openPath) setTab("agents");
+  }, [viewKey, browserLive, openPath]);
 
   return (
     <aside className={`rpanel ${props.closing ? "closing" : ""}`} aria-hidden={props.closing || undefined}>
@@ -63,7 +79,11 @@ export default function RightPanel(props: Props) {
         <button type="button" className={`rp-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
           <IconBot size={15} />
           <span>{t("Agent")}</span>
-          <span className="rp-badge">1</span>
+          {browserView && browserLive && tab !== "agents" ? (
+            <span className="rp-live" title={t("Agent sedang memakai browser")} aria-label={t("Agent sedang memakai browser")} />
+          ) : (
+            <span className="rp-badge">1</span>
+          )}
         </button>
         <button type="button" className={`rp-tab ${tab === "shells" ? "active" : ""}`} onClick={() => setTab("shells")}>
           <IconTerminal size={15} />
@@ -92,7 +112,10 @@ export default function RightPanel(props: Props) {
         />
       )}
       {tab === "agents" && (
-        <AgentsTab streaming={props.streaming} model={props.model} accessMode={props.accessMode} shells={props.shells} />
+        <>
+          {browserView && <LiveBrowser view={browserView} live={Boolean(browserLive)} onStop={props.onStop} />}
+          <AgentsTab streaming={props.streaming} model={props.model} accessMode={props.accessMode} shells={props.shells} />
+        </>
       )}
       {tab === "shells" && <ShellsTab shells={props.shells} />}
     </aside>
@@ -379,6 +402,32 @@ function AgentsTab({
         <div className="agent-foot">
           {t("{n} perintah shell di sesi ini · mode {mode} ({scope})", { n: shells.length, mode: ACCESS_MODE_INFO[accessMode].label, scope: t(SHELL_SCOPE[accessMode]) })}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** "Tonton langsung": a small picture of the page after each browser step, with Stop */
+export function LiveBrowser({ view, live, onStop }: { view: BrowserView; live: boolean; onStop?: () => void }) {
+  return (
+    <div className={`live-card ${live ? "on" : ""}`} role="region" aria-label={t("Browser agent")}>
+      <div className="live-head">
+        <span className="live-dot" aria-hidden="true" />
+        <span className="live-title">{live ? t("Langsung · browser agent") : t("Terakhir di browser")}</span>
+        {live && onStop && (
+          <button type="button" className="btn-secondary live-stop" onClick={onStop} title={t("Hentikan agent")}>
+            {t("Hentikan")}
+          </button>
+        )}
+      </div>
+      <img className="live-img" src={`data:${view.mimeType};base64,${view.data}`} alt={view.caption || t("Halaman yang dibuka agent")} />
+      {view.caption && (
+        <div className="live-caption" title={view.caption}>
+          {view.caption}
+        </div>
+      )}
+      <div className="live-url mono-xs" title={view.url}>
+        {view.url}
       </div>
     </div>
   );
