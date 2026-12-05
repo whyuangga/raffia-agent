@@ -32,6 +32,7 @@ import {
   compactConversation,
   getCheckpoints,
   getConversationMessages,
+  getRestorePreview,
   getRestoreUndo,
   getPublicConfig,
   getServerUrl,
@@ -609,7 +610,10 @@ export default function App() {
 
   // ---------- Send ----------
   /** Sends the composer's text, or `override` (e.g. the "Continue" button) without touching the composer. */
-  const send = useCallback(async (override?: string, extra?: { planTasks?: string[]; attachments?: Attachment[] }) => {
+  const send = useCallback(async (
+    override?: string,
+    extra?: { planTasks?: string[]; attachments?: Attachment[]; /** "Edit" on a sent message: it replaces that turn */ edit?: { turnId: number; restoreFiles: boolean } }
+  ) => {
     const fromComposer = override === undefined;
     const text = (fromComposer ? input : override).trim();
     const currentAttachments = fromComposer ? [...attachments] : (extra?.attachments ?? []);
@@ -633,11 +637,13 @@ export default function App() {
 
     const displayUserText =
       text + (currentAttachments.length ? `\n\n📎 ${currentAttachments.map((a) => a.name).join(", ")}` : "");
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: displayUserText.trim() },
-      { role: "assistant", content: "" },
-    ]);
+    const edit = extra?.edit;
+    setMessages((prev) => {
+      // An edited message takes the place of its turn: the chat from there on goes
+      const cut = edit ? prev.findIndex((m) => m.role === "user" && !m.steered && m.turnId === edit.turnId) : -1;
+      return [...(cut >= 0 ? prev.slice(0, cut) : prev), { role: "user", content: displayUserText.trim() }, { role: "assistant", content: "" }];
+    });
+    let editStarted = false;
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -660,6 +666,7 @@ export default function App() {
         // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
         ...(extra?.planTasks?.length ? { planTasks: extra.planTasks } : planMode ? { plan: true } : {}),
         ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
+        ...(edit ? { edit } : {}),
         signal: controller.signal,
       });
 
@@ -677,6 +684,13 @@ export default function App() {
             history.replaceState(null, "", `#/s/${convId}`);
           }
           setConversations((prev) => [ev.conversation, ...prev.filter((c) => c.id !== ev.conversation.id)]);
+        } else if (ev.type === "edit") {
+          editStarted = true;
+          if (ev.failed.length) {
+            setToast(t("{n} file gagal dikembalikan: {path}", { n: ev.failed.length, path: `${ev.failed[0].path} (${ev.failed[0].error})` }));
+          } else if (ev.restored) {
+            setToast(t("{n} file dikembalikan", { n: ev.restored }));
+          }
         } else if (ev.type === "turn") {
           // Tag the sent message with its stored id (the "Restore" button finds its turn by it).
           // Opening another session aborts the stream, so the open chat is this one.
@@ -826,7 +840,13 @@ export default function App() {
     } catch (e: unknown) {
       if ((e as Error)?.name !== "AbortError") {
         failed = true;
-        appendToLastAssistant(`⚠️ ${(e as Error)?.message ?? String(e)}`);
+        if (edit && !editStarted) {
+          // The edit was refused before anything changed: show the chat as it is
+          setToast((e as Error)?.message ?? String(e));
+          void reloadMessages();
+        } else {
+          appendToLastAssistant(`⚠️ ${(e as Error)?.message ?? String(e)}`);
+        }
       }
     } finally {
       // "Arahkan sekarang" the agent didn't get to read goes back to the front of the queue: nothing is lost
@@ -1067,8 +1087,30 @@ export default function App() {
     setLoadSeq((n) => n + 1);
   }, []);
 
+  // ---------- Edit a sent message (the chat is redone from there; "Urungkan" brings the old part back) ----------
+  const loadEditInfo = useCallback(async (turnId: number, opts: { files: boolean; content: boolean }) => {
+    const convId = activeIdRef.current;
+    if (!convId) return { files: 0, shell: 0 };
+    const [preview, stored] = await Promise.all([
+      opts.files ? getRestorePreview(convId, turnId).catch(() => null) : null,
+      opts.content ? getConversationMessages(convId) : null,
+    ]);
+    const content = stored?.find((m) => m.role === "user" && m.turnId === turnId)?.content;
+    return { files: preview?.files.length ?? 0, shell: preview?.shell ?? 0, ...(content !== undefined ? { content } : {}) };
+  }, []);
+  const editMessage = useCallback(
+    (turnId: number, message: string, restoreFiles: boolean) => {
+      if (streaming || !activeId) return;
+      setUndoHidden(null);
+      setRestoreUndo(null);
+      void send(message, { edit: { turnId, restoreFiles } });
+    },
+    [streaming, activeId, send]
+  );
+
   const finishUndoRestore = useCallback(
     async (result: UndoRestoreResult) => {
+      const wasEdit = Boolean(restoreUndo?.info.edited);
       setUndoOpen(false);
       setRestoreUndo(null);
       if (result.chatRestored) {
@@ -1081,10 +1123,10 @@ export default function App() {
       if (result.failed.length) {
         setToast(t("{n} file gagal dikembalikan: {path}", { n: result.failed.length, path: `${result.failed[0].path} (${result.failed[0].error})` }));
       } else {
-        setToast(t("Pemulihan diurungkan"));
+        setToast(wasEdit ? t("Edit pesan diurungkan") : t("Pemulihan diurungkan"));
       }
     },
-    [refresh, reloadMessages]
+    [refresh, reloadMessages, restoreUndo]
   );
 
   const finishRestore = useCallback(
@@ -1559,15 +1601,19 @@ export default function App() {
                 onRunPlan={runPlan}
                 onOpenFile={openInPanel}
                 search={searchOpen ? { focusTick: searchTick, onClose: closeSearch } : null}
+                onEditMessage={editMessage}
+                loadEditInfo={loadEditInfo}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (
                   <div className="undo-bar" role="status">
                     <IconUndo size={14} />
                     <span className="undo-bar-text">
-                      {restoreUndo.info.files.length
-                        ? t("{n} file dikembalikan", { n: restoreUndo.info.files.length })
-                        : t("Percakapan dikembalikan")}
+                      {restoreUndo.info.edited
+                        ? t("Pesan diedit")
+                        : restoreUndo.info.files.length
+                          ? t("{n} file dikembalikan", { n: restoreUndo.info.files.length })
+                          : t("Percakapan dikembalikan")}
                     </span>
                     <button type="button" className="undo-bar-btn" onClick={() => setUndoOpen(true)}>
                       {t("Urungkan")}

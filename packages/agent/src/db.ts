@@ -47,6 +47,8 @@ export interface RestoreUndoSet {
   redo: CheckpointRow[];
   /** The checkpoints the restore used up (they come back) */
   saved: CheckpointRow[];
+  /** Message edit: the stored id of the edited message sent in place of the removed turn (undo removes it again) */
+  edit_turn: number | null;
   created_at: number;
 }
 
@@ -86,10 +88,12 @@ export interface RaffiaStore {
   /** Drop the oldest checkpoints until the kept file copies use at most `maxBytes`. */
   pruneCheckpoints(maxBytes: number): number;
   /** Keep what a restore did (replaces the conversation's previous one). */
-  saveRestoreUndo(set: Omit<RestoreUndoSet, "created_at" | "redo"> & { redo: Omit<CheckpointRow, "id" | "created_at">[] }): void;
+  saveRestoreUndo(set: Omit<RestoreUndoSet, "created_at" | "redo" | "edit_turn"> & { redo: Omit<CheckpointRow, "id" | "created_at">[] }): void;
   /** `withData: false` leaves the file copies out (previews only need the metadata). */
   getRestoreUndo(convId: string, withData?: boolean): RestoreUndoSet | undefined;
   clearRestoreUndo(convId: string): void;
+  /** The restore was a message edit: `turnId` is the edited message that replaced the removed turn. */
+  markRestoreUndoEdit(convId: string, turnId: number): void;
   /** Forget undo sets older than `maxAgeMs`. */
   pruneRestoreUndo(maxAgeMs: number): number;
   /** Put removed chat rows and checkpoints back with their original ids. */
@@ -310,6 +314,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!convCols.has("usage")) db.exec("ALTER TABLE conversations ADD COLUMN usage TEXT");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
+  const undoCols = new Set((db.prepare("PRAGMA table_info(restore_undo)").all() as { name: string }[]).map((c) => c.name));
+  if (!undoCols.has("edit_turn")) db.exec("ALTER TABLE restore_undo ADD COLUMN edit_turn INTEGER");
 
   const CONV_COLS =
     "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson";
@@ -559,7 +565,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     getRestoreUndo(convId: string, withData = true): RestoreUndoSet | undefined {
       const head = db.prepare("SELECT * FROM restore_undo WHERE conversation_id = ?").get(convId) as
-        | { conversation_id: string; turn_id: number; messages: string | null; created_at: number }
+        | { conversation_id: string; turn_id: number; messages: string | null; edit_turn: number | null; created_at: number }
         | undefined;
       if (!head) return undefined;
       const cols = withData ? "*" : `${CHECKPOINT_META}, kind, orig_id, NULL AS before`;
@@ -581,12 +587,17 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         messages,
         redo: rows.filter((r) => r.kind === "redo").map((r) => strip(r, false)),
         saved: rows.filter((r) => r.kind === "saved").map((r) => strip(r, true)),
+        edit_turn: head.edit_turn ?? null,
         created_at: head.created_at,
       };
     },
 
     clearRestoreUndo(convId: string): void {
       db.prepare("DELETE FROM restore_undo WHERE conversation_id = ?").run(convId);
+    },
+
+    markRestoreUndoEdit(convId: string, turnId: number): void {
+      db.prepare("UPDATE restore_undo SET edit_turn = ? WHERE conversation_id = ?").run(turnId, convId);
     },
 
     pruneRestoreUndo(maxAgeMs: number): number {

@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
@@ -13,6 +13,7 @@ import {
   IconFile,
   IconFork,
   IconListChecks,
+  IconPencil,
   IconPlay,
   IconPlus,
   IconUndo,
@@ -41,6 +42,10 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** The latest reply proposed a plan: "Jalankan" carries out its (edited) tasks */
   onRunPlan?: (tasks: string[]) => void;
+  /** role === "user": "Edit" under the bubble (edit the message and redo the chat from there) */
+  onEdit?: () => void;
+  /** role === "user": the edit box shown instead of the bubble while editing */
+  editBox?: ReactNode;
 }
 
 function Message(props: Props) {
@@ -48,16 +53,25 @@ function Message(props: Props) {
   const { message, enter } = props;
   if (message.role === "user") {
     return (
-      <div className={`msg msg-user ${message.steered ? "steered" : ""} ${enter ? "enter" : ""}`}>
+      <div className={`msg msg-user ${message.steered ? "steered" : ""} ${props.editBox ? "editing" : ""} ${enter ? "enter" : ""}`}>
         {message.steered && (
           <span className="steered-label">
             <IconSteer size={12} />
             {t("diselipkan saat bekerja")}
           </span>
         )}
-        <div className="user-bubble">
-          <UserText text={message.content} onOpenFile={props.onOpenFile} />
-        </div>
+        {props.editBox ?? (
+          <div className="user-bubble">
+            <UserText text={message.content} onOpenFile={props.onOpenFile} />
+          </div>
+        )}
+        {props.onEdit && !props.editBox && (
+          <div className="user-actions">
+            <button type="button" className="ghost-icon sm" onClick={props.onEdit} title={t("Edit pesan")} aria-label={t("Edit pesan")}>
+              <IconPencil size={14} />
+            </button>
+          </div>
+        )}
       </div>
     );
   }

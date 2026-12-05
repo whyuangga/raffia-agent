@@ -34,6 +34,8 @@ export function RestoreDialog(props: Props) {
   const turnId = props.mode === "restore" ? props.turnId : 0;
   const [preview, setPreview] = useState<RestorePreview | null>(null);
   const [chatBack, setChatBack] = useState(false);
+  // Undoing a message edit (the edited message and its reply go, the old part comes back)
+  const [edited, setEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [truncate, setTruncate] = useState(false);
@@ -43,7 +45,10 @@ export function RestoreDialog(props: Props) {
     let alive = true;
     const load: Promise<RestorePreview> = undo
       ? getRestoreUndo(conversationId).then((u) => {
-          if (alive) setChatBack(u.chat);
+          if (alive) {
+            setChatBack(u.chat);
+            setEdited(Boolean(u.edited));
+          }
           return { turnId: 0, files: u.files, shell: 0 };
         })
       : getRestorePreview(conversationId, turnId);
@@ -100,16 +105,23 @@ export function RestoreDialog(props: Props) {
             <IconUndo size={18} />
           </span>
           <div id="restore-title" className="modal-title">
-            {undo ? t("Urungkan pemulihan?") : t("Kembalikan file?")}
+            {undo ? (edited ? t("Urungkan edit pesan?") : t("Urungkan pemulihan?")) : t("Kembalikan file?")}
           </div>
         </div>
 
-        <p className="restore-lead">
-          {undo
-            ? t("File dikembalikan lagi seperti sebelum kamu menekan Kembalikan.")
-            : t("File yang diubah Raffia sejak pesan ini dikembalikan seperti sebelumnya.")}
-          {undo && chatBack ? ` ${t("Percakapan yang tadi dihapus juga kembali.")}` : ""}
-        </p>
+        {undo && edited ? (
+          <p className="restore-lead">
+            {t("Pesan yang diedit dan jawabannya dihapus, lalu percakapan sebelumnya kembali.")}
+            {files.length ? ` ${t("File dikembalikan seperti sebelum pesan diedit.")}` : ""}
+          </p>
+        ) : (
+          <p className="restore-lead">
+            {undo
+              ? t("File dikembalikan lagi seperti sebelum kamu menekan Kembalikan.")
+              : t("File yang diubah Raffia sejak pesan ini dikembalikan seperti sebelumnya.")}
+            {undo && chatBack ? ` ${t("Percakapan yang tadi dihapus juga kembali.")}` : ""}
+          </p>
+        )}
 
         {!preview && !error && <div className="restore-loading">{t("Memeriksa file…")}</div>}
 
@@ -126,7 +138,7 @@ export function RestoreDialog(props: Props) {
                 <span className={`diff-kind restore-${f.action}`}>{actionLabel(f)}</span>
                 {f.conflict && (
                   <span className="restore-note warn">
-                    {undo ? t("Diubah lagi setelah dikembalikan; perubahan tersebut akan tertimpa.") : t("Diubah lagi di luar Raffia setelah itu; perubahan tersebut akan tertimpa.")}
+                    {undo && !edited ? t("Diubah lagi setelah dikembalikan; perubahan tersebut akan tertimpa.") : t("Diubah lagi di luar Raffia setelah itu; perubahan tersebut akan tertimpa.")}
                   </span>
                 )}
                 {f.reason && <span className="restore-note">{f.reason}</span>}
@@ -137,7 +149,7 @@ export function RestoreDialog(props: Props) {
 
         {conflicts > 0 && (
           <div className="restore-warn">
-            {undo
+            {undo && !edited
               ? t("{n} file sudah diubah lagi setelah dikembalikan.", { n: conflicts })
               : t("{n} file sudah diubah lagi setelah Raffia mengeditnya.", { n: conflicts })}
           </div>

@@ -6,6 +6,7 @@ import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { DiffView } from "./DiffView";
 import ChatSearch from "./ChatSearch";
+import EditMessageBox, { type EditInfo } from "./EditMessageBox";
 import { t, tx } from "../i18n";
 
 interface Props {
@@ -33,6 +34,10 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** Ctrl+F search box open (focusTick changes on each Ctrl+F) */
   search?: { focusTick: number; onClose: () => void } | null;
+  /** "Edit" on a sent message: send `message` in place of turn `turnId` (the chat after it is replaced) */
+  onEditMessage?: (turnId: number, message: string, restoreFiles: boolean) => void;
+  /** The edit box asks for the stored message / the files changed since that turn */
+  loadEditInfo?: (turnId: number, opts: { files: boolean; content: boolean }) => Promise<EditInfo>;
 }
 
 export default function Thread({
@@ -53,6 +58,8 @@ export default function Thread({
   onRunPlan,
   onOpenFile,
   search,
+  onEditMessage,
+  loadEditInfo,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -72,6 +79,9 @@ export default function Thread({
   }
   const enterFrom = enterRef.current.from;
   const stickRef = useRef(true);
+  // The sent message being edited (its turn id); another loaded chat closes the box
+  const [editing, setEditing] = useState<{ turnId: number; seq: number } | null>(null);
+  const editingTurn = editing && editing.seq === loadSeq ? editing.turnId : null;
   const [canUp, setCanUp] = useState(false);
   const [canDown, setCanDown] = useState(false);
 
@@ -156,6 +166,9 @@ export default function Thread({
             const myTurnId = turnId;
             const isLive = streaming && idx === lastIdx && m.role === "assistant";
             const myTurn = turn;
+            const editable =
+              onEditMessage && loadEditInfo && m.role === "user" && !m.steered && m.turnId !== undefined ? m.turnId : undefined;
+            const isEditing = editable !== undefined && editingTurn === editable;
             return (
               <Fragment key={idx}>
                 {m.compactedBefore !== undefined && <CompactMarker />}
@@ -173,6 +186,22 @@ export default function Thread({
                   onOpenFile={onOpenFile}
                   onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
                   onRunPlan={onRunPlan && !streaming && idx === lastIdx && m.role === "assistant" ? onRunPlan : undefined}
+                  onEdit={editable !== undefined && canFork && editingTurn === null ? () => setEditing({ turnId: editable, seq: loadSeq }) : undefined}
+                  editBox={
+                    isEditing && editable !== undefined ? (
+                      <EditMessageBox
+                        content={m.content}
+                        filesChanged={[...(restoreTurns?.keys() ?? [])].some((id) => id >= editable)}
+                        load={(opts) => loadEditInfo!(editable, opts)}
+                        busy={streaming}
+                        onCancel={() => setEditing(null)}
+                        onSubmit={(message, restoreFiles) => {
+                          setEditing(null);
+                          onEditMessage!(editable, message, restoreFiles);
+                        }}
+                      />
+                    ) : undefined
+                  }
                 />
               </Fragment>
             );

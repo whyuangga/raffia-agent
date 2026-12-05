@@ -1878,8 +1878,108 @@ body.is-resizing .sidebar {
 
 .msg-user {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
   margin-top: 6px;
+}
+
+/* "Edit" under the user's bubble: shows on hover / focus (always on touch screens) */
+.user-actions {
+  display: flex;
+  height: 26px;
+  margin: 2px -4px -10px 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.msg-user:hover .user-actions,
+.user-actions:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .user-actions {
+    opacity: 0.75;
+  }
+}
+
+/* The bubble turned into an edit box */
+.msg-user.editing {
+  align-items: stretch;
+}
+.edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 680px);
+  margin-left: auto;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+.edit-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--field-border));
+}
+.edit-input {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.edit-files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.edit-files input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.edit-note {
+  font-size: 12px;
+  color: var(--faint);
+  padding-left: 23px;
+}
+.edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edit-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+.edit-actions .btn-primary,
+.edit-actions .btn-secondary {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+@media (max-width: 480px) {
+  .edit-actions {
+    flex-wrap: wrap;
+  }
+  .edit-hint {
+    flex-basis: 100%;
+  }
+  .edit-actions .btn-secondary {
+    margin-left: auto;
+  }
 }
 
 .user-bubble {
