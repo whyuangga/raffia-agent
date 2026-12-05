@@ -134,7 +134,8 @@ export default function Thread({
   // "Restore" sits on the last assistant message of each turn
   const lastOfTurn = new Set<number>();
   messages.forEach((m, i) => {
-    if (m.role === "assistant" && messages[i + 1]?.role !== "assistant") lastOfTurn.add(i);
+    const next = messages[i + 1];
+    if (m.role === "assistant" && next?.role !== "assistant" && !next?.steered) lastOfTurn.add(i);
   });
 
   return (
@@ -142,7 +143,8 @@ export default function Thread({
       <div className="thread-scroll" ref={scrollRef} onScroll={updateScrollState}>
         <div className="thread-col" key={loadSeq}>
           {messages.map((m, idx) => {
-            if (m.role === "user") {
+            // A message slipped in while the agent worked belongs to that turn
+            if (m.role === "user" && !m.steered) {
               turn += 1;
               turnId = m.turnId;
             }

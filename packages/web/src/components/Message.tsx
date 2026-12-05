@@ -18,6 +18,7 @@ import {
   IconUndo,
   IconWrench,
   IconX,
+  IconSteer,
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
@@ -47,7 +48,13 @@ function Message(props: Props) {
   const { message, enter } = props;
   if (message.role === "user") {
     return (
-      <div className={`msg msg-user ${enter ? "enter" : ""}`}>
+      <div className={`msg msg-user ${message.steered ? "steered" : ""} ${enter ? "enter" : ""}`}>
+        {message.steered && (
+          <span className="steered-label">
+            <IconSteer size={12} />
+            {t("diselipkan saat bekerja")}
+          </span>
+        )}
         <div className="user-bubble">
           <UserText text={message.content} onOpenFile={props.onOpenFile} />
         </div>

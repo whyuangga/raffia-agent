@@ -425,7 +425,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const copy: MessageRow[] = [];
       let userSeen = 0;
       for (const r of rows) {
-        if (r.role === "user") {
+        if (isTurnStart(r)) {
           if (upToTurn !== undefined && userSeen > upToTurn) break;
           userSeen += 1;
         }
@@ -652,7 +652,14 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       let lastToolStartedAt = 0;
 
       for (const r of rows) {
-        if (r.role === "user") {
+        if (r.role === "user" && isSteeredRow(r)) {
+          // Steering mid-turn: the steps so far stay on the reply above it, the rest goes below
+          if (pendingActivities.length) display.push({ role: "assistant", content: "", activities: [...pendingActivities] });
+          pendingActivities = [];
+          const first = !marked && r.id > summary!.uptoId;
+          if (first) marked = true;
+          display.push({ role: "user", content: r.content, steered: true, ...(first ? { compactedBefore: summary!.content.length } : {}) });
+        } else if (r.role === "user") {
           pendingActivities = [];
           const first = !marked && r.id > summary!.uptoId;
           if (first) marked = true;
@@ -905,6 +912,19 @@ export function filesField(meta: string | null | undefined): { files?: string[] 
     return {};
   }
 }
+
+/** A user message sent with "Arahkan sekarang" while the agent worked (part of that turn, not a new one). */
+export function isSteeredRow(r: { role: string; tool_meta?: string | null }): boolean {
+  if (r.role !== "user" || !r.tool_meta) return false;
+  try {
+    return (JSON.parse(r.tool_meta) as { steered?: unknown }).steered === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The user message that starts a turn (steering messages belong to the turn they were sent in). */
+export const isTurnStart = (r: { role: string; tool_meta?: string | null }) => r.role === "user" && !isSteeredRow(r);
 
 /** How long the agent worked on a final reply, stored on its `tool_meta` (ignores malformed JSON). */
 export function workedField(meta: string | null | undefined): { workedMs?: number } {

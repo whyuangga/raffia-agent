@@ -11,7 +11,7 @@
  */
 import type { AgentLoopSettings, CallUsage, ChatMessage, UiLang } from "@raffia/shared";
 import { config } from "./config.js";
-import type { MessageRow, RaffiaStore } from "./db.js";
+import { isTurnStart, type MessageRow, type RaffiaStore } from "./db.js";
 import { streamChat, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { pick } from "./i18n.js";
 
@@ -158,7 +158,8 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
   const window = contextWindow(o.settings);
   const previous = o.store.getSummary(o.convId);
   const rows = o.store.getMessageRows(o.convId).filter((r) => r.id > (previous?.uptoId ?? 0));
-  const userIdx = rows.flatMap((r, i) => (r.role === "user" ? [i] : []));
+  // Cut only where a turn starts (a steering message belongs to the turn it was sent in)
+  const userIdx = rows.flatMap((r, i) => (isTurnStart(r) ? [i] : []));
   if (userIdx.length < 2) return null;
 
   // Newest turns first, while they fit the keep budget; the last turn always stays

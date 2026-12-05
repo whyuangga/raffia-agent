@@ -39,6 +39,16 @@ export interface ChatMessage {
   workedMs?: number;
   /** role === "assistant": the approved plan this reply carried out, with the tasks ticked off so far (Plan mode) */
   planProgress?: PlanProgress;
+  /** role === "user": sent with "Arahkan sekarang" while the agent was working; it read it between two steps */
+  steered?: boolean;
+}
+
+/** Messages waiting per session: the queue in the app, and steering messages not read yet on the server */
+export const MAX_PENDING_MESSAGES = 5;
+
+/** POST /api/conversations/:id/steer: a message for the agent that is working on this session right now */
+export interface SteerRequest {
+  message: string;
 }
 
 /** Plan mode: the plan the agent proposes (read-only research first, nothing changed yet). */
@@ -309,6 +319,8 @@ export type ChatEvent =
   | { type: "worked"; ms: number }
   /** Carrying out an approved plan: the tasks with what's done so far (sent at the start and after each tick) */
   | ({ type: "plan_progress" } & PlanProgress)
+  /** A steering message ("Arahkan sekarang") was read by the agent: it shows as the user's message from here on */
+  | { type: "steered"; text: string }
   /** The model rejected the chosen thinking level: the reply was asked again without it */
   | { type: "notice"; code: "thinking_unsupported" }
   | { type: "error"; message: string };
