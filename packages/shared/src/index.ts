@@ -380,6 +380,12 @@ export interface PublicConfig {
 }
 
 // Workspace file browser (right panel)
+/** A file or folder offered by the @ picker in the chat box (folders end with "/") */
+export interface WorkspaceMatch {
+  path: string;
+  type: "dir" | "file";
+}
+
 export interface WorkspaceEntry {
   name: string;
   // path relative to the workspace root, using forward slashes

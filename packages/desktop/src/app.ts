@@ -601,6 +601,13 @@ ipcMain.handle("raffia:file:open", async (e, rel: unknown) => {
   if (!abs || NO_OPEN_EXT.test(abs) || fs.statSync(abs).isDirectory()) return false;
   return (await shell.openPath(abs)) === "";
 });
+// Sidebar / right panel: the work folder ("" = its root) or a folder inside it, opened in the file manager
+ipcMain.handle("raffia:folder:open", async (e, rel: unknown) => {
+  if (!fromAppTop(e)) return false;
+  const abs = rel === "" ? path.resolve(ensureWorkspace()) : workspaceFile(rel);
+  if (!abs || !fs.statSync(abs).isDirectory()) return false;
+  return (await shell.openPath(abs)) === "";
+});
 ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
   const abs = fromAppTop(e) ? workspaceFile(rel) : null;
   if (!abs) return false;

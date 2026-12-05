@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
   files: {
     open: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:file:open", rel),
     show: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:file:show", rel),
+    /** A folder of the work folder ("" = the work folder itself) in the file manager */
+    openFolder: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:folder:open", rel),
   },
   /** Settings → Editor (ACP) */
   acp: {

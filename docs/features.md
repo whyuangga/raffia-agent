@@ -57,6 +57,7 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - **Website** (file `.html`) tampil hidup dan ikut diperbarui setiap kali Raffia mengubahnya. Tombol `</>` menampilkan kodenya.
 - Markdown, teks, kode, gambar, audio, dan video tampil langsung di panel.
 - **Excel, Word, PDF**: di aplikasi PC ada tombol **Buka di aplikasi**; di browser dan HP ada tombol **Unduh**.
+- **Buka di file manager** (aplikasi PC): lewat tombol folder di atas panel kanan atau menu **⋯** workspace di sidebar. Semua workspace di sidebar memakai folder kerja yang sama.
 - Matikan di **Settings → General → Buka file hasil otomatis**. Tombol file di bawah jawaban tetap ada.
 - Website di pratinjau berjalan terkunci: tidak bisa memakai server Raffia, dan data yang disimpannya hilang saat dimuat ulang. Program dan skrip tidak pernah dijalankan dari panel.
 
@@ -75,6 +76,32 @@ Setelah tugas panjang (5 langkah atau lebih, atau 1 menit atau lebih), di bawah 
 Klik **Rencana** di kotak chat (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
 
 Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode Rencana mati, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+
+## @file dan /perintah
+
+Ketik **@** di kotak chat untuk memilih file atau folder dari workspace. Ketik saja sebagian namanya, lalu pilih dengan panah dan Enter (atau klik). Saat pesan dikirim, isi file itu langsung ikut terkirim ke Raffia, jadi dia tidak perlu mencarinya dulu. Untuk folder, yang ikut adalah daftar isinya. File rahasia seperti `.env` dan kunci tidak pernah ikut. Di gelembung pesanmu, `@file` tampil berwarna dan bisa diklik untuk membukanya di panel kanan.
+
+Cara lain: **seret file atau folder dari panel kanan ke kotak chat**, lalu tulis perintahnya, misalnya "hapus @catatan.md" atau "rapikan isi @docs/". Di HP, buka filenya di panel kanan lalu tekan tombol **@** (Sebut di chat).
+
+Ketik **/** di awal kotak chat untuk perintah cepat:
+
+| Perintah | Fungsi |
+|---|---|
+| `/baru` | Mulai sesi baru |
+| `/rencana` | Nyalakan / matikan Mode Rencana |
+| `/ringkas` | Ringkas percakapan supaya hemat konteks |
+| `/lanjutkan` | Minta Raffia melanjutkan pekerjaannya |
+| `/pengaturan` | Buka Settings |
+
+Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) juga bisa dipakai.
+
+## Daftar sesi per waktu
+
+Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **Hari ini**, **Kemarin**, **Minggu ini**, **Bulan ini**, dan **Lebih lama**. Judul kelompok baru muncul kalau sesinya berasal dari lebih dari satu waktu. Pengelompokan bisa dimatikan lewat tombol tampilan di sidebar (**Kelompokkan per waktu**). Kalau diurutkan menurut judul A–Z, sesi tidak dikelompokkan.
+
+**Ganti nama & hapus sesi:** klik **⋯** di samping sesi, atau tombol **ⓘ** (info sesi) di kanan atas saat sesi dibuka. Di PC, klik dua kali judul sesi di sidebar juga bisa untuk ganti nama. Menghapus sesi selalu ditanya dulu. Yang terhapus hanya riwayat chatnya; file di workspace tetap aman. Sesi yang sedang berjalan dihentikan dulu sebelum dihapus.
+
+**Pindah workspace:** menu **⋯** sesi → **Pindahkan ke**. Workspace tempat sesi itu berada diberi tanda ✓. Setelah dipindah, muncul tombol **Urungkan** selama beberapa detik kalau salah pencet. Ganti nama dan pindah workspace tidak mengubah urutan sesi. Menghapus workspace juga ditanya dulu, dan sesinya tidak ikut terhapus.
 
 ## Baris di bawah kotak chat
 

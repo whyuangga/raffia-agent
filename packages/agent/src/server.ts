@@ -25,6 +25,7 @@ import { config } from "./config.js";
 import { getStore, limitMeta, type RaffiaStore } from "./db.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
+import { findWorkspaceFiles, resolveMentions } from "./mentions.js";
 import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
@@ -188,6 +189,8 @@ export function createServer(deps: ServerDeps = {}) {
   const pendingConfirms = new Map<string, (approved: boolean) => void>();
   /** Open ask_user questions keyed by request id (the questions are kept to check the answers) */
   const pendingAsks = new Map<string, { questions: AskQuestion[]; resolve: (answers: AskAnswer[] | null) => void }>();
+  /** Longest session title a rename keeps */
+  const MAX_TITLE_CHARS = 120;
   /** Conversations with a chat turn in progress (their files must not be restored meanwhile) */
   const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void> }>();
   try {
@@ -843,8 +846,16 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.createConversation(folderId, title));
   });
   app.patch("/api/conversations/:id", (req: Request, res: Response) => {
+    let title: string | undefined;
+    if (req.body?.title !== undefined) {
+      title = typeof req.body.title === "string" ? req.body.title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS) : "";
+      if (!title) {
+        res.status(400).json({ error: pick(reqLang(req), "Judul sesi tidak boleh kosong.", "The session title can't be empty.") });
+        return;
+      }
+    }
     const updated = store.updateConversation(req.params.id, {
-      title: req.body?.title,
+      title,
       folderId: req.body?.folderId,
       ...(req.body?.accessMode !== undefined ? { accessMode: normalizeAccessMode(req.body.accessMode) } : {}),
     });
@@ -854,7 +865,16 @@ export function createServer(deps: ServerDeps = {}) {
     }
     res.json(updated);
   });
-  app.delete("/api/conversations/:id", (req: Request, res: Response) => {
+  app.delete("/api/conversations/:id", async (req: Request, res: Response) => {
+    const run = runningChats.get(req.params.id);
+    if (run) {
+      // The app stops its own chat before deleting: let that turn wind down instead of deleting under it
+      if (!run.signal.aborted) {
+        res.status(409).json({ error: pick(reqLang(req), "Agent masih bekerja di sesi ini. Hentikan dulu, lalu coba lagi.", "The agent is still working in this session. Stop it first, then try again.") });
+        return;
+      }
+      await Promise.race([run.done, new Promise((r) => setTimeout(r, 5_000))]);
+    }
     store.deleteConversation(req.params.id);
     res.json({ ok: true });
   });
@@ -955,6 +975,17 @@ export function createServer(deps: ServerDeps = {}) {
     try {
       const rel = req.query.path ? String(req.query.path) : "";
       res.json(await listWorkspaceDir(config.workspaceDir, rel));
+    } catch (e: unknown) {
+      res.status(400).json({ error: (e as Error)?.message ?? String(e) });
+    }
+  });
+  /** Files and folders for the @ picker in the chat box (a session started from a code editor uses its project folder) */
+  app.get("/api/workspace/find", async (req: Request, res: Response) => {
+    try {
+      const conv = req.query.conversationId ? store.getConversation(String(req.query.conversationId)) : undefined;
+      const root = conv?.workspaceDir && isDirectory(conv.workspaceDir) ? conv.workspaceDir : config.workspaceDir;
+      const limit = Number(req.query.limit) || 20;
+      res.json(await findWorkspaceFiles(root, String(req.query.q ?? "").slice(0, 200), limit));
     } catch (e: unknown) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
@@ -1640,6 +1671,8 @@ export function createServer(deps: ServerDeps = {}) {
       };
       // Plan mode (research + propose a plan) or carrying out an approved plan (tasks ticked off as they get done)
       const planMode = body.plan === true;
+      // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
+      const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       let planDone = planTasks ? planTasks.map(() => false) : [];
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
@@ -1654,6 +1687,7 @@ export function createServer(deps: ServerDeps = {}) {
               },
             }
           : {}),
+        ...(mentions?.note ? { systemNote: mentions.note } : {}),
         messages: history,
         model: effectiveModel,
         endpoint,

@@ -57,6 +57,7 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - **Websites** (`.html` files) run live and refresh every time Raffia changes them. The `</>` button shows the code.
 - Markdown, text, code, pictures, audio and video show right in the panel.
 - **Excel, Word, PDF**: the PC app has an **Open in app** button; the browser and phone get a **Download** button.
+- **Open in file manager** (PC app): the folder button at the top of the right panel, or a workspace's **⋯** menu in the sidebar. All sidebar workspaces share the same working folder.
 - Turn it off in **Settings → General → Open result files automatically**. The file buttons under replies stay.
 - Previewed websites run locked down: they can't use the Raffia server, and the data they store is gone on reload. Programs and scripts are never run from the panel.
 
@@ -75,6 +76,32 @@ After a long task (5 steps or more, or 1 minute or more), the reply ends with a 
 Click **Plan** in the chat box (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
 
 The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: Plan mode turns off, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
+
+## @files and /commands
+
+Type **@** in the chat box to pick a file or folder from the workspace. Type part of its name, then pick it with the arrow keys and Enter (or click it). When you send the message, the file's contents go along with it, so Raffia doesn't have to look it up first. For a folder, its list of contents goes along. Secret files such as `.env` and keys are never included. In your message bubble, `@file` is highlighted and opens in the right panel when clicked.
+
+Another way: **drag a file or folder from the right panel into the chat box**, then write what to do, e.g. "delete @notes.md" or "tidy up @docs/". On a phone, open the file in the right panel and tap the **@** button (Mention in chat).
+
+Type **/** at the start of the chat box for quick commands:
+
+| Command | What it does |
+|---|---|
+| `/new` | Start a new session |
+| `/plan` | Turn Plan mode on / off |
+| `/compact` | Summarize the conversation to save context |
+| `/continue` | Ask Raffia to carry on |
+| `/settings` | Open Settings |
+
+The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengaturan`) work too.
+
+## Sessions by time
+
+In the sidebar, the sessions in each workspace are grouped by when they were last used: **Today**, **Yesterday**, **This week**, **This month** and **Older**. The group labels only appear when the sessions span more than one period. Grouping can be turned off with the view button in the sidebar (**Group by time**). Sessions sorted by title A–Z aren't grouped.
+
+**Rename & delete a session:** click **⋯** next to a session, or the **ⓘ** (session info) button at the top right while it's open. On a PC you can also double-click a session's title in the sidebar to rename it. Deleting always asks first. Only the chat history is deleted; files in the workspace stay. A session that's still running is stopped before it's deleted.
+
+**Move to another workspace:** a session's **⋯** menu → **Move to**. The workspace it's in is marked ✓. After a move, an **Undo** button shows for a few seconds in case of a mis-click. Renaming and moving don't change the order of sessions. Deleting a workspace asks first too, and its sessions aren't deleted.
 
 ## The row under the chat box
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
@@ -23,6 +23,7 @@ import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
 import { DiffCounts, DiffView, diffTotals } from "./DiffView";
 import { baseName } from "../files";
+import { splitMentions } from "../commands";
 
 interface Props {
   message: ChatMessage;
@@ -47,12 +48,42 @@ function Message(props: Props) {
   if (message.role === "user") {
     return (
       <div className={`msg msg-user ${enter ? "enter" : ""}`}>
-        <div className="user-bubble">{message.content}</div>
+        <div className="user-bubble">
+          <UserText text={message.content} onOpenFile={props.onOpenFile} />
+        </div>
       </div>
     );
   }
   if (message.role === "tool") return null;
   return <AssistantMessage {...props} />;
+}
+
+/** The user's text with its @file mentions as chips (a file opens in the right panel). */
+function UserText({ text, onOpenFile }: { text: string; onOpenFile?: (path: string) => void }) {
+  if (!text.includes("@")) return <>{text}</>;
+  return (
+    <>
+      {splitMentions(text).map((part, i) =>
+        !part.mention ? (
+          <Fragment key={i}>{part.text}</Fragment>
+        ) : onOpenFile && !part.mention.endsWith("/") ? (
+          <button
+            key={i}
+            type="button"
+            className="mention-chip"
+            onClick={() => onOpenFile(part.mention!)}
+            title={t("Buka {path}", { path: part.mention })}
+          >
+            {part.text}
+          </button>
+        ) : (
+          <span key={i} className="mention-chip">
+            {part.text}
+          </span>
+        )
+      )}
+    </>
+  );
 }
 
 function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, enter }: Props) {

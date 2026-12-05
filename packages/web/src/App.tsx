@@ -45,7 +45,7 @@ import {
   updateConversation,
 } from "./api";
 import { contextTokens, formatRelative, shortModelName } from "./format";
-import Sidebar from "./components/Sidebar";
+import Sidebar, { DEFAULT_WORKSPACE_NAME } from "./components/Sidebar";
 import Home from "./components/Home";
 import Thread from "./components/Thread";
 import { RestoreDialog } from "./components/RestoreDialog";
@@ -53,6 +53,7 @@ import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
 import UpdateButton from "./components/UpdateButton";
+import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import Settings, { type SettingsTab } from "./components/Settings";
 import { REOPEN_KEY } from "./components/settings/PhonePane";
@@ -71,6 +72,8 @@ import {
 import {
   IconDownload,
   IconInfo,
+  IconPencil,
+  IconTrash,
   IconX,
   IconPanelLeftOpen,
   IconPanelRight,
@@ -80,6 +83,7 @@ import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
+import { dropMention, type CommandId } from "./commands";
 
 export interface ConfirmPrompt {
   id: string;
@@ -150,7 +154,11 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(reopenTab ?? "general");
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
+  /** Rename / delete started from the session info popover */
+  const [infoAction, setInfoAction] = useState<"rename" | "delete" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** A toast with an "Urungkan" (undo) button, e.g. after moving a session by mistake */
+  const [undoToast, setUndoToast] = useState<{ text: string; undo: () => void } | null>(null);
 
   const [serverUrl, setServerUrl] = useState<string>(() => getServerUrl());
   const [authToken, setAuthToken] = useState<string>(() => getAuthToken());
@@ -247,6 +255,12 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = setTimeout(() => setUndoToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [undoToast]);
 
   // Capture browser PWA install prompt when available
   useEffect(() => {
@@ -468,6 +482,31 @@ export default function App() {
     setConfirmPrompt(null);
     setAskPrompt(null);
   }, []);
+
+  const renameConversation = async (id: string, title: string) => {
+    // Show the new name right away; the list refresh confirms it
+    setConversations((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
+    try {
+      await updateConversation(id, { title });
+    } catch (e) {
+      setToast((e as Error)?.message || t("Gagal mengganti nama sesi"));
+    }
+    refresh();
+  };
+
+  const removeConversation = async (id: string) => {
+    // A session that's still working is stopped first, then deleted
+    if (streamingId === id) stopStreaming();
+    try {
+      await deleteConversation(id);
+    } catch (e) {
+      setToast((e as Error)?.message || t("Gagal menghapus sesi"));
+      return;
+    }
+    if (activeId === id) newChat(null);
+    setToast(t("Sesi dihapus"));
+    refresh();
+  };
 
   const handleConfirm = useCallback(async (id: string, approved: boolean) => {
     setConfirmPrompt(null);
@@ -916,6 +955,19 @@ export default function App() {
     onStop: stopStreaming,
     streaming,
     plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
+    conversationId: activeId,
+    commands: {
+      available: (activeId ? ["new", "plan", "compact", "continue", "settings"] : ["new", "plan", "settings"]) as CommandId[],
+      run: (id: CommandId) => {
+        if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
+        else if (id === "plan") setPlanMode((v) => !v);
+        else if (id === "compact") void handleCompactNow();
+        else if (id === "continue") {
+          if (!streaming) void send(t("Lanjutkan"));
+        }
+        else openSettings("general");
+      },
+    },
     modelSelector: {
       model,
       providerId,
@@ -950,14 +1002,27 @@ export default function App() {
           await selectConversation(conv.id);
         }}
         onMoveConversation={async (convId, folderId) => {
-          await updateConversation(convId, { folderId });
+          const before = conversations.find((c) => c.id === convId)?.folderId ?? null;
+          try {
+            await updateConversation(convId, { folderId });
+          } catch (e) {
+            setToast((e as Error)?.message || t("Gagal memindahkan sesi"));
+            return;
+          }
           refresh();
+          const name = folders.find((f) => f.id === folderId)?.name ?? DEFAULT_WORKSPACE_NAME;
+          setToast(null);
+          setUndoToast({
+            text: t("Dipindah ke {name}", { name }),
+            undo: async () => {
+              setUndoToast(null);
+              await updateConversation(convId, { folderId: before }).catch(() => {});
+              refresh();
+            },
+          });
         }}
-        onDeleteConversation={async (id) => {
-          await deleteConversation(id);
-          if (activeId === id) newChat(null);
-          refresh();
-        }}
+        onDeleteConversation={removeConversation}
+        onRenameConversation={renameConversation}
         onCreateFolder={async (name) => {
           await createFolder(name);
           refresh();
@@ -1009,7 +1074,10 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost-icon"
-                  onClick={() => setInfoOpen((o) => !o)}
+                  onClick={() => {
+                    setInfoOpen((o) => !o);
+                    setInfoAction(null);
+                  }}
                   title={t("Info sesi")}
                   aria-label={t("Info sesi")}
                 >
@@ -1017,9 +1085,25 @@ export default function App() {
                 </button>
                 {infoOpen && (
                   <>
-                    <div className="click-catcher" onClick={() => setInfoOpen(false)} />
+                    <div
+                      className="click-catcher"
+                      onClick={() => {
+                        setInfoOpen(false);
+                        setInfoAction(null);
+                      }}
+                    />
                     <div className="menu-pop info-pop">
-                      <div className="info-title">{activeConversation?.title ?? "New session"}</div>
+                      {infoAction === "rename" && activeConversation ? (
+                        <div className="info-title">
+                          <InlineRename
+                            value={activeConversation.title}
+                            onSave={(title) => renameConversation(activeConversation.id, title)}
+                            onDone={() => setInfoAction(null)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="info-title">{activeConversation?.title ?? "New session"}</div>
+                      )}
                       <div className="kv">
                         <span>Model</span>
                         <span className="mono-xs">{model ? shortModelName(model) : "—"}</span>
@@ -1046,6 +1130,29 @@ export default function App() {
                         <span>{t("Akses")}</span>
                         <span>{ACCESS_MODE_INFO[accessMode].label}</span>
                       </div>
+                      {activeConversation &&
+                        (infoAction === "delete" ? (
+                          <ConfirmDelete
+                            onCancel={() => setInfoAction(null)}
+                            onConfirm={() => {
+                              setInfoOpen(false);
+                              setInfoAction(null);
+                              removeConversation(activeConversation.id);
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <div className="menu-sep" />
+                            <button type="button" className="menu-item" onClick={() => setInfoAction("rename")}>
+                              <span>{t("Ganti nama")}</span>
+                              <IconPencil size={14} />
+                            </button>
+                            <button type="button" className="menu-item danger" onClick={() => setInfoAction("delete")}>
+                              <span>{t("Hapus sesi")}</span>
+                              <IconTrash size={14} />
+                            </button>
+                          </>
+                        ))}
                     </div>
                   </>
                 )}
@@ -1257,6 +1364,12 @@ export default function App() {
             onClose={toggleRight}
             openRequest={panelFile}
             fileTick={fileTick}
+            onMention={(path) => {
+              setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
+              // Phones: the panel covers the chat box, so close it to show where the file went
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+              else setToast(t("Ditambahkan ke kotak chat"));
+            }}
           />
         </>
       )}
@@ -1320,7 +1433,16 @@ export default function App() {
         <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {undoToast ? (
+        <div className="toast toast-undo" role="status">
+          <span>{undoToast.text}</span>
+          <button type="button" className="toast-action" onClick={undoToast.undo}>
+            {t("Urungkan")}
+          </button>
+        </div>
+      ) : (
+        toast && <div className="toast">{toast}</div>
+      )}
     </div>
   );
 }

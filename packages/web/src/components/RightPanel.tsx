@@ -3,6 +3,8 @@ import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry } from "@raf
 import { ACCESS_MODE_INFO } from "./AccessMode";
 import FileViewer from "./FileViewer";
 import { listChangedFiles, listWorkspaceTree } from "../api";
+import { PATH_DRAG_TYPE, mentionToken } from "../commands";
+import { desktopBridge } from "../desktop";
 import { formatBytes, formatDuration, shortModelName } from "../format";
 import {
   IconBot,
@@ -10,6 +12,7 @@ import {
   IconEye,
   IconEyeOff,
   IconFile,
+  IconFolderOpen,
   IconList,
   IconPanelRight,
   IconRefresh,
@@ -35,6 +38,8 @@ interface Props {
   openRequest?: { path: string; seq: number } | null;
   /** Bumped while the agent changes files: the open file reloads */
   fileTick?: number;
+  /** Puts a file's / folder's @mention in the chat box (the "@" button; phones can't drag) */
+  onMention?: (path: string) => void;
 }
 
 export default function RightPanel(props: Props) {
@@ -81,6 +86,7 @@ export default function RightPanel(props: Props) {
           workspaceName={props.workspaceName}
           refreshToken={props.refreshToken}
           fileTick={props.fileTick ?? 0}
+          onMention={props.onMention}
           openPath={openPath}
           setOpenPath={setOpenPath}
         />
@@ -101,13 +107,16 @@ function FilesTab({
   fileTick,
   openPath,
   setOpenPath,
+  onMention,
 }: {
   workspaceName: string;
   refreshToken: number;
   fileTick: number;
   openPath: string | null;
   setOpenPath: (path: string | null) => void;
+  onMention?: (path: string) => void;
 }) {
+  const openFolder = desktopBridge()?.files?.openFolder;
   const [mode, setMode] = useState<"changed" | "all">("all");
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
@@ -182,7 +191,7 @@ function FilesTab({
   }, [changed, query]);
 
   if (openPath) {
-    return <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} />;
+    return <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} onMention={onMention} />;
   }
 
   return (
@@ -190,6 +199,17 @@ function FilesTab({
       <div className="rp-folder-head">
         <span className="rp-folder-title">{t("Folder kerja")}</span>
         <span className="mono-xs rp-folder-name">{workspaceName}</span>
+        {openFolder && (
+          <button
+            type="button"
+            className="ghost-icon rp-eye"
+            onClick={() => void openFolder("")}
+            title={t("Buka di file manager")}
+            aria-label={t("Buka di file manager")}
+          >
+            <IconFolderOpen size={16} />
+          </button>
+        )}
         <button
           type="button"
           className="ghost-icon rp-eye"
@@ -233,6 +253,7 @@ function FilesTab({
                 className="tree-row"
                 style={{ paddingLeft: 10 + depth * 14 }}
                 onClick={() => toggleDir(entry.path)}
+                {...dragPath(`${entry.path}/`)}
               >
                 <IconChevronRight size={13} className={`tree-caret ${expanded.has(entry.path) ? "down" : ""}`} />
                 <span className="tree-name">{entry.name}/</span>
@@ -244,6 +265,7 @@ function FilesTab({
                 className="tree-row"
                 style={{ paddingLeft: 10 + depth * 14 }}
                 onClick={() => openFile(entry.path)}
+                {...dragPath(entry.path)}
               >
                 <IconFile size={13} className="tree-file-icon" />
                 <span className="tree-name">{entry.name}</span>
@@ -260,7 +282,7 @@ function FilesTab({
             <div className="rp-note">{t("Tidak ada perubahan (git status bersih).")}</div>
           ) : (
             changedRows.map((c) => (
-              <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)}>
+              <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)} {...dragPath(c.path)}>
                 <span className={`git-badge s-${c.status.replace("?", "u").charAt(0).toLowerCase()}`}>
                   {c.status === "??" ? "U" : c.status.charAt(0)}
                 </span>
@@ -271,6 +293,20 @@ function FilesTab({
       </div>
     </div>
   );
+}
+
+/** A right-panel row that can be dropped into the chat box (it becomes an @mention there) */
+function dragPath(path: string) {
+  return {
+    draggable: true,
+    title: t("Seret ke kotak chat untuk menyebutnya"),
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(PATH_DRAG_TYPE, path);
+      // Other apps get the plain mention
+      e.dataTransfer.setData("text/plain", mentionToken(path));
+      e.dataTransfer.effectAllowed = "copy";
+    },
+  };
 }
 
 // ---------------------------------------------------------------- Agents

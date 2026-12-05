@@ -28,6 +28,8 @@ interface RaffiaDesktopBridge {
   files?: {
     open(rel: string): Promise<boolean>;
     show(rel: string): Promise<boolean>;
+    /** A folder of the work folder ("" = the work folder itself) in the file manager (absent in older builds) */
+    openFolder?(rel: string): Promise<boolean>;
   };
 }
 

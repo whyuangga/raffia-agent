@@ -7,6 +7,7 @@ import {
   IconCode,
   IconFolder,
   IconFolderOpen,
+  IconCheck,
   IconFolderPlus,
   IconMoreH,
   IconPanelLeft,
@@ -17,6 +18,9 @@ import {
   IconX,
 } from "./icons";
 import { locale, t, tk } from "../i18n";
+import { groupByTime, timeGroupLabel } from "../sessionGroups";
+import { ConfirmDelete, InlineRename } from "./InlineRename";
+import { desktopBridge } from "../desktop";
 
 interface Props {
   open: boolean;
@@ -31,6 +35,7 @@ interface Props {
   onCreateConversationInFolder: (folderId: string) => void;
   onMoveConversation: (convId: string, folderId: string | null) => void;
   onDeleteConversation: (id: string) => void;
+  onRenameConversation: (id: string, title: string) => void;
   onCreateFolder: (name: string) => void;
   onDeleteFolder: (id: string) => void;
   onRenameFolder: (id: string, name: string) => void;
@@ -47,6 +52,8 @@ const PREFS_KEY = "raffia.sidebar";
 interface Prefs {
   sort: SortMode;
   showTime: boolean;
+  /** Sessions grouped by time (Today, Yesterday, This week…) when sorted by last update */
+  groupByTime: boolean;
   collapsed: Record<string, boolean>;
 }
 
@@ -56,15 +63,18 @@ function loadPrefs(): Prefs {
     return {
       sort: raw.sort === "title" ? "title" : "updated",
       showTime: raw.showTime !== false,
+      groupByTime: raw.groupByTime !== false,
       collapsed: raw.collapsed && typeof raw.collapsed === "object" ? raw.collapsed : {},
     };
   } catch {
-    return { sort: "updated", showTime: true, collapsed: {} };
+    return { sort: "updated", showTime: true, groupByTime: true, collapsed: {} };
   }
 }
 
 export default function Sidebar(props: Props) {
   const { open, folders, conversations, activeId } = props;
+  /** Desktop app: every workspace's sessions work in the same work folder, which this opens in the file manager */
+  const openFolder = desktopBridge()?.files?.openFolder;
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -153,6 +163,19 @@ export default function Sidebar(props: Props) {
   const setAllCollapsed = (value: boolean) =>
     setPrefs((p) => ({ ...p, collapsed: Object.fromEntries(workspaces.map((w) => [w.id, value])) }));
 
+  /** A workspace's sessions, under "Today / Yesterday / This week…" labels when they span more than one period */
+  const renderItems = (items: Conversation[]) => {
+    if (!prefs.groupByTime || prefs.sort !== "updated") return items.map(renderRow);
+    const groups = groupByTime(items, now);
+    if (groups.length < 2) return items.map(renderRow);
+    return groups.map((g) => (
+      <div className="sb-group" key={g.group} role="group" aria-label={timeGroupLabel(g.group)}>
+        <div className="sb-group-label">{timeGroupLabel(g.group)}</div>
+        {g.items.map(renderRow)}
+      </div>
+    ));
+  };
+
   const renderRow = (c: Conversation) => (
     <SessionRow
       key={c.id}
@@ -169,12 +192,15 @@ export default function Sidebar(props: Props) {
       onSelect={() => props.onSelectConversation(c.id)}
       onMove={(fid) => {
         setMenuFor(null);
+        // Show where it went (a closed workspace would hide it)
+        setCollapsed(fid ?? DEFAULT_WS, false);
         props.onMoveConversation(c.id, fid);
       }}
       onDelete={() => {
         setMenuFor(null);
         props.onDeleteConversation(c.id);
       }}
+      onRename={(title) => props.onRenameConversation(c.id, title)}
     />
   );
 
@@ -259,6 +285,18 @@ export default function Sidebar(props: Props) {
                   >
                     <span>{t("Tampilkan waktu")}</span>
                     {prefs.showTime && <span className="sb-check">✓</span>}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={prefs.groupByTime}
+                    disabled={prefs.sort !== "updated"}
+                    title={prefs.sort !== "updated" ? t("Hanya saat diurutkan menurut terakhir diperbarui") : undefined}
+                    className="menu-item"
+                    onClick={() => setPrefs((p) => ({ ...p, groupByTime: !p.groupByTime }))}
+                  >
+                    <span>{t("Kelompokkan per waktu")}</span>
+                    {prefs.groupByTime && prefs.sort === "updated" && <span className="sb-check">✓</span>}
                   </button>
                   <div className="menu-sep" />
                   <button type="button" className="menu-item" onClick={() => setAllCollapsed(false)}>
@@ -372,7 +410,7 @@ export default function Sidebar(props: Props) {
                     >
                       <IconPencil size={13} />
                     </button>
-                    {!isDefault && (
+                    {(!isDefault || openFolder) && (
                       <button
                         type="button"
                         className="ghost-icon xs"
@@ -384,17 +422,33 @@ export default function Sidebar(props: Props) {
                       </button>
                     )}
                   </span>
-                  {wsMenuFor === ws.id && ws.folderId && (
+                  {wsMenuFor === ws.id && (
                     <WorkspaceMenu
                       onClose={() => setWsMenuFor(null)}
-                      onRename={() => {
-                        setWsMenuFor(null);
-                        setRenaming({ id: ws.id, name: ws.name });
-                      }}
-                      onDelete={() => {
-                        setWsMenuFor(null);
-                        props.onDeleteFolder(ws.folderId as string);
-                      }}
+                      onOpenFolder={
+                        openFolder
+                          ? () => {
+                              setWsMenuFor(null);
+                              void openFolder("");
+                            }
+                          : undefined
+                      }
+                      onRename={
+                        ws.folderId
+                          ? () => {
+                              setWsMenuFor(null);
+                              setRenaming({ id: ws.id, name: ws.name });
+                            }
+                          : undefined
+                      }
+                      onDelete={
+                        ws.folderId
+                          ? () => {
+                              setWsMenuFor(null);
+                              props.onDeleteFolder(ws.folderId as string);
+                            }
+                          : undefined
+                      }
                     />
                   )}
                 </div>
@@ -405,7 +459,7 @@ export default function Sidebar(props: Props) {
                         {query ? t("Tidak ada hasil") : t("Belum ada sesi — mulai baru")}
                       </button>
                     ) : (
-                      ws.items.map(renderRow)
+                      renderItems(ws.items)
                     )}
                   </div>
                 )}
@@ -427,14 +481,19 @@ export default function Sidebar(props: Props) {
 
 function WorkspaceMenu({
   onClose,
+  onOpenFolder,
   onRename,
   onDelete,
 }: {
   onClose: () => void;
-  onRename: () => void;
-  onDelete: () => void;
+  /** Desktop app only: the work folder in the file manager */
+  onOpenFolder?: () => void;
+  /** Absent for the Default workspace */
+  onRename?: () => void;
+  onDelete?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
@@ -444,16 +503,40 @@ function WorkspaceMenu({
   }, [onClose]);
   return (
     <div className="menu-pop sb-row-menu" ref={ref}>
-      <button type="button" className="menu-item" onClick={onRename}>
-        <span>{t("Ganti nama")}</span>
-        <IconPencil size={14} />
-      </button>
-      <div className="menu-sep" />
-      <button type="button" className="menu-item danger" onClick={onDelete}>
-        <span>{t("Hapus workspace")}</span>
-        <IconTrash size={14} />
-      </button>
-      <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
+      {confirming && onDelete ? (
+        <ConfirmDelete
+          title={t("Hapus workspace ini?")}
+          text={t("Sesinya tidak ikut terhapus: semuanya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}
+          onConfirm={onDelete}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : (
+      <>
+      {onOpenFolder && (
+        <button type="button" className="menu-item" onClick={onOpenFolder}>
+          <span>{t("Buka di file manager")}</span>
+          <IconFolderOpen size={14} />
+        </button>
+      )}
+      {onOpenFolder && onRename && <div className="menu-sep" />}
+      {onRename && (
+        <button type="button" className="menu-item" onClick={onRename}>
+          <span>{t("Ganti nama")}</span>
+          <IconPencil size={14} />
+        </button>
+      )}
+      {onDelete && (
+        <>
+          <div className="menu-sep" />
+          <button type="button" className="menu-item danger" onClick={() => setConfirming(true)}>
+            <span>{t("Hapus workspace")}</span>
+            <IconTrash size={14} />
+          </button>
+          <div className="menu-hint">{t("Sesi di dalamnya pindah ke {name}.", { name: DEFAULT_WORKSPACE_NAME })}</div>
+        </>
+      )}
+      </>
+      )}
     </div>
   );
 }
@@ -472,6 +555,7 @@ function SessionRow({
   onSelect,
   onMove,
   onDelete,
+  onRename,
 }: {
   conv: Conversation;
   now: number;
@@ -486,8 +570,17 @@ function SessionRow({
   onSelect: () => void;
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
+  onRename: (title: string) => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const currentFolder = conv.folderId && folders.some((f) => f.id === conv.folderId) ? conv.folderId : null;
+
+  // Closing the menu drops a half-done "Delete?" question
+  useEffect(() => {
+    if (!menuOpen) setConfirming(false);
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -507,17 +600,25 @@ function SessionRow({
   ) : null;
 
   return (
-    <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""}`}>
-      <button
-        type="button"
-        className="sb-row-main"
-        onClick={onSelect}
-        title={conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}
-      >
-        {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
-        <span className="sb-row-title">{conv.title}</span>
-      </button>
-      <span className="sb-row-meta">{meta}</span>
+    <div className={`sb-row ${active ? "active" : ""} ${unread || running ? "bold" : ""} ${renaming ? "renaming" : ""}`}>
+      {renaming ? (
+        <div className="sb-row-main sb-row-rename">
+          <InlineRename value={conv.title} onSave={onRename} onDone={() => setRenaming(false)} />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-row-main"
+          onClick={onSelect}
+          onDoubleClick={() => setRenaming(true)}
+          title={`${conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}\n${t("Klik dua kali untuk ganti nama")}`}
+        >
+          {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
+          <span className="sb-row-title">{conv.title}</span>
+        </button>
+      )}
+      {!renaming && <span className="sb-row-meta">{meta}</span>}
+      {!renaming && (
       <button
         type="button"
         className="sb-row-more"
@@ -529,22 +630,52 @@ function SessionRow({
       >
         <IconMoreH size={15} />
       </button>
+      )}
 
       {menuOpen && (
         <div className="menu-pop sb-row-menu" ref={menuRef}>
-          <div className="menu-label">{t("Pindahkan ke")}</div>
-          <button type="button" className="menu-item" onClick={() => onMove(null)}>
-            {DEFAULT_WORKSPACE_NAME}
+          {confirming ? (
+            <ConfirmDelete onConfirm={onDelete} onCancel={() => setConfirming(false)} />
+          ) : (
+          <>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              onCloseMenu();
+              setRenaming(true);
+            }}
+          >
+            <span>{t("Ganti nama")}</span>
+            <IconPencil size={14} />
           </button>
-          {folders.map((f) => (
-            <button key={f.id} type="button" className="menu-item" onClick={() => onMove(f.id)}>
-              {f.name}
-            </button>
-          ))}
           <div className="menu-sep" />
-          <button type="button" className="menu-item danger" onClick={onDelete}>
-            {t("Hapus sesi")}
+          <div className="menu-label">{t("Pindahkan ke")}</div>
+          {[{ id: null as string | null, name: DEFAULT_WORKSPACE_NAME }, ...folders].map((f) => {
+            // The workspace it's already in can't be picked (it would only look like something happened)
+            const here = f.id === currentFolder;
+            return (
+              <button
+                key={f.id ?? "default"}
+                type="button"
+                className="menu-item"
+                disabled={here}
+                aria-current={here || undefined}
+                title={here ? t("Sesi ini sudah di sini") : undefined}
+                onClick={() => onMove(f.id)}
+              >
+                <span>{f.name}</span>
+                {here && <IconCheck size={14} />}
+              </button>
+            );
+          })}
+          <div className="menu-sep" />
+          <button type="button" className="menu-item danger" onClick={() => setConfirming(true)}>
+            <span>{t("Hapus sesi")}</span>
+            <IconTrash size={14} />
           </button>
+          </>
+          )}
         </div>
       )}
     </div>

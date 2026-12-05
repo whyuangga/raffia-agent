@@ -50,6 +50,7 @@ import type {
   WebSearchResponse,
   WebSearchStatus,
   WorkspaceEntry,
+  WorkspaceMatch,
   CheckpointTurn,
   RestorePreview,
   RestoreResult,
@@ -254,6 +255,11 @@ export const undoRestore = (id: string) =>
 
 export const listWorkspaceTree = (path = "") =>
   apiFetch(`/api/workspace/tree?path=${encodeURIComponent(path)}`).then(json<WorkspaceEntry[]>);
+/** Files and folders for the @ picker in the chat box */
+export const findWorkspaceFiles = (q: string, conversationId?: string) =>
+  apiFetch(`/api/workspace/find?q=${encodeURIComponent(q)}${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`).then(
+    json<WorkspaceMatch[]>
+  );
 export const listChangedFiles = () =>
   apiFetch("/api/workspace/changed").then(json<ChangedFile[]>);
 export const readWorkspaceFile = (path: string) =>
