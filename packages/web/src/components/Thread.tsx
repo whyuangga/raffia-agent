@@ -5,6 +5,7 @@ import { AskCard } from "./AskCard";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { DiffView } from "./DiffView";
+import ChatSearch from "./ChatSearch";
 import { t, tx } from "../i18n";
 
 interface Props {
@@ -30,6 +31,8 @@ interface Props {
   onRunPlan?: (tasks: string[]) => void;
   /** Result file chips: show the file in the right panel */
   onOpenFile?: (path: string) => void;
+  /** Ctrl+F search box open (focusTick changes on each Ctrl+F) */
+  search?: { focusTick: number; onClose: () => void } | null;
 }
 
 export default function Thread({
@@ -49,6 +52,7 @@ export default function Thread({
   onContinue,
   onRunPlan,
   onOpenFile,
+  search,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -140,6 +144,7 @@ export default function Thread({
 
   return (
     <div className="thread-wrap">
+      {search && <ChatSearch scrollRef={scrollRef} focusTick={search.focusTick} onClose={search.onClose} />}
       <div className="thread-scroll" ref={scrollRef} onScroll={updateScrollState}>
         <div className="thread-col" key={loadSeq}>
           {messages.map((m, idx) => {

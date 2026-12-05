@@ -89,6 +89,7 @@ import {
 import {
   IconDownload,
   IconInfo,
+  IconSearch,
   IconPencil,
   IconTrash,
   IconX,
@@ -179,6 +180,18 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(reopenTab ?? "general");
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
+  // Ctrl+F: search box in the chat; the tick re-focuses it when Ctrl+F is pressed again
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTick, setSearchTick] = useState(0);
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+    setSearchTick((n) => n + 1);
+  }, []);
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    // Back to typing on a PC; on a phone that would pop the keyboard up
+    if (!window.matchMedia?.("(pointer: coarse)").matches) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+  }, []);
   /** Rename / delete started from the session info popover */
   const [infoAction, setInfoAction] = useState<"rename" | "delete" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -1113,6 +1126,24 @@ export default function App() {
   }, [activeId, conversations]);
   const inSession = activeId !== null || messages.length > 0;
 
+  // Ctrl/⌘+F inside a session: our search box (the chat isn't a plain page, and the desktop app has no find bar)
+  useEffect(() => {
+    if (!inSession || settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inSession, settingsOpen, openSearch]);
+
+  // Another session (or Home): the search box closes
+  useEffect(() => {
+    setSearchOpen(false);
+  }, [activeId]);
+
   const unreadIds = useMemo(() => {
     const set = new Set<string>();
     if (!lastSeen) return set;
@@ -1294,6 +1325,15 @@ export default function App() {
 
           {inSession && !rightOpen && (
             <div className="topbar-right">
+              <button
+                type="button"
+                className={`ghost-icon ${searchOpen ? "active" : ""}`}
+                onClick={() => (searchOpen ? closeSearch() : openSearch())}
+                title={t("Cari di chat (Ctrl+F)")}
+                aria-label={t("Cari di chat")}
+              >
+                <IconSearch size={18} />
+              </button>
               <div className="info-wrap">
                 <button
                   type="button"
@@ -1518,6 +1558,7 @@ export default function App() {
                 onContinue={continueTask}
                 onRunPlan={runPlan}
                 onOpenFile={openInPanel}
+                search={searchOpen ? { focusTick: searchTick, onClose: closeSearch } : null}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (

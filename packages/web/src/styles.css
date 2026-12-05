@@ -6308,6 +6308,85 @@ a.source-spec:hover {
   filter: brightness(0.97);
 }
 
+/* ---------- Search in the chat (Ctrl+F) ---------- */
+.chat-search {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(340px, calc(100% - 24px));
+  height: 36px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 6px 20px rgba(17, 17, 26, 0.1);
+  animation: fade-in 0.12s ease-out;
+}
+.chat-search-icon {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+.chat-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.chat-search-count {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.chat-search-count.none {
+  color: var(--accent);
+}
+.chat-search .ghost-icon {
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.chat-search .ghost-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.topbar-right .ghost-icon.active {
+  color: var(--accent);
+}
+::highlight(raffia-search) {
+  background-color: rgba(250, 204, 21, 0.38);
+  color: inherit;
+}
+::highlight(raffia-search-current) {
+  background-color: #f59e0b;
+  color: #1a1206;
+}
+:root[data-theme="dark"] ::highlight(raffia-search) {
+  background-color: rgba(250, 204, 21, 0.28);
+}
+@media (max-width: 480px) {
+  .chat-search {
+    right: 12px;
+    width: calc(100% - 24px);
+    height: 40px;
+  }
+  .chat-search .ghost-icon {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 /* ---------- Message queue ("Antre") + steering ("Arahkan sekarang"), above the chat box ---------- */
 .queue-rows {
   display: flex;

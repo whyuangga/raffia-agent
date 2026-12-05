@@ -1216,4 +1216,10 @@ export const en = {
   "Gagal menyelipkan pesan": "Couldn't slip the message in",
   "Pesan berlampiran tidak bisa diselipkan, jadi masuk antrean.": "Messages with attachments can't be slipped in, so it went to the queue.",
   "diselipkan saat bekerja": "sent while working",
+  "Cari di chat": "Search in chat",
+  "Cari di chat (Ctrl+F)": "Search in chat (Ctrl+F)",
+  "Tidak ada": "None",
+  "Hasil sebelumnya (Shift+Enter)": "Previous result (Shift+Enter)",
+  "Hasil berikutnya (Enter)": "Next result (Enter)",
+  "Tutup pencarian (Esc)": "Close search (Esc)",
 } as const satisfies Record<string, string>;
