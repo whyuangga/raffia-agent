@@ -133,8 +133,10 @@ describe("pinned sessions", () => {
       const missing = await patch("nope", { pinned: true }, "en");
       expect(missing.status).toBe(404);
       expect(((await missing.json()) as { error: string }).error).toBe("Workspace not found.");
-      // still the old rule for an empty rename
+      // still the old rule for an empty rename; with a pin in the same request nothing changes
       expect((await patch(toko.id, { name: "  " })).status).toBe(400);
+      expect((await patch(toko.id, { name: "", pinned: false })).status).toBe(400);
+      expect(store.listFolders()[0].pinnedAt).toBe(folder.pinnedAt);
 
       await patch(toko.id, { pinned: false });
       expect(store.listFolders()[0].pinnedAt).toBeUndefined();

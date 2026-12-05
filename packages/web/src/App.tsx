@@ -603,7 +603,8 @@ export default function App() {
     try {
       await respondConfirmation(id, approved, all);
       // "Approve all": the rest of this reply goes without asking (the bar shows it, with "Cancel")
-      if (all) setAutoApproved(0);
+      // (an auto-approval may already have been counted before this answer came back: keep that count)
+      if (all) setAutoApproved((n) => n ?? 0);
     } catch (e) {
       // The request ran out (60 s) or the reply ended: the agent already moved on without it
       if (all) setToast((e as Error)?.message || t("Permintaan izin ini sudah kedaluwarsa."));

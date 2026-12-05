@@ -29,7 +29,7 @@ export default function ApprovalBar({ prompt, autoApproved, streaming, onAnswer,
     const files = prompt.diffs?.length ?? 0;
     const hasArgs = Object.keys(prompt.args ?? {}).length > 0;
     return (
-      <div className="approval-bar" role="alertdialog" aria-label={t("Butuh izin")} key={prompt.id}>
+      <div className="approval-bar" role="group" aria-live="polite" aria-label={t("Butuh izin")}>
         {open && (
           <div className="approval-detail">
             {files ? <DiffView diffs={prompt.diffs!} /> : <code>{JSON.stringify(prompt.args, null, 2)}</code>}

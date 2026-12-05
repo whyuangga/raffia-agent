@@ -830,6 +830,11 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(store.createFolder(name));
   });
   app.patch("/api/folders/:id", (req: Request, res: Response) => {
+    // A rename in the same request is checked first, so a bad name changes nothing
+    if (req.body?.name !== undefined && !String(req.body.name).trim()) {
+      res.status(400).json({ error: "name required" });
+      return;
+    }
     // Pin / unpin (to the top of the workspace list)
     if (req.body?.pinned !== undefined) {
       if (typeof req.body.pinned !== "boolean") {
