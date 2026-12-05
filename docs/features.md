@@ -24,6 +24,7 @@ Di bawah kotak chat Home ada beberapa contoh tugas. Klik salah satu untuk mengis
 - **Tambah provider**: pilih preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) atau buat **custom provider** dengan alamat yang kompatibel OpenAI (vLLM, LiteLLM, FreeLLMAPI, …).
 - **Tes koneksi & ambil model** membaca daftar model. Centang yang mau muncul di pemilih model.
 - API key disimpan di server Raffia dan **tidak pernah dikirim balik ke browser**. Yang tampil hanya petunjuk seperti `sk-…abcd`.
+- **Tingkat berpikir**: untuk model yang bisa "berpikir" dulu (OpenAI o-series dan GPT-5, gpt-oss, Gemini 2.5 ke atas, dan model reasoning di OpenRouter seperti Claude, DeepSeek R1, Qwen3), buka pemilih model lalu pilih **Otomatis / Mati / Rendah / Menengah / Tinggi**. Makin tinggi, jawaban makin teliti tapi lebih lama dan lebih banyak token. Pilihannya diingat per model, dan tampil kecil di samping nama model. **Otomatis** = bawaan provider. **Mati** hanya muncul untuk model yang bisa berhenti berpikir. Kalau provider menolak pengaturan ini, Raffia mengirim ulang tanpa pengaturan itu (chat tetap jalan), memberi tahu lewat pesan singkat, dan pilihannya kembali ke Otomatis.
 
 ## Pencarian web
 

@@ -1,7 +1,9 @@
 // Shared types between the Raffia backend (agent) and frontend (web / mobile).
 import type { FileDiff } from "./diff.js";
+import type { ThinkingLevel } from "./thinking.js";
 
 export * from "./diff.js";
+export * from "./thinking.js";
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -307,6 +309,8 @@ export type ChatEvent =
   | { type: "worked"; ms: number }
   /** Carrying out an approved plan: the tasks with what's done so far (sent at the start and after each tick) */
   | ({ type: "plan_progress" } & PlanProgress)
+  /** The model rejected the chosen thinking level: the reply was asked again without it */
+  | { type: "notice"; code: "thinking_unsupported" }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -434,6 +438,8 @@ export interface ChatRequest {
   plan?: boolean;
   /** Carry out an approved plan: its tasks (ticked off one by one while the agent works) */
   planTasks?: string[];
+  /** How hard a reasoning model thinks; absent/"auto" = the provider's default (nothing is sent) */
+  thinking?: ThinkingLevel;
 }
 
 // ---------- Settings → Models (LLM providers) ----------

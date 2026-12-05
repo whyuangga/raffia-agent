@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
-import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ToolResult, UiLang } from "@raffia/shared";
-import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn } from "./llm.js";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ThinkingLevel, ToolResult, UiLang } from "@raffia/shared";
+import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn, type StreamYield } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSkills } from "./skills.js";
 import { getSettings, modelSupportsVision } from "./settings.js";
@@ -69,6 +69,8 @@ export interface RunOptions {
   plan?: boolean;
   /** Carry out an approved plan: these tasks are ticked off with update_plan */
   planTasks?: string[];
+  /** How hard a reasoning model thinks (absent/"auto" = the provider's default) */
+  thinking?: ThinkingLevel;
   /** The ticked tasks changed (planTasks runs) */
   onPlanProgress?: (done: boolean[]) => void;
   onEvent: (e: ChatEvent) => void;
@@ -159,7 +161,15 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   } = opts;
   const s = opts.settings ?? getSettings().agent;
   const vision = modelSupportsVision(model, s);
-  const sampling = { temperature: s.temperature, maxTokens: s.maxTokens };
+  const sampling = { temperature: s.temperature, maxTokens: s.maxTokens, ...(opts.thinking ? { thinking: opts.thinking } : {}) };
+  /** "This model doesn't take a thinking level" is told once per reply, not on every tool step */
+  let toldThinking = false;
+  const notice = (n: StreamYield["notice"]) => {
+    if (n === "thinking_unsupported" && !toldThinking) {
+      toldThinking = true;
+      onEvent({ type: "notice", code: n });
+    }
+  };
   const mode = contextMode(opts);
   const skillsIndex = await getSkills().prompt(availableToolNames());
   const memory = memoryPrompt();
@@ -295,7 +305,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
         toolCalls.push({ name: chunk.name, args: chunk.args ?? {} });
       } else if (chunk.type === "usage" && chunk.usage) {
         onEvent({ type: "usage", ...chunk.usage });
-      }
+      } else if (chunk.type === "notice") notice(chunk.notice);
     }
 
     if (toolCalls.length === 0) {
@@ -367,6 +377,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       for await (const chunk of stream) {
         if (chunk.type === "text" && chunk.text) emit(filter.push(chunk.text));
         else if (chunk.type === "usage" && chunk.usage) onEvent({ type: "usage", ...chunk.usage });
+        else if (chunk.type === "notice") notice(chunk.notice);
       }
       emit(filter.end());
       finalText = finalText.trimEnd();

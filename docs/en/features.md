@@ -24,6 +24,7 @@ Under the Home chat box are a few example tasks. Click one to fill the chat box 
 - **Add provider**: pick a preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) or create a **custom provider** with an OpenAI-compatible address (vLLM, LiteLLM, FreeLLMAPI, …).
 - **Test connection & fetch models** reads the model list. Tick the ones that should appear in the model picker.
 - API keys are stored on the Raffia server and **never sent back to the browser**. You only see a hint like `sk-…abcd`.
+- **Thinking level**: for models that can "think" first (OpenAI o-series and GPT-5, gpt-oss, Gemini 2.5 and later, and reasoning models on OpenRouter such as Claude, DeepSeek R1, Qwen3), open the model picker and choose **Automatic / Off / Low / Medium / High**. Higher means more careful answers, but slower and more tokens. The choice is remembered per model and shown small next to the model name. **Automatic** = the provider's default. **Off** only appears for models that can stop thinking. If the provider rejects the setting, Raffia asks again without it (the chat keeps going), tells you with a short message, and the choice goes back to Automatic.
 
 ## Web search
 

@@ -1,22 +1,49 @@
 import OpenAI from "openai";
 import type { CallUsage } from "@raffia/shared";
-import type { ChatMessage } from "@raffia/shared";
+import type { ChatMessage, ThinkingLevel } from "@raffia/shared";
+import { isOpenRouter, thinkingLevels } from "@raffia/shared";
 import { config } from "./config.js";
 
 /** A function tool (Raffia only sends function tools, never "custom" free-text tools) */
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionFunctionTool;
 
 export interface StreamYield {
-  type: "text" | "tool_call" | "usage" | "done";
+  type: "text" | "tool_call" | "usage" | "notice" | "done";
   text?: string;
   name?: string;
   args?: Record<string, unknown>;
   /** type "usage" (just before "done"): tokens of this call */
   usage?: CallUsage;
+  /** type "notice": the chosen thinking level was not sent (the model rejected it) */
+  notice?: "thinking_unsupported";
 }
 
 /** Providers (base URLs) that rejected `stream_options`: asked without it from then on. */
 const noUsageOption = new Set<string>();
+/** Thinking levels a model rejected ("baseUrl|model|level"): asked without it from then on.
+ *  Per level: a model that refuses "off" (reasoning_effort "none") may still take "high". */
+const noThinking = new Set<string>();
+
+/** Request fields for a thinking level; null = send nothing ("auto", or a model without thinking control). */
+export function thinkingParams(level: ThinkingLevel | undefined, model: string, baseUrl: string): Record<string, unknown> | null {
+  if (!level || level === "auto" || !thinkingLevels(model, baseUrl)?.includes(level)) return null;
+  if (isOpenRouter(baseUrl)) return { reasoning: level === "off" ? { enabled: false } : { effort: level } };
+  return { reasoning_effort: level === "off" ? "none" : level };
+}
+
+/** A 400/422 that names an unknown or unsupported request field (or value) */
+const rejected = (e: unknown, words: RegExp) => {
+  const status = (e as { status?: number })?.status;
+  return (status === 400 || status === 422) && words.test(String((e as Error)?.message ?? ""));
+};
+const USAGE_WORDS = /stream_options|include_usage/i;
+const THINKING_WORDS = /reasoning|effort|thinking/i;
+/** Words of a "field not allowed" error (the stream_options fallback has used these since the start) */
+const UNKNOWN_FIELD = /unrecognized|unknown|extra|additional|not permitted|unsupported/i;
+/** …plus the wider wording some providers use for a value they don't take (only blamed on the thinking level) */
+const UNKNOWN_VALUE = /unrecognized|unknown|extra|additional|not permitted|unsupported|not supported|invalid/i;
+/** An error that names another field is not about the thinking level */
+const OTHER_FIELD = /temperature|max_tokens|max_completion_tokens|tool|stream_options|messages/i;
 
 /** Token counts in an OpenAI-compatible `usage` object (cached input: OpenAI/Groq/OpenRouter, DeepSeek, Moonshot). */
 export function parseUsage(raw: unknown): { input: number; output: number; cached?: number } | null {
@@ -137,6 +164,8 @@ export interface LlmEndpoint {
 export interface StreamOptions {
   temperature?: number | null;
   maxTokens?: number | null;
+  /** How hard a reasoning model thinks (the composer's model menu); absent/"auto" = nothing is sent */
+  thinking?: ThinkingLevel;
 }
 
 export type StreamChatFn = (
@@ -170,7 +199,9 @@ export const streamChat: StreamChatFn = async function* (
     baseURL: target.baseUrl,
   });
 
-  const request = (withUsage: boolean) =>
+  const thinkingKey = `${target.baseUrl}|${model}|${options.thinking ?? ""}`;
+  const wanted = thinkingParams(options.thinking, model, target.baseUrl);
+  const request = (withUsage: boolean, thinking: Record<string, unknown> | null) =>
     client.chat.completions.create(
       {
         model,
@@ -179,6 +210,7 @@ export const streamChat: StreamChatFn = async function* (
         tool_choice: tools.length ? "auto" : undefined,
         ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {}),
         ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
+        ...(thinking ?? {}),
         stream: true,
         // Token counts in the last chunk (the row under the chat box)
         ...(withUsage ? { stream_options: { include_usage: true } } : {}),
@@ -186,20 +218,32 @@ export const streamChat: StreamChatFn = async function* (
       { signal }
     );
   const startedAt = Date.now();
+  let withUsage = !noUsageOption.has(target.baseUrl);
+  let thinking = wanted && !noThinking.has(thinkingKey) ? wanted : null;
+  let thinkingDropped = Boolean(wanted && !thinking);
   let stream;
-  if (noUsageOption.has(target.baseUrl)) stream = await request(false);
-  else {
+  // An older/stricter server may reject stream_options or the thinking level: ask again without it (and remember).
+  // At most one retry per field, so a real error still surfaces.
+  for (;;) {
     try {
-      stream = await request(true);
+      stream = await request(withUsage, thinking);
+      break;
     } catch (e) {
-      // An older/stricter server that doesn't know stream_options: ask again without it (and remember)
-      const status = (e as { status?: number })?.status;
-      const msg = String((e as Error)?.message ?? "");
-      if (signal?.aborted || (status !== 400 && status !== 422) || !/stream_options|include_usage|unrecognized|unknown|extra|additional|not permitted|unsupported/i.test(msg)) throw e;
-      noUsageOption.add(target.baseUrl);
-      stream = await request(false);
+      if (signal?.aborted) throw e;
+      if (withUsage && rejected(e, USAGE_WORDS)) {
+        noUsageOption.add(target.baseUrl);
+        withUsage = false;
+      } else if (thinking && (rejected(e, THINKING_WORDS) || rejected(e, UNKNOWN_VALUE)) && !rejected(e, OTHER_FIELD)) {
+        noThinking.add(thinkingKey);
+        thinking = null;
+        thinkingDropped = true;
+      } else if (withUsage && rejected(e, UNKNOWN_FIELD)) {
+        noUsageOption.add(target.baseUrl);
+        withUsage = false;
+      } else throw e;
     }
   }
+  if (thinkingDropped) yield { type: "notice", notice: "thinking_unsupported" };
 
   let text = "";
   const toolBuffers = new Map<number, { name: string; args: string }>();

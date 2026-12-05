@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import type { ProviderInfo } from "@raffia/shared";
+import type { ProviderInfo, ThinkingLevel } from "@raffia/shared";
 import { shortModelName } from "../format";
 import { menuSide } from "../popover";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
-import { t } from "../i18n";
+import { t, type TKey } from "../i18n";
 
 export interface RecentModel {
   providerId: string;
@@ -19,7 +19,23 @@ export interface ModelSelectorProps {
   setModel: (model: string, providerId: string) => void;
   recentModels: RecentModel[];
   onManageProviders: () => void;
+  /** Thinking level of the current model; absent = the model has no thinking control */
+  thinking?: {
+    level: ThinkingLevel;
+    /** Levels this model takes ("auto" first) */
+    levels: ThinkingLevel[];
+    set: (level: ThinkingLevel) => void;
+  };
 }
+
+/** Short label of each level (the menu buttons and the badge on the model button) */
+export const THINKING_LABEL: Record<ThinkingLevel, TKey> = {
+  auto: "Otomatis",
+  off: "Mati",
+  low: "Rendah",
+  medium: "Menengah",
+  high: "Tinggi",
+};
 
 interface Props extends ModelSelectorProps {
   placement?: "up" | "down";
@@ -29,6 +45,8 @@ const sameProvider = (a: string, b: string) => (a || "env") === (b || "env");
 
 /** Search row + "Manage providers" + padding, i.e. everything but the model list */
 const MENU_CHROME = 110;
+/** The "Tingkat berpikir" row under the list (only for models that take it) */
+const THINKING_ROW = 78;
 const MENU_WIDTH = 330;
 
 /** Touch screens: no auto-focus on the search box, or the keyboard pops up over the list */
@@ -45,6 +63,8 @@ export default function ModelSelector(p: Props) {
   /** Width and right offset that keep the menu inside narrow screens */
   const [box, setBox] = useState<{ width: number; right: number } | null>(null);
 
+  const hasThinking = Boolean(model && p.thinking);
+
   // Measure before painting, so the menu never flashes on the wrong side
   useLayoutEffect(() => {
     if (!open || !wrapRef.current) return;
@@ -53,12 +73,12 @@ export default function ModelSelector(p: Props) {
     const below = window.innerHeight - r.bottom - 8;
     const s = menuSide(placement, above, below);
     setSide(s);
-    setListMax(Math.max(120, Math.min(300, (s === "down" ? below : above) - MENU_CHROME)));
+    setListMax(Math.max(120, Math.min(300, (s === "down" ? below : above) - MENU_CHROME - (hasThinking ? THINKING_ROW : 0))));
     // Anchored at the button's right edge; on a narrow phone it would stick out on the left
     const width = Math.min(MENU_WIDTH, window.innerWidth - 16);
     const overflow = 8 - (r.right - width);
     setBox({ width, right: overflow > 0 ? -overflow : 0 });
-  }, [open, placement]);
+  }, [open, placement, hasThinking]);
 
   const usable = useMemo(() => providers.filter((x) => x.enabled), [providers]);
   const current = providers.find((x) => sameProvider(x.id, providerId));
@@ -96,6 +116,8 @@ export default function ModelSelector(p: Props) {
   };
 
   const label = model ? shortModelName(model) : t("Pilih model");
+  const thinking = model ? p.thinking : undefined;
+  const thinkingBadge = thinking && thinking.level !== "auto" ? t(THINKING_LABEL[thinking.level]) : "";
 
   return (
     <div className="model-wrap" ref={wrapRef}>
@@ -103,9 +125,14 @@ export default function ModelSelector(p: Props) {
         type="button"
         className={`model-trigger ${model ? "" : "unset"}`}
         onClick={() => setOpen((o) => !o)}
-        title={model ? `${current?.name ?? "Provider"} · ${model}` : t("Pilih model")}
+        title={
+          model
+            ? `${current?.name ?? "Provider"} · ${model}${thinkingBadge ? ` · ${t("Berpikir: {level}", { level: thinkingBadge })}` : ""}`
+            : t("Pilih model")
+        }
       >
         <span className="model-trigger-label">{label}</span>
+        {thinkingBadge && <span className="model-thinking-badge">{thinkingBadge}</span>}
         <IconChevronDown size={13} />
       </button>
 
@@ -192,6 +219,31 @@ export default function ModelSelector(p: Props) {
                 {q && groups.every((g) => g.models.length === 0) && (
                   <div className="model-none">{t("Tidak ada yang cocok. Tekan Enter untuk memakai “{q}”.", { q: query.trim() })}</div>
                 )}
+              </div>
+            </>
+          )}
+          {thinking && usable.length > 0 && (
+            <>
+              <div className="menu-sep" />
+              <div className="model-thinking">
+                <div className="menu-label">{t("Tingkat berpikir")}</div>
+                <div className="seg model-thinking-seg" role="radiogroup" aria-label={t("Tingkat berpikir")}>
+                  {thinking.levels.map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      role="radio"
+                      aria-checked={thinking.level === l}
+                      className={`seg-btn ${thinking.level === l ? "active" : ""}`}
+                      onClick={() => thinking.set(l)}
+                    >
+                      {t(THINKING_LABEL[l])}
+                    </button>
+                  ))}
+                </div>
+                <div className="model-thinking-hint">
+                  {t("Makin tinggi, jawaban makin teliti tapi lebih lama dan lebih banyak token. Diingat untuk model ini.")}
+                </div>
               </div>
             </>
           )}

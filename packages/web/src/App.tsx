@@ -15,10 +15,12 @@ import type {
   PublicConfig,
   RestoreResult,
   RestoreUndoInfo,
+  ThinkingLevel,
   ToolActivity,
   UndoRestoreResult,
   UpdateInfo,
 } from "@raffia/shared";
+import { thinkingLevels } from "@raffia/shared";
 import {
   createConversation,
   createFolder,
@@ -84,6 +86,7 @@ import { usePresence } from "./motion";
 import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
+import { loadThinking, thinkingKey, withThinking } from "./thinking";
 
 export interface ConfirmPrompt {
   id: string;
@@ -208,6 +211,20 @@ export default function App() {
       return [];
     }
   });
+  // Thinking level per model (the model menu); only reasoning models get the control, "auto" sends nothing
+  const [thinkingByModel, setThinkingByModel] = useState<Record<string, ThinkingLevel>>(loadThinking);
+  const providerBaseUrl = providers.find((x) => (x.id || "env") === (providerId || "env"))?.baseUrl;
+  const thinkingOptions = useMemo(
+    () => (model.trim() ? thinkingLevels(model, providerBaseUrl) : null),
+    [model, providerBaseUrl]
+  );
+  const currentThinkingKey = thinkingKey(providerId, model);
+  const savedThinking = thinkingByModel[currentThinkingKey];
+  const thinkingLevel: ThinkingLevel = savedThinking && thinkingOptions?.includes(savedThinking) ? savedThinking : "auto";
+  const setThinking = useCallback(
+    (level: ThinkingLevel) => setThinkingByModel((prev) => withThinking(prev, currentThinkingKey, level)),
+    [currentThinkingKey]
+  );
   // Workspace access mode of the current chat; the last picked mode is the default for new chats.
   const [accessMode, setAccessMode] = useState<AccessMode>(() => loadAccessMode());
   // Plan mode (Shift+Tab): the next messages only research and propose a plan; "Jalankan" turns it off
@@ -252,7 +269,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2200);
+    // Longer messages stay up longer (about 45 ms per character, at least 2.2 s)
+    const t = setTimeout(() => setToast(null), Math.max(2200, toast.length * 45));
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -567,6 +585,7 @@ export default function App() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    const sentThinkingKey = currentThinkingKey;
     const turnActivities: ToolActivity[] = [];
     const startedAt: number[] = [];
     const callIds: (string | undefined)[] = [];
@@ -584,6 +603,7 @@ export default function App() {
         attachments: currentAttachments,
         // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
         ...(extra?.planTasks?.length ? { planTasks: extra.planTasks } : planMode ? { plan: true } : {}),
+        ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
         signal: controller.signal,
       });
 
@@ -701,6 +721,12 @@ export default function App() {
             if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, workedMs: ev.ms };
             return copy;
           });
+        } else if (ev.type === "notice") {
+          // The model refused the thinking level: the reply came without it, and the menu goes back to "Otomatis"
+          if (ev.code === "thinking_unsupported") {
+            setToast(t("Model ini tidak mendukung tingkat berpikir, jadi dikirim tanpa pengaturan itu."));
+            setThinkingByModel((prev) => withThinking(prev, sentThinkingKey, "auto"));
+          }
         } else if (ev.type === "error") {
           appendToLastAssistant(`⚠️ ${ev.message}`);
         }
@@ -732,7 +758,7 @@ export default function App() {
       refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, planMode, refresh, markSeen]);
+  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, planMode, thinkingLevel, currentThinkingKey, refresh, markSeen]);
 
   /** "Continue" under a reply that stopped at the tool-step limit: asks the agent to go on (fresh step budget). */
   /** "Jalankan" under a plan card: leave Plan mode and carry out the (edited) tasks */
@@ -975,6 +1001,7 @@ export default function App() {
       setModel: applyModel,
       recentModels,
       onManageProviders: () => openSettings("models"),
+      ...(thinkingOptions ? { thinking: { level: thinkingLevel, levels: thinkingOptions, set: setThinking } } : {}),
     },
     voice: serverConfig?.voice,
     onVoiceSetup: () => openSettings("plugins", "voice"),
