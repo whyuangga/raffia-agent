@@ -37,4 +37,6 @@ export declare function formatSnapshot(d: SnapshotData, meta: {
     title: string;
     url: string;
     tab: number;
+}, opts?: {
+    auto?: boolean;
 }): string;

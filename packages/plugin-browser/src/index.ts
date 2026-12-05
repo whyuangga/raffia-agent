@@ -2,12 +2,12 @@
  * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
- * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab, download, upload, dialog OK) are gated through the standard DSH
+ * browser carries your logged-in sessions, risky actions (launch, open_url, navigate, click, type,
+ * fill_form, press, drag, back, forward, reload, close_tab, download, upload, dialog OK) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
  * shows its "Butuh izin" card (with "Selalu izinkan di <situs>"). Sites the user trusts skip the
  * question. Read-only actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait,
- * downloads, handoff, extract_table) run without asking.
+ * downloads, handoff, extract_table, hover, recipe) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
@@ -28,9 +28,10 @@ import { blockedBy } from "./safety.js";
 export { BrowserController, normalizeConfig, isRiskyAction, isRiskyCall, siteName, ACTIONS, DIALOG_POLICIES } from "./controller.js";
 export { tablesIn, toCsv, tableRows, describeTable, previewTable, type TableCandidate } from "./table.js";
 export { writeXlsx, cellNumber, columnName, crc32 } from "./xlsx.js";
-export { dismissCookieBanner, readMainText } from "./pagetools.js";
+export { dismissCookieBanner, readMainText, drawMarks, clearMarks } from "./pagetools.js";
+export { splitParts } from "./textparts.js";
 export { collectSnapshot, formatSnapshot } from "./snapshot.js";
-export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn } from "./controller.js";
+export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn, FormField } from "./controller.js";
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
@@ -52,14 +53,24 @@ export const TOOL_NAME = "browser";
 
 export const DESCRIPTION =
   "Kendalikan browser desktop milik pengguna (Chrome/Edge/Brave/Helium) via CDP — sesi login pengguna ikut terpakai. " +
-  "Alur yang disarankan: snapshot → lihat daftar elemen bernomor → click/type/press dengan ref=<nomor> → snapshot lagi untuk cek hasil. " +
-  "Read-only tanpa izin: status, list_tabs, snapshot (elemen interaktif bernomor), get_text (opsi selector/ref, include_links), " +
-  "screenshot (opsi full_page; model vision ikut melihat gambarnya), scroll (direction down/up/top/bottom, atau ref), " +
+  "Alur yang disarankan: snapshot → lihat daftar elemen bernomor → click/type/fill_form/press dengan ref=<nomor>. " +
+  "Hasil aksi yang mengubah halaman sudah memuat snapshot baru (\"Halaman sekarang\") — pakai nomor ref dari situ, tidak perlu snapshot lagi. " +
+  "Read-only tanpa izin: status, list_tabs, snapshot (elemen interaktif bernomor), " +
+  "get_text (opsi selector/ref, include_links; teks panjang dibagi per bagian — lanjutkan dengan part=2, 3 …), " +
+  "screenshot (opsi full_page; model vision ikut melihat gambarnya; marks=true = mode vision: kotak bernomor sesuai ref + garis koordinat tiap 100 px, " +
+  "untuk halaman yang susah dibaca lewat snapshot — lalu click ref=<nomor>, atau click x=<x> y=<y> untuk canvas/peta/gambar), " +
+  "scroll (direction down/up/top/bottom, atau ref), " +
+  "hover (arahkan kursor ke ref/selector atau x,y untuk membuka menu yang muncul saat kursor di atasnya — tanda \"(menu)\" di snapshot), " +
+  "recipe (daftar langkah browser yang berhasil, untuk disimpan sebagai skill/resep kalau pengguna minta \"simpan sebagai resep\"), " +
   "wait (tunggu text muncul / text_gone hilang / ref atau selector terlihat, timeout_s; atau seconds saja), downloads (daftar unduhan; wait=true menunggu selesai), " +
   "handoff (serahkan browser ke pengguna sebentar: login, password, captcha, kode OTP/verifikasi; isi reason; agent menunggu sampai pengguna klik Lanjutkan), " +
   "extract_table (simpan tabel / daftar berulang di halaman jadi file Excel .xlsx atau format=csv di folder kerja/downloads; tanpa ref = daftar tabel, lalu pilih table=<nomor>; opsi filename). " +
   "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (memakai tab kerja agent; new_tab=true untuk tab baru), navigate, click, " +
-  "type (isi input / pilih opsi dropdown; opsi submit=Enter), press (tombol keyboard), close_tab, " +
+  "type (isi input / pilih opsi dropdown; opsi submit=Enter), " +
+  "fill_form (isi banyak kolom sekaligus: fields=[{ref, value}] — teks, opsi dropdown, atau true/false untuk centang; opsi submit=Enter di kolom terakhir), " +
+  "click juga bisa double=true (klik dua kali) dan button=\"right\" (klik kanan / menu konteks), " +
+  "drag (seret ref/selector atau x,y ke to_ref/to_selector atau to_x,to_y; tanda \"(bisa diseret)\" dan \"(tempat taruh)\" di snapshot), " +
+  "back / forward (riwayat tab), reload (muat ulang), press (tombol keyboard), close_tab, " +
   "download (simpan file ke folder kerja/downloads: ref/selector gambar, link, atau tombol unduh, atau url; opsi filename), " +
   "upload (files = path file di folder kerja, maks 10; ref tombol unggah atau tanpa ref untuk kolom file di halaman), " +
   "dialog (jawab pop-up konfirmasi / isian / \"Yakin mau keluar?\": accept=true OK, accept=false Batal, text untuk isian; selama pop-up terbuka halaman membeku dan aksi lain ditolak). " +
@@ -78,13 +89,38 @@ export const PARAMETERS = {
     action: { type: "string", enum: [...ACTIONS], description: "Aksi browser" },
     url: { type: "string", description: "URL untuk open_url / navigate / launch (domain saja boleh), atau file untuk download" },
     tab: { type: "integer", minimum: 0, description: "Indeks tab dari list_tabs" },
-    ref: { type: "integer", minimum: 1, description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text)" },
+    ref: { type: "integer", minimum: 1, description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text / hover / drag)" },
     selector: {
       type: "string",
       description: 'Elemen untuk click / type / press / get_text: CSS, text=…, atau role=button[name="…"]',
     },
     text: { type: "string", description: "type: teks yang diketik · wait: tunggu sampai teks ini muncul" },
-    submit: { type: "boolean", description: "type: tekan Enter setelah mengetik" },
+    submit: { type: "boolean", description: "type / fill_form: tekan Enter setelah mengisi" },
+    fields: {
+      type: "array",
+      maxItems: 40,
+      description: "fill_form: kolom yang diisi sekaligus",
+      items: {
+        type: "object",
+        properties: {
+          ref: { type: "integer", minimum: 1, description: "Nomor kolom dari snapshot" },
+          selector: { type: "string", description: "Atau selector kolomnya" },
+          value: { type: ["string", "boolean", "number"], description: "Teks, opsi dropdown, atau true/false untuk kotak centang" },
+        },
+        required: ["value"],
+      },
+    },
+    double: { type: "boolean", description: "click: klik dua kali" },
+    button: { type: "string", enum: ["left", "right"], description: "click: right = klik kanan (menu konteks)" },
+    x: { type: "number", minimum: 0, description: "click / hover / drag tanpa ref: titik x (piksel dari kiri layar, lihat screenshot marks=true)" },
+    y: { type: "number", minimum: 0, description: "click / hover / drag tanpa ref: titik y (piksel dari atas layar)" },
+    to_ref: { type: "integer", minimum: 1, description: "drag: nomor elemen tujuan" },
+    to_selector: { type: "string", description: "drag: selector tujuan" },
+    to_x: { type: "number", minimum: 0, description: "drag: titik tujuan x" },
+    to_y: { type: "number", minimum: 0, description: "drag: titik tujuan y" },
+    part: { type: "integer", minimum: 1, description: "get_text: bagian ke berapa dari teks panjang (default 1)" },
+    marks: { type: "boolean", description: "screenshot: mode vision — kotak bernomor (= ref) dan garis koordinat" },
+    with_snapshot: { type: "boolean", description: "false = jangan sertakan snapshot otomatis di hasil aksi ini" },
     key: { type: "string", description: 'press: mis. "Enter", "Escape", "PageDown", "Control+L"' },
     full_page: { type: "boolean", description: "screenshot: seluruh halaman, bukan hanya layar" },
     direction: { type: "string", enum: ["down", "up", "top", "bottom"], description: "scroll: arah (default down)" },
@@ -121,12 +157,44 @@ const RISK_TEXT: Record<string, { id: string; en: string }> = {
   upload: { id: "mengunggah file dari folder kerja", en: "upload files from the work folder" },
   dialog: { id: "menjawab OK pada pop-up", en: "answer OK to a pop-up" },
   extract_table: { id: "menyimpan tabel jadi file di folder kerja", en: "save a table as a file in the work folder" },
+  fill_form: { id: "mengisi formulir", en: "fill in a form" },
+  drag: { id: "menyeret elemen", en: "drag an element" },
+  back: { id: "kembali ke halaman sebelumnya", en: "go back a page" },
+  forward: { id: "maju ke halaman berikutnya", en: "go forward a page" },
+  reload: { id: "memuat ulang halaman", en: "reload the page" },
 };
 
 function uploadNames(files: unknown): string {
   const list = (Array.isArray(files) ? files : [files]).filter((f): f is string => typeof f === "string" && Boolean(f.trim()));
   const names = list.map((f) => f.split(/[\\/]/).pop() ?? f);
   return names.length ? `file ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}` : "";
+}
+
+const cut = (s: unknown, n: number) => {
+  const t = String(s ?? "").replace(/\s+/g, " ");
+  return t.length > n ? `${t.slice(0, n)}…` : t;
+};
+
+/** fill_form in the approval card: which field gets which value */
+function formSummary(fields: unknown, describeRef?: (ref: unknown) => string | undefined): string {
+  const list = (Array.isArray(fields) ? fields : []).filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === "object");
+  if (!list.length) return "";
+  const one = (f: Record<string, unknown>) => {
+    const has = f.ref !== undefined && f.ref !== "";
+    const label = has ? (describeRef?.(f.ref) ?? `ref ${f.ref}`) : f.selector ? `"${cut(f.selector, 30)}"` : "?";
+    return `${label} = "${cut(f.value, 30)}"`;
+  };
+  return `${list.length} kolom: ${list.slice(0, 6).map(one).join(", ")}${list.length > 6 ? ` +${list.length - 6}` : ""}`;
+}
+
+function dragTarget(args: BrowserArgs, describeRef?: (ref: unknown) => string | undefined): string {
+  if (args.to_ref !== undefined && args.to_ref !== "") {
+    const l = describeRef?.(args.to_ref);
+    return `→ ${l ? `${l} [ref ${args.to_ref}]` : `ref ${args.to_ref}`}`;
+  }
+  if (args.to_selector) return `→ "${cut(args.to_selector, 40)}"`;
+  if (args.to_x !== undefined && args.to_y !== undefined) return `→ titik (${args.to_x}, ${args.to_y})`;
+  return "";
 }
 
 function summarize(args: BrowserArgs, describeRef?: (ref: unknown) => string | undefined): string {
@@ -140,6 +208,12 @@ function summarize(args: BrowserArgs, describeRef?: (ref: unknown) => string | u
     args.action === "upload" && uploadNames(args.files),
     args.action === "download" && args.filename && `→ ${args.filename}`,
     args.action === "dialog" && args.text !== undefined && `jawaban "${String(args.text).slice(0, 60)}"`,
+    args.action === "fill_form" && formSummary(args.fields, describeRef),
+    args.action === "click" && args.double && "klik dua kali",
+    args.action === "click" && args.button === "right" && "klik kanan",
+    (args.action === "click" || args.action === "drag") && args.x !== undefined && args.y !== undefined && `titik (${args.x}, ${args.y})`,
+    args.action === "drag" && dragTarget(args, describeRef),
+    args.action === "fill_form" && args.submit && "lalu Enter",
     args.tab !== undefined && `tab ${args.tab}`,
   ];
   return bits.filter(Boolean).join(" · ");
@@ -195,7 +269,7 @@ export function createBrowserTool(controller: BrowserController) {
     onTurnEnd: (turnId: string) => controller.endTurn(turnId),
     // Pure reads may overlap; snapshot/scroll/screenshot/wait touch page state (refs, scroll, focus) and stay serial.
     isConcurrencySafe: (args: unknown) =>
-      ["status", "list_tabs", "get_text"].includes(String((args as BrowserArgs | undefined)?.action ?? "")) &&
+      ["status", "list_tabs", "get_text", "recipe"].includes(String((args as BrowserArgs | undefined)?.action ?? "")) &&
       (args as BrowserArgs).ref === undefined,
   };
 }

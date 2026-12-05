@@ -287,6 +287,7 @@ export async function runTool(
     case "preview_skills":
     case "install_skill":
     case "set_skill":
+    case "save_skill":
       return runSkillTool(name, args, ctx, availableToolNames());
     case "memory":
       return runMemoryTool(args, ctx.lang);

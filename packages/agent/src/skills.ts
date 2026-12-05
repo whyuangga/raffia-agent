@@ -98,6 +98,13 @@ export function parseSkillMd(text: string): { meta: SkillMeta; body: string; err
   };
 }
 
+/** SKILL.md text: frontmatter (name, description, optional requires) + body */
+export function skillMarkdown(name: string, description: string, body: string, requires?: string[]): string {
+  const req = (requires ?? []).map((r) => String(r).trim()).filter((r) => /^[\w.-]{1,64}$/.test(r));
+  const reqLine = req.length ? `requires: [${[...new Set(req)].join(", ")}]\n` : "";
+  return `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n${reqLine}---\n\n${body.trim()}\n`;
+}
+
 /** lowercase-hyphen slug (agentskills.io name rules), max 64 chars */
 export function skillSlug(raw: string): string {
   return raw
@@ -676,8 +683,8 @@ export class SkillManager {
     return { installed, skipped };
   }
 
-  /** Write a new skill by hand (namespace `user`). */
-  create(input: { name: string; description: string; body: string }): Promise<InstalledSkill> {
+  /** Write a new skill by hand (namespace `user`). `requires` = tools it needs (e.g. ["browser"]). */
+  create(input: { name: string; description: string; body: string; requires?: string[] }): Promise<InstalledSkill> {
     return this.exclusive(async () => {
       const name = skillSlug(input.name ?? "");
       if (!name) throw new SkillError("Nama skill wajib (huruf kecil, angka, tanda -).");
@@ -686,8 +693,9 @@ export class SkillManager {
       const id = `user/${name}`;
       const dir = this.skillDir(id);
       if (existsSync(dir)) throw new SkillError(`Skill ${id} sudah ada.`, 409);
+      const content = skillMarkdown(name, description, String(input.body ?? ""), input.requires);
+      if (content.length > MAX_SKILL_MD) throw new SkillError("SKILL.md terlalu besar.");
       await mkdir(dir, { recursive: true });
-      const content = `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${String(input.body ?? "").trim()}\n`;
       await writeFile(path.join(dir, SKILL_FILE), content);
       const state = await this.readState();
       const now = Date.now();
@@ -1010,6 +1018,26 @@ export const skillToolSchemas: ToolSchema[] = [
   },
 ];
 
+skillToolSchemas.push({
+  type: "function",
+  function: {
+    name: "save_skill",
+    description:
+      "Simpan skill buatan sendiri (SKILL.md di namespace user), mis. resep langkah browser yang baru berhasil saat pengguna minta \"simpan sebagai resep/skill\". Tulis langkah sebagai instruksi Markdown bernomor yang bisa diulang (label tombol/kolom, bukan nomor ref; nilai yang berubah jadi {placeholder}). Jangan menulis password, kode OTP, atau data rahasia. Mode Full access: langsung; mode lain: minta persetujuan.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Nama pendek huruf kecil-tanda-hubung, mis. cek-resi-jne" },
+        description: { type: "string", description: "Kapan skill dipakai, mis. \"Pakai saat pengguna minta cek resi JNE …\"" },
+        body: { type: "string", description: "Isi SKILL.md (Markdown) tanpa frontmatter" },
+        requires: { type: "array", items: { type: "string" }, description: "Tool yang dibutuhkan, mis. [\"browser\"]" },
+        overwrite: { type: "boolean", description: "true = timpa skill buatan sendiri yang namanya sama" },
+      },
+      required: ["name", "description", "body"],
+    },
+  },
+});
+
 export const SKILL_TOOLS_CONCURRENCY_SAFE = ["use_skill", "list_skills", "preview_skills"];
 
 const SOURCE_LABEL: Record<SkillSource, string> = { builtin: "bawaan", user: "buatan sendiri", github: "GitHub", local: "lokal" };
@@ -1129,6 +1157,40 @@ export async function runSkillTool(
             action === "enable"
               ? L(`${s.id} diaktifkan (berlaku mulai pesan berikutnya).`, `${s.id} turned on (takes effect from the next message).`)
               : L(`${s.id} dinonaktifkan (berlaku mulai pesan berikutnya).`, `${s.id} turned off (takes effect from the next message).`),
+        };
+      }
+      case "save_skill": {
+        const slug = skillSlug(String(args.name ?? ""));
+        const description = oneLine(String(args.description ?? ""), 1024);
+        const body = String(args.body ?? "").trim();
+        if (!slug) return { output: L("name wajib (huruf kecil, angka, tanda -).", "name is required (lowercase letters, digits, -).") };
+        if (!description) return { output: L("description wajib — agent memilih skill dari deskripsinya.", "description is required — the agent picks skills by their description.") };
+        if (!body) return { output: L("body wajib: langkah-langkah skillnya.", "body is required: the skill's steps.") };
+        const requires = (Array.isArray(args.requires) ? args.requires : typeof args.requires === "string" ? [args.requires] : []).map(String);
+        const id = `user/${slug}`;
+        const existing = (await skills.list()).find((s) => s.id === id);
+        if (existing && args.overwrite !== true) {
+          return {
+            output: L(
+              `Skill ${id} sudah ada. Pakai nama lain, atau overwrite=true kalau pengguna mau menimpanya.`,
+              `Skill ${id} already exists. Use another name, or overwrite=true if the user wants to replace it.`
+            ),
+          };
+        }
+        const steps = body.split("\n").filter((l) => /^\s*\d+[.)]\s/.test(l)).length;
+        const what = steps ? L(` (${steps} langkah)`, ` (${steps} steps)`) : "";
+        const reason = existing
+          ? L(`Timpa skill ${id}${what}: ${oneLine(description, 160)}?`, `Replace skill ${id}${what}: ${oneLine(description, 160)}?`)
+          : L(`Simpan skill baru ${id}${what}: ${oneLine(description, 160)}?`, `Save new skill ${id}${what}: ${oneLine(description, 160)}?`);
+        const ok = await approveManage(ctx, "save_skill", existing ? "overwrite" : "save", { name: id, requires }, reason);
+        if (!ok.ok) return { output: "denied" in ok && ok.denied ? L("Pengguna menolak menyimpan skill.", "The user declined saving the skill.") : ok.output };
+        if (existing) await skills.update(id, { content: skillMarkdown(slug, description, body, requires) });
+        else await skills.create({ name: slug, description, body, requires });
+        return {
+          output: L(
+            `Skill ${id} tersimpan (aktif mulai pesan berikutnya; pengguna bisa mengedit atau mematikannya di Settings → Skills).`,
+            `Skill ${id} saved (active from the next message; the user can edit or turn it off in Settings → Skills).`
+          ),
         };
       }
       case "install_skill": {

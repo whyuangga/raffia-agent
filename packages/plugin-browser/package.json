@@ -1,6 +1,6 @@
 {
   "name": "@raffia/dsh-browser",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Browser tool for Raffia / DeepSeek Harness: control your own desktop Chrome, Edge, Brave or Helium over CDP (open, click, type, read, screenshot, wait, download, upload, hand over to the user). Risky actions ask for approval.",
   "keywords": [
     "dsh",

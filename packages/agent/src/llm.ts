@@ -79,6 +79,7 @@ Built-in tools (use only when helpful):
   numbered interactive elements, then click/type with ref=<number>. Risky actions ask the user for approval.
 - use_skill / list_skills: agent skills (SKILL.md playbooks) installed in Raffia — see the skill index below
 - preview_skills / install_skill / set_skill: find skills in a GitHub repo, awesome list or folder; install, enable/disable, uninstall
+- save_skill: save a skill you write yourself (e.g. a browser "recipe" from browser action "recipe" when the user asks to save the steps)
 - find_plugins / install_plugin / set_plugin: search, install, enable/disable, reload or uninstall DSH plugins (they add tools)
 - memory: facts about the user saved across chats (see the Memory section below, when enabled)
 - schedule_task / list_tasks / cancel_task: run a prompt automatically later or on a schedule ("tiap pagi jam 7 …"); each run's result arrives as a new chat

@@ -86,3 +86,64 @@ export function readMainText(): { text: string; main: boolean } {
   if (mainLen >= 300 && mainLen >= bodyLen * 0.25 && mainLen < bodyLen) return { text: best, main: true };
   return { text: body, main: false };
 }
+
+/**
+ * Vision mode: draw a numbered box over every element of the last snapshot (same numbers as the refs) and, on the
+ * main page, a coordinate grid every 100 px, so a model that sees the screenshot can pick a ref or click at x/y.
+ * Drawn in a fixed overlay that ignores the mouse; clearMarks() removes it. Returns how many boxes it drew.
+ */
+export function drawMarks(opts: { grid: boolean }): number {
+  const ATTR = "data-raffia-ref";
+  const ID = "__raffia_marks";
+  document.getElementById(ID)?.remove();
+  const found: Element[] = [];
+  const walk = (root: Document | ShadowRoot) => {
+    for (const el of Array.from(root.querySelectorAll("*"))) {
+      if (el.hasAttribute(ATTR)) found.push(el);
+      const sr = (el as HTMLElement).shadowRoot;
+      if (sr) walk(sr);
+    }
+  };
+  walk(document);
+  const box = document.createElement("div");
+  box.id = ID;
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;font:700 11px/1.15 Arial,Helvetica,sans-serif;";
+  const colors = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#7c3aed", "#0891b2"];
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const add = (css: string, text = "") => {
+    const d = document.createElement("div");
+    d.style.cssText = `position:absolute;box-sizing:border-box;${css}`;
+    if (text) d.textContent = text;
+    box.appendChild(d);
+  };
+  if (opts.grid) {
+    for (let x = 100; x < w; x += 100) {
+      add(`left:${x}px;top:0;width:0;height:${h}px;border-left:1px dashed rgba(220,38,38,.45);`);
+      add(`left:${x + 2}px;top:2px;color:#b91c1c;background:rgba(255,255,255,.8);padding:0 2px;`, String(x));
+    }
+    for (let y = 100; y < h; y += 100) {
+      add(`left:0;top:${y}px;width:${w}px;height:0;border-top:1px dashed rgba(220,38,38,.45);`);
+      add(`left:2px;top:${y + 2}px;color:#b91c1c;background:rgba(255,255,255,.8);padding:0 2px;`, String(y));
+    }
+  }
+  let n = 0;
+  for (const el of found) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > h || r.left > w) continue;
+    const ref = el.getAttribute(ATTR) ?? "";
+    const c = colors[Number(ref) % colors.length];
+    add(`left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border:2px solid ${c};`);
+    const top = r.top >= 14 ? r.top - 14 : r.top;
+    add(`left:${Math.max(0, r.left)}px;top:${Math.max(0, top)}px;color:#fff;background:${c};padding:0 3px;border-radius:2px;`, ref);
+    n++;
+  }
+  document.documentElement.appendChild(box);
+  return n;
+}
+
+/** Remove the vision-mode overlay again. */
+export function clearMarks(): void {
+  document.getElementById("__raffia_marks")?.remove();
+}

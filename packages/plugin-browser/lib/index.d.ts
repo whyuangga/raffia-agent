@@ -2,12 +2,12 @@
  * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
  * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
- * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab, download, upload, dialog OK) are gated through the standard DSH
+ * browser carries your logged-in sessions, risky actions (launch, open_url, navigate, click, type,
+ * fill_form, press, drag, back, forward, reload, close_tab, download, upload, dialog OK) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
  * shows its "Butuh izin" card (with "Selalu izinkan di <situs>"). Sites the user trusts skip the
  * question. Read-only actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait,
- * downloads, handoff, extract_table) run without asking.
+ * downloads, handoff, extract_table, hover, recipe) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
@@ -16,9 +16,10 @@ import { BrowserController, type BrowserArgs, type BrowserConfig, type BrowserRe
 export { BrowserController, normalizeConfig, isRiskyAction, isRiskyCall, siteName, ACTIONS, DIALOG_POLICIES } from "./controller.js";
 export { tablesIn, toCsv, tableRows, describeTable, previewTable, type TableCandidate } from "./table.js";
 export { writeXlsx, cellNumber, columnName, crc32 } from "./xlsx.js";
-export { dismissCookieBanner, readMainText } from "./pagetools.js";
+export { dismissCookieBanner, readMainText, drawMarks, clearMarks } from "./pagetools.js";
+export { splitParts } from "./textparts.js";
 export { collectSnapshot, formatSnapshot } from "./snapshot.js";
-export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn } from "./controller.js";
+export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn, FormField } from "./controller.js";
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
@@ -42,7 +43,7 @@ export declare const PARAMETERS: {
     readonly properties: {
         readonly action: {
             readonly type: "string";
-            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog"];
+            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "extract_table", "hover", "recipe", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload", "dialog", "fill_form", "drag", "back", "forward", "reload"];
             readonly description: "Aksi browser";
         };
         readonly url: {
@@ -57,7 +58,7 @@ export declare const PARAMETERS: {
         readonly ref: {
             readonly type: "integer";
             readonly minimum: 1;
-            readonly description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text)";
+            readonly description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text / hover / drag)";
         };
         readonly selector: {
             readonly type: "string";
@@ -69,7 +70,82 @@ export declare const PARAMETERS: {
         };
         readonly submit: {
             readonly type: "boolean";
-            readonly description: "type: tekan Enter setelah mengetik";
+            readonly description: "type / fill_form: tekan Enter setelah mengisi";
+        };
+        readonly fields: {
+            readonly type: "array";
+            readonly maxItems: 40;
+            readonly description: "fill_form: kolom yang diisi sekaligus";
+            readonly items: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly ref: {
+                        readonly type: "integer";
+                        readonly minimum: 1;
+                        readonly description: "Nomor kolom dari snapshot";
+                    };
+                    readonly selector: {
+                        readonly type: "string";
+                        readonly description: "Atau selector kolomnya";
+                    };
+                    readonly value: {
+                        readonly type: readonly ["string", "boolean", "number"];
+                        readonly description: "Teks, opsi dropdown, atau true/false untuk kotak centang";
+                    };
+                };
+                readonly required: readonly ["value"];
+            };
+        };
+        readonly double: {
+            readonly type: "boolean";
+            readonly description: "click: klik dua kali";
+        };
+        readonly button: {
+            readonly type: "string";
+            readonly enum: readonly ["left", "right"];
+            readonly description: "click: right = klik kanan (menu konteks)";
+        };
+        readonly x: {
+            readonly type: "number";
+            readonly minimum: 0;
+            readonly description: "click / hover / drag tanpa ref: titik x (piksel dari kiri layar, lihat screenshot marks=true)";
+        };
+        readonly y: {
+            readonly type: "number";
+            readonly minimum: 0;
+            readonly description: "click / hover / drag tanpa ref: titik y (piksel dari atas layar)";
+        };
+        readonly to_ref: {
+            readonly type: "integer";
+            readonly minimum: 1;
+            readonly description: "drag: nomor elemen tujuan";
+        };
+        readonly to_selector: {
+            readonly type: "string";
+            readonly description: "drag: selector tujuan";
+        };
+        readonly to_x: {
+            readonly type: "number";
+            readonly minimum: 0;
+            readonly description: "drag: titik tujuan x";
+        };
+        readonly to_y: {
+            readonly type: "number";
+            readonly minimum: 0;
+            readonly description: "drag: titik tujuan y";
+        };
+        readonly part: {
+            readonly type: "integer";
+            readonly minimum: 1;
+            readonly description: "get_text: bagian ke berapa dari teks panjang (default 1)";
+        };
+        readonly marks: {
+            readonly type: "boolean";
+            readonly description: "screenshot: mode vision — kotak bernomor (= ref) dan garis koordinat";
+        };
+        readonly with_snapshot: {
+            readonly type: "boolean";
+            readonly description: "false = jangan sertakan snapshot otomatis di hasil aksi ini";
         };
         readonly key: {
             readonly type: "string";
