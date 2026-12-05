@@ -11,6 +11,17 @@ import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
 import { pick } from "./i18n.js";
 import { getMcp } from "./mcp.js";
+import { PLAN_PROGRESS_TOOL, PLAN_TOOL } from "@raffia/shared";
+import {
+  PLAN_ALLOWED,
+  PLAN_TOOL_SCHEMA,
+  PROGRESS_TOOL_SCHEMA,
+  blockedInPlan,
+  executePrompt,
+  parsePlan,
+  planModePrompt,
+  tickTasks,
+} from "./plan.js";
 
 export interface StepRecord {
   role: "assistant" | "tool";
@@ -54,6 +65,12 @@ export interface RunOptions {
   lang?: UiLang;
   /** Undo points for the edit tools (see checkpoints.ts) */
   checkpoint?: ToolContext["checkpoint"];
+  /** Plan mode: research only (read/search/web/ask) + propose_plan; every other tool is refused */
+  plan?: boolean;
+  /** Carry out an approved plan: these tasks are ticked off with update_plan */
+  planTasks?: string[];
+  /** The ticked tasks changed (planTasks runs) */
+  onPlanProgress?: (done: boolean[]) => void;
   onEvent: (e: ChatEvent) => void;
   onStep?: (step: StepRecord) => void;
 }
@@ -155,11 +172,21 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     nowPrompt(),
     opts.summary ? summaryPrompt(opts.summary) : "",
     opts.systemNote ?? "",
+    opts.plan ? planModePrompt() : opts.planTasks?.length ? executePrompt(opts.planTasks) : "",
   ]
     .filter(Boolean)
     .join("\n");
   // A long tool loop may outgrow the context window: old tool output is trimmed for the model (not in storage)
-  const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(getToolSchemas()).length);
+  // Plan mode offers only the looking tools + propose_plan; carrying out a plan adds update_plan
+  const planTasks = !opts.plan && opts.planTasks?.length ? opts.planTasks : undefined;
+  let planDone = planTasks ? planTasks.map(() => false) : [];
+  const toolSchemas = () =>
+    opts.plan
+      ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
+      : planTasks
+        ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
+        : getToolSchemas();
+  const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(toolSchemas()).length);
   const toModel = (h: ChatMessage[]) =>
     toOpenAIMessages(trimToolOutput(h, Math.max(1_000, trimBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
 
@@ -169,6 +196,28 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   /** One tool call with the optional per-tool timeout (paused while waiting for the user's approval). */
   const execute = async (call: PendingCall): Promise<ToolResult> => {
+    // Plan mode is enforced here, before any tool runs (not only asked of the model)
+    if (opts.plan) {
+      if (call.name === PLAN_TOOL) {
+        const plan = parsePlan(call.args, opts.lang);
+        if ("error" in plan) return { output: plan.error };
+        call.args = { ...plan };
+        return {
+          output: pick(
+            opts.lang,
+            `Rencana (${plan.tasks.length} tugas) ditampilkan ke pengguna. Tunggu persetujuannya; jangan mulai bekerja.`,
+            `The plan (${plan.tasks.length} tasks) is shown to the user. Wait for approval; don't start the work.`
+          ),
+        };
+      }
+      if (!PLAN_ALLOWED.has(call.name)) return { output: blockedInPlan(call.name, opts.lang) };
+    }
+    if (planTasks && call.name === PLAN_PROGRESS_TOOL) {
+      const r = tickTasks(planDone, planTasks, call.args, opts.lang);
+      planDone = r.done;
+      opts.onPlanProgress?.(planDone);
+      return { output: r.output };
+    }
     if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, ask: opts.ask, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
@@ -237,7 +286,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     let text = "";
     const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
 
-    const stream = streamFn(toModel(history), getToolSchemas(), model, signal, endpoint, sampling);
+    const stream = streamFn(toModel(history), toolSchemas(), model, signal, endpoint, sampling);
     for await (const chunk of stream) {
       if (chunk.type === "text" && chunk.text) {
         text += chunk.text;

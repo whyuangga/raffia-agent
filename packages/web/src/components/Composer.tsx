@@ -2,7 +2,7 @@ import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArrowUp, IconMic, IconPaperclip, IconX } from "./icons";
+import { IconArrowUp, IconListChecks, IconMic, IconPaperclip, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t } from "../i18n";
 import { transcribeAudio } from "../api";
@@ -13,6 +13,8 @@ interface Props {
   variant: "hero" | "thread";
   /** The session already has a reply: the hint offers a follow-up ("Tambah lanjutan…") */
   followUp?: boolean;
+  /** Plan mode switch (Shift+Tab in the chat box): research + propose a plan, nothing is changed */
+  plan?: { on: boolean; onToggle: () => void };
   input: string;
   setInput: (v: string) => void;
   attachments: Attachment[];
@@ -487,7 +489,9 @@ export default function Composer(p: Props) {
   const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
   const placeholder = !p.modelSelector.model.trim()
     ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
-    : p.variant === "hero"
+    : p.plan?.on
+      ? t("Jelaskan apa yang mau direncanakan…")
+      : p.variant === "hero"
       ? t("Jelaskan tugas untuk memulai sesi baru…")
       : p.followUp
         ? t("Tambah lanjutan…")
@@ -521,6 +525,12 @@ export default function Composer(p: Props) {
         placeholder={placeholder}
         onChange={(e) => p.setInput(e.target.value)}
         onKeyDown={(e) => {
+          // Shift+Tab switches between Plan and normal mode (like Cursor / Claude Code)
+          if (e.key === "Tab" && e.shiftKey && p.plan && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            p.plan.onToggle();
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             if (!p.streaming && canSend) p.onSend();
@@ -598,6 +608,23 @@ export default function Composer(p: Props) {
                 </button>
               )}
             </span>
+          )}
+          {p.plan && (
+            <button
+              type="button"
+              className={`plan-toggle ${p.plan.on ? "on" : ""}`}
+              aria-pressed={p.plan.on}
+              aria-keyshortcuts="Shift+Tab"
+              onClick={p.plan.onToggle}
+              title={
+                p.plan.on
+                  ? t("Mode Rencana aktif: Raffia hanya membaca, mencari, dan menyusun rencana. Tidak ada yang diubah sampai kamu klik Jalankan. (Shift+Tab)")
+                  : t("Mode Rencana: susun rencana dulu sebelum mengubah apa pun (Shift+Tab)")
+              }
+            >
+              <IconListChecks size={15} />
+              <span>{t("Rencana")}</span>
+            </button>
           )}
           {p.accessMode && (
             <AccessModePicker

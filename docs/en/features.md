@@ -70,6 +70,12 @@ Raffia's steps are written in plain words: **Reading report.docx** while it runs
 
 After a long task (5 steps or more, or 1 minute or more), the reply ends with a **Summary** card: what was done, how long it took, and the changed files with lines added and removed. Click a file name to open it in the right panel. Once there is a reply, the chat box says **Add a follow-up…** so you can carry on right away.
 
+## Plan mode
+
+Click **Plan** in the chat box (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
+
+The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: Plan mode turns off, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.

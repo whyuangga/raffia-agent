@@ -26,6 +26,8 @@ interface Props {
   compacting?: boolean;
   /** "Continue" under the last reply when it stopped at the tool-step limit */
   onContinue?: () => void;
+  /** "Jalankan" under the latest plan card: carry out these tasks */
+  onRunPlan?: (tasks: string[]) => void;
   /** Result file chips: show the file in the right panel */
   onOpenFile?: (path: string) => void;
 }
@@ -45,6 +47,7 @@ export default function Thread({
   loadSeq,
   compacting,
   onContinue,
+  onRunPlan,
   onOpenFile,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -162,6 +165,7 @@ export default function Thread({
                   enter={idx >= enterFrom}
                   onOpenFile={onOpenFile}
                   onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
+                  onRunPlan={onRunPlan && !streaming && idx === lastIdx && m.role === "assistant" ? onRunPlan : undefined}
                 />
               </Fragment>
             );

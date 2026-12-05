@@ -129,5 +129,20 @@ describe("tool steps in plain words", () => {
     ]);
     expect(changedFiles([step("read_file", { path: "a" })], undefined)).toEqual([]);
   });
+
+  it("reads the proposed plan and labels the plan steps", async () => {
+    const { planOf, stepLabel, stepsSummary } = await load("id");
+    const plan = step("propose_plan", { summary: " Rapikan  folder ", tasks: ["Baca isi", "", "Pindahkan file"], files: ["a.md"], notes: "x" });
+    expect(planOf([step("read_file", { path: "a" }), plan])).toEqual({ summary: "Rapikan folder", tasks: ["Baca isi", "Pindahkan file"], files: ["a.md"] });
+    // still running, rejected or incomplete plans don't make a card
+    expect(planOf([{ ...plan, status: "running" }])).toBeNull();
+    expect(planOf([{ ...plan, output: "Rencana belum lengkap: isi `summary`" }])).toBeNull();
+    expect(planOf([step("propose_plan", { summary: "x", tasks: [] })])).toBeNull();
+    expect(stepLabel({ ...plan, status: "running" })).toBe("Menyusun rencana");
+    expect(stepLabel(step("update_plan", { done: [1, 2] }))).toBe("Tugas 2 selesai");
+    // plan bookkeeping isn't counted as work
+    expect(stepsSummary([step("read_file", { path: "a" }), plan, step("update_plan", { done: [1] })])).toBe("1 file dibaca");
+    expect(stepsSummary([plan])).toBe("1 langkah");
+  });
 });
 
