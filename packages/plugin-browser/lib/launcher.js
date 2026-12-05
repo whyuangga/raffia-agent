@@ -6,52 +6,21 @@
  * Log in to your sites once in that window; the session is kept for next time.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { BROWSER_LABEL, findBrowser, kindOfExecutable, profileDirFor } from "./browsers.js";
+export { findBrowser } from "./browsers.js";
 export const DEFAULT_PROFILE_DIR = path.join(os.homedir(), ".raffia-chrome-profile");
-function candidates() {
-    const env = process.env;
-    if (process.platform === "darwin") {
-        const apps = ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Google Chrome Canary"];
-        return apps.flatMap((app) => [
-            `/Applications/${app}.app/Contents/MacOS/${app}`,
-            path.join(os.homedir(), `Applications/${app}.app/Contents/MacOS/${app}`),
-        ]);
-    }
-    if (process.platform === "win32") {
-        const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean);
-        const rel = [
-            "Google\\Chrome\\Application\\chrome.exe",
-            "Microsoft\\Edge\\Application\\msedge.exe",
-            "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
-            "Chromium\\Application\\chrome.exe",
-        ];
-        return roots.flatMap((r) => rel.map((p) => path.join(r, p)));
-    }
-    const names = [
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-        "microsoft-edge",
-        "microsoft-edge-stable",
-        "brave-browser",
-        "brave",
-    ];
-    const dirs = (env.PATH ?? "/usr/bin:/usr/local/bin").split(path.delimiter);
-    return [
-        ...names.flatMap((n) => dirs.map((d) => path.join(d, n))),
-        "/snap/bin/chromium",
-        "/var/lib/flatpak/exports/bin/com.google.Chrome",
-    ];
-}
-/** Absolute path of an installed Chromium-based browser, or null. */
-export function findBrowser(preferred) {
-    const list = [preferred, process.env.CHROME_BIN, ...candidates()].filter(Boolean);
-    return list.find((p) => existsSync(p)) ?? null;
-}
+/**
+ * Flags so pages keep working while the browser window is minimized or behind other windows
+ * (no timer throttling, no renderer backgrounding).
+ */
+export const KEEP_ACTIVE_FLAGS = [
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+];
 /** Port (and host) from a CDP URL like http://127.0.0.1:9222 */
 export function cdpPort(cdpUrl) {
     const u = new URL(cdpUrl);
@@ -84,17 +53,22 @@ export async function launchBrowser(opts) {
     if (!isLocalHost(host)) {
         throw new Error(`Hanya bisa membuka browser di mesin ini; cdpUrl menunjuk ke ${host}.`);
     }
-    const executable = findBrowser(opts.browserPath);
+    const want = opts.browser ?? "auto";
+    const executable = findBrowser(want, opts.browserPath);
     if (!executable) {
-        throw new Error("Chrome/Edge/Brave/Chromium tidak ditemukan. Isi browserPath di konfigurasi plugin atau set CHROME_BIN.");
+        throw new Error(want === "auto"
+            ? "Chrome/Edge/Brave/Helium tidak ditemukan. Isi lokasi browser di Pengaturan → Plugins → Browser, atau set CHROME_BIN."
+            : `${BROWSER_LABEL[want]} tidak ditemukan di komputer ini. Pasang dulu, isi lokasinya di Pengaturan → Plugins → Browser, atau pilih browser lain.`);
     }
-    const profile = opts.userDataDir || DEFAULT_PROFILE_DIR;
+    const kind = want === "auto" ? kindOfExecutable(executable) : want;
+    const profile = opts.userDataDir || profileDirFor(kind);
     await mkdir(profile, { recursive: true });
     const args = [
         `--remote-debugging-port=${port}`,
         `--user-data-dir=${profile}`,
         "--no-first-run",
         "--no-default-browser-check",
+        ...(opts.keepActive === false ? [] : KEEP_ACTIVE_FLAGS),
         ...(opts.url ? [opts.url] : []),
     ];
     const child = spawn(executable, args, { detached: true, stdio: "ignore", windowsHide: false });
@@ -104,7 +78,7 @@ export async function launchBrowser(opts) {
     while (Date.now() < deadline) {
         const version = await probeCdp(opts.cdpUrl, 1000);
         if (version)
-            return { executable, version };
+            return { executable, version, kind, profile };
         await new Promise((r) => setTimeout(r, 400));
     }
     throw new Error(`Browser dijalankan (${path.basename(executable)}) tapi port ${port} tidak menjawab. ` +

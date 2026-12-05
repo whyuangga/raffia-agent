@@ -1,6 +1,7 @@
 import type { AccessMode, FileDiff, ToolResult, UiLang } from "@raffia/shared";
 import type { CheckpointRecorder } from "./checkpoints.js";
 import { contextMode } from "./access.js";
+import { config } from "./config.js";
 
 export { contextMode };
 import type { ToolSchema } from "./llm.js";
@@ -36,6 +37,8 @@ export interface ToolContext {
   checkpoint?: CheckpointRecorder;
   /** Ask the user multiple-choice questions (ask_user); absent when nobody is watching */
   ask?: AskFn;
+  /** Id of the agent reply (plugins clean up when it ends) */
+  turnId?: string;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -305,7 +308,16 @@ export async function runTool(
       if (ext) {
         try {
           const mode = contextMode(ctx);
-          return await ext.run(args, { signal: ctx.signal, mode, trusted: mode !== "read-only", confirm: ctx.confirm, lang: ctx.lang });
+          return await ext.run(args, {
+            signal: ctx.signal,
+            mode,
+            trusted: mode !== "read-only",
+            confirm: ctx.confirm,
+            lang: ctx.lang,
+            workspaceDir: ctx.workspaceDir ?? config.workspaceDir,
+            ask: ctx.ask,
+            turnId: ctx.turnId,
+          });
         } catch (e) {
           return { output: pick(ctx.lang, `Plugin tool "${name}" (${ext.owner}) gagal: ${errMsg(e, ctx.lang)}`, `Plugin tool "${name}" (${ext.owner}) failed: ${errMsg(e, ctx.lang)}`) };
         }

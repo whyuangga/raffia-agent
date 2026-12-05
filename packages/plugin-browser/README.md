@@ -1,8 +1,8 @@
 # @raffia/dsh-browser
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (Cordis) plugin that gives the agent a
-`browser` tool for **your own desktop browser**: Chrome, Edge, Brave or Chromium over the Chrome DevTools
-Protocol (Playwright `connectOverCDP`). It never downloads its own Chromium.
+`browser` tool for **your own desktop browser**: Chrome, Edge, Brave, [Helium](https://helium.computer) or Chromium over
+the Chrome DevTools Protocol (Playwright `connectOverCDP`). It never downloads its own Chromium.
 
 It ships **pre-built and enabled by default** in [Raffia](../../README.md). It is not published to npm; to use it in
 DeepSeek Harness, install it from this folder (it carries `dsh.bundle.patch` + `cordis.patch.yml`):
@@ -21,13 +21,18 @@ dsh plugin --profile web add ./packages/plugin-browser
 | `get_text` | — | `tab?`, `selector?` / `ref?`, `include_links?` |
 | `screenshot` | — | `tab?`, `full_page?` → PNG in `screenshotDir` (+ inline JPEG for vision models in Raffia) |
 | `scroll` | — | `direction?` (`down` / `up` / `top` / `bottom`) or `ref` |
+| `wait` | — | `text?` (appears), `text_gone?` (disappears), `ref?` / `selector?` (visible), `timeout_s?` (default 30, max 300); or only `seconds` |
+| `downloads` | — | `wait?`, `timeout_s?` → list of saved downloads |
+| `handoff` | — | `reason`: hand the browser to the user for a moment (login, password, captcha, OTP); waits for **Lanjutkan** |
 | `launch` | ask | `url?`: start the browser with a dedicated profile if CDP is not up |
-| `open_url` | ask | `url` (bare domains get `https://`) |
+| `open_url` | ask | `url` (bare domains get `https://`), `new_tab?` — reuses the agent's work tab unless `new_tab` |
 | `navigate` | ask | `url`, `tab?` |
 | `click` | ask | `ref` or `selector`, `tab?` |
 | `type` | ask | `ref` or `selector`, `text`, `submit?`, `tab?` (on a `<select>` it picks the option by label/value) |
 | `press` | ask | `key`, `ref?` / `selector?`, `tab?` |
-| `close_tab` | ask | `tab?` |
+| `close_tab` | ask | `tab?` — agent tabs; a user tab only with an explicit `tab` (the user asked) |
+| `download` | ask | `ref` / `selector` (image, link, download button, canvas) or `url`, `filename?` |
+| `upload` | ask | `files` (paths in the work folder, max 10), `ref?` / `selector?` (file input or a button that opens the file picker) |
 
 `tab` is the index from `list_tabs`. If you leave it out, the plugin uses the tab the agent touched last, or else the visible one.
 Selectors are Playwright selectors: CSS, `text=Sign in`, `role=button[name="Send"]`.
@@ -59,6 +64,53 @@ When the host passes `exec.agent.id === "raffia"` and `screenshotToModel` is on,
 It comes back as a DSH content block `{ type: 'image', data, mimeType }`. Raffia forwards it to vision-capable models only.
 Other hosts get the file path, as before.
 
+### Files: downloads and uploads
+
+Over CDP, Playwright would keep downloads in a temporary folder that is deleted on disconnect, so the plugin saves
+every download itself:
+
+- From the agent's tabs → `<work folder>/downloads/` (the chat's workspace in Raffia; `downloadDir` elsewhere).
+- From the user's own tabs → `~/Downloads`.
+- Names are cleaned (no folders, no Windows-reserved names); duplicates become `name (1).ext`.
+
+`upload` only takes regular files inside the work folder: `../`, `file://`, symlinks and folders are refused. A button
+that opens the "choose file" window is handled without the OS dialog (Playwright file chooser).
+
+### Ambil alih sebentar (handoff)
+
+Passwords and OTP / verification codes are always entered by the user. `type` refuses password fields and OTP fields
+(`autocomplete=one-time-code`, names/labels like *otp*, *kode verifikasi*) and tells the agent to use `handoff`.
+`handoff` brings the tab to the front and shows a question card (Raffia's `ask`) with **Lanjutkan** / **Batalkan**. The
+tool timeout is paused while waiting. Scheduled runs have nobody to ask, so the agent is told to stop and report.
+The agent is told never to open Gmail, SMS or an authenticator app to fetch a code.
+
+### Safety
+
+- **Blocked sites** (`blockHosts`, default: Indonesian internet banking): refused on `open_url` / `navigate` and on
+  every read or action on such a page. A click that lands on one goes back.
+- **Card numbers** (13–19 digits that pass the Luhn check) are shown as `••••` in `get_text` and `snapshot`.
+  Password values were already hidden.
+
+### Tabs
+
+- `open_url` reuses the agent's work tab. If the user took that tab over (another site), a new tab is opened.
+- Tabs opened from an agent tab (`target=_blank`, `window.open`) belong to the agent and become the current tab.
+- When the reply ends (Raffia calls the tool's `onTurnEnd`), the agent's tabs are closed except the last one used,
+  once no other chat is using the browser. Tabs with a running download stay open; the last tab of the browser is
+  never closed. User tabs are never closed automatically.
+- At most `maxAgentTabs` agent tabs; the oldest is closed beyond that.
+
+### Keep working when minimized
+
+When Raffia launches the browser it adds `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`
+and `--disable-backgrounding-occluded-windows`. Agent tabs also get CDP focus emulation, so pages behave as if focused.
+
+### Raffia host extensions
+
+Raffia passes `exec.agent.workspaceDir`, `exec.agent.ask`, `exec.agent.lang` and `exec.agent.turnId`, and calls the
+tool definition's optional `onTurnEnd(turnId)`. Other DSH hosts leave them out: downloads then go to `downloadDir`,
+`upload` is refused (no work folder), `handoff` asks the agent to stop, and tabs are only capped, not tidied.
+
 ### Concurrency
 
 `isConcurrencySafe` is true for `status`, `list_tabs` and `get_text` without a ref. These can run in parallel with
@@ -78,9 +130,15 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 |---|---|---|
 | `cdpUrl` | `CDP_TARGET` or `http://127.0.0.1:9222` | CDP endpoint |
 | `autoLaunch` | `false` | start the browser when nothing listens on `cdpUrl` |
-| `readOnly` | `false` | only status / list_tabs / snapshot / get_text / screenshot / scroll |
-| `browserPath` | auto-detect (`CHROME_BIN`, standard install paths) | |
-| `userDataDir` | `~/.raffia-chrome-profile` | Chrome 136+ blocks remote debugging on the default profile |
+| `readOnly` | `false` | only the reading actions (status, list_tabs, snapshot, get_text, screenshot, scroll, wait, downloads, handoff) |
+| `browser` | `auto` | `auto` (Chrome → Edge → Brave → Helium) / `chrome` / `edge` / `brave` / `helium` |
+| `browserPath` | auto-detect (`CHROME_BIN`, standard install paths) | always wins when set |
+| `userDataDir` | `~/.raffia-<browser>-profile` | Chrome 136+ blocks remote debugging on the default profile |
+| `downloadDir` | `~/.raffia/downloads` | only when the host gives no work folder |
+| `blockHosts` | Indonesian internet banking | sites the agent may never open, read or act on; `[]` = none |
+| `autoCloseTabs` | `true` | tidy the agent's tabs when the reply ends |
+| `maxAgentTabs` | `5` | 1–20 |
+| `keepActiveInBackground` | `true` | anti-throttling launch flags + focus emulation |
 | `screenshotDir` | `~/.raffia/screenshots` | |
 | `allowHosts` | `[]` (any) | restrict `open_url` / `navigate` to these hosts and their subdomains |
 | `maxTextChars` | `8000` | cap for `get_text` |
@@ -92,9 +150,9 @@ The plugin registers a `tools/pre-execute` waterfall listener:
 
 ```bash
 npm -w @raffia/dsh-browser run build   # src/ → lib/
-npm -w @raffia/agent run test          # tests/browser_plugin.test.ts
-# real-Chromium snapshot/ref test (start a browser with --remote-debugging-port=9222 first):
-RAFFIA_TEST_CDP=http://127.0.0.1:9222 npx -w @raffia/agent vitest run tests/browser_plugin.test.ts
+npm -w @raffia/agent run test          # tests/browser_plugin*.test.ts
+# real-Chromium tests (start a browser with --remote-debugging-port=9222 first):
+RAFFIA_TEST_CDP=http://127.0.0.1:9222 npx -w @raffia/agent vitest run tests/browser_plugin.test.ts tests/browser_plugin_more.test.ts
 ```
 
 After rebuilding, click **Muat ulang** in Settings → Plugins (or restart Raffia).

@@ -9,6 +9,7 @@ import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
+import { externalTools } from "./external_tools.js";
 import { pick } from "./i18n.js";
 import { getMcp } from "./mcp.js";
 import { PLAN_PROGRESS_TOOL, PLAN_TOOL } from "@raffia/shared";
@@ -154,6 +155,16 @@ export function nowPrompt(now = new Date()): string {
 }
 
 export async function runAgent(opts: RunOptions): Promise<string> {
+  const turnId = randomUUID();
+  try {
+    return await runAgentTurn(opts, turnId);
+  } finally {
+    // Plugins clean up after the reply (e.g. the browser closes the tabs the agent opened)
+    externalTools.endTurn(turnId);
+  }
+}
+
+async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   const {
     messages,
     model,
@@ -245,7 +256,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       opts.onPlanProgress?.(planDone);
       return { output: r.output };
     }
-    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, ask: opts.ask, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint });
+    if (!s.toolTimeoutMs) return runTool(call.name, call.args, { mode, workspaceDir, signal, confirm, ask: opts.ask, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint, turnId });
     const ac = new AbortController();
     const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -282,7 +293,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, ask: pausingAsk, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint }),
+        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, ask: pausingAsk, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint, turnId }),
         timeout,
       ]);
     } finally {

@@ -218,6 +218,8 @@ export interface DshToolDefinition {
   output?: { render?: (args: unknown, value: unknown) => unknown };
   execute(args: unknown, exec: Record<string, unknown>): Promise<unknown> | unknown;
   isConcurrencySafe?: (args: unknown) => boolean;
+  /** Raffia extension: called when an agent reply that may have used the tool has finished */
+  onTurnEnd?: (turnId: string) => unknown;
 }
 
 interface Disposable {
@@ -447,6 +449,7 @@ export class PluginManager {
           ...(typeof def.isConcurrencySafe === "function"
             ? { isConcurrencySafe: (a: Record<string, unknown>) => Boolean(def.isConcurrencySafe?.(a)) }
             : {}),
+          ...(typeof def.onTurnEnd === "function" ? { onTurnEnd: (id: string) => def.onTurnEnd?.(id) as void } : {}),
           run: async (args: Record<string, unknown>, rctx: ExternalToolContext): Promise<ToolResult> => {
             const signal = rctx.signal;
             const ac = new AbortController();
@@ -460,6 +463,11 @@ export class PluginManager {
               agent: {
                 id: "raffia",
                 inject: () => undefined,
+                // Raffia extensions (DSH hosts leave them out): the chat's work folder, question cards, reply id
+                workspaceDir: rctx.workspaceDir,
+                ask: rctx.ask,
+                lang: rctx.lang,
+                turnId: rctx.turnId,
               },
             };
             const gate = await this.preExecute(exec, name, args, rctx);

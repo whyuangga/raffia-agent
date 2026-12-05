@@ -1,20 +1,23 @@
 /**
  * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
- * Lets the agent drive *your* desktop Chrome / Edge / Brave over CDP. Because that
+ * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab) are gated through the standard DSH
+ * click, type, press, close_tab, download, upload) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
- * shows its "Butuh izin" card. Read-only actions (status, list_tabs, get_text,
- * screenshot) run without asking.
+ * shows its "Butuh izin" card. Read-only actions (status, list_tabs, snapshot, get_text,
+ * screenshot, scroll, wait, downloads, handoff) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
  */
-import { BrowserController, type BrowserConfig, type BrowserResult, type ConnectFn } from "./controller.js";
+import { BrowserController, type BrowserConfig, type BrowserResult, type ConnectFn, type AskFn } from "./controller.js";
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
-export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn } from "./controller.js";
-export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
+export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn } from "./controller.js";
+export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
+export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
+export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
+export { nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
 export declare const name = "raffia-browser";
 export declare const inject: string[];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */
@@ -34,12 +37,12 @@ export declare const PARAMETERS: {
     readonly properties: {
         readonly action: {
             readonly type: "string";
-            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "launch", "open_url", "navigate", "click", "type", "press", "close_tab"];
+            readonly enum: readonly ["status", "list_tabs", "snapshot", "get_text", "screenshot", "scroll", "wait", "downloads", "handoff", "launch", "open_url", "navigate", "click", "type", "press", "close_tab", "download", "upload"];
             readonly description: "Aksi browser";
         };
         readonly url: {
             readonly type: "string";
-            readonly description: "URL untuk open_url / navigate / launch (domain saja boleh)";
+            readonly description: "URL untuk open_url / navigate / launch (domain saja boleh), atau file untuk download";
         };
         readonly tab: {
             readonly type: "integer";
@@ -57,7 +60,7 @@ export declare const PARAMETERS: {
         };
         readonly text: {
             readonly type: "string";
-            readonly description: "Teks untuk aksi type";
+            readonly description: "type: teks yang diketik · wait: tunggu sampai teks ini muncul";
         };
         readonly submit: {
             readonly type: "boolean";
@@ -80,9 +83,57 @@ export declare const PARAMETERS: {
             readonly type: "boolean";
             readonly description: "get_text: sertakan daftar link (teks → URL)";
         };
+        readonly new_tab: {
+            readonly type: "boolean";
+            readonly description: "open_url: buka di tab baru, bukan tab kerja agent";
+        };
+        readonly text_gone: {
+            readonly type: "string";
+            readonly description: "wait: tunggu sampai teks ini hilang (mis. \"Memuat…\")";
+        };
+        readonly seconds: {
+            readonly type: "number";
+            readonly minimum: 0.5;
+            readonly maximum: 60;
+            readonly description: "wait: jeda biasa (detik) kalau tidak ada yang ditunggu";
+        };
+        readonly timeout_s: {
+            readonly type: "integer";
+            readonly minimum: 1;
+            readonly maximum: 600;
+            readonly description: "wait / downloads: batas tunggu dalam detik";
+        };
+        readonly files: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "string";
+            };
+            readonly maxItems: 10;
+            readonly description: "upload: path file di folder kerja (relatif atau absolut)";
+        };
+        readonly filename: {
+            readonly type: "string";
+            readonly description: "download: nama file untuk disimpan";
+        };
+        readonly wait: {
+            readonly type: "boolean";
+            readonly description: "downloads: tunggu unduhan yang sedang berjalan selesai";
+        };
+        readonly reason: {
+            readonly type: "string";
+            readonly description: "handoff: apa yang perlu pengguna lakukan (mis. \"login ke Tokopedia\", \"isi kode OTP\")";
+        };
     };
     readonly required: readonly ["action"];
 };
+/** What the host tells about the agent run (Raffia adds workspaceDir / ask / lang / turnId). */
+interface HostAgent {
+    id?: string;
+    workspaceDir?: unknown;
+    ask?: AskFn;
+    lang?: unknown;
+    turnId?: unknown;
+}
 /** The ToolDefinition object, as `defineTool()` would build it. */
 export declare function createBrowserTool(controller: BrowserController): {
     name: string;
@@ -97,10 +148,10 @@ export declare function createBrowserTool(controller: BrowserController): {
     };
     execute(args: unknown, exec?: {
         signal?: AbortSignal;
-        agent?: {
-            id?: string;
-        };
+        agent?: HostAgent;
     }): Promise<BrowserResult>;
+    /** Raffia host: the reply ended → close the tabs the agent opened (the last one stays). */
+    onTurnEnd: (turnId: string) => Promise<number>;
     isConcurrencySafe: (args: unknown) => boolean;
 };
 /** Minimal slice of the Cordis context this plugin uses. */

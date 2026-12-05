@@ -1,5 +1,6 @@
 import type { AccessMode, ToolResult, UiLang } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
+import type { AskFn } from "./ask.js";
 
 export interface ExternalToolContext {
   signal?: AbortSignal;
@@ -11,6 +12,12 @@ export interface ExternalToolContext {
   confirm?: (tool: string, action: string, args: Record<string, unknown>, reason?: string) => Promise<boolean>;
   /** UI language of the chat, for Raffia's own messages */
   lang?: UiLang;
+  /** The chat's work folder (files the tool saves or reads belong here) */
+  workspaceDir?: string;
+  /** Ask the user multiple-choice questions (absent when nobody is watching, e.g. scheduled runs) */
+  ask?: AskFn;
+  /** Id of the agent reply this call belongs to; `onTurnEnd` gets it when the reply is finished */
+  turnId?: string;
 }
 
 /** A model-facing tool contributed at runtime (e.g. by a DSH plugin). */
@@ -23,6 +30,8 @@ export interface ExternalTool {
   run(args: Record<string, unknown>, ctx: ExternalToolContext): Promise<ToolResult>;
   /** DSH `isConcurrencySafe(args)`: true when this call may run in parallel with others */
   isConcurrencySafe?(args: Record<string, unknown>): boolean;
+  /** Called when an agent reply that may have used this tool has finished (cleanup, e.g. closing browser tabs) */
+  onTurnEnd?(turnId: string): void | Promise<void>;
 }
 
 const tools = new Map<string, ExternalTool>();
@@ -51,5 +60,16 @@ export const externalTools = {
   },
   clear(): void {
     tools.clear();
+  },
+  /** An agent reply finished: let the tools clean up (errors are ignored; never blocks the reply). */
+  endTurn(turnId: string): void {
+    for (const t of tools.values()) {
+      if (!t.onTurnEnd) continue;
+      try {
+        void Promise.resolve(t.onTurnEnd(turnId)).catch(() => undefined);
+      } catch {
+        /* a plugin's cleanup must not break the chat */
+      }
+    }
   },
 };

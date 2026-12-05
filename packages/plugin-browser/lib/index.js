@@ -1,19 +1,22 @@
 /**
  * @raffia/dsh-browser — Raffia's browser tool as a DeepSeek Harness (Cordis) plugin.
  *
- * Lets the agent drive *your* desktop Chrome / Edge / Brave over CDP. Because that
+ * Lets the agent drive *your* desktop Chrome / Edge / Brave / Helium over CDP. Because that
  * browser carries your logged-in sessions, risky actions (launch, open_url, navigate,
- * click, type, press, close_tab) are gated through the standard DSH
+ * click, type, press, close_tab, download, upload) are gated through the standard DSH
  * `tools/pre-execute` hook with `{ kind: 'ask' }`: DSH shows its approval UI, Raffia
- * shows its "Butuh izin" card. Read-only actions (status, list_tabs, get_text,
- * screenshot) run without asking.
+ * shows its "Butuh izin" card. Read-only actions (status, list_tabs, snapshot, get_text,
+ * screenshot, scroll, wait, downloads, handoff) run without asking.
  *
  * The tool definition is the plain object `defineTool()` produces (JSON Schema
  * parameters + output.render + execute), so no dsh-tools runtime import is needed.
  */
 import { ACTIONS, BrowserController, isRiskyAction, normalizeConfig, } from "./controller.js";
 export { BrowserController, normalizeConfig, isRiskyAction, ACTIONS } from "./controller.js";
-export { findBrowser, launchBrowser, probeCdp } from "./launcher.js";
+export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
+export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor } from "./browsers.js";
+export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
+export { nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
 export const name = "raffia-browser";
 export const inject = ["tools"];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */
@@ -25,30 +28,52 @@ export const Config = {
     },
 };
 export const TOOL_NAME = "browser";
-export const DESCRIPTION = "Kendalikan browser desktop milik pengguna (Chrome/Edge/Brave) via CDP — sesi login pengguna ikut terpakai. " +
+export const DESCRIPTION = "Kendalikan browser desktop milik pengguna (Chrome/Edge/Brave/Helium) via CDP — sesi login pengguna ikut terpakai. " +
     "Alur yang disarankan: snapshot → lihat daftar elemen bernomor → click/type/press dengan ref=<nomor> → snapshot lagi untuk cek hasil. " +
     "Read-only tanpa izin: status, list_tabs, snapshot (elemen interaktif bernomor), get_text (opsi selector/ref, include_links), " +
-    "screenshot (opsi full_page; model vision ikut melihat gambarnya), scroll (direction down/up/top/bottom, atau ref). " +
-    "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (tab baru), navigate, click, type (isi input / pilih opsi dropdown; opsi submit=Enter), press (tombol keyboard), close_tab. " +
+    "screenshot (opsi full_page; model vision ikut melihat gambarnya), scroll (direction down/up/top/bottom, atau ref), " +
+    "wait (tunggu text muncul / text_gone hilang / ref atau selector terlihat, timeout_s; atau seconds saja), downloads (daftar unduhan; wait=true menunggu selesai), " +
+    "handoff (serahkan browser ke pengguna sebentar: login, password, captcha, kode OTP/verifikasi; isi reason; agent menunggu sampai pengguna klik Lanjutkan). " +
+    "Butuh izin pengguna: launch (buka browser kalau belum jalan), open_url (memakai tab kerja agent; new_tab=true untuk tab baru), navigate, click, " +
+    "type (isi input / pilih opsi dropdown; opsi submit=Enter), press (tombol keyboard), close_tab, " +
+    "download (simpan file ke folder kerja/downloads: ref/selector gambar, link, atau tombol unduh, atau url; opsi filename), " +
+    "upload (files = path file di folder kerja, maks 10; ref tombol unggah atau tanpa ref untuk kolom file di halaman). " +
+    "File yang diunduh lewat klik biasa juga otomatis masuk folder kerja/downloads. " +
+    "Aturan: password dan kode OTP/verifikasi SELALU diisi pengguna lewat handoff — jangan mengetiknya dan jangan membuka Gmail/SMS/authenticator untuk mengambil kode. " +
+    "Situs di daftar terlarang (mis. internet banking) tidak boleh dibuka. Nomor kartu tampil sebagai ••••. " +
+    "Tab yang kamu buka dirapikan otomatis setelah kamu selesai menjawab (tab terakhir tetap terbuka); tab milik pengguna tidak pernah ditutup otomatis. " +
     "Parameter tab = indeks dari list_tabs; tanpa tab dipakai tab terakhir yang kamu pakai/yang sedang tampil. " +
     'Tanpa ref boleh pakai selector Playwright: CSS, text=Masuk, atau role=button[name="Kirim"].';
 export const PARAMETERS = {
     type: "object",
     properties: {
         action: { type: "string", enum: [...ACTIONS], description: "Aksi browser" },
-        url: { type: "string", description: "URL untuk open_url / navigate / launch (domain saja boleh)" },
+        url: { type: "string", description: "URL untuk open_url / navigate / launch (domain saja boleh), atau file untuk download" },
         tab: { type: "integer", minimum: 0, description: "Indeks tab dari list_tabs" },
         ref: { type: "integer", minimum: 1, description: "Nomor elemen dari snapshot terakhir (untuk click / type / press / scroll / get_text)" },
         selector: {
             type: "string",
             description: 'Elemen untuk click / type / press / get_text: CSS, text=…, atau role=button[name="…"]',
         },
-        text: { type: "string", description: "Teks untuk aksi type" },
+        text: { type: "string", description: "type: teks yang diketik · wait: tunggu sampai teks ini muncul" },
         submit: { type: "boolean", description: "type: tekan Enter setelah mengetik" },
         key: { type: "string", description: 'press: mis. "Enter", "Escape", "PageDown", "Control+L"' },
         full_page: { type: "boolean", description: "screenshot: seluruh halaman, bukan hanya layar" },
         direction: { type: "string", enum: ["down", "up", "top", "bottom"], description: "scroll: arah (default down)" },
         include_links: { type: "boolean", description: "get_text: sertakan daftar link (teks → URL)" },
+        new_tab: { type: "boolean", description: "open_url: buka di tab baru, bukan tab kerja agent" },
+        text_gone: { type: "string", description: "wait: tunggu sampai teks ini hilang (mis. \"Memuat…\")" },
+        seconds: { type: "number", minimum: 0.5, maximum: 60, description: "wait: jeda biasa (detik) kalau tidak ada yang ditunggu" },
+        timeout_s: { type: "integer", minimum: 1, maximum: 600, description: "wait / downloads: batas tunggu dalam detik" },
+        files: {
+            type: "array",
+            items: { type: "string" },
+            maxItems: 10,
+            description: "upload: path file di folder kerja (relatif atau absolut)",
+        },
+        filename: { type: "string", description: "download: nama file untuk disimpan" },
+        wait: { type: "boolean", description: "downloads: tunggu unduhan yang sedang berjalan selesai" },
+        reason: { type: "string", description: "handoff: apa yang perlu pengguna lakukan (mis. \"login ke Tokopedia\", \"isi kode OTP\")" },
     },
     required: ["action"],
 };
@@ -60,7 +85,14 @@ const RISK_TEXT = {
     type: { id: "mengetik ke halaman", en: "type into the page" },
     press: { id: "menekan tombol keyboard", en: "press a key" },
     close_tab: { id: "menutup tab", en: "close a tab" },
+    download: { id: "menyimpan file ke folder kerja", en: "save a file into the work folder" },
+    upload: { id: "mengunggah file dari folder kerja", en: "upload files from the work folder" },
 };
+function uploadNames(files) {
+    const list = (Array.isArray(files) ? files : [files]).filter((f) => typeof f === "string" && Boolean(f.trim()));
+    const names = list.map((f) => f.split(/[\\/]/).pop() ?? f);
+    return names.length ? `file ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}` : "";
+}
 function summarize(args, describeRef) {
     const refLabel = args.ref !== undefined && args.ref !== "" ? describeRef?.(args.ref) : undefined;
     const bits = [
@@ -69,6 +101,8 @@ function summarize(args, describeRef) {
         args.selector && `"${args.selector}"`,
         args.text !== undefined && args.action === "type" && `teks "${String(args.text).slice(0, 60)}${String(args.text).length > 60 ? "…" : ""}"`,
         args.key,
+        args.action === "upload" && uploadNames(args.files),
+        args.action === "download" && args.filename && `→ ${args.filename}`,
         args.tab !== undefined && `tab ${args.tab}`,
     ];
     return bits.filter(Boolean).join(" · ");
@@ -92,10 +126,20 @@ export function createBrowserTool(controller) {
             },
         },
         async execute(args, exec) {
-            // Inline image bytes only for hosts that understand them (Raffia); DSH uses attachment refs instead.
-            return controller.run((args ?? {}), { signal: exec?.signal, withImage: exec?.agent?.id === "raffia" });
+            const a = exec?.agent;
+            return controller.run((args ?? {}), {
+                signal: exec?.signal,
+                // Inline image bytes only for hosts that understand them (Raffia); DSH uses attachment refs instead.
+                withImage: a?.id === "raffia",
+                workspaceDir: typeof a?.workspaceDir === "string" ? a.workspaceDir : undefined,
+                ask: typeof a?.ask === "function" ? a.ask : undefined,
+                lang: typeof a?.lang === "string" ? a.lang : undefined,
+                turnId: typeof a?.turnId === "string" ? a.turnId : undefined,
+            });
         },
-        // Pure reads may overlap; snapshot/scroll/screenshot touch page state (refs, scroll, focus) and stay serial.
+        /** Raffia host: the reply ended → close the tabs the agent opened (the last one stays). */
+        onTurnEnd: (turnId) => controller.endTurn(turnId),
+        // Pure reads may overlap; snapshot/scroll/screenshot/wait touch page state (refs, scroll, focus) and stay serial.
         isConcurrencySafe: (args) => ["status", "list_tabs", "get_text"].includes(String(args?.action ?? "")) &&
             args.ref === undefined,
     };
