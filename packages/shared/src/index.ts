@@ -33,6 +33,8 @@ export interface ChatMessage {
   limitDone?: boolean;
   /** role === "assistant": files this reply created or changed (workspace-relative, newest first) — chips that open them */
   files?: string[];
+  /** role === "assistant": how long the agent worked on this reply in ms (time spent waiting for the user's answers not counted) */
+  workedMs?: number;
 }
 
 export interface ToolActivity {
@@ -279,6 +281,8 @@ export type ChatEvent =
   | ({ type: "usage"; /** the session's totals after this call (set by the server) */ total?: ConversationUsage } & CallUsage)
   /** After the reply: files the turn created or changed (workspace-relative, newest first); the panel may open one */
   | { type: "files"; files: string[] }
+  /** After the reply: how long the agent worked on it (ms, waiting for the user's answers not counted) */
+  | { type: "worked"; ms: number }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
