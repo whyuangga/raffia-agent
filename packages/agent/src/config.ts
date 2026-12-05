@@ -69,6 +69,15 @@ export const config = {
   get mcpEnabled(): boolean {
     return !/^(1|true|yes|on)$/i.test(process.env.RAFFIA_DISABLE_MCP ?? "");
   },
+  /**
+   * Plugins and MCP connections start this long after the server (RAFFIA_STARTUP_DEFER_MS), so the first screen is
+   * served first. 0 in tests: they expect everything loaded right away.
+   */
+  get startupDeferMs(): number {
+    const raw = Number(process.env.RAFFIA_STARTUP_DEFER_MS);
+    if (Number.isFinite(raw) && raw >= 0) return Math.min(raw, 30_000);
+    return process.env.VITEST ? 0 : 1500;
+  },
   /** Built web UI served on the same port (RAFFIA_WEB_DIST overrides, used by the desktop app). */
   get webDistDir(): string {
     return process.env.RAFFIA_WEB_DIST ? path.resolve(process.env.RAFFIA_WEB_DIST) : path.join(repoRoot, "packages/web/dist");

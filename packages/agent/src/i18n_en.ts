@@ -226,6 +226,10 @@ export const EN: Record<string, string> = {
   "Folder plugin tidak boleh berada di dalam folder plugin Raffia.": "The plugin folder must not be inside Raffia's plugin folder.",
   "package.json hilang setelah update.": "package.json disappeared after the update.",
   "Plugin bawaan Raffia tidak bisa dicopot. Matikan saja lewat toggle.": "Raffia's built-in plugins cannot be uninstalled. Just turn it off with the toggle.",
+  "Folder unduhan tidak valid.": "The download folder is not valid.",
+  "Folder unduhan harus berupa path lengkap, mis. {example}: {path}": "The download folder must be a full path, e.g. {example}: {path}",
+  "Folder unduhan tidak bisa dibuat: {path} ({reason})": "The download folder could not be created: {path} ({reason})",
+  "Folder unduhan menunjuk ke file, bukan folder: {path}": "The download folder points to a file, not a folder: {path}",
   "Registry npm tidak menjawab (timeout).": "The npm registry did not answer (timeout).",
   "Gagal mencari plugin: {error}": "Failed to search plugins: {error}",
   "Batas pencarian GitHub tercapai (10×/menit tanpa token). Tunggu sebentar, atau set GITHUB_TOKEN di .env server.":

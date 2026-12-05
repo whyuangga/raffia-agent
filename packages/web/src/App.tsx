@@ -78,7 +78,6 @@ import Thread from "./components/Thread";
 import { preloadMarkdown } from "./components/Markdown";
 import ChunkError from "./components/ChunkError";
 import { loadChunk } from "./lazyChunk";
-import { RestoreDialog } from "./components/RestoreDialog";
 import Composer from "./components/Composer";
 import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
@@ -123,6 +122,14 @@ const Settings = lazy(
   loadChunk(
     () => import("./components/Settings").then((m) => ({ default: m.default })),
     () => ({ default: ({ onClose }: { onClose: () => void }) => <ChunkError overlay onClose={onClose} /> })
+  )
+);
+
+// "Kembalikan" / "Urungkan" dialog: only loaded when a restore is opened
+const RestoreDialog = lazy(
+  loadChunk(
+    () => import("./components/RestoreDialog").then((m) => ({ default: m.RestoreDialog })),
+    () => ({ default: ({ onCancel }: { onCancel: () => void }) => <ChunkError overlay onClose={onCancel} /> })
   )
 );
 
@@ -1979,17 +1986,21 @@ export default function App() {
       )}
 
       {restoreTurnId !== null && activeId && (
-        <RestoreDialog
-          mode="restore"
-          conversationId={activeId}
-          turnId={restoreTurnId}
-          onCancel={() => setRestoreTurnId(null)}
-          onDone={finishRestore}
-        />
+        <Suspense fallback={null}>
+          <RestoreDialog
+            mode="restore"
+            conversationId={activeId}
+            turnId={restoreTurnId}
+            onCancel={() => setRestoreTurnId(null)}
+            onDone={finishRestore}
+          />
+        </Suspense>
       )}
 
       {undoOpen && activeId && (
-        <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
+        <Suspense fallback={null}>
+          <RestoreDialog mode="undo" conversationId={activeId} onCancel={() => setUndoOpen(false)} onUndone={finishUndoRestore} />
+        </Suspense>
       )}
 
       {undoToast ? (

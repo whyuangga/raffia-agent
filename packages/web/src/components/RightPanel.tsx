@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry } from "@raffia/shared";
 import type { BrowserView } from "../App";
 import { ACCESS_MODE_INFO } from "./AccessMode";
-import FileViewer from "./FileViewer";
+import ChunkError from "./ChunkError";
+import { loadChunk } from "../lazyChunk";
 import { listChangedFiles, listWorkspaceTree } from "../api";
 import { PATH_DRAG_TYPE, mentionToken } from "../commands";
 import { desktopBridge } from "../desktop";
@@ -22,6 +23,14 @@ import {
   IconTree,
 } from "./icons";
 import { t, tk, type TKey } from "../i18n";
+
+// The file viewer (with its preview / raw modes) is only loaded when a file is opened in the panel
+const FileViewer = lazy(
+  loadChunk(
+    () => import("./FileViewer"),
+    () => ({ default: () => <ChunkError /> })
+  )
+);
 
 type Tab = "files" | "agents" | "shells";
 
@@ -214,7 +223,11 @@ function FilesTab({
   }, [changed, query]);
 
   if (openPath) {
-    return <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} onMention={onMention} />;
+    return (
+      <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
+        <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} onMention={onMention} />
+      </Suspense>
+    );
   }
 
   return (

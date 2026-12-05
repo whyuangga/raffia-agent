@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Browser } from "playwright-core";
@@ -11,7 +11,7 @@ import {
   createBrowserTool,
 } from "@raffia/dsh-browser";
 import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
-import { PluginManager, defaultBuiltins } from "../src/plugins.js";
+import { PluginManager, defaultBuiltins, checkDownloadFolder } from "../src/plugins.js";
 import { getToolSchemas, runTool } from "../src/tools.js";
 import { externalTools } from "../src/external_tools.js";
 
@@ -225,6 +225,24 @@ describe("@raffia/dsh-browser as a pre-built Raffia plugin", () => {
     // No confirm channel (e.g. API without UI): only a trusted workspace may run risky actions.
     const blocked = await runTool("browser", { action: "click", selector: "a" }, { trusted: false });
     expect(blocked.output).toContain("butuh persetujuan");
+  });
+
+  it("Folder unduhan: checked and created when saved, cleared with an empty value", async () => {
+    await pm.loadAll();
+    const target = path.join(dir, "Unduhan", "agent");
+    const p = await pm.update("@raffia/dsh-browser", { config: { downloadFolder: `  ${target}  `, userDownloadsToFolder: true } });
+    expect(p?.config.downloadFolder).toBe(target);
+    expect(statSync(target).isDirectory()).toBe(true);
+    await expect(pm.update("@raffia/dsh-browser", { config: { downloadFolder: "relatif/dl" } })).rejects.toThrow("path lengkap");
+    writeFileSync(path.join(dir, "file.txt"), "x");
+    await expect(pm.update("@raffia/dsh-browser", { config: { downloadFolder: path.join(dir, "file.txt") } })).rejects.toThrow("bukan folder");
+    await expect(pm.update("@raffia/dsh-browser", { config: { downloadFolder: path.join(dir, "file.txt", "sub") } })).rejects.toThrow("tidak bisa dibuat");
+    // The failed saves kept the folder that was saved before
+    expect((await pm.get("@raffia/dsh-browser"))?.config.downloadFolder).toBe(target);
+    const cleared = await pm.update("@raffia/dsh-browser", { config: { downloadFolder: "" } });
+    expect(cleared?.config).not.toHaveProperty("downloadFolder");
+    expect(await checkDownloadFolder("~")).toBe(os.homedir());
+    await expect(checkDownloadFolder(5)).rejects.toThrow("tidak valid");
   });
 
   it("cannot be uninstalled but can be toggled off", async () => {

@@ -730,6 +730,18 @@ ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
   shell.showItemInFolder(abs);
   return true;
 });
+// Settings → Browser → download folder: the system "choose folder" window (only the path comes back)
+ipcMain.handle("raffia:dialog:pick-folder", async (e, defaultPath: unknown) => {
+  if (!fromAppTop(e)) return null;
+  const start = typeof defaultPath === "string" && defaultPath.trim() && path.isAbsolute(defaultPath.trim()) ? defaultPath.trim() : app.getPath("downloads");
+  const opts: Electron.OpenDialogOptions = {
+    title: L("Pilih folder unduhan", "Choose the download folder"),
+    defaultPath: start,
+    properties: ["openDirectory", "createDirectory"],
+  };
+  const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
 // Settings → Editor (ACP): the command code editors run to use Raffia as their agent
 // Settings → General → Performance: start-up time + memory of every Raffia process
 ipcMain.handle("raffia:perf:get", (e) => (fromApp(e) ? summarizePerf(marks, app.getAppMetrics()) : null));

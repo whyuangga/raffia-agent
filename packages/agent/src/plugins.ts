@@ -11,6 +11,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -268,6 +269,37 @@ export interface BuiltinPlugin {
   name: string;
   /** Package directory containing package.json + cordis.patch.yml + lib/ */
   dir: string;
+}
+
+/**
+ * Settings → Browser → "Folder unduhan": checked when saved, so a typo is reported right away instead of the
+ * downloads silently landing in the usual folder. `~` is the home folder; the folder is created when missing.
+ * Returns the full path to store ("" = the chat's work folder).
+ */
+export async function checkDownloadFolder(raw: unknown): Promise<string> {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw new PluginError("Folder unduhan tidak valid.", 400);
+  let v = raw.trim().replace(/^["']+|["']+$/g, "").trim();
+  if (!v) return "";
+  if (v === "~" || v.startsWith("~/") || v.startsWith("~\\")) v = path.join(os.homedir(), v.slice(1));
+  const example = process.platform === "win32" ? "D:\\Unduhan" : "~/Unduhan";
+  if (v.includes("\0") || !path.isAbsolute(v) || /^[a-zA-Z]:$/.test(v)) {
+    throw new PluginError(`Folder unduhan harus berupa path lengkap, mis. ${example}: ${raw.trim()}`, 400);
+  }
+  const abs = path.resolve(v);
+  let st;
+  try {
+    st = await stat(abs);
+  } catch {
+    try {
+      await mkdir(abs, { recursive: true });
+      return abs;
+    } catch (e) {
+      throw new PluginError(`Folder unduhan tidak bisa dibuat: ${abs} (${(e as Error)?.message ?? String(e)})`, 400);
+    }
+  }
+  if (!st.isDirectory()) throw new PluginError(`Folder unduhan menunjuk ke file, bukan folder: ${abs}`, 400);
+  return abs;
 }
 
 /** Plugins bundled in this repo as workspace packages. */
@@ -1062,7 +1094,15 @@ export class PluginManager {
     return this.withLock(name, async () => {
       const next: PluginRow = { ...row };
       if (patch.enabled !== undefined) next.enabled = patch.enabled ? 1 : 0;
-      if (patch.config !== undefined) next.config = JSON.stringify(sanitizeConfig(patch.config));
+      if (patch.config !== undefined) {
+        const cfg = sanitizeConfig(patch.config);
+        if (row.source === "builtin" && name === "@raffia/dsh-browser" && "downloadFolder" in cfg) {
+          const folder = await checkDownloadFolder(cfg.downloadFolder);
+          if (folder) cfg.downloadFolder = folder;
+          else delete cfg.downloadFolder;
+        }
+        next.config = JSON.stringify(cfg);
+      }
       this.store.upsertPluginRow(next);
       await this.load(name);
       return this.get(name);

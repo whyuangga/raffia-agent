@@ -64,3 +64,11 @@ describe("result files", () => {
     expect(store.has("raffia.autoOpen")).toBe(false);
   });
 });
+
+describe("download folder setting (Settings → Browser)", () => {
+  it("accepts full paths only, so a typo is caught before saving", async () => {
+    const { looksLikeFolder } = await import("../src/files");
+    for (const ok of ["~", "~/Unduhan", "/home/u/dl", "D:\\Unduhan", "c:/data", "\\\\nas\\share", '"D:\\Data Saya"']) expect(looksLikeFolder(ok)).toBe(true);
+    for (const bad of ["", "  ", "Unduhan", "./dl", "D:", "D:Unduhan", "~user"]) expect(looksLikeFolder(bad)).toBe(false);
+  });
+});

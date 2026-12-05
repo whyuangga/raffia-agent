@@ -28,6 +28,7 @@ import type {
 import { MAX_PENDING_MESSAGES, isThinkingLevel } from "@raffia/shared";
 import { config } from "./config.js";
 import { getStore, isTurnStart, limitMeta, type RaffiaStore } from "./db.js";
+import { cacheControlFor, compressedAssets } from "./static_assets.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
 import { findWorkspaceFiles, resolveMentions } from "./mentions.js";
@@ -157,7 +158,6 @@ export function createServer(deps: ServerDeps = {}) {
         ? new McpManager({ store, workspaceDir: config.workspaceDir, defaultRedirectBase: `http://localhost:${config.port}` })
         : null;
   setMcp(mcp);
-  if (mcp && deps.mcp === undefined) mcp.start();
   const app = express();
   catchAsyncErrors(app);
   /** Key in the website preview URLs (new on every start) */
@@ -584,8 +584,20 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
-  if (plugins) {
-    void plugins.loadAll();
+  // Plugins (the browser tool) and MCP connections start just after start-up, so the first screen is served
+  // before them (the MCP library alone takes a moment to load on a slow PC). A chat or scheduled task that
+  // starts earlier waits for them instead.
+  let background: Promise<void> | null = null;
+  const startBackground = (): Promise<void> => {
+    background ??= (async () => {
+      if (mcp && deps.mcp === undefined) mcp.start();
+      if (plugins) await plugins.loadAll().catch(() => undefined);
+    })();
+    return background;
+  };
+  if ((mcp && deps.mcp === undefined) || plugins) {
+    if (config.startupDeferMs > 0) setTimeout(() => void startBackground(), config.startupDeferMs).unref();
+    else void startBackground();
   }
 
   // ---------- Settings → MCP servers ----------
@@ -1324,6 +1336,7 @@ export function createServer(deps: ServerDeps = {}) {
     }
     const stamp = new Date().toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const folderId = task.folderId && store.listFolders().some((f) => f.id === task.folderId) ? task.folderId : null;
+    await startBackground();
     const conv = store.createConversation(folderId, `⏰ ${task.name} · ${stamp}`.slice(0, 90), task.accessMode);
     const turnId = store.addMessage(conv.id, "user", task.prompt);
     let failure: string | null = null;
@@ -1894,6 +1907,8 @@ export function createServer(deps: ServerDeps = {}) {
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       let planDone = planTasks ? planTasks.map(() => false) : [];
+      // A chat sent right after start-up: the plugin tools (browser) are loaded first
+      await startBackground();
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
       await runAgent({
         ...(planMode ? { plan: true } : {}),
@@ -1952,12 +1967,22 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Built Web / PWA Static Hosting (for single-port LAN / Tailscale mode) ----------
   const indexHtml = path.join(config.webDistDir, "index.html");
   if (existsSync(indexHtml)) {
-    app.use(express.static(config.webDistDir));
+    // Hashed files: compressed and kept by the browser; index.html / sw.js: always checked (static_assets.ts)
+    app.use(compressedAssets(config.webDistDir));
+    app.use(
+      express.static(config.webDistDir, {
+        setHeaders: (res, file) => {
+          const cc = cacheControlFor(file);
+          if (cc) res.setHeader("Cache-Control", cc);
+        },
+      })
+    );
     app.get("*", (req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith("/api")) {
         next();
         return;
       }
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(indexHtml);
     });
   }

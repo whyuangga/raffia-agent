@@ -23,7 +23,7 @@ export type { BrowserConfig, BrowserResult, BrowserArgs, ConnectFn, AskFn, FormF
 export { findBrowser, launchBrowser, probeCdp, KEEP_ACTIVE_FLAGS } from "./launcher.js";
 export { BROWSER_KINDS, BROWSER_LABEL, candidatesFor, kindOfExecutable, profileDirFor, type BrowserKind } from "./browsers.js";
 export { DEFAULT_BLOCKED_HOSTS, blockedBy, hostOf, maskCards, secretFieldReason } from "./safety.js";
-export { nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
+export { folderSetting, nameFromDisposition, resolveUploads, safeFileName, uniquePath } from "./files.js";
 export declare const name = "raffia-browser";
 export declare const inject: string[];
 /** Config schema in Standard Schema form (what Cordis 4 validates against): fills defaults. */

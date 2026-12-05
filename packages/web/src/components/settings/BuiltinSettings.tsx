@@ -22,6 +22,7 @@ import {
   IconChevronRight,
   IconExternal,
   IconEye,
+  IconFolderOpen,
   IconEyeOff,
   IconGlobe,
   IconMic,
@@ -32,6 +33,8 @@ import {
   IconTerminal,
 } from "../icons";
 import { pttSendEnabled, setPttSend } from "../../ptt";
+import { desktopBridge } from "../../desktop";
+import { looksLikeFolder } from "../../files";
 import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
 export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser";
@@ -244,18 +247,21 @@ function Footer({
   saving,
   onReset,
   onSave,
+  blocked = false,
 }: {
   dirty: boolean;
   saving: boolean;
   onReset: () => void;
   onSave: () => void;
+  /** Something in the form must be fixed first: Save stays off */
+  blocked?: boolean;
 }) {
   return (
     <div className="pane-footer">
       <button type="button" className="text-btn" onClick={onReset} style={{ marginRight: "auto" }}>
         {t("Kembalikan default")}
       </button>
-      <button type="button" className="btn-primary" disabled={!dirty || saving} onClick={onSave}>
+      <button type="button" className="btn-primary" disabled={!dirty || saving || blocked} onClick={onSave}>
         {saving ? t("Menyimpan…") : dirty ? t("Simpan") : t("Tersimpan")}
       </button>
     </div>
@@ -1370,6 +1376,9 @@ function browserDraft(c: Record<string, unknown>) {
     cookieBanners: c.cookieBanners !== false,
     liveView: c.liveView !== false,
     snapshotAfterAction: c.snapshotAfterAction !== false,
+    downloadMode: str("downloadFolder").trim() ? "custom" : "workspace",
+    downloadFolder: str("downloadFolder"),
+    userDownloadsToFolder: c.userDownloadsToFolder === true,
   };
 }
 
@@ -1389,6 +1398,18 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
   const dirty = JSON.stringify(d) !== JSON.stringify(browserDraft(browser.config));
   const profileHint = `~/.raffia-${d.browser === "auto" ? "chrome" : d.browser}-profile`;
+  const picker = desktopBridge()?.dialogs;
+  const customFolder = d.downloadMode === "custom";
+  const folderError =
+    customFolder && !d.downloadFolder.trim()
+      ? t("Isi folder unduhan, atau pilih “Folder kerja chat”.")
+      : customFolder && !looksLikeFolder(d.downloadFolder)
+        ? t("Tulis path lengkap, mis. {example}.", { example: desktopBridge()?.platform === "win32" ? "D:\\Unduhan" : "~/Unduhan" })
+        : "";
+  const pickFolder = async () => {
+    const chosen = await picker?.pickFolder(d.downloadFolder.trim() || undefined).catch(() => null);
+    if (chosen) set("downloadFolder", chosen);
+  };
   return (
     <div className="pane">
       <Head
@@ -1522,9 +1543,56 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
             <NumberField value={d.maxAgentTabs} min={1} max={20} step={1} onChange={(v) => set("maxAgentTabs", v)} />
           </Field>
         </div>
-        <p className="pane-note">
-          {t("File yang diunduh agent masuk ke folder kerja chat, di subfolder downloads. Agent hanya bisa mengunggah file dari folder kerja.")}
-        </p>
+        <div className="form-field">
+          <span>{t("Folder unduhan")}</span>
+          <Seg
+            value={d.downloadMode}
+            options={[
+              ["workspace", t("Folder kerja chat")],
+              ["custom", t("Folder pilihan")],
+            ]}
+            onChange={(v) => set("downloadMode", v)}
+          />
+          <small>
+            {customFolder
+              ? t("File yang diunduh agent (dan tabel yang disimpannya) masuk ke folder ini. Kalau folder ini di luar folder kerja, agent hanya bisa membaca isinya di mode Full access.")
+              : t("File yang diunduh agent masuk ke folder kerja chat, di subfolder downloads.")}
+          </small>
+        </div>
+        {customFolder && (
+          <>
+            <div className="form-field">
+              <span>{t("Lokasi folder")}</span>
+              <div className="set-row">
+                <input
+                  className="field mono-input"
+                  value={d.downloadFolder}
+                  placeholder={desktopBridge()?.platform === "win32" ? "D:\\Unduhan" : "~/Unduhan"}
+                  aria-label={t("Lokasi folder")}
+                  aria-invalid={Boolean(folderError)}
+                  onChange={(e) => set("downloadFolder", e.target.value)}
+                />
+                {picker && (
+                  <button type="button" className="pill-btn" onClick={() => void pickFolder()}>
+                    <IconFolderOpen size={12} /> {t("Pilih…")}
+                  </button>
+                )}
+              </div>
+              {folderError ? (
+                <div className="form-error">{folderError}</div>
+              ) : (
+                <small>{t("Dibuat otomatis kalau belum ada. ~ = folder pengguna.")}</small>
+              )}
+            </div>
+            <Toggle
+              label={t("Unduhan dari tab milikmu juga ke sini")}
+              hint={t("Mati = file yang kamu unduh sendiri di browser tetap masuk ke folder Downloads.")}
+              checked={d.userDownloadsToFolder}
+              onChange={(v) => set("userDownloadsToFolder", v)}
+            />
+          </>
+        )}
+        <p className="pane-note">{t("Agent hanya bisa mengunggah file dari folder kerja dan folder unduhan.")}</p>
       </section>
 
       <section className="pane-card">
@@ -1561,9 +1629,11 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
 
       <Footer
         dirty={dirty}
+        blocked={Boolean(folderError)}
         saving={saving}
         onReset={() => setD(BROWSER_DEFAULTS)}
         onSave={async () => {
+          if (folderError) return;
           setSaving(true);
           const config: Record<string, unknown> = {
             ...browser.config,
@@ -1588,6 +1658,9 @@ function BrowserDetail({ browser, busy, onBack, onBrowserToggle, onBrowserSave, 
           else delete config.browserPath;
           if (d.userDataDir.trim()) config.userDataDir = d.userDataDir.trim();
           else delete config.userDataDir;
+          // "Folder kerja chat" = no folder stored; the server checks and creates a chosen one
+          config.downloadFolder = customFolder ? d.downloadFolder.trim() : "";
+          config.userDownloadsToFolder = customFolder && d.userDownloadsToFolder;
           await onBrowserSave(browser, config);
           setSaving(false);
         }}

@@ -33,6 +33,25 @@ export function uniquePath(dir, name, taken = new Set(), exists = existsSync) {
     }
     return path.join(dir, `${base}-${Date.now()}${ext}`);
 }
+/**
+ * A download folder chosen in the settings: `~` / `~/…` is the home folder; anything that is not an absolute path
+ * (after that) is ignored, so a typo never lands files in some relative place.
+ */
+export function folderSetting(raw, home) {
+    if (typeof raw !== "string")
+        return "";
+    let v = raw.trim().replace(/^["']+|["']+$/g, "").trim();
+    if (!v || v.includes("\0"))
+        return "";
+    if (v === "~" || v.startsWith("~/") || v.startsWith("~\\"))
+        v = path.join(home, v.slice(1));
+    if (!path.isAbsolute(v))
+        return "";
+    // "C:" alone or "\\server" alone are not folders a file can be written to
+    if (/^[a-zA-Z]:$/.test(v) || /^[\\/]{2}[^\\/]+[\\/]?$/.test(v))
+        return "";
+    return path.resolve(v);
+}
 export async function ensureDir(dir) {
     await mkdir(dir, { recursive: true });
     return dir;

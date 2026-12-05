@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     /** A folder of the work folder ("" = the work folder itself) in the file manager */
     openFolder: (rel: string): Promise<boolean> => ipcRenderer.invoke("raffia:folder:open", rel),
   },
+  /** Settings → Browser → download folder: the system "choose folder" window; null = cancelled */
+  dialogs: {
+    pickFolder: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke("raffia:dialog:pick-folder", defaultPath),
+  },
   /** Settings → General → Performance: start-up time and memory of the app */
   perf: {
     get: (): Promise<DesktopPerf | null> => ipcRenderer.invoke("raffia:perf:get"),

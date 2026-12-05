@@ -23,6 +23,10 @@ interface RaffiaDesktopBridge {
     setLan(on: boolean): Promise<boolean>;
     resetToken(): Promise<boolean>;
   };
+  /** Settings → Browser → download folder picker (absent in desktop builds older than this feature) */
+  dialogs?: {
+    pickFolder(defaultPath?: string): Promise<string | null>;
+  };
   /** Settings → General → Performance (absent in desktop builds older than this feature) */
   perf?: {
     get(): Promise<DesktopPerf | null>;
