@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
+import { parseFileChanges } from "./turn_changes.js";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -945,12 +946,14 @@ export function parseConversationUsage(json: string | null | undefined): Convers
 }
 
 /** Result files stored on a final reply's `tool_meta` (workspace-relative paths; ignores malformed JSON). */
-export function filesField(meta: string | null | undefined): { files?: string[] } {
+export function filesField(meta: string | null | undefined): { files?: string[]; fileChanges?: FileChange[] } {
   if (!meta) return {};
   try {
-    const v = JSON.parse(meta) as { files?: unknown };
+    const v = JSON.parse(meta) as { files?: unknown; fileChanges?: unknown };
     const files = Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string" && f.length > 0) : [];
-    return files.length ? { files } : {};
+    // The net change per file (Ringkasan card); an empty list is kept: "nothing changed in the end"
+    const fileChanges = parseFileChanges(v.fileChanges);
+    return { ...(files.length ? { files } : {}), ...(fileChanges ? { fileChanges } : {}) };
   } catch {
     return {};
   }

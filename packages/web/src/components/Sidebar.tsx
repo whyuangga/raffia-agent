@@ -25,7 +25,6 @@ import { locale, t, tk } from "../i18n";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { isPinned, orderWorkspaces, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
-import { desktopBridge } from "../desktop";
 
 interface Props {
   open: boolean;
@@ -49,6 +48,8 @@ interface Props {
   onOpenSettings: () => void;
   /** Settings → "Cek tes" is on: the workspace menu offers "Perintah tes" */
   testCheck?: boolean;
+  /** Desktop app: the work folder in the file manager (every workspace's sessions share it) */
+  onOpenFolder?: () => void;
 }
 
 /** Sessions without a folder live in the built-in "Default workspace". */
@@ -83,7 +84,7 @@ function loadPrefs(): Prefs {
 export default function Sidebar(props: Props) {
   const { open, folders, conversations, activeId } = props;
   /** Desktop app: every workspace's sessions work in the same work folder, which this opens in the file manager */
-  const openFolder = desktopBridge()?.files?.openFolder;
+  const openFolder = props.onOpenFolder;
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -469,7 +470,7 @@ export default function Sidebar(props: Props) {
                         openFolder
                           ? () => {
                               setWsMenuFor(null);
-                              void openFolder("");
+                              openFolder();
                             }
                           : undefined
                       }
@@ -574,8 +575,8 @@ function WorkspaceMenu({
       ) : (
       <>
       {onOpenFolder && (
-        <button type="button" className="menu-item" onClick={onOpenFolder}>
-          <span>{t("Buka di file manager")}</span>
+        <button type="button" className="menu-item" onClick={onOpenFolder} title={t("Semua workspace memakai folder kerja yang sama")}>
+          <span>{t("Buka folder kerja")}</span>
           <IconFolderOpen size={14} />
         </button>
       )}

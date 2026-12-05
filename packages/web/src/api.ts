@@ -30,6 +30,7 @@ import type {
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   ChangedFile,
+  WorkspaceChanges,
   ChatEvent,
   ChatMessage,
   Conversation,
@@ -284,8 +285,12 @@ export const findWorkspaceFiles = (q: string, conversationId?: string) =>
   apiFetch(`/api/workspace/find?q=${encodeURIComponent(q)}${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`).then(
     json<WorkspaceMatch[]>
   );
+/** git status of the work folder (`repo: false` = not a git repo / no git: there is no "changed" list) */
 export const listChangedFiles = () =>
-  apiFetch("/api/workspace/changed").then(json<ChangedFile[]>);
+  apiFetch("/api/workspace/changed?detail=1")
+    .then(json<WorkspaceChanges | ChangedFile[]>)
+    // An older Raffia server sends the plain list
+    .then((r): WorkspaceChanges => (Array.isArray(r) ? { repo: true, files: r } : r));
 export const readWorkspaceFile = (path: string) =>
   apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(json<WorkspaceFileContent>);
 /** The file's bytes (pictures, downloads): fetched with the token, shown through an object URL */

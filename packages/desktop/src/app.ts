@@ -718,17 +718,26 @@ ipcMain.handle("raffia:file:open", async (e, rel: unknown) => {
   return (await shell.openPath(abs)) === "";
 });
 // Sidebar / right panel: the work folder ("" = its root) or a folder inside it, opened in the file manager
+// Both answer false instead of failing (folder gone, no file manager), so the app can say it did not work
 ipcMain.handle("raffia:folder:open", async (e, rel: unknown) => {
   if (!fromAppTop(e)) return false;
-  const abs = rel === "" ? path.resolve(ensureWorkspace()) : workspaceFile(rel);
-  if (!abs || !fs.statSync(abs).isDirectory()) return false;
-  return (await shell.openPath(abs)) === "";
+  try {
+    const abs = rel === "" ? path.resolve(ensureWorkspace()) : workspaceFile(rel);
+    if (!abs || !fs.statSync(abs).isDirectory()) return false;
+    return (await shell.openPath(abs)) === "";
+  } catch {
+    return false;
+  }
 });
 ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
-  const abs = fromAppTop(e) ? workspaceFile(rel) : null;
-  if (!abs) return false;
-  shell.showItemInFolder(abs);
-  return true;
+  try {
+    const abs = fromAppTop(e) ? workspaceFile(rel) : null;
+    if (!abs) return false;
+    shell.showItemInFolder(abs);
+    return true;
+  } catch {
+    return false;
+  }
 });
 // Settings → Browser → download folder: the system "choose folder" window (only the path comes back)
 ipcMain.handle("raffia:dialog:pick-folder", async (e, defaultPath: unknown) => {

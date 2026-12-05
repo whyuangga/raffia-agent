@@ -7801,11 +7801,24 @@ button.update-link .spinner {
   transform: rotate(35deg);
 }
 
-/* Pins with no time labels after them: a thin line marks where they end */
+/* Pins with no time labels after them: a thin line marks where they end, lined up with the session titles */
 .sb-pinned.sep {
+  position: relative;
   padding-bottom: 4px;
   margin-bottom: 4px;
+}
+
+.sb-pinned.sep::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 12px;
+  bottom: 0;
   border-bottom: 1px solid var(--card-border);
+}
+
+.sb-ws-items .sb-pinned.sep::after {
+  left: 31px;
 }
 
 /* Sidebar: a session started from a code editor (ACP) */

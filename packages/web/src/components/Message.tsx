@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "./Markdown";
-import type { ChatMessage, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
+import type { ChatMessage, FileChange, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
 import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
@@ -173,7 +173,9 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 
       {plan && <PlanCard plan={plan} onRun={onRunPlan} />}
 
-      {summaryCard && <SummaryCard activities={activities} files={message.files} workedMs={message.workedMs} onOpen={onOpenFile} />}
+      {summaryCard && (
+        <SummaryCard activities={activities} files={message.files} changes={message.fileChanges} workedMs={message.workedMs} onOpen={onOpenFile} />
+      )}
 
       {!streaming && !summaryCard && onOpenFile && message.files && message.files.length > 0 && (
         <ResultFiles files={message.files} onOpen={onOpenFile} />
@@ -367,16 +369,18 @@ const CARD_FILES = 5;
 function SummaryCard({
   activities,
   files,
+  changes,
   workedMs,
   onOpen,
 }: {
   activities: ToolActivity[];
   files?: string[];
+  changes?: FileChange[];
   workedMs?: number;
   onOpen?: (path: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const changed = changedFiles(activities, files);
+  const changed = changedFiles(activities, files, changes);
   const shown = all ? changed : changed.slice(0, CARD_FILES);
   return (
     <section className="summary-card" aria-label={t("Ringkasan")}>
@@ -389,7 +393,7 @@ function SummaryCard({
           </span>
         )}
       </header>
-      <p className="summary-steps">{stepsSummary(activities)}</p>
+      <p className="summary-steps">{stepsSummary(activities, changed.length)}</p>
       {changed.length > 0 && (
         <ul className="summary-files" aria-label={t("File yang berubah")}>
           {shown.map((f) => (
@@ -420,6 +424,11 @@ function SummaryFile({ file, onOpen }: { file: ChangedFile; onOpen?: (path: stri
       <span className="summary-file-dir">{dir}</span>
       {file.kind === "create" && <span className="diff-kind create">{t("baru")}</span>}
       {file.kind === "delete" && <span className="diff-kind delete">{t("dihapus")}</span>}
+      {file.kind === "edit" && file.from && (
+        <span className="diff-kind" title={t("Dipindah dari {path}", { path: file.from })}>
+          {t("dipindah")}
+        </span>
+      )}
       <DiffCounts added={file.added} removed={file.removed} />
     </>
   );

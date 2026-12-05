@@ -6,7 +6,6 @@ import ChunkError from "./ChunkError";
 import { loadChunk } from "../lazyChunk";
 import { listChangedFiles, listWorkspaceTree } from "../api";
 import { PATH_DRAG_TYPE, mentionToken } from "../commands";
-import { desktopBridge } from "../desktop";
 import { formatBytes, formatDuration, shortModelName } from "../format";
 import {
   IconBot,
@@ -56,6 +55,8 @@ interface Props {
   browserLive?: boolean;
   /** Stop the agent */
   onStop?: () => void;
+  /** Desktop app: the work folder in the file manager */
+  onOpenFolder?: () => void;
 }
 
 export default function RightPanel(props: Props) {
@@ -116,6 +117,7 @@ export default function RightPanel(props: Props) {
           refreshToken={props.refreshToken}
           fileTick={props.fileTick ?? 0}
           onMention={props.onMention}
+          onOpenFolder={props.onOpenFolder}
           openPath={openPath}
           setOpenPath={setOpenPath}
         />
@@ -140,6 +142,7 @@ function FilesTab({
   openPath,
   setOpenPath,
   onMention,
+  onOpenFolder: openFolder,
 }: {
   workspaceName: string;
   refreshToken: number;
@@ -147,14 +150,16 @@ function FilesTab({
   openPath: string | null;
   setOpenPath: (path: string | null) => void;
   onMention?: (path: string) => void;
+  onOpenFolder?: () => void;
 }) {
-  const openFolder = desktopBridge()?.files?.openFolder;
   const [mode, setMode] = useState<"changed" | "all">("all");
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
   const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [changed, setChanged] = useState<ChangedFile[]>([]);
+  /** false: the work folder is not a git repo (or git is missing), so there is no "changed" list */
+  const [repo, setRepo] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadDir = useCallback(async (dir: string) => {
@@ -171,7 +176,9 @@ function FilesTab({
     const dirs = ["", ...Array.from(expanded)];
     await Promise.all(dirs.map((d) => loadDir(d)));
     try {
-      setChanged(await listChangedFiles());
+      const r = await listChangedFiles();
+      setChanged(r.files);
+      setRepo(r.repo);
     } catch {
       setChanged([]);
     }
@@ -239,7 +246,7 @@ function FilesTab({
           <button
             type="button"
             className="ghost-icon rp-eye"
-            onClick={() => void openFolder("")}
+            onClick={openFolder}
             title={t("Buka di file manager")}
             aria-label={t("Buka di file manager")}
           >
@@ -315,7 +322,11 @@ function FilesTab({
 
         {mode === "changed" &&
           (changedRows.length === 0 ? (
-            <div className="rp-note">{t("Tidak ada perubahan (git status bersih).")}</div>
+            <div className="rp-note">
+              {repo
+                ? t("Tidak ada perubahan (git status bersih).")
+                : t("Daftar ini butuh git: folder kerja ini bukan repo git (atau git belum terpasang). Perubahan dari tiap jawaban tetap terlihat di chat.")}
+            </div>
           ) : (
             changedRows.map((c) => (
               <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)} {...dragPath(c.path)}>

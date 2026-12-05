@@ -111,7 +111,7 @@ import {
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
-import { desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
+import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
@@ -883,7 +883,8 @@ export default function App() {
           setMessages((prev) => {
             const copy = [...prev];
             const last = copy[copy.length - 1];
-            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, files: ev.files };
+            if (last && last.role === "assistant")
+              copy[copy.length - 1] = { ...last, ...(ev.files.length ? { files: ev.files } : {}), ...(ev.changes ? { fileChanges: ev.changes } : {}) };
             return copy;
           });
           setFileTick((n) => n + 1);
@@ -1418,6 +1419,14 @@ export default function App() {
     if (reveal) setRightOpen(true);
   }, []);
 
+  // Desktop app: the work folder in the file manager; says so when that did not work (no file manager, folder gone)
+  const openFolderBridge = desktopBridge()?.files?.openFolder;
+  const openWorkFolder = openFolderBridge
+    ? async () => {
+        const ok = await openFolderBridge("").catch(() => false);
+        if (!ok) setToast(t("Tidak bisa membuka folder kerja di file manager."));
+      }
+    : undefined;
   const toggleRight = () => {
     setRightOpen((o) => {
       localStorage.setItem("raffia.rightPanel", o ? "closed" : "open");
@@ -1486,6 +1495,7 @@ export default function App() {
     >
       <Sidebar
         open={sidebarOpen}
+        onOpenFolder={openWorkFolder}
         onToggle={() => setSidebarOpen((o) => !o)}
         folders={folders}
         conversations={conversations}
@@ -1916,6 +1926,7 @@ export default function App() {
           )}
           <RightPanel
             closing={panelPresence.closing}
+            onOpenFolder={openWorkFolder}
             workspaceName={workspaceName}
             refreshToken={refreshToken}
             shells={shells}

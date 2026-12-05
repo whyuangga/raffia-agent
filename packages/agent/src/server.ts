@@ -38,7 +38,8 @@ import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
-import { getChangedFiles, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
+import { turnFileChanges } from "./turn_changes.js";
+import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
 import {
   ProviderInputError,
@@ -1150,8 +1151,10 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
   });
-  app.get("/api/workspace/changed", async (_req: Request, res: Response) => {
-    res.json(await getChangedFiles(config.workspaceDir));
+  app.get("/api/workspace/changed", async (req: Request, res: Response) => {
+    // ?detail=1: also says whether the work folder is a git repo (older apps get the plain list)
+    if (req.query.detail === "1") res.json(await getWorkspaceChanges(config.workspaceDir));
+    else res.json(await getChangedFiles(config.workspaceDir));
   });
   app.get("/api/workspace/file", async (req: Request, res: Response) => {
     try {
@@ -1943,13 +1946,14 @@ export function createServer(deps: ServerDeps = {}) {
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
       if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(thoughtMs >= 1000 ? { thoughtMs } : {}), ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
       send({ type: "worked", ms: workedMs });
-      if (watchFiles) {
-        const after = before ? await snapshotFiles(workDir).catch(() => null) : null;
-        const files = await resultFiles(workDir, before, after, edited);
-        if (files.length) {
-          if (finalId !== undefined) store.mergeMessageMeta(finalId, { files });
-          send({ type: "files", files });
-        }
+      const after = watchFiles && before ? await snapshotFiles(workDir).catch(() => null) : null;
+      const files = watchFiles ? await resultFiles(workDir, before, after, edited) : [];
+      // Net change per file for the Ringkasan card: before the turn (checkpoints / folder scan) vs now
+      const touched = store.listCheckpoints(convId, turnId).filter((r) => r.turn_id === turnId);
+      const changes = touched.length || files.length ? await turnFileChanges(touched, workDir, before, after, files).catch(() => null) : null;
+      if (files.length || changes) {
+        if (finalId !== undefined) store.mergeMessageMeta(finalId, { ...(files.length ? { files } : {}), ...(changes ? { fileChanges: changes } : {}) });
+        send({ type: "files", files, ...(changes ? { changes } : {}) });
       }
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {

@@ -1222,6 +1222,12 @@ export const en = {
   "Gagal mengganti nama sesi": "Couldn't rename the session",
   // Open in file manager / drag files into the chat box
   "Buka di file manager": "Open in file manager",
+  "Buka folder kerja": "Open work folder",
+  "Semua workspace memakai folder kerja yang sama": "All workspaces share the same work folder",
+  "Tidak bisa membuka folder kerja di file manager.": "Couldn't open the work folder in the file manager.",
+  "Tidak bisa menampilkan file ini di folder.": "Couldn't show this file in its folder.",
+  "Daftar ini butuh git: folder kerja ini bukan repo git (atau git belum terpasang). Perubahan dari tiap jawaban tetap terlihat di chat.": "This list needs git: the work folder is not a git repo (or git isn't installed). Each reply still shows its changes in the chat.",
+  "Dipindah dari {path}": "Moved from {path}",
   "Seret ke kotak chat untuk menyebutnya": "Drag into the chat box to mention it",
   "Lepas untuk menyebut file ini di chat": "Drop to mention this file in the chat",
   "Sebut di chat": "Mention in chat",
