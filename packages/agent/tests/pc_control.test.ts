@@ -101,7 +101,8 @@ describe("pc tool", () => {
   });
 
   it("is off by default and hidden from the model until turned on (Windows only)", async () => {
-    expect(DEFAULT_SETTINGS.pc).toEqual({ enabled: false, askInstall: true });
+    expect(DEFAULT_SETTINGS.pc).toMatchObject({ enabled: false, askInstall: true, control: false, askSteps: "every" });
+    expect(DEFAULT_SETTINGS.pc.blockedApps).toEqual(expect.arrayContaining(["KeePass", "Bitwarden", "KlikBCA"]));
     expect(BUILTIN_TOOL_NAMES).toContain("pc");
     expect(getToolSchemas().some((t) => t.function.name === "pc")).toBe(false);
     expect((await runTool("pc", { action: "list_apps" }, {})).output).toMatch(/Kendali PC sedang mati/);
@@ -113,9 +114,11 @@ describe("pc tool", () => {
   });
 
   it("normalizes settings", () => {
-    expect(normalizePc({ enabled: "yes" as unknown as boolean, askInstall: false })).toEqual({ enabled: false, askInstall: false });
+    expect(normalizePc({ enabled: "yes" as unknown as boolean, askInstall: false })).toEqual({ ...DEFAULT_SETTINGS.pc, enabled: false, askInstall: false });
+    expect(normalizePc({ control: true, askSteps: "nope" as never, blockedApps: [" KeePass ", "", 3 as never, "KeePass"] })).toMatchObject({ control: true, askSteps: "every", blockedApps: ["KeePass"] });
+    expect(normalizePc({ askSteps: "risky" }).askSteps).toBe("risky");
     setSettingsForTests({ pc: { enabled: true } });
-    expect(getSettings().pc).toEqual({ enabled: true, askInstall: true });
+    expect(getSettings().pc).toEqual({ ...DEFAULT_SETTINGS.pc, enabled: true });
   });
 
   it("only reads run in parallel", () => {

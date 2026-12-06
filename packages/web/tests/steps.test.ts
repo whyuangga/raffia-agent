@@ -49,6 +49,34 @@ describe("tool steps in plain words", () => {
     expect(en.stepLabel({ ...step("pc", { action: "install_package", name: "VLC" }), outcome: "declined" })).toBe("Not installed (declined): VLC");
   });
 
+  it("Kendali PC tahap 3a: operating apps, in plain words", async () => {
+    const { stepLabel } = await load("id");
+    const done = (args: Record<string, unknown>, output: string, outcome?: ToolActivity["outcome"]): ToolActivity => ({ name: "pc", args, status: "done", output, ...(outcome ? { outcome } : {}) });
+    expect(stepLabel(step("pc", { action: "list_windows" }, "running"))).toBe("Melihat jendela yang terbuka");
+    expect(stepLabel(step("pc", { action: "read_window", window: "notepad" }))).toBe("Dibaca jendela “notepad”");
+    expect(stepLabel(step("pc", { action: "read_window", window: "13042" }, "running"))).toBe("Membaca isi jendela");
+    expect(stepLabel(step("pc", { action: "click", ref: 3 }, "running"))).toBe("Mengklik di aplikasi");
+    expect(stepLabel(step("pc", { action: "type", ref: 2, text: "daftar belanja" }, "running"))).toBe("Mengetik “daftar belanja”");
+    expect(stepLabel(step("pc", { action: "press_keys", keys: "ctrl+s" }, "running"))).toBe("Menekan ctrl+s");
+    // Done: the tool's own first sentence
+    expect(stepLabel(done({ action: "click", ref: 3 }, "“Simpan” diklik. Jalankan read_window untuk melihat hasilnya."))).toBe("“Simpan” diklik");
+    expect(stepLabel(done({ action: "press_keys", keys: "ctrl+s" }, "Ctrl+S ditekan. Di depan sekarang: \"Save As\"."))).toBe("Ctrl+S ditekan");
+    expect(stepLabel(done({ action: "click", ref: 3 }, "x", "declined"))).toBe("Langkah ditolak");
+    expect(stepLabel(done({ action: "click", ref: 3 }, "x", "expired"))).toBe("Tidak dijawab, langkah dilewati");
+    expect(stepLabel(done({ action: "click", ref: 3 }, "x", "stopped"))).toBe("Kendali PC dihentikan");
+    expect(stepLabel(step("pc", { action: "handoff", reason: "masukkan password" }, "running"))).toBe("Menunggu kamu: masukkan password");
+    expect(stepLabel(done({ action: "handoff", reason: "masukkan password" }, "ok"))).toBe("Kamu mengambil alih: masukkan password");
+  });
+
+  it("shows the “Agent mengendalikan PC” bar only while a reply operates an app", async () => {
+    const { pcControlling } = await load("en");
+    expect(pcControlling([])).toBe(false);
+    expect(pcControlling([step("pc", { action: "open_app", name: "Notepad" }), step("pc", { action: "list_windows" })])).toBe(false);
+    expect(pcControlling([step("pc", { action: "read_window", window: "1" }, "running")])).toBe(true);
+    expect(pcControlling([step("pc", { action: "click", ref: 1 }), step("read_file", { path: "a" })])).toBe(true);
+    expect(pcControlling([step("pc", { action: "click", ref: 1 }), { ...step("pc", { action: "click", ref: 2 }), outcome: "stopped" }])).toBe(false);
+  });
+
   it("says what happens now and what was done, with short names", async () => {
     const { stepLabel } = await load("id");
     expect(stepLabel(step("read_file", { path: "docs/laporan.docx" }, "running"))).toBe("Membaca laporan.docx");

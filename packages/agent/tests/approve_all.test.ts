@@ -188,6 +188,39 @@ describe("Setujui semua (approve all for the rest of the reply)", () => {
     expect(JSON.stringify(store.getMessageRows(convId))).not.toContain("AAAA");
   });
 
+  it("risky Kendali PC steps (always: true) are still asked after “Setujui semua”", async () => {
+    const answers: boolean[] = [];
+    disposers.push(
+      externalTools.register({
+        name: "t_ask",
+        description: "",
+        parameters: { type: "object", properties: {} },
+        owner: "test",
+        run: async (_args, ctx) => {
+          answers.push(await ctx.confirm!("t_ask", "click", {}, "Klik Simpan?"));
+          answers.push(await ctx.confirm!("t_ask", "click", {}, "Klik Batal?"));
+          answers.push(await ctx.confirm!("t_ask", "click", {}, "Langkah berisiko: Klik Kirim?", { always: true }));
+          return { output: "ok" };
+        },
+      })
+    );
+    const oneStep: StreamChatFn = async function* (msgs, tools) {
+      if (tools.length && !msgs.some((m) => m.role === "tool")) {
+        yield { type: "tool_call", name: "t_ask", args: {} };
+        yield { type: "done", text: "" };
+      } else {
+        yield { type: "text", text: "Selesai" };
+        yield { type: "done", text: "Selesai" };
+      }
+    };
+    const { base } = await startServer(oneStep);
+    const r = await chat(base, { message: "klik" }, (n) => (n === 0 ? { approved: true, all: true } : { approved: false }));
+    expect(r.requests).toBe(2);
+    expect(r.autos).toBe(1);
+    expect(r.sse).toContain("Langkah berisiko: Klik Kirim?");
+    expect(answers).toEqual([true, true, false]);
+  });
+
   it("an unknown or expired request says so in the user's language", async () => {
     const { base } = await startServer(twoSteps);
     const post = (lang: string) =>

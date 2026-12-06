@@ -25,6 +25,32 @@ const STORE_KEY = "builtin";
 
 export const WEB_SEARCH_PROVIDERS: WebSearchProvider[] = ["duckduckgo", "parallel", "keenable", "brave", "tavily", "exa", "searxng"];
 
+/**
+ * Apps Kendali PC may never read or operate (Settings → Plugins → Kendali PC, editable): password managers and
+ * Indonesian banking apps / internet banking windows. An entry matches a process name, or whole words in a window title.
+ */
+export const DEFAULT_PC_BLOCKED_APPS = [
+  "KeePass",
+  "KeePassXC",
+  "1Password",
+  "Bitwarden",
+  "LastPass",
+  "Dashlane",
+  "Enpass",
+  "NordPass",
+  "Proton Pass",
+  "RoboForm",
+  "Keeper Password Manager",
+  "KlikBCA",
+  "myBCA",
+  "Internet Banking",
+  "Livin by Mandiri",
+  "BRImo",
+  "BNI Mobile Banking",
+  "OCTO Mobile",
+  "Jenius",
+];
+
 export const DEFAULT_SETTINGS: BuiltinSettings = {
   web: {
     searchProvider: "duckduckgo",
@@ -71,6 +97,9 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
   pc: {
     enabled: false,
     askInstall: true,
+    control: false,
+    askSteps: "every",
+    blockedApps: DEFAULT_PC_BLOCKED_APPS,
   },
 };
 
@@ -104,6 +133,8 @@ const int = (v: unknown, d: number, min: number, max: number): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : d;
 
 const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
+
+const PC_ASK_STEPS = ["every", "risky"] as const;
 
 const pick = <T extends string>(v: unknown, allowed: readonly T[], d: T): T =>
   typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : d;
@@ -256,6 +287,9 @@ export function normalizePc(v: Partial<PcSettings> | undefined, base: PcSettings
   return {
     enabled: bool(x.enabled, base.enabled),
     askInstall: bool(x.askInstall, base.askInstall),
+    control: bool(x.control, base.control),
+    askSteps: pick(x.askSteps, PC_ASK_STEPS, base.askSteps),
+    blockedApps: strList(x.blockedApps, base.blockedApps, 200),
   };
 }
 

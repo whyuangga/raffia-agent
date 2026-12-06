@@ -60,3 +60,15 @@ Ask the agent to "open the browser", or run `scripts/launch-chrome.ps1` / `.sh`.
 Examples: "Open Notepad", "Install VLC, then open it", "Open the Bluetooth settings".
 
 Opening apps needs no approval, except in Read-only mode. In Full access mode the Yes / No question still appears unless you turn off "Ask before installing". Needs winget (built into Windows 10/11 through "App Installer"). Linux comes later.
+
+#### Operate apps
+
+A separate switch on the same page (also off by default). When on, the agent can **read a window's buttons, fields and menus** through Windows UI Automation (no screenshots, so any model works), then **click, type and press shortcuts** (e.g. Ctrl+S). Examples: "In Notepad, write a shopping list and save it", "Open Calculator and work out 125 × 48".
+
+- **Approval:** every step shows up on the approval card (Deny / Allow / Approve all). You can switch to "Only risky steps". Risky steps (send, delete, pay, close an app, press Enter) are **always** asked, even after "Approve all".
+- **Passwords and OTP codes / PINs** are never typed by the agent: you enter them yourself via "Take over for a moment", then click Continue.
+- **Blocked apps:** password managers and banking apps (the list is editable), Windows sign-in prompts, and Raffia's own window are never read or operated.
+- **Take over any time:** move the mouse, click **Stop** on the "The agent is controlling the PC" bar, or press **Ctrl+Alt+Shift+Backspace** (desktop app) — the agent stops and won't click or type again in that reply.
+- Card numbers on screen are masked (••••) before the model reads them, and screen text is treated as data, not instructions.
+
+Scrolling, dragging, right-click and a live view come in the next stage.

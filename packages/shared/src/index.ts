@@ -102,7 +102,8 @@ export const PLAN_PROGRESS_TOOL = "update_plan";
  * declined = the user said no · expired = the approval card was not answered in time · failed = it did not work ·
  * unchanged = nothing to do (e.g. already installed).
  */
-export type ToolOutcome = "declined" | "expired" | "failed" | "unchanged";
+/** stopped: Kendali PC stopped because the user took over (moved the mouse) or pressed the stop shortcut */
+export type ToolOutcome = "declined" | "expired" | "failed" | "unchanged" | "stopped";
 
 export interface ToolActivity {
   name: string;
@@ -397,7 +398,8 @@ export type ChatEvent =
   /** A steering message ("Arahkan sekarang") was read by the agent: it shows as the user's message from here on */
   | { type: "steered"; text: string }
   /** The model rejected the chosen thinking level: the reply was asked again without it */
-  | { type: "notice"; code: "thinking_unsupported" }
+  /** pc_stopped: Kendali PC was stopped with the shortcut (Ctrl+Alt+Shift+Backspace) or POST /api/pc/stop */
+  | { type: "notice"; code: "thinking_unsupported" | "pc_stopped" }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -987,7 +989,15 @@ export interface PcSettings {
   enabled: boolean;
   /** Ask "Pasang …? Ya / Tidak" before every install, also in Full access (the other modes always ask) */
   askInstall: boolean;
+  /** Tahap 3: the agent may also read and operate other apps' windows (click, type, shortcuts). Off by default. */
+  control: boolean;
+  /** Which control steps ask first: every step, or only risky ones (send, delete, pay, Enter, close…). Risky steps always ask. */
+  askSteps: PcAskSteps;
+  /** Apps the agent may never read or operate: process names or words in the window title (bank apps, password managers) */
+  blockedApps: string[];
 }
+
+export type PcAskSteps = "every" | "risky";
 
 /** GET /api/pc/status */
 export interface PcStatus {

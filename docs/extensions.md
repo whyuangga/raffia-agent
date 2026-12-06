@@ -60,3 +60,15 @@ Minta agent "buka browser", atau jalankan `scripts/launch-chrome.ps1` / `.sh`. R
 Contoh: "Buka Notepad", "Pasang VLC lalu buka", "Buka pengaturan Bluetooth".
 
 Membuka aplikasi tidak perlu izin, kecuali di mode Read-only. Di mode Full access, pertanyaan Ya / Tidak tetap muncul kecuali kamu mematikan "Tanya dulu sebelum memasang". Butuh winget (bawaan Windows 10/11 lewat "App Installer"). Linux menyusul.
+
+#### Kendalikan isi aplikasi
+
+Saklar terpisah di halaman yang sama (juga mati secara bawaan). Kalau dinyalakan, agent bisa **membaca tombol, kolom, dan menu** sebuah jendela lewat Windows UI Automation (tanpa tangkapan layar, jadi semua model bisa), lalu **mengklik, mengetik, dan menekan pintasan** (mis. Ctrl+S). Contoh: "Di Notepad, tulis daftar belanja lalu simpan", "Buka Kalkulator dan hitung 125 × 48".
+
+- **Izin:** setiap langkah muncul di kartu izin (Tolak / Izinkan / Setujui semua). Bisa diganti ke "Hanya langkah berisiko". Langkah berisiko (kirim, hapus, bayar, tutup aplikasi, tekan Enter) **selalu** ditanya, juga setelah "Setujui semua".
+- **Password dan kode OTP/PIN** tidak pernah diketik agent: kamu mengisinya sendiri lewat "Ambil alih sebentar", lalu klik Lanjutkan.
+- **Aplikasi terlarang:** pengelola password dan aplikasi bank (daftarnya bisa diubah), jendela login Windows, dan jendela Raffia sendiri tidak pernah dibaca atau dikendalikan.
+- **Ambil alih kapan saja:** gerakkan mouse, klik **Stop** di bar "Agent mengendalikan PC", atau tekan **Ctrl+Alt+Shift+Backspace** (aplikasi desktop) — agent berhenti dan tidak klik/ketik lagi di balasan itu.
+- Nomor kartu di layar disamarkan (••••) sebelum dibaca model, dan teks dari layar diperlakukan sebagai data, bukan perintah.
+
+Gulir, seret, klik kanan, dan tampilan langsung menyusul di tahap berikutnya.
