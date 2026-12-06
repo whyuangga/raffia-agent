@@ -54,6 +54,7 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSecrets, getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { pcStatus } from "./pc_control.js";
 import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
@@ -97,6 +98,9 @@ export interface ServerDeps {
 }
 
 /** Default titles of a fresh chat (the web UI creates it in the user's language) — retitled on the first message. */
+/** How long an approval card waits for an answer (RAFFIA_CONFIRM_TIMEOUT_MS: tests only) */
+const CONFIRM_TIMEOUT_MS = Number(process.env.RAFFIA_CONFIRM_TIMEOUT_MS) > 0 ? Number(process.env.RAFFIA_CONFIRM_TIMEOUT_MS) : 60_000;
+
 const NEW_CHAT_TITLES = new Set(["Percakapan baru", "New conversation"]);
 
 function tokenMatches(provided: string, expected: string): boolean {
@@ -431,6 +435,11 @@ export function createServer(deps: ServerDeps = {}) {
     // New keys / URL: give every provider a fresh chance.
     if (body.web) clearCooldowns();
     res.json(updateSettings(store, body));
+  });
+
+  // ---------- Settings → Plugins → Kendali PC: does this PC support it (Windows + winget)? ----------
+  app.get("/api/pc/status", async (_req: Request, res: Response) => {
+    res.json(await pcStatus());
   });
 
   // ---------- Voice input: raw audio (MediaRecorder blob) → text via Groq Whisper ----------
@@ -1274,7 +1283,11 @@ export function createServer(deps: ServerDeps = {}) {
         store.addMessage(convId, "assistant", step.content, step.toolName, JSON.stringify(step.toolArgs ?? {}), null, step.toolCallId ?? null);
       } else if (step.role === "tool") {
         // Diffs are stored without the full file texts (hunks only)
-        const meta = step.diffs?.length ? JSON.stringify({ diffs: step.diffs.map(lightDiff) }) : null;
+        const metaObj = {
+          ...(step.diffs?.length ? { diffs: step.diffs.map(lightDiff) } : {}),
+          ...(step.outcome ? { outcome: step.outcome } : {}),
+        };
+        const meta = Object.keys(metaObj).length ? JSON.stringify(metaObj) : null;
         store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null, meta);
       } else {
         const id = store.addMessage(convId, "assistant", step.content, null, null, null, null, step.limit ? limitMeta(step.limitDone) : null);
@@ -1811,7 +1824,7 @@ export function createServer(deps: ServerDeps = {}) {
         action: string,
         args: Record<string, unknown>,
         reason?: string,
-        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember }
+        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean; onExpire?: () => void }
       ): Promise<boolean> => {
         // "Approve all" was chosen earlier in this reply: no need to ask again
         if (running.autoApprove && !abortController.signal.aborted) {
@@ -1828,12 +1841,16 @@ export function createServer(deps: ServerDeps = {}) {
           ...(reason ? { reason } : {}),
           ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}),
           ...(extra?.remember?.site ? { remember: extra.remember.site } : {}),
+          ...(extra?.yesNo ? { yesNo: true } : {}),
         });
         return new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => {
             pendingConfirms.delete(id);
+            // Not answered in time: the card goes away (answering it later would do nothing)
+            send({ type: "confirm_expired", id });
+            extra?.onExpire?.();
             resolve(false);
-          }, 60_000);
+          }, CONFIRM_TIMEOUT_MS);
 
           pendingConfirms.set(id, (approved, all, remember) => {
             clearTimeout(timer);

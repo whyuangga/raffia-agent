@@ -144,6 +144,8 @@ export interface ConfirmPrompt {
   diffs?: FileDiff[];
   /** "Selalu izinkan di <site>" can be offered */
   remember?: string;
+  /** A plain yes/no question ("Pasang VLC? Ya / Tidak") */
+  yesNo?: boolean;
 }
 
 /** The browser page the agent works on, for the right panel ("Tonton langsung") */
@@ -840,17 +842,21 @@ export default function App() {
               durationMs: Math.round(performance.now() - (startedAt[i] ?? performance.now())),
               // Full file texts are only for code editors (ACP): keep the hunks
               ...(ev.diffs?.length ? { diffs: ev.diffs.map(({ oldText: _o, newText: _n, ...d }) => d) } : {}),
+              ...(ev.outcome ? { outcome: ev.outcome } : {}),
             };
           }
           setLiveActivities([...turnActivities]);
           // A file changed: the file open in the panel (e.g. a website preview) reloads right away
           if (ev.diffs?.length) setFileTick((n) => n + 1);
         } else if (ev.type === "confirm_request") {
-          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember });
+          setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember, yesNo: ev.yesNo });
         } else if (ev.type === "browser_view") {
           setBrowserView({ data: ev.data, mimeType: ev.mimeType, caption: ev.caption, url: ev.url, at: Date.now(), conversationId: convId });
         } else if (ev.type === "confirm_auto") {
           setAutoApproved((n) => (n ?? 0) + 1);
+        } else if (ev.type === "confirm_expired") {
+          // Not answered in time: the agent already took it as "no", so the card goes away
+          setConfirmPrompt((p) => (p && p.id === ev.id ? null : p));
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
         } else if (ev.type === "compact") {

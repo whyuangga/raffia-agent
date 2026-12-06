@@ -49,3 +49,14 @@ Plugin bawaan **`@raffia/dsh-browser`** membuat agent bisa memakai **browser kam
 - **Butuh izin:** membuka halaman, klik, mengetik, menekan tombol, menutup tab.
 
 Minta agent "buka browser", atau jalankan `scripts/launch-chrome.ps1` / `.sh`. Raffia memakai profil terpisah (`~/.raffia-chrome-profile`): cukup login sekali, sesinya tersimpan. Atur lewat **Settings → Plugins → Browser** (mode baca saja, domain yang diizinkan, …). Detail: [packages/plugin-browser](../packages/plugin-browser/README.md).
+
+### Kendali PC (Windows)
+
+**Settings → Plugins → Kendali PC** (mati secara bawaan). Kalau dinyalakan, agent bisa:
+
+- **melihat aplikasi yang terpasang** (dari Start Menu) dan **membukanya**, termasuk halaman Pengaturan Windows (mis. Bluetooth);
+- **mencari aplikasi** di winget (katalog winget + Microsoft Store) lalu **memasangnya**. Sebelum memasang selalu muncul pertanyaan **"Pasang VLC media player versi … dari winget? Ya / Tidak"**. Windows bisa menampilkan izin admin (UAC); klik Ya kalau setuju.
+
+Contoh: "Buka Notepad", "Pasang VLC lalu buka", "Buka pengaturan Bluetooth".
+
+Membuka aplikasi tidak perlu izin, kecuali di mode Read-only. Di mode Full access, pertanyaan Ya / Tidak tetap muncul kecuali kamu mematikan "Tanya dulu sebelum memasang". Butuh winget (bawaan Windows 10/11 lewat "App Installer"). Linux menyusul.

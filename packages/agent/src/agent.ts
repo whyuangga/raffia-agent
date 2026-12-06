@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
-import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ThinkingLevel, ToolResult, UiLang } from "@raffia/shared";
+import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ThinkingLevel, ToolOutcome, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn, type StreamYield } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
 import { getSkills } from "./skills.js";
@@ -34,6 +34,8 @@ export interface StepRecord {
   toolCallId?: string;
   /** Files the tool changed (edit tools), stored for the diff view */
   diffs?: FileDiff[];
+  /** Tool step: not a plain success ("Tidak jadi dipasang") */
+  outcome?: ToolOutcome;
   /** Final reply written because the tool-step limit was reached */
   limit?: boolean;
   /** limit: the model said the whole request was finished anyway */
@@ -323,6 +325,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       callId: call.id,
       ...(result.images?.length ? { images: result.images.length } : {}),
       ...(result.diffs?.length ? { diffs: result.diffs } : {}),
+      ...(result.outcome ? { outcome: result.outcome } : {}),
     });
   };
 
@@ -389,7 +392,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
         ...(vision && result.images?.length ? { images: result.images } : {}),
       });
       onStep?.({ role: "assistant", content: c.text, toolName: c.name, toolArgs: c.args, toolCallId: c.id });
-      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id, ...(result.diffs?.length ? { diffs: result.diffs } : {}) });
+      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id, ...(result.diffs?.length ? { diffs: result.diffs } : {}), ...(result.outcome ? { outcome: result.outcome } : {}) });
     }
     if (signal?.aborted) break;
   }

@@ -52,6 +52,7 @@ import type {
   WebSearchProvider,
   WebSearchResponse,
   WebSearchStatus,
+  PcStatus,
   WorkspaceEntry,
   WorkspaceMatch,
   CheckpointTurn,
@@ -450,6 +451,9 @@ export const testWebSearch = (query: string, provider?: WebSearchProvider) =>
 
 export const getWebSearchStatus = (refresh = false) =>
   apiFetch(`/api/settings/web-search/status${refresh ? "?refresh=1" : ""}`).then(json<WebSearchStatus>);
+
+/** Settings → Plugins → Kendali PC: Windows + winget available? */
+export const getPcStatus = () => apiFetch("/api/pc/status").then(json<PcStatus>);
 
 export const clearWebSearchCooldown = (provider?: WebSearchProvider) =>
   apiFetch(`/api/settings/web-search/cooldown${provider ? `?provider=${provider}` : ""}`, { method: "DELETE" }).then(

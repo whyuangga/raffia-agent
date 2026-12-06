@@ -49,3 +49,14 @@ The built-in **`@raffia/dsh-browser`** plugin lets the agent use **your own brow
 - **Needs approval:** open pages, click, type, press keys, close tabs.
 
 Ask the agent to "open the browser", or run `scripts/launch-chrome.ps1` / `.sh`. Raffia uses a separate profile (`~/.raffia-chrome-profile`): log in once and the session is kept. Configure it in **Settings → Plugins → Browser** (read-only mode, allowed domains, …). Details: [packages/plugin-browser](../../packages/plugin-browser/README.md).
+
+### PC control (Windows)
+
+**Settings → Plugins → PC control** (off by default). When on, the agent can:
+
+- **see the installed apps** (from the Start Menu) and **open them**, including Windows Settings pages (e.g. Bluetooth);
+- **look up apps** in winget (the winget catalog + Microsoft Store) and **install them**. Before installing you always get the question **"Install VLC media player version … from winget? Yes / No"**. Windows may show its admin prompt (UAC); click Yes if you agree.
+
+Examples: "Open Notepad", "Install VLC, then open it", "Open the Bluetooth settings".
+
+Opening apps needs no approval, except in Read-only mode. In Full access mode the Yes / No question still appears unless you turn off "Ask before installing". Needs winget (built into Windows 10/11 through "App Installer"). Linux comes later.

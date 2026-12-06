@@ -59,6 +59,17 @@ export default function ApprovalBar({ prompt, autoApproved, streaming, onAnswer,
               <IconChevronRight size={12} className={`sb-caret ${open ? "down" : ""}`} />
             </button>
           )}
+          {prompt.yesNo ? (
+            // "Pasang VLC? Ya / Tidak": one question, two plain answers
+            <span className="approval-actions">
+              <button type="button" className="btn-secondary sm" onClick={() => onAnswer(prompt.id, false)}>
+                {t("Tidak")}
+              </button>
+              <button type="button" className="btn-primary sm approval-yes" onClick={() => onAnswer(prompt.id, true)}>
+                {t("Ya")}
+              </button>
+            </span>
+          ) : (
           <span className="approval-actions">
             <button type="button" className="btn-secondary sm" onClick={() => onAnswer(prompt.id, false)}>
               {t("Tolak")}
@@ -85,6 +96,7 @@ export default function ApprovalBar({ prompt, autoApproved, streaming, onAnswer,
               {t("Setujui semua")}
             </button>
           </span>
+          )}
         </div>
       </div>
     );
