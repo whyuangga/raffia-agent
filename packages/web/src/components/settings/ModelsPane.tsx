@@ -13,6 +13,7 @@ import {
   IconX,
 } from "../icons";
 import { t, tMaybe, tx } from "../../i18n";
+import { useBackLayer } from "../../back";
 
 interface Props {
   providers: ProviderInfo[];
@@ -37,6 +38,8 @@ function hostOf(url: string) {
 
 export default function ModelsPane({ providers, onChanged }: Props) {
   const [view, setView] = useState<View>({ kind: "list" });
+  // Back from a sub-page (add / edit) returns to the list before it closes Settings
+  useBackLayer(view.kind !== "list", () => setView({ kind: "list" }));
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
 

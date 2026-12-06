@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { joinEdited, needsStoredCopy, splitForEdit } from "../editMessage";
 import { t } from "../i18n";
+import { useBackLayer } from "../back";
 
 /** What the box needs to know before sending: the stored message and the files changed since it. */
 export interface EditInfo {
@@ -31,6 +32,7 @@ interface Props {
  * (everything after it is replaced), Shift+Enter is a new line, Esc cancels.
  */
 export default function EditMessageBox({ content, filesChanged, load, busy, onCancel, onSubmit }: Props) {
+  useBackLayer(true, onCancel);
   const needStored = needsStoredCopy(content);
   const [parts, setParts] = useState(() => (needStored ? null : splitForEdit(content)));
   const [text, setText] = useState(() => (needStored ? "" : splitForEdit(content).text));

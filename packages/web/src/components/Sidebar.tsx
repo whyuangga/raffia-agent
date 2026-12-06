@@ -22,6 +22,7 @@ import {
 } from "./icons";
 import CheckCommandForm from "./CheckCommandForm";
 import { locale, t, tk } from "../i18n";
+import { useBackLayer } from "../back";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { isPinned, orderWorkspaces, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
@@ -168,6 +169,13 @@ export default function Sidebar(props: Props) {
     setQuery("");
     setSearching(false);
   };
+  // Back closes an open menu (session ⋯, workspace ⋯, view), then the search box
+  useBackLayer(searching, closeSearch);
+  useBackLayer(Boolean(menuFor || wsMenuFor || viewMenu), () => {
+    setMenuFor(null);
+    setWsMenuFor(null);
+    setViewMenu(false);
+  });
 
   const setCollapsed = (id: string, value: boolean) =>
     setPrefs((p) => ({ ...p, collapsed: { ...p.collapsed, [id]: value } }));

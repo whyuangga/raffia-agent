@@ -22,6 +22,7 @@ import {
   IconTree,
 } from "./icons";
 import { t, tk, type TKey } from "../i18n";
+import { useBackLayer } from "../back";
 
 // The file viewer (with its preview / raw modes) is only loaded when a file is opened in the panel
 const FileViewer = lazy(
@@ -156,6 +157,8 @@ function FilesTab({
   onMention?: (path: string) => void;
   onOpenFolder?: () => void;
 }) {
+  // Back goes from an open file to the file list
+  useBackLayer(Boolean(openPath), () => setOpenPath(null));
   const [mode, setMode] = useState<"changed" | "all">("all");
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");

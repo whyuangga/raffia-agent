@@ -494,6 +494,14 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         checked={info.autoCheck}
         onChange={(v) => run(() => setUpdateConfig({ autoCheck: v }))}
       />
+      {phone && (
+        <Toggle
+          label={t("Pasang pembaruan otomatis")}
+          hint={t("Unduh versi baru di latar belakang (sekitar 5 MB), lalu tampilkan tombol Pasang. Android tetap meminta kamu menekan Pasang.")}
+          checked={info.autoInstall}
+          onChange={(v) => run(() => setUpdateConfig({ autoInstall: v }))}
+        />
+      )}
       {canSelfUpdate && (
         <Toggle
           label={t("Pasang pembaruan otomatis")}

@@ -6,6 +6,7 @@ import { EXAMPLE_TASKS, setExamplesHidden, useExamplesHidden, type ExampleIcon }
 import QrScanner from "./QrScanner";
 import { ACCESS_MODE_INFO, AccessModeItems } from "./AccessMode";
 import { t, tx } from "../i18n";
+import { useBackLayer } from "../back";
 import ScrambleText from "./ScrambleText";
 
 interface Props {
@@ -220,6 +221,7 @@ function Chip({
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  useBackLayer(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

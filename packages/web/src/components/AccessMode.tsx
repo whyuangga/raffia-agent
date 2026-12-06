@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ACCESS_MODES, DEFAULT_ACCESS_MODE, type AccessMode } from "@raffia/shared";
 import { IconCheck, IconChevronDown, IconEye, IconShieldAlert, IconShieldCheck } from "./icons";
 import { t } from "../i18n";
+import { useBackLayer } from "../back";
 
 /**
  * Workspace access modes (DSH vocabulary). Commands still run in the user's own shell;
@@ -162,6 +163,7 @@ export function AccessModePicker({
   placement?: "up" | "down";
 }) {
   const [open, setOpen] = useState(false);
+  useBackLayer(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

@@ -201,6 +201,55 @@ describe("phone app download + install", () => {
     expect(m.installMessage("cancelled", null)).toBeNull();
   });
 
+  it("'Install updates automatically' is off by default, remembered, and only downloads in the background", async () => {
+    native.on = true;
+    native.plugin = true;
+    const m = await load();
+    vi.stubGlobal("fetch", vi.fn(async () => ok(release)));
+    const first = await m.mobileUpdateInfo(true);
+    expect(first.autoInstall).toBe(false);
+    // Off: nothing is fetched by itself
+    expect(m.autoDownloadUpdate(first)).toBeNull();
+    const on = await m.setMobileUpdateConfig({ autoInstall: true });
+    expect(on.autoInstall).toBe(true);
+    expect(JSON.parse(store.get("raffia.mobileUpdate") ?? "{}").autoInstall).toBe(true);
+
+    native.download.mockResolvedValue({ path: "/data/updates/Raffia-Agent-0.1.144.apk" });
+    const run = m.autoDownloadUpdate(on);
+    expect(run).not.toBeNull();
+    // Never opens Android's install screen by itself: the banner offers Install
+    expect(await run).toBe("downloaded");
+    expect(native.install).not.toHaveBeenCalled();
+    expect(m.mobileDownload()).toMatchObject({ stage: "ready", version: "0.1.144" });
+    expect(m.installMessage("downloaded", "0.1.144")).toBeNull();
+    // Once per version
+    expect(m.autoDownloadUpdate(on)).toBeNull();
+    expect(native.download).toHaveBeenCalledTimes(1);
+    // The banner's Install uses the downloaded file
+    native.install.mockResolvedValue({ started: true });
+    expect(await m.installDownloaded()).toBe("started");
+  });
+
+  it("automatic download skips when there is nothing new, no APK, or a failed try", async () => {
+    native.on = true;
+    native.plugin = true;
+    const m = await load("0.1.144");
+    vi.stubGlobal("fetch", vi.fn(async () => ok(release)));
+    await m.setMobileUpdateConfig({ autoInstall: true });
+    const latest = await m.mobileUpdateInfo(true);
+    expect(latest.available).toBe(false);
+    expect(m.autoDownloadUpdate(latest)).toBeNull();
+    m.setAppVersionForTests("0.1.139");
+    const info2 = await m.mobileUpdateInfo(true);
+    expect(m.autoDownloadUpdate({ ...info2, downloadUrl: null })).toBeNull();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    native.download.mockRejectedValue(new Error("Download failed (1001)"));
+    expect(await m.autoDownloadUpdate(info2)).toBe("error");
+    // Not retried in a loop (the hourly check would otherwise download again and again)
+    expect(m.autoDownloadUpdate(info2)).toBeNull();
+    expect(native.download).toHaveBeenCalledTimes(1);
+  });
+
   it("the update button shows the phone download", async () => {
     const m = await load();
     const { updateKind, default: UpdateButton } = await import("../src/components/UpdateButton");

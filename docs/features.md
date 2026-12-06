@@ -146,7 +146,7 @@ Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban ter
 
 Ikon unduh di kanan atas sesi. Ada **titik** = versi baru tersedia:
 - **Aplikasi PC:** update diunduh sendiri di latar belakang (garis tipis di bawah ikon menunjukkan progresnya). Setelah siap, klik ikonnya untuk restart dan memasang versi baru.
-- **Browser / HP:** klik untuk mengunduh versi baru.
+- **Browser / HP:** klik untuk mengunduh versi baru. Di aplikasi HP, **Settings → General → Pasang pembaruan otomatis** mengunduhnya sendiri di latar belakang, lalu tinggal tekan **Pasang** (lihat [Akses dari HP](phone.md#update-di-hp)).
 - **Tanpa titik:** klik untuk memeriksa apakah ada versi baru.
 - **Raffia sedang bekerja?** Menekan **Restart sekarang** tidak memutus pekerjaannya: Raffia menunggu semua pekerjaan selesai (chat, sesi dari HP atau editor kode, Cek sekarang, tugas terjadwal), lalu restart sendiri. Selama menunggu ada banner dengan tombol **Batalkan**. Tidak ada pemasangan diam-diam: tetap kamu yang menekan Restart.
 - **Keluar saat Raffia bekerja** (tray, menu, Ctrl+Q) selalu ditanya dulu: "Agent masih bekerja. Tetap keluar?"

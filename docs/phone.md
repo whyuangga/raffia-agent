@@ -14,6 +14,16 @@ Tidak ada kamera? Klik **Salin tautan** di PC, lalu tempel di layar pindai. QR j
 
 Akses dari HP **mati secara default**. Saat dinyalakan, server dibuka ke jaringan dengan **Access Token** acak. Token bisa diganti kapan saja (tray → **Ganti Access Token…**).
 
+## Tombol Kembali
+
+Geser kembali (atau tombol Kembali) di aplikasi HP menutup yang paling atas dulu, satu per satu: menu atau dialog, kartu `/btw`, pencarian atau kotak edit, halaman di dalam Settings, Settings, panel kanan, lalu sidebar. Kalau sudah tidak ada yang terbuka, muncul pesan **"Tekan kembali sekali lagi untuk keluar"**; tekan Kembali lagi dalam 2 detik untuk keluar. Ini juga berlaku di PWA yang dipasang ke layar utama.
+
+## Update di HP
+
+Aplikasi HP mengecek GitHub Releases sendiri, tanpa perlu tersambung ke PC. Saat ada versi baru, banner menawarkan **Unduh & pasang**.
+
+**Settings → General → Pembaruan → Pasang pembaruan otomatis** (mati secara default): versi baru diunduh sendiri di latar belakang (sekitar 5 MB), lalu banner menampilkan tombol **Pasang**. Android selalu meminta kamu menekan **Pasang** sendiri, jadi tidak ada pemasangan diam-diam.
+
 ## Dari mana saja dengan Tailscale
 
 Tanpa Tailscale, HP harus berada di Wi-Fi yang sama dengan PC. Dengan [Tailscale](https://tailscale.com) (gratis untuk pemakaian pribadi), HP bisa tersambung dari mana saja, termasuk lewat data seluler:

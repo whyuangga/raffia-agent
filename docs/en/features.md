@@ -146,7 +146,7 @@ Shows a summary of the session: messages and tool steps, the speed of the last a
 
 The download icon at the top right of a session. A **dot** means a new version is out:
 - **PC app:** the update downloads by itself in the background (a thin bar under the icon shows the progress). Once ready, click the icon to restart and install it.
-- **Browser / phone:** click to download the new version.
+- **Browser / phone:** click to download the new version. In the phone app, **Settings → General → Install updates automatically** downloads it by itself in the background, then you just tap **Install** (see [Phone access](phone.md#updates-on-the-phone)).
 - **No dot:** click to check for a new version.
 - **Raffia is working?** Pressing **Restart now** doesn't cut its work off: Raffia waits until everything is done (chats, sessions from the phone or a code editor, Check now, scheduled tasks), then restarts by itself. While it waits, a banner shows with a **Cancel** button. Nothing installs silently: you still press Restart.
 - **Quitting while Raffia works** (tray, menu, Ctrl+Q) always asks first: "An agent is still working. Quit anyway?"
