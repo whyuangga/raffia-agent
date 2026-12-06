@@ -10,6 +10,8 @@ import {
   slashQuery,
   splitMentions,
   splitPath,
+  TEXT_COMMANDS,
+  textCommand,
 } from "../src/commands";
 
 describe("slash commands", () => {
@@ -35,6 +37,22 @@ describe("slash commands", () => {
     expect(exactCommand("/ringkas", ["new"])).toBeNull();
     expect(exactCommand("/ba", COMMAND_ORDER)).toBeNull();
     expect(exactCommand("/", COMMAND_ORDER)).toBeNull();
+  });
+
+  it("/btw takes the text after it (the same name in both languages)", () => {
+    expect(TEXT_COMMANDS.has("btw")).toBe(true);
+    expect(commandName("btw", "id")).toBe("/btw");
+    expect(commandName("btw", "en")).toBe("/btw");
+    expect(matchCommands("b", COMMAND_ORDER)).toEqual(["new", "btw"]);
+    expect(textCommand("/btw kenapa error tadi?", COMMAND_ORDER)).toEqual({ id: "btw", text: "kenapa error tadi?" });
+    expect(textCommand(" /BTW  baris satu\nbaris dua ", COMMAND_ORDER)).toEqual({ id: "btw", text: "baris satu\nbaris dua" });
+    expect(textCommand("/btw", COMMAND_ORDER)).toEqual({ id: "btw", text: "" });
+    expect(textCommand("/btw   ", COMMAND_ORDER)).toEqual({ id: "btw", text: "" });
+    // Not /btw: other commands, a longer word, text before it, or /btw not available (no session yet)
+    expect(textCommand("/baru", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("/btwx halo", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("halo /btw apa", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("/btw apa", ["new", "plan", "settings"])).toBeNull();
   });
 });
 

@@ -35,7 +35,7 @@ Semua file ada di halaman **[Releases](https://github.com/whyuangga/raffia-agent
 - **[MCP, Skills & Plugin](docs/extensions.md)**: sambungkan Notion, GitHub, Figma, dan lainnya dengan satu klik.
 - **[Dari HP](docs/phone.md)**: pindai QR, lalu pakai Raffia di PC dari Android, bahkan dari luar rumah lewat Tailscale.
 - **[Di editor kode](docs/editors.md)**: jadi agen AI di Zed dan JetBrains lewat ACP.
-- **Memori, tugas terjadwal, input suara, dan backup**: lihat [Fitur & Settings](docs/features.md).
+- **Antre pesan, tanya sambilan (`/btw`), Mode Rencana, tombol Kembalikan, memori, tugas terjadwal, input suara, dan backup**: lihat [Fitur & Settings](docs/features.md).
 - Tampilan **Bahasa Indonesia** dan **English**.
 
 ### Dokumentasi

@@ -48,9 +48,11 @@ import {
   runCheck,
   saveConnectionSettings,
   steerConversation,
+  streamBtw,
   streamChat,
   updateConversation,
 } from "./api";
+import BtwCard, { type BtwState } from "./components/BtwCard";
 import QueueRows from "./components/QueueRows";
 import ApprovalBar from "./components/ApprovalBar";
 import PcControlBar from "./components/PcControlBar";
@@ -1192,6 +1194,53 @@ export default function App() {
     }
   }, [streaming, compacting, model, providerId]);
 
+  // ---------- "/btw": a side question (answered next to the chat, not saved; the agent keeps working) ----------
+  const [btw, setBtw] = useState<BtwState | null>(null);
+  const btwAbortRef = useRef<AbortController | null>(null);
+  const closeBtw = useCallback(() => {
+    btwAbortRef.current?.abort();
+    btwAbortRef.current = null;
+    setBtw(null);
+  }, []);
+  const askBtw = useCallback(
+    async (question: string) => {
+      const convId = activeIdRef.current;
+      if (!convId) return;
+      if (!model.trim()) {
+        setToast(t("Pilih model terlebih dahulu"));
+        return;
+      }
+      // A new side question replaces the one still open
+      btwAbortRef.current?.abort();
+      const ac = new AbortController();
+      btwAbortRef.current = ac;
+      const update = (patch: Partial<BtwState>) => {
+        if (btwAbortRef.current === ac) setBtw((b) => (b ? { ...b, ...patch } : b));
+      };
+      setBtw({ convId, question, answer: "", status: "loading" });
+      try {
+        const req = { question, model: model.trim(), ...(providerId ? { providerId } : {}) };
+        for await (const e of streamBtw(convId, req, ac.signal)) {
+          if (e.type === "text") update({ answer: e.text });
+          else if (e.type === "usage") setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, usage: e.total } : c)));
+          else if (e.type === "done") update({ status: "done" });
+          else if (e.type === "error") update({ status: "error", error: e.message });
+        }
+        // The stream ended without "done" (connection dropped): keep what arrived
+        if (btwAbortRef.current === ac) {
+          setBtw((b) => (b && b.status === "loading" ? { ...b, status: b.answer ? "done" : "error" } : b));
+        }
+      } catch (err) {
+        if (!ac.signal.aborted) update({ status: "error", error: (err as Error)?.message });
+      }
+    },
+    [model, providerId]
+  );
+  // The card belongs to the session it was asked in
+  useEffect(() => {
+    if (btw && btw.convId !== activeId) closeBtw();
+  }, [activeId, btw, closeBtw]);
+
   // ---------- Checkpoints ("Restore" undoes the file changes since a turn) ----------
   const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
   const [restoreTurnId, setRestoreTurnId] = useState<number | null>(null);
@@ -1481,7 +1530,7 @@ export default function App() {
     plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
     conversationId: activeId,
     commands: {
-      available: (activeId ? ["new", "plan", "compact", "continue", "settings"] : ["new", "plan", "settings"]) as CommandId[],
+      available: (activeId ? ["new", "plan", "compact", "continue", "btw", "settings"] : ["new", "plan", "settings"]) as CommandId[],
       run: (id: CommandId) => {
         if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
         else if (id === "plan") setPlanMode((v) => !v);
@@ -1489,7 +1538,10 @@ export default function App() {
         else if (id === "continue") {
           if (!streaming) void send(t("Lanjutkan"));
         }
-        else openSettings("general");
+        else if (id === "settings") openSettings("general");
+      },
+      runText: (id: CommandId, text: string) => {
+        if (id === "btw") void askBtw(text);
       },
     },
     modelSelector: {
@@ -1941,6 +1993,7 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                {btw && btw.convId === activeId && <BtwCard btw={btw} onClose={closeBtw} />}
                 <PcControlBar
                   active={streaming && streamingId === activeId && pcControlling(liveActivities)}
                   shortcut={desktopBridge()?.platform === "win32"}

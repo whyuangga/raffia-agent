@@ -1473,4 +1473,11 @@ export const en = {
   "Cadangan screenshot untuk aplikasi yang tidak terbaca": "Screenshot fallback for apps that can't be read",
   "Untuk game atau aplikasi yang tombolnya tidak bisa dibaca: agent mengirim gambar jendela itu (dengan kotak bernomor dan garis koordinat) ke AI, lalu mengklik di titik tertentu. Hanya untuk model yang bisa melihat gambar. Jendela lain tidak ikut tergambar, dan gambarnya tidak disimpan di chat.":
     "For games or apps whose buttons can't be read: the agent sends a picture of that window (with numbered boxes and a coordinate grid) to the AI, then clicks at a point. Only for models that see images. Other windows are not in the picture, and it is not saved in the chat.",
+  "Tanya sambilan tanpa mengganggu agent": "Ask a side question without interrupting the agent",
+  "Tanya sambilan": "Side question",
+  "Tutup (Esc)": "Close (Esc)",
+  "Menjawab…": "Answering…",
+  "Gagal menjawab. Coba lagi.": "Could not answer. Try again.",
+  "Jawaban sambilan · tidak disimpan ke chat": "Side answer · not saved in the chat",
+  "Raffia di PC belum mendukung /btw. Perbarui aplikasinya di PC dulu.": "Raffia on your PC doesn't support /btw yet. Update the app on your PC first.",
 } as const satisfies Record<string, string>;
