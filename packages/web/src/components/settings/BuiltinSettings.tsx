@@ -1348,6 +1348,7 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
     askSteps: pc.askSteps,
     blockedApps: pc.blockedApps.join("\n"),
     liveView: pc.liveView,
+    screenshots: pc.screenshots,
   });
   const saved = fromSettings(settings.pc);
   const [d, setD] = useState(() => fromSettings(settings.pc));
@@ -1450,6 +1451,12 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
           checked={controlOn && d.liveView}
           onChange={(v) => controlOn && set("liveView", v)}
         />
+        <Toggle
+          label={t("Cadangan screenshot untuk aplikasi yang tidak terbaca")}
+          hint={t("Untuk game atau aplikasi yang tombolnya tidak bisa dibaca: agent mengirim gambar jendela itu (dengan kotak bernomor dan garis koordinat) ke AI, lalu mengklik di titik tertentu. Hanya untuk model yang bisa melihat gambar. Jendela lain tidak ikut tergambar, dan gambarnya tidak disimpan di chat.")}
+          checked={controlOn && d.screenshots}
+          onChange={(v) => controlOn && set("screenshots", v)}
+        />
         <ul className="pane-list">
           <li>{t("Password dan kode OTP/PIN selalu diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan.")}</li>
           <li>{t("Mau ambil alih? Gerakkan mouse, klik Stop di bar “Agent mengendalikan PC”, atau tekan Ctrl+Alt+Shift+Backspace (aplikasi desktop).")}</li>
@@ -1474,7 +1481,7 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
         onReset={() => setD(fromSettings({ ...settings.defaults.pc, supported: settings.pc.supported }))}
         onSave={async () => {
           setSaving(true);
-          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall, control: d.control, askSteps: d.askSteps, blockedApps: lines(d.blockedApps), liveView: d.liveView } });
+          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall, control: d.control, askSteps: d.askSteps, blockedApps: lines(d.blockedApps), liveView: d.liveView, screenshots: d.screenshots } });
           setSaving(false);
         }}
       />

@@ -101,6 +101,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     askSteps: "every",
     blockedApps: DEFAULT_PC_BLOCKED_APPS,
     liveView: true,
+    screenshots: true,
   },
 };
 
@@ -292,6 +293,7 @@ export function normalizePc(v: Partial<PcSettings> | undefined, base: PcSettings
     askSteps: pick(x.askSteps, PC_ASK_STEPS, base.askSteps),
     blockedApps: strList(x.blockedApps, base.blockedApps, 200),
     liveView: bool(x.liveView, base.liveView),
+    screenshots: bool(x.screenshots, base.screenshots),
   };
 }
 

@@ -79,6 +79,14 @@ export function reasoningTokens(raw: unknown): number {
 
 /** Rough token count of a text (no tokenizer: about 4 characters per token). */
 const estimateTokens = (chars: number) => Math.ceil(chars / 4);
+/** Characters an attached picture counts as in the estimate (~1100 tokens, a 1280-px picture), not its base64 size */
+const IMAGE_CHARS = 4400;
+/** Size of the request for the estimate, with each `data:` picture counted as IMAGE_CHARS */
+export function estimateChars(v: unknown): number {
+  let images = 0;
+  const json = JSON.stringify(v, (k, x) => (k === "url" && typeof x === "string" && x.startsWith("data:") ? (images++, "") : x));
+  return (json?.length ?? 0) + images * IMAGE_CHARS;
+}
 
 /** Output speed; null for answers too short or too fast to measure honestly. */
 export function tokensPerSecond(output: number, ms: number): number | undefined {
@@ -330,7 +338,7 @@ export const streamChat: StreamChatFn = async function* (
   const usage: CallUsage = reported
     ? { input: reported.input, output: reported.output, ...(reported.cached !== undefined ? { cached: reported.cached } : {}) }
     : {
-        input: estimateTokens(JSON.stringify(messages).length + (tools.length ? JSON.stringify(tools).length : 0)),
+        input: estimateTokens(estimateChars(messages) + (tools.length ? JSON.stringify(tools).length : 0)),
         output: estimateTokens(text.length + toolChars),
         estimated: true,
       };

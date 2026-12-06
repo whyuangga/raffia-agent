@@ -79,3 +79,10 @@ Agent juga bisa:
 - **Klik kanan** untuk membuka menu, lalu memilih salah satu pilihannya. Pilihan berisiko (mis. "Hapus") tetap selalu ditanya.
 - **Menunggu** sampai sebuah tulisan muncul atau hilang (mis. "Selesai", "Memproses…"), atau sampai jendela baru terbuka. Menunggu tidak perlu izin; gerakkan mouse atau tekan tombol pintas Stop untuk menghentikannya.
 - **Tonton langsung:** setelah tiap langkah, panel kanan → Agent menampilkan gambar kecil jendela yang sedang dikendalikan, dengan keterangan langkahnya dan tombol Hentikan. Gambar ini tidak dikirim ke AI dan tidak disimpan di chat. Bisa dimatikan ("Tonton langsung di panel kanan").
+
+**Cadangan screenshot (untuk model yang bisa melihat gambar).** Beberapa aplikasi — game, aplikasi yang digambar sendiri, kanvas, peta — tidak memberi tahu tombolnya ke Windows, jadi agent tidak bisa membacanya. Untuk aplikasi seperti itu agent bisa mengambil **gambar jendela itu saja**, dengan kotak biru bernomor di atas tiap elemen yang terbaca dan garis koordinat merah tiap 100 piksel, lalu mengklik, menyeret, atau menggulir di titik tertentu.
+
+- Hanya untuk model yang bisa melihat gambar (mis. Gemini, GPT-4o, Claude, Qwen-VL; atur di **Settings → Agent loop → Gambar dari tool (vision)**). Model lain tetap memakai cara biasa, dan agent memberi tahu kalau aplikasinya butuh model yang bisa melihat gambar.
+- Yang tergambar hanya jendela aplikasi itu — jendela lain (termasuk browser dan aplikasi terlarang) tidak ikut. Gambarnya tidak disimpan di chat.
+- Sebelum mengklik di sebuah titik, agent mengecek jendelanya tidak bergeser sejak gambar diambil dan titik itu tidak tertutup jendela lain. Kartu izinnya menyebut apa yang ada di titik itu; kalau namanya berisiko (mis. "Hapus"), selalu ditanya.
+- Bisa dimatikan: **Cadangan screenshot untuk aplikasi yang tidak terbaca**.

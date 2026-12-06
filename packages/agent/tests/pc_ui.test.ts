@@ -152,7 +152,7 @@ describe("script and replies", () => {
     const count = (c: string) => code.split(c).length - 1;
     expect(count("{")).toBe(count("}"));
     expect(count("(")).toBe(count(")"));
-    for (const op of ["list", "read", "focus", "click", "type", "keys", "scroll", "drag", "wait"]) expect(UIA_SCRIPT).toContain(`'${op}' {`);
+    for (const op of ["list", "read", "focus", "click", "type", "keys", "scroll", "drag", "wait", "snap", "point"]) expect(UIA_SCRIPT).toContain(`'${op}' {`);
     expect(UIA_SCRIPT).toContain("IsPassword) { Fail 'password'");
   });
 
