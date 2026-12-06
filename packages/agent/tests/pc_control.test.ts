@@ -11,7 +11,7 @@ import {
   WINGET,
   type PcRun,
 } from "../src/pc_control.js";
-import { getToolSchemas, isConcurrencySafe, runTool, BUILTIN_TOOL_NAMES } from "../src/tools.js";
+import { getToolSchemas, isConcurrencySafe, runTool, BUILTIN_TOOL_NAMES, type ToolContext } from "../src/tools.js";
 import { DEFAULT_SETTINGS, getSettings, normalizePc, resetSettings, setSettingsForTests } from "../src/settings.js";
 
 const SEARCH_OUT = [
@@ -175,7 +175,8 @@ describe("pc tool", () => {
       const asked: unknown[] = [];
       const no = await pcTool({ action: "open_app", name: "Calculator" }, { mode: "read-only", confirm: async (...a) => (asked.push(a), false) });
       expect(no.output).toMatch(/tidak mengizinkan membuka Calculator/);
-      expect(asked[0]).toEqual(["pc", "open_app", { action: "open_app", name: "Calculator" }, "Buka Calculator?", { yesNo: true }]);
+      expect(asked[0]).toMatchObject(["pc", "open_app", { action: "open_app", name: "Calculator" }, "Buka Calculator?", { yesNo: true }]);
+      expect(no.outcome).toBe("declined");
     });
 
     it("opens Windows Settings pages only (ms-settings:)", async () => {
@@ -212,7 +213,8 @@ describe("pc tool", () => {
       const r = await pcTool({ action: "install_package", id: "VideoLAN.VLC", source: "winget" }, { mode: "workspace-write", confirm: async (...a) => (asked.push(a), true) });
       expect(asked).toHaveLength(1);
       expect(asked[0]![3]).toBe("Pasang VLC media player versi 3.0.21 dari winget?");
-      expect(asked[0]![4]).toEqual({ yesNo: true });
+      expect(asked[0]![4]).toMatchObject({ yesNo: true });
+      expect(r.outcome).toBeUndefined();
       expect(r.output).toBe('VLC media player berhasil dipasang. Buka dengan open_app name="VLC media player".');
       const install = calls.find((c) => c.args[0] === "install")!;
       expect(install.args).toEqual([
@@ -233,7 +235,22 @@ describe("pc tool", () => {
       const calls = fake((_f, args) => (args[0] === "search" ? { stdout: SEARCH_OUT } : { code: WINGET.NO_APPLICATIONS_FOUND }));
       const r = await pcTool({ action: "install_package", id: "VideoLAN.VLC" }, { confirm: async () => false, lang: "en" });
       expect(r.output).toBe("The user chose not to install VLC media player.");
+      expect(r.outcome).toBe("declined");
       expect(calls.some((c) => c.args[0] === "install")).toBe(false);
+    });
+
+    it("says so when the Ya / Tidak card was not answered in time (not the same as no)", async () => {
+      const calls = fake((_f, args) => (args[0] === "search" ? { stdout: SEARCH_OUT } : { code: WINGET.NO_APPLICATIONS_FOUND }));
+      const expire: ToolContext["confirm"] = async (_t, _a, _args, _r, extra) => (extra?.onExpire?.(), false);
+      const r = await pcTool({ action: "install_package", id: "VideoLAN.VLC" }, { confirm: expire });
+      expect(r.outcome).toBe("expired");
+      expect(r.output).toBe('Pertanyaan "Pasang VLC media player?" tidak dijawab dalam 60 detik, jadi VLC media player tidak dipasang. Tanya pengguna apakah masih mau memasangnya.');
+      expect(calls.some((c) => c.args[0] === "install")).toBe(false);
+      // Read-only "Buka …?" too
+      fake((f) => (f === "powershell.exe" ? { stdout: START_APPS } : { code: 1 }));
+      const o = await pcTool({ action: "open_app", name: "Calculator" }, { mode: "read-only", confirm: expire, lang: "en" });
+      expect(o.outcome).toBe("expired");
+      expect(o.output).toMatch(/not answered within 60 seconds/);
     });
 
     it("says already installed without asking", async () => {
@@ -241,6 +258,7 @@ describe("pc tool", () => {
       fake((_f, args) => (args[0] === "search" ? { stdout: SEARCH_OUT } : { stdout: LIST_OUT_ID }));
       const r = await pcTool({ action: "install_package", id: "videolan.vlc" }, { confirm: async (...a) => (asked.push(a), true) });
       expect(r.output).toMatch(/sudah terpasang \(versi 3\.0\.21\)/);
+      expect(r.outcome).toBe("unchanged");
       expect(asked).toHaveLength(0);
     });
 
@@ -280,6 +298,7 @@ describe("pc tool", () => {
       code = 0x8a150004;
       const r = await pcTool({ action: "install_package", id: "VideoLAN.VLC" }, { confirm: yes, lang: "en" });
       expect(r.output).toMatch(/failed \(code 0x8A150004\)/);
+      expect(r.outcome).toBe("failed");
       expect(r.output).toContain("Installer failed with exit code: 1602");
     });
   });

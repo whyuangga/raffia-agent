@@ -29,15 +29,24 @@ describe("tool steps in plain words", () => {
   it("Kendali PC: install, open, find and list apps", async () => {
     const { stepLabel } = await load("id");
     expect(stepLabel(step("pc", { action: "install_package", id: "VideoLAN.VLC", name: "VLC media player" }, "running"))).toBe("Memasang VLC media player");
-    expect(stepLabel(step("pc", { action: "install_package", id: "VideoLAN.VLC" }))).toBe("Pemasangan VideoLAN.VLC");
+    expect(stepLabel(step("pc", { action: "install_package", id: "VideoLAN.VLC" }))).toBe("Dipasang VideoLAN.VLC");
+    // The label follows how it ended: the user said no, did not answer, it failed, it was already there
+    const vlc = { action: "install_package", name: "VLC" };
+    expect(stepLabel({ ...step("pc", vlc), outcome: "declined" })).toBe("Tidak jadi dipasang: VLC");
+    expect(stepLabel({ ...step("pc", vlc), outcome: "expired" })).toBe("Tidak dijawab, tidak dipasang: VLC");
+    expect(stepLabel({ ...step("pc", vlc), outcome: "failed" })).toBe("Gagal memasang VLC");
+    expect(stepLabel({ ...step("pc", vlc), outcome: "unchanged" })).toBe("Sudah terpasang: VLC");
+    expect(stepLabel({ ...step("pc", { action: "open_app", name: "Paint" }), outcome: "failed" })).toBe("Gagal membuka Paint");
     expect(stepLabel(step("pc", { action: "open_app", name: "Notepad" }))).toBe("Dibuka aplikasi Notepad");
     expect(stepLabel(step("pc", { action: "open_app", uri: "ms-settings:bluetooth" }, "running"))).toBe("Membuka aplikasi ms-settings:bluetooth");
     expect(stepLabel(step("pc", { action: "find_package", query: "vlc" }))).toBe("Dicari aplikasi “vlc”");
-    expect(stepLabel(step("pc", { action: "list_apps" }))).toBe("pc(list_apps)");
+    expect(stepLabel(step("pc", { action: "list_apps" }))).toBe("Dilihat aplikasi terpasang");
+    expect(stepLabel(step("pc", { action: "list_apps" }, "running"))).toBe("Melihat aplikasi terpasang");
     vi.resetModules();
     const en = await load("en");
     expect(en.stepLabel(step("pc", { action: "install_package", name: "VLC" }, "running"))).toBe("Installing VLC");
     expect(en.stepLabel(step("pc", { action: "list_apps", query: "studio" }))).toBe("Checked installed apps “studio”");
+    expect(en.stepLabel({ ...step("pc", { action: "install_package", name: "VLC" }), outcome: "declined" })).toBe("Not installed (declined): VLC");
   });
 
   it("says what happens now and what was done, with short names", async () => {

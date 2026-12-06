@@ -62,4 +62,17 @@ describe("SQLite RaffiaStore (:memory:)", () => {
     expect(display[1].activities?.[0].name).toBe("search_files");
     expect(display[1].activities?.[0].output).toBe("[file] README.md");
   });
+
+  it("keeps how a tool step ended (Kendali PC: Tidak jadi dipasang)", () => {
+    const conv = store.createConversation(null, "PC");
+    store.addMessage(conv.id, "user", "Pasang VLC");
+    store.addMessage(conv.id, "assistant", "", "pc", JSON.stringify({ action: "install_package", id: "VideoLAN.VLC" }), null, "c1");
+    store.addMessage(conv.id, "tool", "", null, null, "Pengguna memilih tidak memasang VLC.", "c1", JSON.stringify({ outcome: "declined" }));
+    store.addMessage(conv.id, "assistant", "", "pc", JSON.stringify({ action: "open_app", name: "Notepad" }), null, "c2");
+    store.addMessage(conv.id, "tool", "", null, null, "Notepad dibuka.", "c2", JSON.stringify({ outcome: "bogus" }));
+    store.addMessage(conv.id, "assistant", "Oke.");
+    const acts = store.getDisplayMessages(conv.id)[1].activities!;
+    expect(acts[0].outcome).toBe("declined");
+    expect(acts[1].outcome).toBeUndefined();
+  });
 });

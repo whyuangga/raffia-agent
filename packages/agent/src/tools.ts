@@ -34,7 +34,8 @@ export interface ToolContext {
     action: string,
     args: Record<string, unknown>,
     reason?: string,
-    extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean }
+    /** onExpire: the card was not answered in time (the promise then resolves false) */
+    extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean; onExpire?: () => void }
   ) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };

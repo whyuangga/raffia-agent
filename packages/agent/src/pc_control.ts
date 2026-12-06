@@ -10,11 +10,11 @@
  * Every process is started without a shell (argument lists), so names and ids never become commands.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AccessMode, PcStatus, ToolResult, UiLang } from "@raffia/shared";
+import type { AccessMode, PcStatus, ToolOutcome, ToolResult, UiLang } from "@raffia/shared";
 import type { ToolSchema } from "./llm.js";
 import type { ToolContext } from "./tools.js";
 import { contextMode } from "./access.js";
-import { getSettings } from "./settings.js";
+import { getSettings, setPcSupportedProbe } from "./settings.js";
 import { pick } from "./i18n.js";
 import { killTree } from "./shells.js";
 
@@ -134,6 +134,9 @@ export function pcPlatform(): NodeJS.Platform {
 export function pcSupported(): boolean {
   return pcPlatform() === "win32";
 }
+
+// Settings → Plugins shows "Khusus Windows" instead of "Aktif" on other systems
+setPcSupportedProbe(pcSupported);
 
 /** The model sees the `pc` tool only when the user turned Kendali PC on, on a supported OS. */
 export function pcToolEnabled(): boolean {
@@ -311,6 +314,17 @@ export function matchApps(apps: StartApp[], query: string): StartApp[] {
 // ---------- the tool ----------
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const ended = (output: string, outcome: ToolOutcome): ToolResult => ({ output, outcome });
+
+type Answer = "yes" | "no" | "expired" | "nobody";
+
+/** Shows the Ya / Tidak card; "expired" when it was not answered in time. */
+async function askYesNo(ctx: ToolContext, action: string, args: Record<string, unknown>, question: string): Promise<Answer> {
+  if (!ctx.confirm) return "nobody";
+  let expired = false;
+  const ok = await ctx.confirm(PC_TOOL, action, args, question, { yesNo: true, onExpire: () => (expired = true) });
+  return ok ? "yes" : expired ? "expired" : "no";
+}
 
 export async function pcTool(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
   const lang = ctx.lang;
@@ -362,12 +376,19 @@ async function listApps(query: string, ctx: ToolContext): Promise<ToolResult> {
 }
 
 /** Read-only mode asks before opening anything; the other modes just open. */
-async function approveOpen(label: string, args: Record<string, unknown>, ctx: ToolContext, mode: AccessMode): Promise<string | null> {
+async function approveOpen(label: string, args: Record<string, unknown>, ctx: ToolContext, mode: AccessMode): Promise<ToolResult | null> {
   if (mode !== "read-only") return null;
   const lang = ctx.lang;
-  if (!ctx.confirm) return pick(lang, `Membuka ${label} butuh persetujuan pengguna (mode Read-only).`, `Opening ${label} needs the user's approval (Read-only mode).`);
-  const ok = await ctx.confirm(PC_TOOL, "open_app", args, pick(lang, `Buka ${label}?`, `Open ${label}?`), { yesNo: true });
-  return ok ? null : pick(lang, `Pengguna tidak mengizinkan membuka ${label}.`, `The user did not allow opening ${label}.`);
+  const answer = await askYesNo(ctx, "open_app", args, pick(lang, `Buka ${label}?`, `Open ${label}?`));
+  if (answer === "yes") return null;
+  if (answer === "nobody") return ended(pick(lang, `Membuka ${label} butuh persetujuan pengguna (mode Read-only).`, `Opening ${label} needs the user's approval (Read-only mode).`), "declined");
+  if (answer === "expired") {
+    return ended(
+      pick(lang, `Pertanyaan "Buka ${label}?" tidak dijawab dalam 60 detik, jadi tidak dibuka. Tanya pengguna apakah masih mau membukanya.`, `"Open ${label}?" was not answered within 60 seconds, so it was not opened. Ask the user whether they still want it.`),
+      "expired"
+    );
+  }
+  return ended(pick(lang, `Pengguna tidak mengizinkan membuka ${label}.`, `The user did not allow opening ${label}.`), "declined");
 }
 
 const SETTINGS_URI = /^ms-settings:[A-Za-z0-9\-_.?=&]*$/;
@@ -382,7 +403,7 @@ async function openApp(args: Record<string, unknown>, ctx: ToolContext): Promise
     }
     const label = pick(lang, `Pengaturan Windows (${uri})`, `Windows Settings (${uri})`);
     const refused = await approveOpen(label, args, ctx, mode);
-    if (refused) return { output: refused };
+    if (refused) return refused;
     await runner("explorer.exe", [uri], { timeoutMs: 15_000, signal: ctx.signal });
     return { output: pick(lang, `${label} dibuka.`, `${label} opened.`) };
   }
@@ -400,6 +421,7 @@ async function openApp(args: Record<string, unknown>, ctx: ToolContext): Promise
   }
   if (!found.length) {
     return {
+      outcome: "failed",
       output: pick(
         lang,
         `Aplikasi "${name || appId}" tidak ada di Start Menu. Kalau belum terpasang, cari dengan find_package lalu pasang dengan install_package.`,
@@ -415,10 +437,10 @@ async function openApp(args: Record<string, unknown>, ctx: ToolContext): Promise
   }
   const app = found[0]!;
   const refused = await approveOpen(app.name, args, ctx, mode);
-  if (refused) return { output: refused };
+  if (refused) return refused;
   // explorer.exe returns exit code 1 even when it worked, so the code is not checked.
   const r = await runner("explorer.exe", [`shell:AppsFolder\\${app.appId}`], { timeoutMs: 15_000, signal: ctx.signal });
-  if (r.missing) return { output: pick(lang, "explorer.exe tidak ditemukan, aplikasi tidak bisa dibuka.", "explorer.exe was not found, so the app can't be opened.") };
+  if (r.missing) return ended(pick(lang, "explorer.exe tidak ditemukan, aplikasi tidak bisa dibuka.", "explorer.exe was not found, so the app can't be opened."), "failed");
   return { output: pick(lang, `${app.name} dibuka.`, `${app.name} opened.`) };
 }
 
@@ -461,19 +483,19 @@ async function installPackage(args: Record<string, unknown>, ctx: ToolContext): 
   const lang = ctx.lang;
   const id = str(args.id);
   const source = str(args.source);
-  if (!id) return { output: pick(lang, "Isi id persis dari find_package, mis. VideoLAN.VLC.", "Give the exact id from find_package, e.g. VideoLAN.VLC.") };
-  if (id.endsWith("…")) return { output: pick(lang, "Id ini terpotong. Cari lagi dengan find_package memakai kata kunci yang lebih spesifik.", "This id is cut off. Search again with find_package using a more specific keyword.") };
-  if (!validPackageId(id)) return { output: pick(lang, `Id paket tidak valid: "${id}".`, `Invalid package id: "${id}".`) };
-  if (source && source !== "winget" && source !== "msstore") return { output: pick(lang, `source harus winget atau msstore, bukan "${source}".`, `source must be winget or msstore, not "${source}".`) };
+  if (!id) return { outcome: "failed", output: pick(lang, "Isi id persis dari find_package, mis. VideoLAN.VLC.", "Give the exact id from find_package, e.g. VideoLAN.VLC.") };
+  if (id.endsWith("…")) return { outcome: "failed", output: pick(lang, "Id ini terpotong. Cari lagi dengan find_package memakai kata kunci yang lebih spesifik.", "This id is cut off. Search again with find_package using a more specific keyword.") };
+  if (!validPackageId(id)) return { outcome: "failed", output: pick(lang, `Id paket tidak valid: "${id}".`, `Invalid package id: "${id}".`) };
+  if (source && source !== "winget" && source !== "msstore") return { outcome: "failed", output: pick(lang, `source harus winget atau msstore, bukan "${source}".`, `source must be winget or msstore, not "${source}".`) };
   const src = source ? ["--source", source] : [];
 
   // 1) Look the package up by its exact id: real name, version and source for the card.
   const found = await winget(["search", "--id", id, "--exact", ...src], 90_000, ctx.signal);
-  if (found.missing) return { output: wingetMissing(lang) };
-  if (found.aborted) return { output: pick(lang, "Dibatalkan.", "Cancelled.") };
-  if (found.timedOut) return { output: pick(lang, "winget terlalu lama menjawab. Periksa koneksi internet, lalu coba lagi.", "winget took too long to answer. Check the internet connection and try again.") };
+  if (found.missing) return { outcome: "failed", output: wingetMissing(lang) };
+  if (found.aborted) return { outcome: "failed", output: pick(lang, "Dibatalkan.", "Cancelled.") };
+  if (found.timedOut) return { outcome: "failed", output: pick(lang, "winget terlalu lama menjawab. Periksa koneksi internet, lalu coba lagi.", "winget took too long to answer. Check the internet connection and try again.") };
   const pkg = parseWingetTable(found.stdout).find((r) => r.id.toLowerCase() === id.toLowerCase());
-  if (!pkg) return { output: pick(lang, `Paket dengan id "${id}" tidak ditemukan di winget. Cari dulu dengan find_package.`, `No package with id "${id}" in winget. Look it up with find_package first.`) };
+  if (!pkg) return { outcome: "failed", output: pick(lang, `Paket dengan id "${id}" tidak ditemukan di winget. Cari dulu dengan find_package.`, `No package with id "${id}" in winget. Look it up with find_package first.`) };
   const label = !pkg.truncated && pkg.name ? pkg.name : str(args.name) || pkg.name.replace(/…$/, "") || id;
   const pkgSource = pkg.source || source;
 
@@ -482,6 +504,7 @@ async function installPackage(args: Record<string, unknown>, ctx: ToolContext): 
   const have = parseWingetTable(installed.stdout).find((r) => r.id.toLowerCase() === pkg.id.toLowerCase());
   if (have) {
     return {
+      outcome: "unchanged",
       output: pick(
         lang,
         `${label} sudah terpasang (versi ${have.version || "?"}). Buka dengan open_app name="${label}".`,
@@ -500,11 +523,21 @@ async function installPackage(args: Record<string, unknown>, ctx: ToolContext): 
       `Pasang ${label}${pkg.version ? ` versi ${pkg.version}` : ""} dari ${from}?`,
       `Install ${label}${pkg.version ? ` version ${pkg.version}` : ""} from ${from}?`
     );
-    if (!ctx.confirm) {
-      return { output: pick(lang, `Memasang ${label} butuh persetujuan pengguna, tapi tidak ada yang bisa ditanya sekarang.`, `Installing ${label} needs the user's approval, but nobody can be asked right now.`) };
+    const answer = await askYesNo(ctx, "install_package", { id: pkg.id, name: label, version: pkg.version, source: pkgSource }, reason);
+    if (answer === "nobody") {
+      return ended(pick(lang, `Memasang ${label} butuh persetujuan pengguna, tapi tidak ada yang bisa ditanya sekarang.`, `Installing ${label} needs the user's approval, but nobody can be asked right now.`), "declined");
     }
-    const ok = await ctx.confirm(PC_TOOL, "install_package", { id: pkg.id, name: label, version: pkg.version, source: pkgSource }, reason, { yesNo: true });
-    if (!ok) return { output: pick(lang, `Pengguna memilih tidak memasang ${label}.`, `The user chose not to install ${label}.`) };
+    if (answer === "expired") {
+      return ended(
+        pick(
+          lang,
+          `Pertanyaan "Pasang ${label}?" tidak dijawab dalam 60 detik, jadi ${label} tidak dipasang. Tanya pengguna apakah masih mau memasangnya.`,
+          `"Install ${label}?" was not answered within 60 seconds, so ${label} was not installed. Ask the user whether they still want it.`
+        ),
+        "expired"
+      );
+    }
+    if (answer === "no") return ended(pick(lang, `Pengguna memilih tidak memasang ${label}.`, `The user chose not to install ${label}.`), "declined");
   }
 
   // 4) Install (silent; Windows may still show its admin prompt).
@@ -513,26 +546,27 @@ async function installPackage(args: Record<string, unknown>, ctx: ToolContext): 
     20 * 60_000,
     ctx.signal
   );
-  if (r.missing) return { output: wingetMissing(lang) };
-  if (r.aborted) return { output: pick(lang, `Pemasangan ${label} dihentikan.`, `Installing ${label} was stopped.`) };
-  if (r.timedOut) return { output: pick(lang, `Pemasangan ${label} lebih dari 20 menit dan dihentikan.`, `Installing ${label} took over 20 minutes and was stopped.`) };
+  if (r.missing) return { outcome: "failed", output: wingetMissing(lang) };
+  if (r.aborted) return { outcome: "failed", output: pick(lang, `Pemasangan ${label} dihentikan.`, `Installing ${label} was stopped.`) };
+  if (r.timedOut) return { outcome: "failed", output: pick(lang, `Pemasangan ${label} lebih dari 20 menit dan dihentikan.`, `Installing ${label} took over 20 minutes and was stopped.`) };
   appsCache = null;
   if (r.code === 0) {
     return { output: pick(lang, `${label} berhasil dipasang. Buka dengan open_app name="${label}".`, `${label} was installed. Open it with open_app name="${label}".`) };
   }
   if (r.code === WINGET.PACKAGE_ALREADY_INSTALLED || r.code === WINGET.UPDATE_NOT_APPLICABLE) {
-    return { output: pick(lang, `${label} sudah terpasang. Buka dengan open_app name="${label}".`, `${label} is already installed. Open it with open_app name="${label}".`) };
+    return { outcome: "unchanged", output: pick(lang, `${label} sudah terpasang. Buka dengan open_app name="${label}".`, `${label} is already installed. Open it with open_app name="${label}".`) };
   }
   if (r.code === WINGET.NO_APPLICATIONS_FOUND) {
-    return { output: pick(lang, `winget tidak menemukan ${pkg.id}. Cari lagi dengan find_package.`, `winget could not find ${pkg.id}. Search again with find_package.`) };
+    return { outcome: "failed", output: pick(lang, `winget tidak menemukan ${pkg.id}. Cari lagi dengan find_package.`, `winget could not find ${pkg.id}. Search again with find_package.`) };
   }
   if (r.code === WINGET.NO_APPLICABLE_INSTALLER) {
-    return { output: pick(lang, `${label} tidak punya penginstal yang cocok untuk PC ini (mis. beda arsitektur atau versi Windows).`, `${label} has no installer that fits this PC (e.g. a different architecture or Windows version).`) };
+    return { outcome: "failed", output: pick(lang, `${label} tidak punya penginstal yang cocok untuk PC ini (mis. beda arsitektur atau versi Windows).`, `${label} has no installer that fits this PC (e.g. a different architecture or Windows version).`) };
   }
   if (r.code === WINGET.INSTALLER_HASH_MISMATCH) {
-    return { output: pick(lang, `File penginstal ${label} tidak cocok dengan yang tercatat di winget, jadi tidak dipasang demi keamanan. Coba lagi nanti.`, `The ${label} installer does not match what winget expects, so it was not installed for safety. Try again later.`) };
+    return { outcome: "failed", output: pick(lang, `File penginstal ${label} tidak cocok dengan yang tercatat di winget, jadi tidak dipasang demi keamanan. Coba lagi nanti.`, `The ${label} installer does not match what winget expects, so it was not installed for safety. Try again later.`) };
   }
   return {
+    outcome: "failed",
     output: pick(
       lang,
       `Pemasangan ${label} gagal (kode ${hex(r.code ?? 0)}). Mungkin izin admin (UAC) ditolak atau penginstalnya gagal.\n${tailText(r)}`,

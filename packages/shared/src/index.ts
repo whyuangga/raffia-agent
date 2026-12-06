@@ -97,10 +97,18 @@ export interface PlanProgress {
 export const PLAN_TOOL = "propose_plan";
 export const PLAN_PROGRESS_TOOL = "update_plan";
 
+/**
+ * How a tool call ended when it is not a plain success, for the step label ("Tidak jadi dipasang: VLC"):
+ * declined = the user said no · expired = the approval card was not answered in time · failed = it did not work ·
+ * unchanged = nothing to do (e.g. already installed).
+ */
+export type ToolOutcome = "declined" | "expired" | "failed" | "unchanged";
+
 export interface ToolActivity {
   name: string;
   args: Record<string, unknown>;
   output?: string;
+  outcome?: ToolOutcome;
   status: "running" | "done";
   // wall-clock duration of the tool call in milliseconds (when known)
   durationMs?: number;
@@ -198,6 +206,8 @@ export interface ToolResult {
   images?: ToolImage[];
   /** Files this call changed (edit tools) */
   diffs?: FileDiff[];
+  /** Not a plain success (see ToolOutcome) */
+  outcome?: ToolOutcome;
   /** A live picture of what a tool works on (the browser page) for the right panel; never sent to the model */
   view?: ToolView;
 }
@@ -338,7 +348,7 @@ export type ChatEvent =
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
-  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[] }
+  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[]; outcome?: ToolOutcome }
   | {
       type: "confirm_request";
       id: string;
@@ -358,6 +368,8 @@ export type ChatEvent =
   | ({ type: "browser_view"; tool: string } & ToolView)
   /** Approved without asking: the user chose "Approve all" earlier in this reply */
   | { type: "confirm_auto"; tool: string; action: string }
+  /** An approval card was not answered in time (60 s): the app hides it, the tool already got "no" */
+  | { type: "confirm_expired"; id: string }
   /** Older messages are being summarized (near the context limit) / were summarized */
   | {
       type: "compact";
@@ -1001,7 +1013,8 @@ export interface BuiltinSettingsPublic {
   shell: ShellSettings;
   agent: AgentLoopSettings;
   voice: VoiceSettingsPublic;
-  pc: PcSettings;
+  /** supported: Kendali PC works on the OS running Raffia (Windows for now) */
+  pc: PcSettings & { supported: boolean };
   defaults: BuiltinSettings;
 }
 

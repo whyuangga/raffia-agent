@@ -129,7 +129,7 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
     icon: <IconAppWindow size={18} />,
     title: t("Kendali PC"),
     desc: t("Agent mencari, memasang, dan membuka aplikasi di PC kamu (Windows)."),
-    meta: settings ? (settings.pc.enabled ? t("Aktif") : t("Nonaktif")) : undefined,
+    meta: settings ? (!settings.pc.supported ? t("Khusus Windows") : settings.pc.enabled ? t("Aktif") : t("Nonaktif")) : undefined,
   });
   return (
     <section className="builtin-section">
@@ -1340,11 +1340,12 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
 const APP_INSTALLER_URL = "ms-windows-store://pdp/?productid=9NBLGGH4NNS1";
 
 function PcDetail({ settings, onBack, onSave }: DetailProps) {
-  const [d, setD] = useState(() => ({ ...settings.pc }));
+  const saved = { enabled: settings.pc.enabled, askInstall: settings.pc.askInstall };
+  const [d, setD] = useState(() => ({ ...saved }));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<PcStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
-  useEffect(() => setD({ ...settings.pc }), [settings.pc]);
+  useEffect(() => setD({ enabled: settings.pc.enabled, askInstall: settings.pc.askInstall }), [settings.pc]);
   useEffect(() => {
     let alive = true;
     getPcStatus()
@@ -1355,8 +1356,8 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
     };
   }, []);
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
-  const dirty = JSON.stringify(d) !== JSON.stringify(settings.pc);
-  const unsupported = status !== null && !status.supported;
+  const dirty = d.enabled !== saved.enabled || d.askInstall !== saved.askInstall;
+  const unsupported = !settings.pc.supported || (status !== null && !status.supported);
   const examples = [t("Buka Notepad"), t("Pasang VLC lalu buka"), t("Buka pengaturan Bluetooth")];
   return (
     <div className="pane">

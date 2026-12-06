@@ -343,6 +343,12 @@ function hint(stored: string, envName: string): string {
 }
 
 /** Safe to send to the browser: API keys only as hints. */
+/** Kendali PC works on this OS: set by pc_control.ts (kept here so settings.ts does not import it) */
+let pcSupportedProbe: () => boolean = () => process.platform === "win32";
+export function setPcSupportedProbe(fn: () => boolean): void {
+  pcSupportedProbe = fn;
+}
+
 export function publicSettings(): BuiltinSettingsPublic {
   const s = getSecrets();
   return {
@@ -367,7 +373,7 @@ export function publicSettings(): BuiltinSettingsPublic {
       hasGroqKey: Boolean(s.groqApiKey),
       groqKeyHint: hint(secrets.groqApiKey, "GROQ_API_KEY"),
     },
-    pc: current.pc,
+    pc: { ...current.pc, supported: pcSupportedProbe() },
     defaults: DEFAULT_SETTINGS,
   };
 }

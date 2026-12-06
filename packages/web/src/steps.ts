@@ -82,12 +82,29 @@ function plainStep(a: ToolActivity): string | null {
     case "pc": {
       const action = str(args.action);
       const what = str(args.name) || str(args.id) || str(args.app_id) || str(args.uri) || str(args.query);
-      if (!what) return null;
       const x = clip(what, 50);
-      if (action === "install_package") return running ? t("Memasang {x}", { x }) : t("Pemasangan {x}", { x });
-      if (action === "open_app") return running ? t("Membuka aplikasi {x}", { x }) : t("Dibuka aplikasi {x}", { x });
+      const outcome = a.outcome;
+      if (action === "list_apps") {
+        if (!x) return running ? t("Melihat aplikasi terpasang") : t("Dilihat aplikasi terpasang");
+        return running ? t("Melihat aplikasi terpasang “{x}”", { x }) : t("Dilihat aplikasi terpasang “{x}”", { x });
+      }
+      if (!x) return null;
+      if (action === "install_package") {
+        if (running) return t("Memasang {x}", { x });
+        if (outcome === "declined") return t("Tidak jadi dipasang: {x}", { x });
+        if (outcome === "expired") return t("Tidak dijawab, tidak dipasang: {x}", { x });
+        if (outcome === "failed") return t("Gagal memasang {x}", { x });
+        if (outcome === "unchanged") return t("Sudah terpasang: {x}", { x });
+        return t("Dipasang {x}", { x });
+      }
+      if (action === "open_app") {
+        if (running) return t("Membuka aplikasi {x}", { x });
+        if (outcome === "declined") return t("Tidak jadi dibuka: {x}", { x });
+        if (outcome === "expired") return t("Tidak dijawab, tidak dibuka: {x}", { x });
+        if (outcome === "failed") return t("Gagal membuka {x}", { x });
+        return t("Dibuka aplikasi {x}", { x });
+      }
       if (action === "find_package") return running ? t("Mencari aplikasi “{x}”", { x }) : t("Dicari aplikasi “{x}”", { x });
-      if (action === "list_apps") return running ? t("Melihat aplikasi terpasang “{x}”", { x }) : t("Dilihat aplikasi terpasang “{x}”", { x });
       return null;
     }
     case PLAN_TOOL:

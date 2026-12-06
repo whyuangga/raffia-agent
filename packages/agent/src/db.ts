@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { parseFileChanges } from "./turn_changes.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type ToolActivity } from "@raffia/shared";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -727,6 +727,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             last.status = "done";
             const diffs = metaDiffs(r.tool_meta);
             if (diffs) last.diffs = diffs;
+            const outcome = metaOutcome(r.tool_meta);
+            if (outcome) last.outcome = outcome;
             if (lastToolStartedAt) {
               last.durationMs = Math.max(0, r.created_at - lastToolStartedAt);
             }
@@ -998,6 +1000,19 @@ export function planProgressField(meta: string | null | undefined): { planProgre
     return { planProgress: { tasks, done: tasks.map((_, i) => doneArr[i] === true) } };
   } catch {
     return {};
+  }
+}
+
+const OUTCOMES: readonly string[] = ["declined", "expired", "failed", "unchanged"];
+
+/** How a tool call ended (`tool_meta.outcome`), when it was not a plain success. */
+export function metaOutcome(meta: string | null | undefined): ToolOutcome | undefined {
+  if (!meta) return undefined;
+  try {
+    const v = JSON.parse(meta) as { outcome?: unknown };
+    return typeof v.outcome === "string" && OUTCOMES.includes(v.outcome) ? (v.outcome as ToolOutcome) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
