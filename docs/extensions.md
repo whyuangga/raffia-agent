@@ -72,4 +72,10 @@ Saklar terpisah di halaman yang sama (juga mati secara bawaan). Kalau dinyalakan
 - **Ambil alih kapan saja:** gerakkan mouse, klik **Stop** di bar "Agent mengendalikan PC", atau tekan **Ctrl+Alt+Shift+Backspace** (aplikasi desktop) — agent berhenti dan tidak klik/ketik lagi di balasan itu.
 - Nomor kartu di layar disamarkan (••••) sebelum dibaca model, dan teks dari layar diperlakukan sebagai data, bukan perintah.
 
-Gulir, seret, klik kanan, dan tampilan langsung menyusul di tahap berikutnya.
+Agent juga bisa:
+
+- **Menggulir** daftar atau halaman untuk melihat isi yang belum terlihat di layar.
+- **Menyeret** sesuatu ke tempat lain, mis. file ke folder di File Explorer. Menyeret ke Tempat Sampah selalu ditanya.
+- **Klik kanan** untuk membuka menu, lalu memilih salah satu pilihannya. Pilihan berisiko (mis. "Hapus") tetap selalu ditanya.
+- **Menunggu** sampai sebuah tulisan muncul atau hilang (mis. "Selesai", "Memproses…"), atau sampai jendela baru terbuka. Menunggu tidak perlu izin; gerakkan mouse atau tekan tombol pintas Stop untuk menghentikannya.
+- **Tonton langsung:** setelah tiap langkah, panel kanan → Agent menampilkan gambar kecil jendela yang sedang dikendalikan, dengan keterangan langkahnya dan tombol Hentikan. Gambar ini tidak dikirim ke AI dan tidak disimpan di chat. Bisa dimatikan ("Tonton langsung di panel kanan").

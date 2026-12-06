@@ -11,6 +11,7 @@ import {
   maskCards,
   parseKeys,
   parseUiReply,
+  riskyDrag,
   riskyKeys,
   riskyName,
   secretField,
@@ -65,6 +66,19 @@ describe("risky buttons", () => {
       if (n === "Kirimkan?" || n === "Format") expect(riskyName(n), n).toBe(true);
       else expect(riskyName(n), n).toBe(false);
     }
+  });
+});
+
+describe("risky drags (tahap 3b)", () => {
+  it("asks always when dropping on the Recycle Bin or when a name sounds risky", () => {
+    expect(riskyDrag("laporan.docx", "Recycle Bin")).toBe(true);
+    expect(riskyDrag("laporan.docx", "Tempat Sampah")).toBe(true);
+    expect(riskyDrag("Hapus", "Dokumen")).toBe(true);
+    expect(riskyDrag("laporan.docx", "Kirim ke")).toBe(true);
+    expect(riskyDrag("laporan.docx", "Dokumen")).toBe(false);
+    expect(riskyDrag("Kartu tugas", "Selesai")).toBe(false);
+    // Whole words only: "Cabinet" is not a bin
+    expect(riskyDrag("foto.jpg", "Cabinet")).toBe(false);
   });
 });
 
@@ -138,7 +152,7 @@ describe("script and replies", () => {
     const count = (c: string) => code.split(c).length - 1;
     expect(count("{")).toBe(count("}"));
     expect(count("(")).toBe(count(")"));
-    for (const op of ["list", "read", "focus", "click", "type", "keys"]) expect(UIA_SCRIPT).toContain(`'${op}' {`);
+    for (const op of ["list", "read", "focus", "click", "type", "keys", "scroll", "drag", "wait"]) expect(UIA_SCRIPT).toContain(`'${op}' {`);
     expect(UIA_SCRIPT).toContain("IsPassword) { Fail 'password'");
   });
 

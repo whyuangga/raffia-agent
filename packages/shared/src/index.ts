@@ -995,6 +995,8 @@ export interface PcSettings {
   askSteps: PcAskSteps;
   /** Apps the agent may never read or operate: process names or words in the window title (bank apps, password managers) */
   blockedApps: string[];
+  /** Tahap 3b "Tonton langsung": a small picture of the window being operated in the right panel (never sent to the model). On by default. */
+  liveView: boolean;
 }
 
 export type PcAskSteps = "every" | "risky";

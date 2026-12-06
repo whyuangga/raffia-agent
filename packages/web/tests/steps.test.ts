@@ -68,6 +68,21 @@ describe("tool steps in plain words", () => {
     expect(stepLabel(done({ action: "handoff", reason: "masukkan password" }, "ok"))).toBe("Kamu mengambil alih: masukkan password");
   });
 
+  it("Kendali PC tahap 3b: scroll, drag, right-click and wait, in plain words", async () => {
+    const { stepLabel, pcControlling } = await load("id");
+    const done = (args: Record<string, unknown>, output: string, outcome?: ToolActivity["outcome"]): ToolActivity => ({ name: "pc", args, status: "done", output, ...(outcome ? { outcome } : {}) });
+    expect(stepLabel(step("pc", { action: "click", ref: 3, button: "right" }, "running"))).toBe("Klik kanan di aplikasi");
+    expect(stepLabel(step("pc", { action: "scroll", direction: "down" }, "running"))).toBe("Menggulir di aplikasi");
+    expect(stepLabel(step("pc", { action: "drag", ref: 1, to_ref: 2 }, "running"))).toBe("Menyeret di aplikasi");
+    expect(stepLabel(step("pc", { action: "wait", text: "Selesai" }, "running"))).toBe("Menunggu “Selesai”");
+    expect(stepLabel(step("pc", { action: "wait", seconds: 3 }, "running"))).toBe("Menunggu sebentar");
+    expect(stepLabel(done({ action: "scroll" }, "Digulir ke bawah 1 halaman (posisi 40%). Jalankan read_window untuk melihat hasilnya."))).toBe("Digulir ke bawah 1 halaman (posisi 40%)");
+    expect(stepLabel(done({ action: "wait", text: "Selesai" }, "“Selesai” muncul setelah 12 detik. Jalankan read_window."))).toBe("“Selesai” muncul setelah 12 detik");
+    expect(stepLabel(done({ action: "drag", ref: 1, to_ref: 2 }, "x", "declined"))).toBe("Langkah ditolak");
+    expect(pcControlling([step("pc", { action: "scroll" }, "running")])).toBe(true);
+    expect(pcControlling([step("pc", { action: "wait", text: "Selesai" }, "running")])).toBe(true);
+  });
+
   it("shows the “Agent mengendalikan PC” bar only while a reply operates an app", async () => {
     const { pcControlling } = await load("en");
     expect(pcControlling([])).toBe(false);

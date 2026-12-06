@@ -1347,6 +1347,7 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
     control: pc.control,
     askSteps: pc.askSteps,
     blockedApps: pc.blockedApps.join("\n"),
+    liveView: pc.liveView,
   });
   const saved = fromSettings(settings.pc);
   const [d, setD] = useState(() => fromSettings(settings.pc));
@@ -1367,7 +1368,12 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
   const dirty = (Object.keys(saved) as (keyof typeof saved)[]).some((k) => d[k] !== saved[k]);
   const unsupported = !settings.pc.supported || (status !== null && !status.supported);
   const examples = [t("Buka Notepad"), t("Pasang VLC lalu buka"), t("Buka pengaturan Bluetooth")];
-  const controlExamples = [t("Di Notepad, tulis daftar belanja lalu simpan"), t("Buka Kalkulator dan hitung 125 × 48"), t("Matikan Bluetooth di Pengaturan Windows")];
+  const controlExamples = [
+    t("Di Notepad, tulis daftar belanja lalu simpan"),
+    t("Buka Kalkulator dan hitung 125 × 48"),
+    t("Matikan Bluetooth di Pengaturan Windows"),
+    t("Di File Explorer, pindahkan laporan.docx ke folder Arsip"),
+  ];
   const controlOn = d.enabled && d.control && !unsupported;
   return (
     <div className="pane">
@@ -1438,10 +1444,17 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
         >
           <textarea className="field mono-input" rows={5} value={d.blockedApps} disabled={!controlOn} onChange={(e) => set("blockedApps", e.target.value)} />
         </Field>
+        <Toggle
+          label={t("Tonton langsung di panel kanan")}
+          hint={t("Setelah tiap langkah, panel kanan → Agent menampilkan gambar kecil jendela yang sedang dikendalikan. Gambar ini tidak dikirim ke AI dan tidak disimpan di chat.")}
+          checked={controlOn && d.liveView}
+          onChange={(v) => controlOn && set("liveView", v)}
+        />
         <ul className="pane-list">
           <li>{t("Password dan kode OTP/PIN selalu diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan.")}</li>
           <li>{t("Mau ambil alih? Gerakkan mouse, klik Stop di bar “Agent mengendalikan PC”, atau tekan Ctrl+Alt+Shift+Backspace (aplikasi desktop).")}</li>
           <li>{t("Jendela Raffia sendiri dan jendela login Windows tidak pernah dikendalikan agent.")}</li>
+          <li>{t("Agent juga bisa menggulir, menyeret (mis. file ke folder), klik kanan untuk membuka menu, dan menunggu sampai proses selesai. Menyeret ke Tempat Sampah selalu ditanya.")}</li>
           <li>{t("Browser (Chrome, Edge, Firefox, dll.) tidak dikendalikan lewat sini: urusan website selalu lewat plugin Browser, yang punya daftar situs terlarang.")}</li>
         </ul>
       </section>
@@ -1461,7 +1474,7 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
         onReset={() => setD(fromSettings({ ...settings.defaults.pc, supported: settings.pc.supported }))}
         onSave={async () => {
           setSaving(true);
-          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall, control: d.control, askSteps: d.askSteps, blockedApps: lines(d.blockedApps) } });
+          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall, control: d.control, askSteps: d.askSteps, blockedApps: lines(d.blockedApps), liveView: d.liveView } });
           setSaving(false);
         }}
       />

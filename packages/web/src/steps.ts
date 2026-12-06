@@ -31,10 +31,10 @@ function shortUrl(u: string): string {
   }
 }
 
-/** Kendali PC tahap 3a: the agent operates the inside of apps */
-const PC_CONTROL_ACTIONS = new Set(["list_windows", "read_window", "focus_window", "click", "type", "press_keys", "handoff"]);
+/** Kendali PC tahap 3a/3b: the agent operates the inside of apps */
+const PC_CONTROL_ACTIONS = new Set(["list_windows", "read_window", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait", "handoff"]);
 /** Steps that click / type / press keys (the "Agent mengendalikan PC" bar shows while a reply does these) */
-const PC_ACTING = new Set(["read_window", "focus_window", "click", "type", "press_keys"]);
+const PC_ACTING = new Set(["read_window", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait"]);
 
 /** First sentence of the tool's answer ("“Simpan” diklik."), already in plain words. */
 function firstSentence(out: string | undefined): string {
@@ -66,7 +66,13 @@ function pcControlStep(a: ToolActivity, action: string): string | null {
     }
   }
   if (running) {
-    if (action === "click") return t("Mengklik di aplikasi");
+    if (action === "click") return str(args.button) === "right" ? t("Klik kanan di aplikasi") : t("Mengklik di aplikasi");
+    if (action === "scroll") return t("Menggulir di aplikasi");
+    if (action === "drag") return t("Menyeret di aplikasi");
+    if (action === "wait") {
+      const x = clip(str(args.text), 40);
+      return x ? t("Menunggu “{x}”", { x }) : t("Menunggu sebentar");
+    }
     if (action === "type") {
       const x = clip(str(args.text), 40);
       return x ? t("Mengetik “{x}”", { x }) : t("Mengetik di aplikasi");
