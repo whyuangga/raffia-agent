@@ -90,7 +90,11 @@ export default function RightPanel(props: Props) {
           <IconBot size={15} />
           <span>{t("Agent")}</span>
           {browserView && browserLive && tab !== "agents" ? (
-            <span className="rp-live" title={t("Agent sedang memakai browser")} aria-label={t("Agent sedang memakai browser")} />
+            <span
+              className="rp-live"
+              title={browserView.tool === "pc" ? t("Agent sedang mengendalikan PC") : t("Agent sedang memakai browser")}
+              aria-label={browserView.tool === "pc" ? t("Agent sedang mengendalikan PC") : t("Agent sedang memakai browser")}
+            />
           ) : (
             <span className="rp-badge">1</span>
           )}
@@ -431,20 +435,22 @@ function AgentsTab({
   );
 }
 
-/** "Tonton langsung": a small picture of the page after each browser step, with Stop */
+/** "Tonton langsung": a small picture of the page (browser) or the app window (Kendali PC) after each step, with Stop */
 export function LiveBrowser({ view, live, onStop }: { view: BrowserView; live: boolean; onStop?: () => void }) {
+  const pc = view.tool === "pc";
+  const title = pc ? (live ? t("Langsung · Kendali PC") : t("Terakhir di PC")) : live ? t("Langsung · browser agent") : t("Terakhir di browser");
   return (
-    <div className={`live-card ${live ? "on" : ""}`} role="region" aria-label={t("Browser agent")}>
+    <div className={`live-card ${live ? "on" : ""}`} role="region" aria-label={pc ? t("Kendali PC") : t("Browser agent")}>
       <div className="live-head">
         <span className="live-dot" aria-hidden="true" />
-        <span className="live-title">{live ? t("Langsung · browser agent") : t("Terakhir di browser")}</span>
+        <span className="live-title">{title}</span>
         {live && onStop && (
           <button type="button" className="btn-secondary live-stop" onClick={onStop} title={t("Hentikan agent")}>
             {t("Hentikan")}
           </button>
         )}
       </div>
-      <img className="live-img" src={`data:${view.mimeType};base64,${view.data}`} alt={view.caption || t("Halaman yang dibuka agent")} />
+      <img className="live-img" src={`data:${view.mimeType};base64,${view.data}`} alt={view.caption || (pc ? t("Jendela yang dikendalikan agent") : t("Halaman yang dibuka agent"))} />
       {view.caption && (
         <div className="live-caption" title={view.caption}>
           {view.caption}

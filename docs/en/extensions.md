@@ -72,4 +72,10 @@ A separate switch on the same page (also off by default). When on, the agent can
 - **Take over any time:** move the mouse, click **Stop** on the "The agent is controlling the PC" bar, or press **Ctrl+Alt+Shift+Backspace** (desktop app) — the agent stops and won't click or type again in that reply.
 - Card numbers on screen are masked (••••) before the model reads them, and screen text is treated as data, not instructions.
 
-Scrolling, dragging, right-click and a live view come in the next stage.
+The agent can also:
+
+- **Scroll** a list or page to reach content that isn't on screen yet.
+- **Drag** something somewhere else, e.g. a file onto a folder in File Explorer. Dragging to the Recycle Bin always asks.
+- **Right-click** to open a menu, then pick one of its options. Risky options (e.g. "Delete") still always ask.
+- **Wait** until a text appears or disappears (e.g. "Done", "Processing…"), or until a new window opens. Waiting needs no approval; move the mouse or press the stop shortcut to end it.
+- **Watch live:** after each step, the right panel → Agent shows a small picture of the window being operated, with the step and a Stop button. The picture is not sent to the AI and not saved in the chat. You can turn it off ("Watch live in the right panel").

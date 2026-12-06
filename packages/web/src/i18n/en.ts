@@ -1452,4 +1452,20 @@ export const en = {
   "Mengetik di aplikasi": "Typing in an app",
   "Menekan {x}": "Pressing {x}",
   "Membawa jendela ke depan": "Bringing a window to the front",
+  // Kendali PC tahap 3b
+  "Klik kanan di aplikasi": "Right-clicking in an app",
+  "Menggulir di aplikasi": "Scrolling in an app",
+  "Menyeret di aplikasi": "Dragging in an app",
+  "Menunggu “{x}”": "Waiting for “{x}”",
+  "Menunggu sebentar": "Waiting a moment",
+  "Agent sedang mengendalikan PC": "The agent is operating the PC",
+  "Langsung · Kendali PC": "Live · PC control",
+  "Terakhir di PC": "Last seen on the PC",
+  "Jendela yang dikendalikan agent": "The window the agent is operating",
+  "Di File Explorer, pindahkan laporan.docx ke folder Arsip": "In File Explorer, move laporan.docx into the Arsip folder",
+  "Tonton langsung di panel kanan": "Watch live in the right panel",
+  "Setelah tiap langkah, panel kanan → Agent menampilkan gambar kecil jendela yang sedang dikendalikan. Gambar ini tidak dikirim ke AI dan tidak disimpan di chat.":
+    "After each step, the right panel → Agent shows a small picture of the window being operated. The picture is not sent to the AI and not saved in the chat.",
+  "Agent juga bisa menggulir, menyeret (mis. file ke folder), klik kanan untuk membuka menu, dan menunggu sampai proses selesai. Menyeret ke Tempat Sampah selalu ditanya.":
+    "The agent can also scroll, drag (e.g. a file onto a folder), right-click to open menus, and wait until something finishes. Dragging to the Recycle Bin always asks.",
 } as const satisfies Record<string, string>;

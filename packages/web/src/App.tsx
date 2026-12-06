@@ -150,8 +150,10 @@ export interface ConfirmPrompt {
   yesNo?: boolean;
 }
 
-/** The browser page the agent works on, for the right panel ("Tonton langsung") */
+/** The browser page / PC window the agent works on, for the right panel ("Tonton langsung") */
 export interface BrowserView {
+  /** The tool it came from: "pc" = Kendali PC (an app window), else the browser */
+  tool?: string;
   data: string;
   mimeType: string;
   caption: string;
@@ -853,7 +855,7 @@ export default function App() {
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember, yesNo: ev.yesNo });
         } else if (ev.type === "browser_view") {
-          setBrowserView({ data: ev.data, mimeType: ev.mimeType, caption: ev.caption, url: ev.url, at: Date.now(), conversationId: convId });
+          setBrowserView({ tool: ev.tool, data: ev.data, mimeType: ev.mimeType, caption: ev.caption, url: ev.url, at: Date.now(), conversationId: convId });
         } else if (ev.type === "confirm_auto") {
           setAutoApproved((n) => (n ?? 0) + 1);
         } else if (ev.type === "confirm_expired") {

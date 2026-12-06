@@ -17,7 +17,9 @@ import path from "node:path";
 
 /**
  * The UI Automation script. Pure ASCII (Windows PowerShell reads BOM-less files in the ANSI code page; the file is
- * written with a BOM anyway). Ops: list, read, click, type, keys, focus. Always prints one JSON object.
+ * written with a BOM anyway). Ops: list, read, click, type, keys, focus (3a); scroll, drag, wait (3b). Always prints
+ * one JSON object. With `shot` set, steps also return a small JPEG of the window for the live view (never for a
+ * blocked window, never sent to the model).
  */
 export const UIA_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -35,10 +37,17 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
 if (-not ('RaffiaWin' -as [type])) {
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 public static class RaffiaWin {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -81,6 +90,68 @@ public static class RaffiaWin {
       System.Threading.Thread.Sleep(70);
       mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
       mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+  }
+  public static void RightClick(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(40);
+    mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero);
+  }
+  // Mouse wheel: one notch = 120; vertical positive = up, horizontal positive = right
+  public static void Wheel(int x, int y, int delta, bool horizontal, int notches) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(40);
+    for (int i = 0; i < notches; i++) {
+      mouse_event(horizontal ? 0x01000u : 0x0800u, 0, 0, unchecked((uint)delta), UIntPtr.Zero);
+      System.Threading.Thread.Sleep(50);
+    }
+  }
+  // Press, move in small steps (apps only start a drag after the mouse moved a bit), release
+  public static void Drag(int x1, int y1, int x2, int y2) {
+    SetCursorPos(x1, y1);
+    System.Threading.Thread.Sleep(60);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(150);
+    for (int i = 1; i <= 15; i++) {
+      SetCursorPos(x1 + (x2 - x1) * i / 15, y1 + (y2 - y1) * i / 15);
+      System.Threading.Thread.Sleep(25);
+    }
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static uint PidOf(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+  // The window's own picture (PrintWindow: also when other windows cover it), scaled down to a small JPEG
+  public static string Shot(IntPtr h, int maxW) {
+    RECT r;
+    if (IsIconic(h) || !GetWindowRect(h, out r)) return null;
+    int w = r.Right - r.Left, ht = r.Bottom - r.Top;
+    if (w < 8 || ht < 8 || w > 10000 || ht > 10000) return null;
+    using (Bitmap full = new Bitmap(w, ht)) {
+      using (Graphics g = Graphics.FromImage(full)) {
+        IntPtr dc = g.GetHdc();
+        bool ok = PrintWindow(h, dc, 2);
+        g.ReleaseHdc(dc);
+        if (!ok) return null;
+      }
+      double s = Math.Min(1.0, (double)maxW / w);
+      int nw = Math.Max(1, (int)(w * s)), nh = Math.Max(1, (int)(ht * s));
+      using (Bitmap small = new Bitmap(nw, nh)) {
+        using (Graphics g2 = Graphics.FromImage(small)) {
+          g2.InterpolationMode = InterpolationMode.HighQualityBicubic;
+          g2.DrawImage(full, 0, 0, nw, nh);
+        }
+        ImageCodecInfo jpeg = null;
+        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) { if (c.MimeType == "image/jpeg") jpeg = c; }
+        if (jpeg == null) return null;
+        using (EncoderParameters ep = new EncoderParameters(1)) {
+          ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 60L);
+          using (MemoryStream ms = new MemoryStream()) {
+            small.Save(ms, jpeg, ep);
+            return Convert.ToBase64String(ms.ToArray());
+          }
+        }
+      }
     }
   }
 }
@@ -151,16 +222,28 @@ function Find-ByPath($win, [string]$p) {
   $el
 }
 function Same-Element($el, $t) { ((Type-Of $el) -eq [string]$t.type) -and ([string]$el.Current.Name -eq [string]$t.name) }
-# The element the model picked: same place in the tree, else the one element with the same id / name and type
+# The element the model picked: same place in the tree, else the one element with the same id / name and type.
+# A path "@<hwnd>/0.1" is inside a pop-up menu of the same app (right-click menus are windows of their own).
 function Resolve-Target($win, $t) {
-  $el = Find-ByPath $win ([string]$t.path)
+  $root = $win
+  $p = [string]$t.path
+  if ($p.StartsWith('@')) {
+    $cut = $p.IndexOf('/')
+    if ($cut -lt 2) { Fail 'stale' 'element not found' }
+    $ph = [int64]$p.Substring(1, $cut - 1)
+    $p = $p.Substring($cut + 1)
+    $root = $null
+    if ([RaffiaWin]::IsWindow([IntPtr]$ph)) { try { $root = $AE::FromHandle([IntPtr]$ph) } catch {} }
+    if ($null -eq $root -or $root.Current.ProcessId -ne $win.Current.ProcessId) { Fail 'stale' 'the menu has closed' }
+  }
+  $el = Find-ByPath $root $p
   if ($null -ne $el -and (Same-Element $el $t)) { return $el }
   $prop = $null; $val = $null
   if ($t.aid) { $prop = $AE::AutomationIdProperty; $val = [string]$t.aid }
   elseif ($t.name) { $prop = $AE::NameProperty; $val = [string]$t.name }
   if ($null -ne $prop) {
     $cond = [System.Windows.Automation.PropertyCondition]::new($prop, $val)
-    $found = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | Where-Object { Same-Element $_ $t })
+    $found = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) | Where-Object { Same-Element $_ $t })
     if ($found.Count -eq 1) { return $found[0] }
   }
   Fail 'stale' 'element not found'
@@ -190,6 +273,36 @@ function Try-Patterns($el) {
     return 'expand'
   } catch {}
   $null
+}
+# Open pop-ups of the same app: right-click menus (#32768), drop-downs, WPF / XAML pop-ups
+function Get-Popups($win) {
+  $c0 = $win.Current
+  $all = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($p in $all) {
+    try {
+      $c = $p.Current
+      if ($c.NativeWindowHandle -eq 0 -or $c.NativeWindowHandle -eq $c0.NativeWindowHandle -or $c.ProcessId -ne $c0.ProcessId -or $c.IsOffscreen) { continue }
+      $cls = [string]$c.ClassName
+      if (($cls -eq '#32768') -or ((Type-Of $p) -eq 'Menu') -or ($cls -match 'Popup|DropDown|ComboLBox')) { $p }
+    } catch {}
+  }
+}
+function Scroll-Of($el, [bool]$vert) {
+  try {
+    $s = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    if ($vert -and $s.Current.VerticallyScrollable) { return $s }
+    if (-not $vert -and $s.Current.HorizontallyScrollable) { return $s }
+  } catch {}
+  $null
+}
+function Scroll-Pos($s, [bool]$vert) {
+  try { if ($vert) { return [double]$s.Current.VerticalScrollPercent } else { return [double]$s.Current.HorizontalScrollPercent } } catch {}
+  $null
+}
+# Live view picture (only when asked; the window was already checked against the deny list)
+function Shot-Of([int64]$h) {
+  if (-not $req.shot -or $h -eq 0) { return $null }
+  try { return [RaffiaWin]::Shot([IntPtr]$h, [int]$req.shot) } catch { return $null }
 }
 function Has-Focus($el) {
   $f = $null
@@ -250,6 +363,18 @@ function Walk($el, [string]$p, [int]$depth) {
     $i++
   }
 }
+function Read-All($win) {
+  $n = 0
+  foreach ($p in @(Get-Popups $win)) {
+    $start = $items.Count
+    $ph = [int64]$p.Current.NativeWindowHandle
+    Walk $p '' 0
+    for ($k = $start; $k -lt $items.Count; $k++) { $items[$k].path = '@' + $ph + '/' + $items[$k].path; $items[$k].popup = $true }
+    $n++
+  }
+  Walk $win '' 0
+  $n
+}
 function Prev-Moved {
   if (-not $req.watch -or $null -eq $req.prev) { return $false }
   $c = Get-Cursor
@@ -264,7 +389,16 @@ function After-Info {
     $why = Deny-Reason $info
     $fg = if ($why) { @{ hwnd = $fgh; blocked = $why; process = $info.process } } else { @{ hwnd = $fgh; title = $info.title; process = $info.process } }
   } catch {}
-  @{ cursor = (Get-Cursor); foreground = $fg; windowAlive = [RaffiaWin]::IsWindow([IntPtr][int64]$req.hwnd) }
+  $alive = [RaffiaWin]::IsWindow([IntPtr][int64]$req.hwnd)
+  # The picture: a dialog of the same app in front (e.g. Save As), else the window itself
+  $shot = $null
+  if ($req.shot) {
+    $sh = 0
+    if ($null -ne $fg -and -not $fg.blocked -and $alive -and [RaffiaWin]::PidOf([IntPtr]$fgh) -eq [RaffiaWin]::PidOf([IntPtr][int64]$req.hwnd)) { $sh = $fgh }
+    elseif ($alive) { $sh = [int64]$req.hwnd }
+    $shot = Shot-Of $sh
+  }
+  @{ cursor = (Get-Cursor); foreground = $fg; windowAlive = $alive; shot = $shot }
 }
 
 try {
@@ -286,8 +420,8 @@ try {
     }
     'read' {
       $w = Get-Window ([int64]$req.hwnd)
-      Walk $w.el '' 0
-      Out-Json @{ ok = $true; window = $w.info; items = @($items); cut = $script:cut; visited = $script:visited; cursor = (Get-Cursor) }
+      $pops = Read-All $w.el
+      Out-Json @{ ok = $true; window = $w.info; items = @($items); cut = $script:cut; visited = $script:visited; popups = $pops; cursor = (Get-Cursor); shot = (Shot-Of $w.info.hwnd) }
     }
     'focus' {
       $w = Get-Window ([int64]$req.hwnd)
@@ -295,7 +429,7 @@ try {
       $ok = [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)
       if (-not $ok) { Fail 'no_focus' 'could not bring the window to the front' }
       $a = After-Info
-      Out-Json @{ ok = $true; window = $w.info; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive }
+      Out-Json @{ ok = $true; window = $w.info; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
     }
     'click' {
       $w = Get-Window ([int64]$req.hwnd)
@@ -303,20 +437,29 @@ try {
       $el = Resolve-Target $w.el $req.target
       if (-not $el.Current.IsEnabled) { Fail 'disabled' 'element is disabled' }
       $how = $null
-      $front = [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)
+      $right = ([string]$req.button -eq 'right')
+      # An item of an open menu: bringing the window to the front would close the menu
+      $inMenu = ([string]$req.target.path).StartsWith('@')
+      $front = if ($inMenu) { $true } else { [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd) }
       $pt = Point-Of $el
       if ($front -and $null -ne $pt) {
         $hit = $null
         try { $hit = $AE::FromPoint($pt) } catch {}
         if ($null -ne $hit -and ((Contains-Element $el $hit) -or (Contains-Element $hit $el))) {
-          [RaffiaWin]::Click([int]$pt.X, [int]$pt.Y, [bool]$req.double)
+          if ($right) { [RaffiaWin]::RightClick([int]$pt.X, [int]$pt.Y) } else { [RaffiaWin]::Click([int]$pt.X, [int]$pt.Y, [bool]$req.double) }
           $how = 'mouse'
         }
       }
-      if ($null -eq $how -and -not $req.double) { $how = Try-Patterns $el }
+      # Covered: the menu key (Shift+F10) on the focused element opens the same menu
+      if ($null -eq $how -and $right -and $front -and -not $inMenu) {
+        try { $el.SetFocus() } catch {}
+        Start-Sleep -Milliseconds 60
+        if (Has-Focus $el) { [System.Windows.Forms.SendKeys]::SendWait('+{F10}'); $how = 'keys' }
+      }
+      if ($null -eq $how -and -not $req.double -and -not $right) { $how = Try-Patterns $el }
       if ($null -eq $how) { Fail 'not_clickable' 'element is covered or cannot be clicked' }
       $a = After-Info
-      Out-Json @{ ok = $true; how = $how; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive }
+      Out-Json @{ ok = $true; how = $how; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
     }
     'type' {
       $w = Get-Window ([int64]$req.hwnd)
@@ -350,7 +493,7 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
       }
       $a = After-Info
-      Out-Json @{ ok = $true; how = $how; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive }
+      Out-Json @{ ok = $true; how = $how; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
     }
     'keys' {
       $w = Get-Window ([int64]$req.hwnd)
@@ -358,7 +501,134 @@ try {
       if (-not [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) { Fail 'no_focus' 'could not bring the window to the front' }
       [System.Windows.Forms.SendKeys]::SendWait([string]$req.sendkeys)
       $a = After-Info
-      Out-Json @{ ok = $true; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive }
+      Out-Json @{ ok = $true; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+    }
+    'scroll' {
+      $w = Get-Window ([int64]$req.hwnd)
+      if (Prev-Moved) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
+      $dir = [string]$req.direction
+      $vert = ($dir -eq 'up' -or $dir -eq 'down')
+      $fwd = ($dir -eq 'down' -or $dir -eq 'right')
+      $el = $null
+      if ($req.target) { $el = Resolve-Target $w.el $req.target }
+      $sp = $null
+      if ($null -ne $el) {
+        # The element itself or the list / page around it
+        $x = $el
+        for ($i = 0; $i -lt 40 -and $null -ne $x; $i++) {
+          $sp = Scroll-Of $x $vert
+          if ($null -ne $sp) { break }
+          if ([System.Windows.Automation.Automation]::Compare($x, $w.el)) { break }
+          $x = $walker.GetParent($x)
+        }
+      } else {
+        # No element given: the biggest area of the window that scrolls that way
+        $best = 0
+        $cond = [System.Windows.Automation.PropertyCondition]::new($AE::IsScrollPatternAvailableProperty, $true)
+        foreach ($c in @($w.el) + @($w.el.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond))) {
+          try {
+            if ($c.Current.IsOffscreen) { continue }
+            $s = Scroll-Of $c $vert
+            if ($null -eq $s) { continue }
+            $r = $c.Current.BoundingRectangle
+            $area = $r.Width * $r.Height
+            if ($area -gt $best) { $best = $area; $sp = $s }
+          } catch {}
+        }
+      }
+      $n = [Math]::Max(1, [Math]::Min(10, [int]$req.amount))
+      $how = $null
+      $before = $null
+      if ($null -ne $sp) {
+        $before = Scroll-Pos $sp $vert
+        $amt = if ($fwd) { [System.Windows.Automation.ScrollAmount]::LargeIncrement } else { [System.Windows.Automation.ScrollAmount]::LargeDecrement }
+        for ($i = 0; $i -lt $n; $i++) {
+          try { if ($vert) { $sp.ScrollVertical($amt) } else { $sp.ScrollHorizontal($amt) } } catch { break }
+        }
+        $how = 'scroll'
+      } elseif ([RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) {
+        # No scroll support: the mouse wheel over the element (or the middle of the window), if nothing covers it
+        $pt = $null
+        if ($null -ne $el) { $pt = Point-Of $el } else {
+          $r = $w.el.Current.BoundingRectangle
+          if (-not $r.IsEmpty) { $pt = [System.Windows.Point]::new($r.X + $r.Width / 2, $r.Y + $r.Height / 2) }
+        }
+        if ($null -ne $pt) {
+          $hit = $null
+          try { $hit = $AE::FromPoint($pt) } catch {}
+          if ($null -ne $hit -and (Contains-Element $w.el $hit)) {
+            $delta = if ($vert) { if ($fwd) { -120 } else { 120 } } else { if ($fwd) { 120 } else { -120 } }
+            [RaffiaWin]::Wheel([int]$pt.X, [int]$pt.Y, $delta, (-not $vert), $n * 4)
+            $how = 'wheel'
+          }
+        }
+      }
+      if ($null -eq $how) { Fail 'not_scrollable' 'nothing here scrolls that way' }
+      $pos = $null
+      if ($null -ne $sp) { Start-Sleep -Milliseconds 120; $pos = Scroll-Pos $sp $vert }
+      $a = After-Info
+      Out-Json @{ ok = $true; how = $how; before = $before; position = $pos; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+    }
+    'drag' {
+      $w = Get-Window ([int64]$req.hwnd)
+      if (Prev-Moved) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
+      $src = Resolve-Target $w.el $req.target
+      $dst = Resolve-Target $w.el $req.to
+      if (-not $src.Current.IsEnabled) { Fail 'disabled' 'element is disabled' }
+      if (-not [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) { Fail 'no_focus' 'could not bring the window to the front' }
+      $p1 = Point-Of $src
+      $p2 = Point-Of $dst
+      if ($null -eq $p1 -or $null -eq $p2) { Fail 'not_clickable' 'element has no place on the screen' }
+      # Both ends must really be under the mouse (not covered by another window)
+      $h1 = $null; $h2 = $null
+      try { $h1 = $AE::FromPoint($p1) } catch {}
+      try { $h2 = $AE::FromPoint($p2) } catch {}
+      if ($null -eq $h1 -or -not ((Contains-Element $src $h1) -or (Contains-Element $h1 $src))) { Fail 'not_clickable' 'from' }
+      if ($null -eq $h2 -or -not ((Contains-Element $dst $h2) -or (Contains-Element $h2 $dst))) { Fail 'not_clickable' 'to' }
+      [RaffiaWin]::Drag([int]$p1.X, [int]$p1.Y, [int]$p2.X, [int]$p2.Y)
+      $a = After-Info
+      Out-Json @{ ok = $true; how = 'mouse'; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+    }
+    'wait' {
+      # until: appears (text shows up in the window), gone (text disappears), window (a window with this title opens)
+      $mode = [string]$req.until
+      $q = Norm ([string]$req.text)
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      $met = $false
+      $hit = $null
+      $taken = $false
+      while ($true) {
+        if (Prev-Moved) { $taken = $true; break }
+        if ($mode -eq 'window') {
+          foreach ($x in $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            try {
+              $c = $x.Current
+              if (-not $c.Name -or $c.NativeWindowHandle -eq 0 -or ($SHELL_CLASSES -contains $c.ClassName)) { continue }
+              $info = Win-Info $x
+              if (Deny-Reason $info) { continue }
+              if ((Norm $info.title).Contains($q)) { $hit = @{ hwnd = $info.hwnd; title = $info.title; process = $info.process }; $met = $true; break }
+            } catch {}
+          }
+        } elseif (-not [RaffiaWin]::IsWindow([IntPtr][int64]$req.hwnd)) {
+          if ($mode -eq 'gone') { $met = $true } else { Fail 'window_gone' 'window not found' }
+        } else {
+          $w = Get-Window ([int64]$req.hwnd)
+          $items.Clear(); $script:visited = 0; $script:cut = $false; $sw.Restart()
+          [void](Read-All $w.el)
+          $found = $false
+          foreach ($it in $items) {
+            if ((Norm ([string]$it.name)).Contains($q) -or ($null -ne $it.value -and (Norm ([string]$it.value)).Contains($q))) { $found = $true; $hit = @{ type = $it.type; name = [string]$it.name }; break }
+          }
+          $met = if ($mode -eq 'gone') { -not $found } else { $found }
+        }
+        if ($met -or $clock.ElapsedMilliseconds -ge [int]$req.waitMs) { break }
+        Start-Sleep -Milliseconds 800
+      }
+      if ($taken) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
+      $opened = $null
+      if ($mode -eq 'window') { $opened = $hit; $hit = $null } elseif ($mode -eq 'gone') { $hit = $null }
+      $a = After-Info
+      Out-Json @{ ok = $true; met = $met; waitedMs = $clock.ElapsedMilliseconds; found = $hit; opened = $opened; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
     }
     default { Out-Json @{ ok = $false; error = 'bad_request'; message = 'unknown op' } }
   }
@@ -435,6 +705,8 @@ export interface UiItem {
   toggle?: string;
   selected?: boolean;
   expanded?: string;
+  /** Inside an open pop-up menu of the app (path "@<hwnd>/…") */
+  popup?: boolean;
 }
 
 export interface UiPoint {
@@ -454,6 +726,18 @@ export interface UiReply {
   how?: string;
   foreground?: { hwnd: number; title?: string; process?: string; blocked?: string } | null;
   windowAlive?: boolean;
+  /** read: open pop-up menus included in the items */
+  popups?: number;
+  /** Live view: base64 JPEG of the window (only when the request had `shot`) */
+  shot?: string | null;
+  /** scroll: position in percent before / after (-1 = cannot scroll), null when the mouse wheel was used */
+  before?: number | null;
+  position?: number | null;
+  /** wait: the condition was met (else the time ran out), how long it took, what was found / which window opened */
+  met?: boolean;
+  waitedMs?: number;
+  found?: { type?: string; name?: string } | null;
+  opened?: { hwnd: number; title?: string; process?: string } | null;
 }
 
 /** The script's JSON (the last {...} line; PowerShell may print warnings before it). */
@@ -710,4 +994,12 @@ const RISKY_WORDS =
 
 export function riskyName(name: string): boolean {
   return RISKY_WORDS.test(name);
+}
+
+/** Dropping something on the Recycle Bin deletes it. */
+const TRASH_WORDS = /(?<![\p{L}])(recycle bin|tempat sampah|sampah|trash|bin)(?![\p{L}])/iu;
+
+/** A drag asks always when either end sounds risky (send, delete…) or the target is the Recycle Bin. */
+export function riskyDrag(from: string, to: string): boolean {
+  return riskyName(from) || riskyName(to) || TRASH_WORDS.test(to);
 }
