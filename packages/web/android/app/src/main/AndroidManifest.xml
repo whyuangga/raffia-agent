@@ -46,4 +46,6 @@
     <!-- "Scan QR" on the connect screen (QR code from the PC's Settings → Phone access; getUserMedia in the WebView) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- In-app updates: opens Android's "Install this update?" screen for the downloaded release APK (UpdaterPlugin) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

@@ -13,6 +13,10 @@ const host = (env.RAFFIA_HOST ?? "").trim() || "127.0.0.1";
 
 export default defineConfig({
   plugins: [react()],
+  // The phone app compares this with the latest GitHub Release (src/mobileUpdate.ts); CI sets it per release
+  define: {
+    __RAFFIA_APP_VERSION__: JSON.stringify((env.RAFFIA_APP_VERSION ?? "").trim()),
+  },
   resolve: {
     alias: {
       "@raffia/shared": path.resolve(__dirname, "../shared/src/index.ts"),

@@ -355,6 +355,10 @@ jobs:
           fi
           BADGE=$("${BT}aapt2" dump badging "$DEST" 2>&1) || { echo "::error::aapt2: $(echo "$BADGE" | tail -3 | tr '\n' ' ')"; exit 1; }
           echo "$BADGE" | grep -q "android.permission.CAMERA" || { echo "::error::CAMERA permission missing from the APK"; exit 1; }
+          echo "$BADGE" | grep -q "android.permission.REQUEST_INSTALL_PACKAGES" || { echo "::error::REQUEST_INSTALL_PACKAGES permission missing from the APK (in-app updates)"; exit 1; }
+          # In-app updates compare the version baked into the web app with the latest release
+          echo "$BADGE" | grep -q "versionName='${RAFFIA_APP_VERSION}'" || { echo "::error::APK versionName is not ${RAFFIA_APP_VERSION}"; exit 1; }
+          grep -rqF "${RAFFIA_APP_VERSION}" packages/web/dist/assets || { echo "::error::The web app does not carry version ${RAFFIA_APP_VERSION} (vite define __RAFFIA_APP_VERSION__)"; exit 1; }
           echo "::notice::$(echo "$BADGE" | head -1)"
           ls -la apk
 
