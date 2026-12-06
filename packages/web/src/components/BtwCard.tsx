@@ -30,6 +30,8 @@ export default function BtwCard({ btw, onClose }: Props) {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       if (el && el !== document.body && !el.closest(".btw-card, .composer")) return;
+      // A menu (model, access mode) or a dialog is open: Esc closes that one first
+      if (document.querySelector(".menu-pop, [role='dialog']")) return;
       e.preventDefault();
       onClose();
     };

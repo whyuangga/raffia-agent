@@ -35,6 +35,8 @@ export interface BtwOptions {
   settings: AgentLoopSettings;
   /** The agent is working on this chat right now (the transcript may stop mid-task) */
   running?: boolean;
+  /** What the agent is writing right now (not saved yet) */
+  liveText?: string;
   lang?: UiLang;
   /** The answer so far (thinking blocks removed), after each piece of text */
   onText?: (text: string) => void;
@@ -42,15 +44,17 @@ export interface BtwOptions {
 }
 
 /** The request for the side question: system prompt + one user message with the transcript and the question. */
-export function btwMessages(o: Pick<BtwOptions, "store" | "convId" | "question" | "settings" | "running">): OpenAIMessageParam[] {
+export function btwMessages(o: Pick<BtwOptions, "store" | "convId" | "question" | "settings" | "running" | "liveText">): OpenAIMessageParam[] {
   const summary = o.store.getSummary(o.convId);
   const rows = o.store.getMessageRows(o.convId).filter((r) => r.id > (summary?.uptoId ?? 0));
   const maxChars = Math.floor(contextWindow(o.settings) * TRANSCRIPT_RATIO * CHARS_PER_TOKEN);
   const transcript = rows.length ? buildTranscript(rows, maxChars) : "(no messages yet)";
+  const live = visibleAnswer(o.liveText ?? "").trim();
   const parts = [
     summary ? `Summary of the earlier conversation:\n${summary.content}` : "",
     `Conversation so far:\n${transcript}`,
     o.running ? "(Raffia is still working on the latest request right now, so the conversation may stop mid-task.)" : "",
+    o.running && live ? `What Raffia is writing right now (unfinished):\n${live}` : "",
     `---\nSide question from the user (answer only this):\n${o.question.slice(0, BTW_MAX_QUESTION)}`,
   ];
   return [

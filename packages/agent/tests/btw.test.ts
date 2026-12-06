@@ -76,6 +76,22 @@ describe("btw request", () => {
     store.close();
   });
 
+  it("adds the reply being written while the agent works (without its thinking)", () => {
+    const store = createRaffiaDb(":memory:");
+    const convId = chat(store);
+    const base = { store, convId, question: "lagi apa?", settings: getSettings().agent };
+    const live = "<think>rencana rahasia</think>Sekarang menambah grafik ke laporan.md";
+    const working = textOf(btwMessages({ ...base, running: true, liveText: live })[1]);
+    expect(working).toContain("What Raffia is writing right now (unfinished):\nSekarang menambah grafik ke laporan.md");
+    expect(working).not.toContain("rencana rahasia");
+    // The question stays last
+    expect(working.indexOf("Sekarang menambah grafik")).toBeLessThan(working.indexOf("lagi apa?"));
+    // Not working (or nothing being written): no such part
+    expect(textOf(btwMessages({ ...base, running: false, liveText: live })[1])).not.toContain("writing right now");
+    expect(textOf(btwMessages({ ...base, running: true, liveText: "<think>hmm" })[1])).not.toContain("writing right now");
+    store.close();
+  });
+
   it("hides reasoning blocks, also while they are still open", () => {
     expect(visibleAnswer("<think>hmm")).toBe("");
     expect(visibleAnswer("<think>hmm</think>\nJawaban")).toBe("Jawaban");
@@ -166,6 +182,7 @@ describe("btw over HTTP", () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
     const btwSeen: string[] = [];
+    let typing = false;
     const stream: StreamChatFn = async function* (messages, tools) {
       if (!tools.length) {
         // The side question
@@ -175,6 +192,7 @@ describe("btw over HTTP", () => {
         return;
       }
       yield { type: "text", text: "Sedang mengerjakan…" };
+      typing = true;
       await gate;
       yield { type: "done", text: "Sedang mengerjakan…" };
     };
@@ -186,11 +204,13 @@ describe("btw over HTTP", () => {
         body: JSON.stringify({ message: "tambah grafik", model: "m", conversationId: convId }),
       });
       // Wait until the turn is running
-      for (let i = 0; i < 100 && store.getMessageRows(convId).length < 5; i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 200 && !typing; i++) await new Promise((r) => setTimeout(r, 10));
       const ev = events(await (await post(base, convId, { question: "sudah sampai mana?", model: "m" })).text());
       expect(ev.at(-1)).toEqual({ type: "done" });
       expect(btwSeen[0]).toContain("User: tambah grafik");
       expect(btwSeen[0]).toContain("still working on the latest request");
+      // The reply being written is not saved yet, but the side question sees it
+      expect(btwSeen[0]).toContain("What Raffia is writing right now (unfinished):\nSedang mengerjakan…");
       release();
       const sse = await (await turn).text();
       expect(sse).toContain('"type":"message_end"');

@@ -6,7 +6,7 @@ Open **Settings** with the button at the bottom left of the sidebar.
 
 | Tab | Contents |
 |---|---|
-| **General** | light/dark theme, accent (Primal / Abyssal / Chaos), language, animations (Full / Minimal), example tasks on Home, server address, updates |
+| **General** | light/dark theme, accent (Primal / Abyssal / Chaos), language, animations (Full / Minimal), example tasks on Home, server address, updates, **Performance** (desktop app: start-up time and memory use) |
 | **Phone access** | see [Phone access](phone.md) |
 | **Code editor** | see [Code editors](editors.md) |
 | **Models** | AI providers and models |
@@ -72,6 +72,27 @@ Raffia's steps are written in plain words: **Reading report.docx** while it runs
 
 After a long task (5 steps or more, or 1 minute or more), the reply ends with a **Summary** card: what was done, how long it took, and the changed files with lines added and removed. Click a file name to open it in the right panel. Once there is a reply, the chat box says **Add a follow-up…** so you can carry on right away.
 
+## While Raffia works
+
+- **Queue messages:** press **Enter** to write your next message while Raffia is still working. It goes to a queue above the chat box and is sent by itself as soon as Raffia finishes. Queued messages can be edited or deleted, up to 5 per session.
+- **Steer now:** press **Ctrl+Enter** (or the arrow button on a queued message) so Raffia reads it at its next step without waiting, e.g. "use Python instead". It shows with a **sent while working** mark. Messages with attachments always wait their turn in the queue.
+- **Stop** halts Raffia and holds the queue. Send it again any time with the **Send** button.
+- **Side questions:** type `/btw question` to ask without interrupting Raffia (see [below](#side-questions-btw)).
+- **Approve all:** when Raffia asks for permission (in an access mode that asks), a small bar above the chat box shows **Deny · Allow · Approve all**, plus **View changes** to see the diff. **Approve all** allows this request and every following one until Raffia finishes replying to that message; the next message asks again. While it's on, **Approved automatically until the agent finishes replying · N approved** shows with a **Cancel** button. Access modes and blocks don't change.
+
+## Edit messages & search the chat
+
+- **Edit a message:** click the pencil icon under your message. The bubble becomes an edit box (**Enter** sends, **Esc** cancels). The chat is cut before that message and the new one is sent in its place. If Raffia changed files since then, there's an **Also restore the N file(s)** option (ticked). Edited by mistake? The **Message edited · Undo** bar brings the old conversation and files back, until you send the next message.
+- **Search in chat:** press **Ctrl+F** (or the magnifier in the top bar, on a phone). Every match in messages, replies and code is highlighted, with a count like **3/12**. **Enter** / **Shift+Enter** go to the next / previous match, **Esc** closes.
+
+## Check now (project tests)
+
+Turn it on in **Settings → Plugins → Agent loop → Test check** (off by default). After Raffia changes files, a **Check now** button appears under the last reply. One click runs your project's tests: the command is guessed (npm/pnpm/yarn/bun test, pytest, cargo test, go test, deno test, composer test, mvn test, gradlew test, make test) and can be changed per workspace via the workspace **⋯** menu → **Test command**.
+
+- The result shows in a small row: running (**Cancel**), **Tests passed**, or **Tests failed** with **Show output**.
+- When they fail, a fix request with the end of the output is sent to Raffia right away (or queued if Raffia is working).
+- Time limit: 10 minutes.
+
 ## Plan mode
 
 Click **Plan** in the chat box (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
@@ -102,7 +123,7 @@ The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengatura
 Type `/btw` and your question, e.g. `/btw how far along is it?` or `/btw which files did you change?`. It works while Raffia is still working too. The answer shows in a small card above the chat box:
 
 - Raffia's work **isn't interrupted**: it doesn't stop, isn't steered, and nothing is queued.
-- The AI sees the chat so far, but **only answers**: it doesn't run commands, open files, or change anything.
+- The AI sees the chat so far, including what Raffia is writing right now, but **only answers**: it doesn't run commands, open files, or change anything.
 - The question and answer are **not saved in the chat**, so they don't take up context. Close the card with ✕ or Esc.
 - It uses the model picked in the chat box. Its tokens count in the stats row under the chat box.
 - Works on the PC and on the phone.
@@ -110,6 +131,8 @@ Type `/btw` and your question, e.g. `/btw how far along is it?` or `/btw which f
 ## Sessions by time
 
 In the sidebar, the sessions in each workspace are grouped by when they were last used: **Today**, **Yesterday**, **This week**, **This month** and **Older**. The group labels only appear when the sessions span more than one period. Grouping can be turned off with the view button in the sidebar (**Group by time**). Sessions sorted by title A–Z aren't grouped.
+
+**Pin:** the session **⋯** menu → **Pin** keeps an important session at the top of its workspace, outside the time groups, with a small pin icon. Workspaces can be pinned too (workspace **⋯** menu → **Pin workspace**) to move them to the top of the list. Pins are stored in Raffia, so they're the same on the PC and the phone. **Unpin** from the same menu.
 
 **Rename & delete a session:** click **⋯** next to a session, or the **ⓘ** (session info) button at the top right while it's open. On a PC you can also double-click a session's title in the sidebar to rename it. Deleting always asks first. Only the chat history is deleted; files in the workspace stay. A session that's still running is stopped before it's deleted.
 
@@ -125,6 +148,8 @@ The download icon at the top right of a session. A **dot** means a new version i
 - **PC app:** the update downloads by itself in the background (a thin bar under the icon shows the progress). Once ready, click the icon to restart and install it.
 - **Browser / phone:** click to download the new version.
 - **No dot:** click to check for a new version.
+- **Raffia is working?** Pressing **Restart now** doesn't cut its work off: Raffia waits until everything is done (chats, sessions from the phone or a code editor, Check now, scheduled tasks), then restarts by itself. While it waits, a banner shows with a **Cancel** button. Nothing installs silently: you still press Restart.
+- **Quitting while Raffia works** (tray, menu, Ctrl+Q) always asks first: "An agent is still working. Quit anyway?"
 
 ## Long conversations
 

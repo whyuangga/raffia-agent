@@ -6,7 +6,7 @@ Buka **Settings** lewat tombol di kiri bawah sidebar.
 
 | Tab | Isi |
 |---|---|
-| **General** | tema terang/gelap, aksen (Primal / Abyssal / Chaos), bahasa, animasi (Penuh / Minimal), contoh tugas di Home, alamat server, pembaruan |
+| **General** | tema terang/gelap, aksen (Primal / Abyssal / Chaos), bahasa, animasi (Penuh / Minimal), contoh tugas di Home, alamat server, pembaruan, **Kinerja** (aplikasi PC: lama terbuka dan pemakaian memori) |
 | **Akses dari HP** | lihat [Akses dari HP](phone.md) |
 | **Editor kode** | lihat [Editor kode](editors.md) |
 | **Models** | provider dan model AI |
@@ -72,6 +72,27 @@ Langkah Raffia ditulis dengan kata biasa: **Membaca laporan.docx** saat berjalan
 
 Setelah tugas panjang (5 langkah atau lebih, atau 1 menit atau lebih), di bawah jawaban muncul kartu **Ringkasan**: apa saja yang dikerjakan, lama kerjanya, dan daftar file yang berubah beserta jumlah baris yang ditambah dan dihapus. Klik nama file untuk membukanya di panel kanan. Setelah ada jawaban, kotak chat menampilkan **Tambah lanjutan…** supaya kamu bisa langsung meneruskan tugasnya.
 
+## Saat Raffia bekerja
+
+- **Antre pesan:** tekan **Enter** untuk menulis pesan berikutnya selagi Raffia masih bekerja. Pesan itu masuk antrean di atas kotak chat dan terkirim sendiri begitu Raffia selesai. Antrean bisa diedit atau dihapus, maksimal 5 pesan per sesi.
+- **Arahkan sekarang:** tekan **Ctrl+Enter** (atau tombol panah di baris antrean) supaya Raffia membaca pesanmu di langkah berikutnya tanpa menunggu selesai, misalnya "pakai Python saja". Pesan itu tampil dengan tanda **diselipkan saat bekerja**. Pesan berlampiran selalu menunggu giliran di antrean.
+- **Stop** menghentikan Raffia dan menahan antrean. Kirim lagi kapan saja dengan tombol **Kirim**.
+- **Tanya sambilan:** ketik `/btw pertanyaan` untuk bertanya tanpa mengganggu Raffia (lihat [di bawah](#tanya-sambilan-btw)).
+- **Setujui semua:** kalau Raffia minta izin (di mode akses yang meminta izin), bar kecil di atas kotak chat menampilkan **Tolak · Izinkan · Setujui semua**, plus **Lihat perubahan** untuk melihat diff. **Setujui semua** mengizinkan permintaan ini dan semua permintaan berikutnya sampai Raffia selesai menjawab pesan itu; pesan berikutnya ditanya lagi. Selama aktif tampil **Disetujui otomatis sampai agent selesai menjawab · N izin** dengan tombol **Batalkan**. Mode akses dan blokir tidak berubah.
+
+## Edit pesan & cari di chat
+
+- **Edit pesan:** klik ikon pensil di bawah pesanmu. Gelembungnya jadi kotak edit (**Enter** kirim, **Esc** batal). Chat dipotong sebelum pesan itu, lalu pesan barunya dikirim di tempatnya. Kalau Raffia sudah mengubah file sejak itu, ada pilihan **Kembalikan juga N file** (tercentang). Salah edit? Bar **Pesan diedit · Urungkan** mengembalikan percakapan dan file lama, sampai kamu mengirim pesan berikutnya.
+- **Cari di chat:** tekan **Ctrl+F** (atau ikon kaca pembesar di bar atas, untuk HP). Semua hasil di pesan, jawaban, dan kode diberi warna, dengan hitungan seperti **3/12**. **Enter** / **Shift+Enter** pindah ke hasil berikutnya / sebelumnya, **Esc** menutup.
+
+## Cek sekarang (tes proyek)
+
+Nyalakan di **Settings → Plugins → Agent loop → Cek tes** (mati secara bawaan). Setelah Raffia mengubah file, tombol **Cek sekarang** muncul di bawah jawaban terakhir. Satu klik menjalankan tes proyekmu: perintahnya ditebak otomatis (npm/pnpm/yarn/bun test, pytest, cargo test, go test, deno test, composer test, mvn test, gradlew test, make test), dan bisa diganti per workspace lewat menu **⋯** workspace → **Perintah tes**.
+
+- Hasilnya tampil di baris kecil: sedang berjalan (**Batalkan**), **Tes lulus**, atau **Tes gagal** dengan **Lihat output**.
+- Kalau gagal, permintaan perbaikan berisi bagian akhir output langsung dikirim ke Raffia (atau masuk antrean kalau Raffia sedang bekerja).
+- Batas waktu 10 menit.
+
 ## Mode Rencana
 
 Klik **Rencana** di kotak chat (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
@@ -102,7 +123,7 @@ Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) j
 Ketik `/btw` lalu pertanyaanmu, misalnya `/btw sudah sampai mana?` atau `/btw file apa yang tadi diubah?`. Ini bisa dipakai juga saat Raffia sedang bekerja. Jawabannya muncul di kotak kecil di atas kotak chat:
 
 - Pekerjaan Raffia **tidak terganggu**: tidak berhenti, tidak dibelokkan, dan tidak masuk antrean.
-- AI melihat isi chat sampai saat itu, tapi **hanya menjawab**: tidak menjalankan perintah, tidak membuka file, dan tidak mengubah apa pun.
+- AI melihat isi chat sampai saat itu, termasuk yang sedang ditulis Raffia, tapi **hanya menjawab**: tidak menjalankan perintah, tidak membuka file, dan tidak mengubah apa pun.
 - Pertanyaan dan jawabannya **tidak disimpan ke chat**, jadi tidak menambah beban konteks. Tutup kotaknya dengan ✕ atau Esc.
 - Memakai model yang sedang dipilih di kotak chat. Tokennya ikut dihitung di baris statistik di bawah kotak chat.
 - Bisa dipakai di PC dan di HP.
@@ -110,6 +131,8 @@ Ketik `/btw` lalu pertanyaanmu, misalnya `/btw sudah sampai mana?` atau `/btw fi
 ## Daftar sesi per waktu
 
 Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **Hari ini**, **Kemarin**, **Minggu ini**, **Bulan ini**, dan **Lebih lama**. Judul kelompok baru muncul kalau sesinya berasal dari lebih dari satu waktu. Pengelompokan bisa dimatikan lewat tombol tampilan di sidebar (**Kelompokkan per waktu**). Kalau diurutkan menurut judul A–Z, sesi tidak dikelompokkan.
+
+**Sematkan:** menu **⋯** sesi → **Sematkan** membuat sesi penting tetap di paling atas workspace-nya, di luar kelompok waktu, dengan ikon pin kecil. Workspace juga bisa disematkan (menu **⋯** workspace → **Sematkan workspace**) supaya naik ke paling atas daftar. Sematan tersimpan di Raffia, jadi sama di PC dan HP. **Lepas sematan** lewat menu yang sama.
 
 **Ganti nama & hapus sesi:** klik **⋯** di samping sesi, atau tombol **ⓘ** (info sesi) di kanan atas saat sesi dibuka. Di PC, klik dua kali judul sesi di sidebar juga bisa untuk ganti nama. Menghapus sesi selalu ditanya dulu. Yang terhapus hanya riwayat chatnya; file di workspace tetap aman. Sesi yang sedang berjalan dihentikan dulu sebelum dihapus.
 
@@ -125,6 +148,8 @@ Ikon unduh di kanan atas sesi. Ada **titik** = versi baru tersedia:
 - **Aplikasi PC:** update diunduh sendiri di latar belakang (garis tipis di bawah ikon menunjukkan progresnya). Setelah siap, klik ikonnya untuk restart dan memasang versi baru.
 - **Browser / HP:** klik untuk mengunduh versi baru.
 - **Tanpa titik:** klik untuk memeriksa apakah ada versi baru.
+- **Raffia sedang bekerja?** Menekan **Restart sekarang** tidak memutus pekerjaannya: Raffia menunggu semua pekerjaan selesai (chat, sesi dari HP atau editor kode, Cek sekarang, tugas terjadwal), lalu restart sendiri. Selama menunggu ada banner dengan tombol **Batalkan**. Tidak ada pemasangan diam-diam: tetap kamu yang menekan Restart.
+- **Keluar saat Raffia bekerja** (tray, menu, Ctrl+Q) selalu ditanya dulu: "Agent masih bekerja. Tetap keluar?"
 
 ## Percakapan panjang
 

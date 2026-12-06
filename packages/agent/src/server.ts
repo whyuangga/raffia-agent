@@ -214,7 +214,18 @@ export function createServer(deps: ServerDeps = {}) {
    */
   /** `autoApprove`: the user chose "Approve all" — the rest of this reply's approvals are given without asking */
   /** `abort`: stop this reply from the server side (Kendali PC's stop shortcut) */
-  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[]; autoApprove: boolean; abort: () => void }>();
+  const runningChats = new Map<
+    string,
+    {
+      signal: AbortSignal;
+      done: Promise<void>;
+      steer: string[];
+      autoApprove: boolean;
+      abort: () => void;
+      /** Text the agent is writing right now, not saved yet ("/btw" sees it too) */
+      live: string;
+    }
+  >();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -1326,6 +1337,7 @@ export function createServer(deps: ServerDeps = {}) {
         signal: abort.signal,
         settings: getSettings().agent,
         running: runningChats.has(convId),
+        liveText: runningChats.get(convId)?.live,
         lang,
         onText: (text) => send({ type: "text", text }),
         // The tokens count toward the session's totals (the row under the chat box)
@@ -1358,6 +1370,8 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // ---------- Chat (SSE) ----------
+  /** Longest unsaved reply text kept for "/btw" (the end is kept) */
+  const LIVE_TEXT_MAX = 8_000;
   /** Saves each agent step (assistant text, tool call, tool result) of one chat. */
   const persistStep =
     (convId: string, onFinal?: (messageId: number) => void) =>
@@ -1863,6 +1877,7 @@ export function createServer(deps: ServerDeps = {}) {
         done: new Promise<void>((r) => (finishTurn = r)),
         steer: [] as string[],
         autoApprove: false,
+        live: "",
         abort: () => {
           send({ type: "notice", code: "pc_stopped" });
           abortController.abort();
@@ -2004,6 +2019,9 @@ export function createServer(deps: ServerDeps = {}) {
             if (abs) edited.add(path.relative(workDir, abs));
           }
         }
+        // The reply being written (not saved until the step ends): "/btw" can read it
+        if (e.type === "token") running.live = (running.live + e.text).slice(-LIVE_TEXT_MAX);
+        else if (e.type === "message_start") running.live = "";
         // Token use: saved on the session, the client gets the new totals
         if (e.type === "usage") {
           send({ ...e, total: store.addConversationUsage(convId, e) });
@@ -2046,7 +2064,11 @@ export function createServer(deps: ServerDeps = {}) {
         onEvent,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
         lang,
-        onStep: persistStep(convId, (id) => (finalId = id)),
+        onStep: (step) => {
+          // Saved now, so no longer "being written"
+          running.live = "";
+          persistStep(convId, (id) => (finalId = id))(step);
+        },
         takeSteering: () => running.steer.splice(0),
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
       });
