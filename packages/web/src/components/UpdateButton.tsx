@@ -3,20 +3,28 @@ import type { DesktopUpdateState, UpdateInfo } from "@raffia/shared";
 import { getUpdateInfo } from "../api";
 import { desktopUpdate, selfUpdating } from "../desktop";
 import { t } from "../i18n";
+import { downloadAndInstall, installDownloaded, installMessage, type MobileDownload } from "../mobileUpdate";
 import { IconDownload } from "./icons";
 
 export type UpdateKind = "ready" | "downloading" | "available" | "idle";
 
-/** What the update button stands for right now (desktop in-app updates first, then the "new version" notice). */
-export function updateKind(desk: DesktopUpdateState | null, info: UpdateInfo | null): UpdateKind {
+/**
+ * What the update button stands for right now (desktop in-app updates first, then the "new version" notice).
+ * `phone`: the phone app's own APK download (null outside the phone app).
+ */
+export function updateKind(desk: DesktopUpdateState | null, info: UpdateInfo | null, phone: MobileDownload | null = null): UpdateKind {
   if (desk?.stage === "ready" && desk.version) return "ready";
   if (desk?.stage === "downloading" && desk.version) return "downloading";
+  if (phone?.stage === "ready" && phone.version) return "ready";
+  if (phone?.stage === "downloading") return "downloading";
   if (!selfUpdating(desk) && info?.available && info.latest) return "available";
   return "idle";
 }
 
 interface Props {
   desk: DesktopUpdateState | null;
+  /** Phone app: its APK download (null elsewhere) */
+  phoneDl?: MobileDownload | null;
   info: UpdateInfo | null;
   onInfo: (u: UpdateInfo) => void;
   onToast: (msg: string) => void;
@@ -26,9 +34,12 @@ interface Props {
  * Top bar button (where "Share" used to be): a dot when a new version is there.
  * Click: install it (desktop, downloaded), open the download (browser / phone), or check for a new version.
  */
-export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
+export default function UpdateButton({ desk, phoneDl = null, info, onInfo, onToast }: Props) {
   const [busy, setBusy] = useState(false);
-  const kind = updateKind(desk, info);
+  const kind = updateKind(desk, info, phoneDl);
+  const phone = phoneDl !== null;
+  const version = phone ? (phoneDl.version ?? info?.latest ?? "") : (desk?.version ?? "");
+  const percent = phone ? phoneDl.percent : (desk?.percent ?? 0);
   const waiting = kind === "ready" && desk?.waiting === true;
   // The wait was cancelled (here, from the banner or from Settings): the button is free again
   const wasWaiting = useRef(false);
@@ -41,11 +52,15 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
   const title = waiting
     ? t("Menunggu agent selesai, lalu restart untuk memasang versi {version} — klik untuk membatalkan", { version: desk!.version! })
     : kind === "ready"
-      ? t("Versi {version} siap — klik untuk restart dan memasangnya", { version: desk!.version! })
+      ? phone
+        ? t("Versi {version} sudah diunduh — klik untuk memasangnya", { version })
+        : t("Versi {version} siap — klik untuk restart dan memasangnya", { version })
       : kind === "downloading"
-        ? t("Mengunduh versi {version}… {percent}%", { version: desk!.version!, percent: desk!.percent ?? 0 })
+        ? t("Mengunduh versi {version}… {percent}%", { version, percent })
         : kind === "available"
-          ? t("Versi {version} tersedia — klik untuk mengunduh", { version: info!.latest! })
+          ? phone
+            ? t("Versi {version} tersedia — klik untuk mengunduh dan memasang", { version: info!.latest! })
+            : t("Versi {version} tersedia — klik untuk mengunduh", { version: info!.latest! })
           : t("Periksa update");
 
   const check = async () => {
@@ -78,6 +93,13 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
       return;
     }
     if (busy) return;
+    if (phone && (kind === "ready" || kind === "available")) {
+      // Phone app: download the APK (Android's download manager), then Android's "Install?" screen
+      const r = kind === "ready" ? await installDownloaded() : info ? await downloadAndInstall(info) : null;
+      const msg = r ? installMessage(r, version || null) : null;
+      if (msg) onToast(msg);
+      return;
+    }
     if (kind === "ready") {
       // Spins while installing, or while it waits for the agent to finish (desk.waiting)
       setBusy(true);
@@ -117,7 +139,7 @@ export default function UpdateButton({ desk, info, onInfo, onToast }: Props) {
       {(kind === "ready" || kind === "available") && <span className="update-dot" aria-hidden="true" />}
       {kind === "downloading" && (
         <span className="update-bar" aria-hidden="true">
-          <span style={{ width: `${desk?.percent ?? 0}%` }} />
+          <span style={{ width: `${percent}%` }} />
         </span>
       )}
     </button>

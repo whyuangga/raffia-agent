@@ -112,6 +112,7 @@ import {
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
+import { cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
@@ -280,6 +281,9 @@ export default function App() {
   const [updateDismissed, setUpdateDismissed] = useState(() => localStorage.getItem("raffia.updateDismissed") ?? "");
   // Desktop app: in-app updates (download in the background → "Restart now / Later")
   const deskUpdate = useDesktopUpdate();
+  /** Phone app: the APK of a new version being downloaded / ready to install */
+  const phoneDl = useMobileDownload();
+  const phone = isPhoneApp();
   const [updateLater, setUpdateLater] = useState(() => sessionStorage.getItem("raffia.updateLater") ?? "");
   const [installing, setInstalling] = useState(false);
   // "Restart now" waited for the agent and that wait was cancelled (banner, top bar or Settings): the banner is free again
@@ -520,9 +524,10 @@ export default function App() {
     };
   }, [refresh]);
 
-  // Desktop app: "new version available" (the server checks GitHub Releases every 6 h)
+  // Desktop app: "new version available" (the server checks GitHub Releases every 6 h).
+  // Phone app: it asks GitHub itself for its own APK, so it needs no PC connection.
   useEffect(() => {
-    if (isNativeApp() && !getServerUrl()) return;
+    if (isNativeApp() && !isPhoneApp() && !getServerUrl()) return;
     let alive = true;
     const load = () =>
       getUpdateInfo()
@@ -1687,7 +1692,7 @@ export default function App() {
                   </>
                 )}
               </div>
-              <UpdateButton desk={deskUpdate} info={update} onInfo={setUpdate} onToast={setToast} />
+              <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
               <button
                 type="button"
                 className="ghost-icon"
@@ -1700,9 +1705,9 @@ export default function App() {
             </div>
           )}
           {/* The right panel hides the bar's buttons; a new version still shows (and can be installed) from here */}
-          {inSession && rightOpen && updateKind(deskUpdate, update) !== "idle" && (
+          {inSession && rightOpen && updateKind(deskUpdate, update, phone ? phoneDl : null) !== "idle" && (
             <div className="topbar-right">
-              <UpdateButton desk={deskUpdate} info={update} onInfo={setUpdate} onToast={setToast} />
+              <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
             </div>
           )}
         </header>
@@ -1772,7 +1777,48 @@ export default function App() {
               <IconX size={13} />
             </button>
           </div>
-        ) : !selfUpdating(deskUpdate) && update?.available && update.latest && updateDismissed !== update.latest ? (
+        ) : phone && phoneDl.stage === "downloading" ? (
+          <div className="update-banner" role="status">
+            <IconDownload size={14} />
+            <span>{tx("Mengunduh versi {version}…", { version: <strong>{phoneDl.version ?? ""}</strong> })}</span>
+            <span className="update-progress" aria-hidden="true">
+              <span style={{ width: `${phoneDl.percent}%` }} />
+            </span>
+            <span className="faint-text mono-xs">{phoneDl.percent}%</span>
+            <button type="button" className="ghost-icon" aria-label={t("Batalkan unduhan")} title={t("Batalkan unduhan")} onClick={() => void cancelDownload()}>
+              <IconX size={13} />
+            </button>
+          </div>
+        ) : phone && phoneDl.stage === "ready" && phoneDl.version && updateLater !== phoneDl.version ? (
+          <div className="update-banner" role="status">
+            <IconDownload size={14} />
+            <span>{tx("Versi baru {version} sudah diunduh", { version: <strong>{phoneDl.version}</strong> })}</span>
+            <button
+              type="button"
+              className="update-link"
+              onClick={async () => {
+                const msg = installMessage(await installDownloaded(), phoneDl.version);
+                if (msg) setToast(msg);
+              }}
+            >
+              {t("Pasang")}
+            </button>
+            <button
+              type="button"
+              className="update-link subtle"
+              onClick={() => {
+                sessionStorage.setItem("raffia.updateLater", phoneDl.version!);
+                setUpdateLater(phoneDl.version!);
+              }}
+            >
+              {t("Nanti")}
+            </button>
+          </div>
+        ) : !selfUpdating(deskUpdate) &&
+          update?.available &&
+          update.latest &&
+          updateDismissed !== update.latest &&
+          !(phone && updateLater === update.latest) ? (
           <div className="update-banner" role="status">
             <IconDownload size={14} />
             <span>
@@ -1781,10 +1827,24 @@ export default function App() {
                 now: <span className="faint-text">{t("(sekarang {current})", { current: update.current ?? "" })}</span>,
               })}
             </span>
-            <a className="update-link" href={update.downloadUrl ?? update.url ?? "#"} target="_blank" rel="noreferrer">
-              {t("Unduh")}
-            </a>
-            {update.url && update.downloadUrl && (
+            {phone ? (
+              <button
+                type="button"
+                className="update-link"
+                onClick={async () => {
+                  const msg = installMessage(await downloadAndInstall(update), update.latest);
+                  if (msg) setToast(msg);
+                }}
+              >
+                {t("Unduh & pasang")}
+              </button>
+            ) : (
+              <a className="update-link" href={update.downloadUrl ?? update.url ?? "#"} target="_blank" rel="noreferrer">
+                {t("Unduh")}
+              </a>
+            )}
+            {/* Phone: narrow bar; the release notes link stays in Settings → Updates */}
+            {!phone && update.url && update.downloadUrl && (
               <a className="update-link subtle" href={update.url} target="_blank" rel="noreferrer">
                 {t("Catatan rilis")}
               </a>

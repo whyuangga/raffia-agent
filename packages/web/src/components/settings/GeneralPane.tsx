@@ -9,6 +9,7 @@ import { setAutoOpen, useAutoOpen } from "../../files";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 import { desktopPerf, desktopUpdate, perfRows, useDesktopUpdate } from "../../desktop";
+import { cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "../../mobileUpdate";
 
 export const ACCENTS: { id: AccentTheme; label: string; hex: string }[] = [
   { id: "primal", label: "Primal", hex: "#F42992" },
@@ -342,6 +343,15 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
   }, [deskWaiting, deskInstalling]);
   /** The desktop app installs updates itself here (Windows installer, Linux AppImage) */
   const canSelfUpdate = Boolean(desk && desk.stage !== "unsupported");
+  /** Phone app: checks GitHub itself and installs its own APK */
+  const phone = isPhoneApp();
+  const phoneDl = useMobileDownload();
+  const [note, setNote] = useState<string | null>(null);
+  const phoneInstall = async (fn: () => Promise<Parameters<typeof installMessage>[0]>) => {
+    setNote(null);
+    const msg = installMessage(await fn(), info?.latest ?? phoneDl.version);
+    if (msg) setNote(msg);
+  };
 
   const apply = (u: UpdateInfo) => {
     setInfo(u);
@@ -376,7 +386,15 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         <div>
           <div className="pane-card-title">{t("Pembaruan")}</div>
           <div className="pane-card-sub">
-            {info.current ? (
+            {phone ? (
+              info.current ? (
+                tx("Raffia Android {version}. Aplikasi ini mengecek GitHub Releases sendiri tiap 6 jam, tanpa perlu tersambung ke PC.", {
+                  version: <span className="mono-xs">{info.current}</span>,
+                })
+              ) : (
+                t("Aplikasi ini mengecek GitHub Releases sendiri tiap 6 jam, tanpa perlu tersambung ke PC.")
+              )
+            ) : info.current ? (
               <>
                 {tx("Raffia desktop {version}. Raffia mengecek GitHub Releases tiap 6 jam dan menampilkan pemberitahuan saat ada versi baru.", {
                   version: <span className="mono-xs">{info.current}</span>,
@@ -400,7 +418,37 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         </button>
       </div>
 
-      {info.available && info.latest ? (
+      {phone && phoneDl.stage === "downloading" ? (
+        <div className="pane-notice ok update-row">
+          <span>{tx("Mengunduh versi {version}…", { version: <strong>{phoneDl.version ?? ""}</strong> })}</span>
+          <span className="update-progress" aria-hidden="true">
+            <span style={{ width: `${phoneDl.percent}%` }} />
+          </span>
+          <span className="faint-text mono-xs">{phoneDl.percent}%</span>
+          <button type="button" className="update-link subtle" onClick={() => void cancelDownload()}>
+            {t("Batalkan")}
+          </button>
+        </div>
+      ) : phone && phoneDl.stage === "ready" && phoneDl.version ? (
+        <div className="pane-notice ok update-row">
+          <span>{tx("Versi baru {version} sudah diunduh", { version: <strong>{phoneDl.version}</strong> })}</span>
+          <button type="button" className="update-link" onClick={() => void phoneInstall(installDownloaded)}>
+            <IconDownload size={13} /> {t("Pasang")}
+          </button>
+        </div>
+      ) : phone && info.available && info.latest ? (
+        <div className="pane-notice ok update-row">
+          <span>{tx("Versi {latest} tersedia.", { latest: <strong>{info.latest}</strong> })}</span>
+          <button type="button" className="update-link" onClick={() => void phoneInstall(() => downloadAndInstall(info))}>
+            <IconDownload size={13} /> {t("Unduh & pasang")}
+          </button>
+          {info.url && (
+            <a className="update-link subtle" href={info.url} target="_blank" rel="noreferrer">
+              {t("Catatan rilis")}
+            </a>
+          )}
+        </div>
+      ) : info.available && info.latest ? (
         <div className="pane-notice ok update-row">
           <span>
             {tx("Versi {latest} tersedia.", { latest: <strong>{info.latest}</strong> })}
@@ -424,6 +472,7 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
       ) : null}
       {checked && <div className="pane-card-sub faint-text">{t("Terakhir dicek {time}", { time: checked })}</div>}
       {err && <div className="pane-notice err">{err}</div>}
+      {note && <div className="pane-notice">{note}</div>}
       {desk && (
         <DesktopUpdateStatus
           s={desk}
@@ -441,7 +490,7 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
 
       <Toggle
         label={t("Cek otomatis")}
-        hint={t("Cek GitHub Releases di latar belakang (hanya aplikasi desktop).")}
+        hint={phone ? t("Cek GitHub Releases di latar belakang dan tampilkan pemberitahuan saat ada versi baru.") : t("Cek GitHub Releases di latar belakang (hanya aplikasi desktop).")}
         checked={info.autoCheck}
         onChange={(v) => run(() => setUpdateConfig({ autoCheck: v }))}
       />
@@ -454,10 +503,12 @@ function UpdateCard({ onUpdateInfo }: { onUpdateInfo?: (u: UpdateInfo) => void }
         />
       )}
 
-      <button type="button" className="text-btn accent update-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
-        {showAdv ? t("Sembunyikan") : t("Sumber rilis & token GitHub")}
-      </button>
-      {showAdv && (
+      {!phone && (
+        <button type="button" className="text-btn accent update-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
+          {showAdv ? t("Sembunyikan") : t("Sumber rilis & token GitHub")}
+        </button>
+      )}
+      {!phone && showAdv && (
         <form
           className="update-adv"
           onSubmit={(e) => {

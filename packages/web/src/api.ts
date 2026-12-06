@@ -67,6 +67,7 @@ import type {
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
 import { getLang, t } from "./i18n";
+import { isPhoneApp, mobileUpdateInfo, setMobileUpdateConfig } from "./mobileUpdate";
 
 const SERVER_URL_KEY = "raffia.serverUrl";
 const AUTH_TOKEN_KEY = "raffia.authToken";
@@ -610,6 +611,8 @@ export const runSchedule = (id: string) =>
 // ---------- App updates ----------
 /** Settings → Phone access: this PC's addresses + Tailscale status */
 export const getNetworkInfo = (refresh = false) => apiFetch(`/api/network${refresh ? "?refresh=1" : ""}`).then(json<NetworkInfo>);
-export const getUpdateInfo = (check = false) => apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
+/** The phone app checks GitHub itself for its own APK (no PC needed); desktop / browser ask the server. */
+export const getUpdateInfo = (check = false) =>
+  isPhoneApp() ? mobileUpdateInfo(check) : apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
 export const setUpdateConfig = (patch: { autoCheck?: boolean; autoInstall?: boolean; repo?: string; token?: string | null }) =>
-  apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);
+  isPhoneApp() ? setMobileUpdateConfig(patch) : apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);
