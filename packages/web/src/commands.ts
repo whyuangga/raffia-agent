@@ -5,7 +5,7 @@
 import type { UiLang } from "@raffia/shared";
 import { t } from "./i18n";
 
-export type CommandId = "new" | "plan" | "compact" | "continue" | "settings";
+export type CommandId = "new" | "plan" | "compact" | "continue" | "btw" | "settings";
 
 /** Command names in both languages: either name works whatever the UI language, the menu shows the UI one. */
 const NAMES: Record<CommandId, { id: string; en: string }> = {
@@ -13,10 +13,14 @@ const NAMES: Record<CommandId, { id: string; en: string }> = {
   plan: { id: "rencana", en: "plan" },
   compact: { id: "ringkas", en: "compact" },
   continue: { id: "lanjutkan", en: "continue" },
+  btw: { id: "btw", en: "btw" },
   settings: { id: "pengaturan", en: "settings" },
 };
 
-export const COMMAND_ORDER: CommandId[] = ["new", "plan", "compact", "continue", "settings"];
+export const COMMAND_ORDER: CommandId[] = ["new", "plan", "compact", "continue", "btw", "settings"];
+
+/** Commands followed by text ("/btw why…"): picking one from the menu types its name, Enter sends the text. */
+export const TEXT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(["btw"]);
 
 export function commandName(id: CommandId, lang: UiLang): string {
   return `/${lang === "id" ? NAMES[id].id : NAMES[id].en}`;
@@ -32,6 +36,8 @@ export function commandDescription(id: CommandId): string {
       return t("Ringkas percakapan supaya hemat konteks");
     case "continue":
       return t("Minta agent melanjutkan pekerjaannya");
+    case "btw":
+      return t("Tanya sambilan tanpa mengganggu agent");
     case "settings":
       return t("Buka Settings");
   }
@@ -54,6 +60,18 @@ export function exactCommand(input: string, available: CommandId[]): CommandId |
   const q = slashQuery(input.trim());
   if (q === null || !q) return null;
   return available.find((id) => NAMES[id].id === q || NAMES[id].en === q) ?? null;
+}
+
+/**
+ * A text command with what follows it ("/btw kenapa?" → { id: "btw", text: "kenapa?" }), else null.
+ * "/btw" on its own gives empty text (the app then waits for the question).
+ */
+export function textCommand(input: string, available: CommandId[]): { id: CommandId; text: string } | null {
+  const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(input.trimStart());
+  if (!m) return null;
+  const q = m[1]!.toLowerCase();
+  const id = available.find((c) => TEXT_COMMANDS.has(c) && (NAMES[c].id === q || NAMES[c].en === q));
+  return id ? { id, text: (m[2] ?? "").trim() } : null;
 }
 
 /** The "@query" being typed at the caret (after a space or at the start), else null. */

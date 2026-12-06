@@ -92,9 +92,20 @@ Ketik **/** di awal kotak chat untuk perintah cepat:
 | `/rencana` | Nyalakan / matikan Mode Rencana |
 | `/ringkas` | Ringkas percakapan supaya hemat konteks |
 | `/lanjutkan` | Minta Raffia melanjutkan pekerjaannya |
+| `/btw pertanyaan` | Tanya sambilan tanpa mengganggu Raffia |
 | `/pengaturan` | Buka Settings |
 
 Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) juga bisa dipakai.
+
+### Tanya sambilan (/btw)
+
+Ketik `/btw` lalu pertanyaanmu, misalnya `/btw sudah sampai mana?` atau `/btw file apa yang tadi diubah?`. Ini bisa dipakai juga saat Raffia sedang bekerja. Jawabannya muncul di kotak kecil di atas kotak chat:
+
+- Pekerjaan Raffia **tidak terganggu**: tidak berhenti, tidak dibelokkan, dan tidak masuk antrean.
+- AI melihat isi chat sampai saat itu, tapi **hanya menjawab**: tidak menjalankan perintah, tidak membuka file, dan tidak mengubah apa pun.
+- Pertanyaan dan jawabannya **tidak disimpan ke chat**, jadi tidak menambah beban konteks. Tutup kotaknya dengan ✕ atau Esc.
+- Memakai model yang sedang dipilih di kotak chat. Tokennya ikut dihitung di baris statistik di bawah kotak chat.
+- Bisa dipakai di PC dan di HP.
 
 ## Daftar sesi per waktu
 

@@ -281,6 +281,15 @@ export const IconMessage = (p: IconProps) => (
   </Icon>
 );
 
+/** Speech bubble with a question mark ("/btw" side question) */
+export const IconMessageQuestion = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+    <path d="M12 17h.01" />
+  </Icon>
+);
+
 export const IconEye = (p: IconProps) => (
   <Icon {...p}>
     <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />

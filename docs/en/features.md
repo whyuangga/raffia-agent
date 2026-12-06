@@ -92,9 +92,20 @@ Type **/** at the start of the chat box for quick commands:
 | `/plan` | Turn Plan mode on / off |
 | `/compact` | Summarize the conversation to save context |
 | `/continue` | Ask Raffia to carry on |
+| `/btw question` | Ask a side question without interrupting Raffia |
 | `/settings` | Open Settings |
 
 The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengaturan`) work too.
+
+### Side questions (/btw)
+
+Type `/btw` and your question, e.g. `/btw how far along is it?` or `/btw which files did you change?`. It works while Raffia is still working too. The answer shows in a small card above the chat box:
+
+- Raffia's work **isn't interrupted**: it doesn't stop, isn't steered, and nothing is queued.
+- The AI sees the chat so far, but **only answers**: it doesn't run commands, open files, or change anything.
+- The question and answer are **not saved in the chat**, so they don't take up context. Close the card with ✕ or Esc.
+- It uses the model picked in the chat box. Its tokens count in the stats row under the chat box.
+- Works on the PC and on the phone.
 
 ## Sessions by time
 
