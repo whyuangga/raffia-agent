@@ -245,7 +245,9 @@ export async function installDownloaded(): Promise<InstallResult> {
     if (r.needsPermission) return "permission";
     return r.started ? "started" : "error";
   } catch (e) {
-    setDl({ error: (e as Error)?.message ?? String(e) });
+    // The native message is English and technical: keep it for the console, show plain words
+    console.warn("RaffiaUpdater.install", e);
+    setDl({ error: t("Android tidak bisa membuka layar pasang. Unduh ulang update-nya, lalu coba lagi.") });
     return "error";
   }
 }
@@ -276,7 +278,8 @@ export async function downloadAndInstall(info: Pick<UpdateInfo, "latest" | "down
     setDl({ stage: "ready", percent: 100, path });
   } catch (e) {
     if (mobileDownload().stage !== "downloading") return "cancelled"; // stopped from the banner / Settings
-    setDl({ stage: "error", error: (e as Error)?.message || t("Gagal mengunduh update") });
+    console.warn("RaffiaUpdater.download", e);
+    setDl({ stage: "error", error: t("Gagal mengunduh update. Periksa koneksi internet, lalu coba lagi.") });
     return "error";
   } finally {
     void off?.remove();
@@ -309,6 +312,6 @@ export function installMessage(r: InstallResult, version: string | null): string
     case "cancelled":
       return null;
     case "error":
-      return dl.error ? t("Gagal memasang update: {error}", { error: dl.error }) : t("Gagal memasang update");
+      return dl.error ?? t("Gagal memasang update");
   }
 }

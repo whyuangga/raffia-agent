@@ -183,10 +183,12 @@ describe("phone app download + install", () => {
     native.on = true;
     native.plugin = true;
     const m = await load();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     native.download.mockRejectedValue(new Error("Download failed (1001)"));
     expect(await m.downloadAndInstall(info)).toBe("error");
     expect(m.mobileDownload().stage).toBe("error");
-    expect(m.installMessage("error", "0.1.144")).toBe("Gagal memasang update: Download failed (1001)");
+    // Plain words, not the technical native message
+    expect(m.installMessage("error", "0.1.144")).toBe("Gagal mengunduh update. Periksa koneksi internet, lalu coba lagi.");
 
     let fail: (e: Error) => void = () => {};
     native.download.mockImplementation(() => new Promise((_r, j) => (fail = j)));
