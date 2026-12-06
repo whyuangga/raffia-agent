@@ -32,6 +32,8 @@ import type {
   ChangedFile,
   WorkspaceChanges,
   ChatEvent,
+  BtwEvent,
+  BtwRequest,
   ChatMessage,
   Conversation,
   Folder,
@@ -494,7 +496,12 @@ export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> 
     throw new Error(t("Response stream kosong"));
   }
 
-  const reader = res.body.getReader();
+  yield* readSse<ChatEvent>(res.body);
+}
+
+/** The JSON events of a server-sent event stream (frames that aren't JSON objects with a `type` are skipped). */
+async function* readSse<T extends { type: string }>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
@@ -517,7 +524,7 @@ export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> 
       const rawJson = dataLines.join("\n").trim();
       if (!rawJson || rawJson === "{}") continue;
       try {
-        const parsed = JSON.parse(rawJson) as ChatEvent;
+        const parsed = JSON.parse(rawJson) as T;
         if (parsed && typeof parsed === "object" && "type" in parsed) {
           yield parsed;
         }
@@ -526,6 +533,25 @@ export async function* streamChat(opts: ChatOptions): AsyncGenerator<ChatEvent> 
       }
     }
   }
+}
+
+/**
+ * "/btw": a side question about a session, answered without tools and not saved in the chat. Works while the
+ * agent is still answering. Closing (abort) stops the model call.
+ */
+export async function* streamBtw(conversationId: string, req: BtwRequest, signal?: AbortSignal): AsyncGenerator<BtwEvent> {
+  const res = await apiFetch(`/api/conversations/${encodeURIComponent(conversationId)}/btw`, {
+    ...jsonBody("POST", req),
+    signal,
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    // A PC server from before /btw answers 404 without a message
+    if (res.status === 404 && !errBody?.error) throw new Error(t("Raffia di PC belum mendukung /btw. Perbarui aplikasinya di PC dulu."));
+    throw new Error(errBody?.error ?? `HTTP ${res.status}: ${res.statusText}`);
+  }
+  if (!res.body) throw new Error(t("Response stream kosong"));
+  yield* readSse<BtwEvent>(res.body);
 }
 
 async function noContent(res: Response): Promise<void> {

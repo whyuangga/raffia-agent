@@ -339,6 +339,22 @@ export interface CompactResponse {
   usage?: ConversationUsage;
 }
 
+/** POST /api/conversations/:id/btw ("/btw": a side question, answered without tools and not saved) */
+export interface BtwRequest {
+  question: string;
+  model?: string;
+  providerId?: string;
+}
+
+/** SSE events streamed from POST /api/conversations/:id/btw */
+export type BtwEvent =
+  /** The answer so far (the whole text, not a piece) */
+  | { type: "text"; text: string }
+  /** The session's token totals including this call */
+  | { type: "usage"; total: ConversationUsage }
+  | { type: "done" }
+  | { type: "error"; message: string };
+
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
   | { type: "conversation"; conversation: Conversation }

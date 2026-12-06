@@ -10,6 +10,8 @@ import type {
   CheckCommandInfo,
   CheckResult,
   CompactResponse,
+  BtwEvent,
+  BtwRequest,
   ConversationUsage,
   AskAnswer,
   AskQuestion,
@@ -63,6 +65,7 @@ import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames, getToolSchemas } from "./tools.js";
 import { compactConversation, contextWindow, shouldCompact, tokensOf, type CompactOptions } from "./compact.js";
+import { askBtw } from "./btw.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
 import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
@@ -1263,6 +1266,81 @@ export function createServer(deps: ServerDeps = {}) {
       res.json(body);
     } catch (e) {
       res.status(502).json({ error: pick(reqLang(req), `Gagal meringkas: ${(e as Error)?.message ?? e}`, `Could not summarize: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
+  // ---------- "/btw": a side question (no tools, nothing saved, the running turn goes on) ----------
+  app.post("/api/conversations/:id/btw", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const convId = req.params.id;
+    if (!store.getConversation(convId)) {
+      res.status(404).json({ error: pick(lang, "Percakapan tidak ditemukan.", "Conversation not found.") });
+      return;
+    }
+    const body = (req.body ?? {}) as Partial<BtwRequest>;
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!question) {
+      res.status(400).json({ error: pick(lang, "Tulis pertanyaannya setelah /btw.", "Type your question after /btw.") });
+      return;
+    }
+    const providerId = String(body.providerId ?? "").trim();
+    const model = String(body.model ?? "").trim() || (!providerId || providerId === ENV_PROVIDER_ID ? config.llmModel.trim() : "");
+    if (!model) {
+      res.status(400).json({ error: pick(lang, "Model LLM belum dipilih. Pilih model di kolom chat dulu.", "No model selected. Pick a model in the chat box first.") });
+      return;
+    }
+    let endpoint: { baseUrl: string; apiKey: string } | undefined;
+    if (!deps.streamFn || providerId) {
+      try {
+        const resolved = resolveProvider(store, providerId);
+        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+      } catch (e) {
+        if (!deps.streamFn) {
+          res.status(400).json({ error: localize((e as Error).message, lang) });
+          return;
+        }
+      }
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    // Closing the box (or a new /btw) closes the connection: the model call stops too
+    const abort = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) abort.abort();
+    });
+    const send = (e: BtwEvent) => {
+      if (!res.writableEnded) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+    };
+    try {
+      const answer = await askBtw({
+        store,
+        convId,
+        question,
+        model,
+        endpoint,
+        streamFn: deps.streamFn,
+        signal: abort.signal,
+        settings: getSettings().agent,
+        running: runningChats.has(convId),
+        lang,
+        onText: (text) => send({ type: "text", text }),
+        // The tokens count toward the session's totals (the row under the chat box)
+        onUsage: (u) => {
+          const total = store.addConversationUsage(convId, u);
+          if (total) send({ type: "usage", total });
+        },
+      });
+      if (abort.signal.aborted) return;
+      if (!answer) send({ type: "error", message: pick(lang, "Model tidak memberi jawaban. Coba lagi.", "The model gave no answer. Try again.") });
+      else send({ type: "done" });
+    } catch (e) {
+      if (!abort.signal.aborted) send({ type: "error", message: localize((e as Error)?.message ?? String(e), lang) });
+    } finally {
+      res.end();
     }
   });
 

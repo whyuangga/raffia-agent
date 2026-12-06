@@ -2,12 +2,13 @@ import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMic, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
+import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t, useLang } from "../i18n";
 import { findWorkspaceFiles, transcribeAudio } from "../api";
 import {
   PATH_DRAG_TYPE,
+  TEXT_COMMANDS,
   commandDescription,
   commandName,
   dropMention,
@@ -17,6 +18,7 @@ import {
   mentionAt,
   slashQuery,
   splitPath,
+  textCommand,
   type CommandId,
 } from "../commands";
 import type { WorkspaceMatch } from "@raffia/shared";
@@ -47,7 +49,12 @@ interface Props {
   /** Opens Settings where the Groq key for voice input is set */
   onVoiceSetup?: () => void;
   /** "/" quick commands available here, and what they do */
-  commands?: { available: CommandId[]; run: (id: CommandId) => void };
+  commands?: {
+    available: CommandId[];
+    run: (id: CommandId) => void;
+    /** Commands followed by text ("/btw …"): gets the text instead of it being sent as a message */
+    runText?: (id: CommandId, text: string) => void;
+  };
   /** Session whose project folder the @ file picker lists (sessions started from a code editor) */
   conversationId?: string | null;
 }
@@ -57,6 +64,7 @@ const COMMAND_ICONS: Record<CommandId, typeof IconFile> = {
   plan: IconListChecks,
   compact: IconArchive,
   continue: IconPlay,
+  btw: IconMessageQuestion,
   settings: IconSettings,
 };
 
@@ -235,9 +243,37 @@ export default function Composer(p: Props) {
     p.setInput("");
     p.commands?.run(id);
   };
+  /** Puts `text` in the chat box with the caret at the end */
+  const fillInput = (text: string) => {
+    p.setInput(text);
+    setCaret(text.length);
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(text.length, text.length);
+    });
+  };
+  /** "/btw …" typed: the text goes to the command, not into the chat */
+  const typedText = p.commands?.runText ? textCommand(p.input, p.commands.available) : null;
+  const submitText = (): boolean => {
+    if (!typedText || !p.commands?.runText) return false;
+    // "/btw" on its own: wait for the question
+    if (!typedText.text) fillInput(`${commandName(typedText.id, lang)} `);
+    else {
+      p.setInput("");
+      p.commands.runText(typedText.id, typedText.text);
+    }
+    return true;
+  };
+  const sendClick = () => {
+    if (!submitText()) p.onSend();
+  };
   const pickItem = (item: MenuItem) => {
     if (item.kind === "command") {
-      runCommand(item.id);
+      // A command that takes text: its name goes in the box, the user types the rest
+      if (TEXT_COMMANDS.has(item.id) && p.commands?.runText) fillInput(`${commandName(item.id, lang)} `);
+      else runCommand(item.id);
       return;
     }
     if (!mention) return;
@@ -747,6 +783,8 @@ export default function Composer(p: Props) {
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
+            // "/btw question": answered on the side, not sent to the agent
+            if (submitText()) return;
             // A command typed in full ("/baru") runs instead of being sent
             const cmd = p.commands ? exactCommand(p.input, p.commands.available) : null;
             if (cmd) runCommand(cmd);
@@ -869,9 +907,9 @@ export default function Composer(p: Props) {
                 <button
                   type="button"
                   className="send-btn queue ready"
-                  onClick={p.onSend}
-                  title={t("Masukkan ke antrean (dikirim setelah balasan selesai)")}
-                  aria-label={t("Masukkan ke antrean")}
+                  onClick={sendClick}
+                  title={typedText ? t("Tanya sambilan") : t("Masukkan ke antrean (dikirim setelah balasan selesai)")}
+                  aria-label={typedText ? t("Tanya sambilan") : t("Masukkan ke antrean")}
                 >
                   <IconArrowUp size={16} />
                 </button>
@@ -885,9 +923,9 @@ export default function Composer(p: Props) {
               type="button"
               className={`send-btn ${canSend ? "ready" : ""}`}
               disabled={!canSend}
-              onClick={p.onSend}
-              title={p.modelSelector.model.trim() ? t("Kirim") : t("Pilih model terlebih dahulu")}
-              aria-label={t("Kirim")}
+              onClick={sendClick}
+              title={!p.modelSelector.model.trim() ? t("Pilih model terlebih dahulu") : typedText ? t("Tanya sambilan") : t("Kirim")}
+              aria-label={typedText ? t("Tanya sambilan") : t("Kirim")}
             >
               <IconArrowUp size={16} />
             </button>
