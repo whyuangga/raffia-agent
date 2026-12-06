@@ -657,6 +657,8 @@ interface ControlState {
 const controlStates = new Map<string, ControlState>();
 /** Chats whose current reply operated an app (the stop shortcut stops these) */
 const activeControl = new Set<string>();
+/** Steps that count as operating an app (the web shows "Agent mengendalikan PC · Stop" for these too) */
+const PC_ACTING_ACTIONS = new Set(["read_window", "focus_window", "click", "type", "press_keys"]);
 const MAX_STATES = 30;
 /** Pixels the mouse may drift before it counts as the user taking over */
 const TAKEOVER_PX = 40;
@@ -867,6 +869,9 @@ async function controlTool(action: string, args: Record<string, unknown>, ctx: T
   }
   const st = controlState(ctx);
   if (st.stopped && action !== "handoff") return stoppedResult(st, lang);
+  // From here the reply operates an app: the stop shortcut applies (same steps that show the web's Stop bar),
+  // also while this step's approval card is still open
+  if (PC_ACTING_ACTIONS.has(action)) activeControl.add(convKey(ctx));
   switch (action) {
     case "list_windows":
       return listWindows(ctx);
@@ -1112,8 +1117,13 @@ async function typeText(args: Record<string, unknown>, ctx: ToolContext, st: Con
   const label = elementLabel(n, item);
   const app = windowLabel(st);
   const shown = text ? `“${clipText(text, 60)}”` : pick(lang, "(kosongkan)", "(clear it)");
-  const question = enter ? pick(lang, `Ketik ${shown} di ${label} (${app}) lalu tekan Enter?`, `Type ${shown} into ${label} (${app}) and press Enter?`) : pick(lang, `Ketik ${shown} di ${label} (${app})?`, `Type ${shown} into ${label} (${app})?`);
-  const r = await runStep(ctx, st, "type", { window: app, element: `[${n}] ${item.type} ${item.name}`.trim(), text, ...(enter ? { enter } : {}), ...(clear ? {} : { clear }) }, question, enter, {
+  // Each new line is typed as Enter — in a chat app that sends a message — so it's a risky step, and the card says so
+  const lineCount = text.replace(/\r\n?/g, "\n").split("\n").length;
+  const lines = lineCount > 1 ? pick(lang, ` (${lineCount} baris — tiap baris baru menekan Enter)`, ` (${lineCount} lines — each new line presses Enter)`) : "";
+  const question = enter
+    ? pick(lang, `Ketik ${shown}${lines} di ${label} (${app}) lalu tekan Enter?`, `Type ${shown}${lines} into ${label} (${app}) and press Enter?`)
+    : pick(lang, `Ketik ${shown}${lines} di ${label} (${app})?`, `Type ${shown}${lines} into ${label} (${app})?`);
+  const r = await runStep(ctx, st, "type", { window: app, element: `[${n}] ${item.type} ${item.name}`.trim(), text, ...(enter ? { enter } : {}), ...(clear ? {} : { clear }) }, question, enter || lineCount > 1, {
     op: "type",
     hwnd: st.hwnd,
     target: target(item),

@@ -291,6 +291,49 @@ describe("pc tool: operating apps (tahap 3a)", () => {
     expect(stopPcControl()).toEqual([]);
   });
 
+  it("the stop shortcut works from the first step, also while its approval card is open", async () => {
+    const reqs = fakeUia();
+    let stopped: string[] | null = null;
+    const ctx: ToolContext = {
+      lang: "id",
+      chat: { model: "m", conversationId: "c1" },
+      turnId: "t1",
+      // The user presses Ctrl+Alt+Shift+Backspace instead of answering the first card
+      confirm: async () => {
+        stopped = stopPcControl();
+        return true;
+      },
+    };
+    // Reading a window already counts (the web's Stop bar shows from here)
+    await pcTool({ action: "read_window", window: "100" }, ctx);
+    expect(pcControlActive("c1")).toBe(true);
+    const r = await pcTool({ action: "click", ref: 2 }, ctx);
+    expect(stopped).toEqual(["c1"]);
+    expect(r.outcome).toBe("stopped");
+    expect(ops(reqs)).toEqual(["read"]);
+    // Only looking at the window list doesn't count
+    resetPcControlForTests();
+    await pcTool({ action: "list_windows" }, { ...ctx, chat: { model: "m", conversationId: "c3" } });
+    expect(pcControlActive("c3")).toBe(false);
+  });
+
+  it("text with new lines is a risky step (each new line presses Enter — it sends in a chat app)", async () => {
+    setSettingsForTests({ pc: { enabled: true, control: true, askSteps: "risky" } });
+    const reqs = fakeUia();
+    const asked: Asked[] = [];
+    const ctx = ctxWith(true, asked);
+    await pcTool({ action: "read_window", window: "400" }, ctx);
+    // One line: not risky in "risky" mode → no card
+    await pcTool({ action: "type", ref: 4, text: "Halo" }, ctx);
+    expect(asked).toHaveLength(0);
+    // Three lines: asked, also after "Approve all" (always), and the card says there are Enters
+    await pcTool({ action: "type", ref: 4, text: "Halo\r\nIni pesan kedua\nIni ketiga" }, ctx);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.extra?.always).toBe(true);
+    expect(asked[0]!.reason).toMatch(/^Langkah berisiko: Ketik “Halo.*” \(3 baris — tiap baris baru menekan Enter\) di “Search” \(Chat - WhatsApp\)\?$/);
+    expect(reqs.filter((r) => r.op === "type").at(-1)!.sendkeys).toBe("Halo{ENTER}Ini pesan kedua{ENTER}Ini ketiga");
+  });
+
   it("refuses the Windows key and explains unknown keys", async () => {
     const reqs = fakeUia();
     const asked: Asked[] = [];
