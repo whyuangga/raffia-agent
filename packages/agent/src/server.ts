@@ -54,6 +54,7 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSecrets, getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
+import { pcStatus } from "./pc_control.js";
 import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
@@ -431,6 +432,11 @@ export function createServer(deps: ServerDeps = {}) {
     // New keys / URL: give every provider a fresh chance.
     if (body.web) clearCooldowns();
     res.json(updateSettings(store, body));
+  });
+
+  // ---------- Settings → Plugins → Kendali PC: does this PC support it (Windows + winget)? ----------
+  app.get("/api/pc/status", async (_req: Request, res: Response) => {
+    res.json(await pcStatus());
   });
 
   // ---------- Voice input: raw audio (MediaRecorder blob) → text via Groq Whisper ----------
@@ -1811,7 +1817,7 @@ export function createServer(deps: ServerDeps = {}) {
         action: string,
         args: Record<string, unknown>,
         reason?: string,
-        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember }
+        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean }
       ): Promise<boolean> => {
         // "Approve all" was chosen earlier in this reply: no need to ask again
         if (running.autoApprove && !abortController.signal.aborted) {
@@ -1828,6 +1834,7 @@ export function createServer(deps: ServerDeps = {}) {
           ...(reason ? { reason } : {}),
           ...(extra?.diffs?.length ? { diffs: extra.diffs } : {}),
           ...(extra?.remember?.site ? { remember: extra.remember.site } : {}),
+          ...(extra?.yesNo ? { yesNo: true } : {}),
         });
         return new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => {

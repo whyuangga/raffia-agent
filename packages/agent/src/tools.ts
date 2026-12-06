@@ -19,6 +19,7 @@ import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.j
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 import { getMcp } from "./mcp.js";
 import { MCP_TOOLS_CONCURRENCY_SAFE, mcpToolSchemas, runMcpTool } from "./mcp_tools.js";
+import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas } from "./pc_control.js";
 
 export interface ToolContext {
   /** Workspace access mode of the chat (default workspace-write) */
@@ -33,7 +34,7 @@ export interface ToolContext {
     action: string,
     args: Record<string, unknown>,
     reason?: string,
-    extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember }
+    extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean }
   ) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
@@ -218,6 +219,7 @@ const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
+  if (name === PC_TOOL) return PC_TOOLS_CONCURRENCY_SAFE_ACTIONS.has(String(args.action ?? ""));
   const mcp = getMcp();
   if (mcp?.has(name)) return mcp.isConcurrencySafe(name);
   const ext = externalTools.get(name);
@@ -229,7 +231,7 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
@@ -242,6 +244,7 @@ export function getToolSchemas(): ToolSchema[] {
     ...(memoryToolsEnabled() ? memoryToolSchemas : []),
     ...(getScheduler() ? scheduleToolSchemas : []),
     ...(mcp ? mcpToolSchemas : []),
+    ...(pcToolEnabled() ? pcToolSchemas : []),
     ...externalTools.schemas(),
     ...(mcp ? mcp.schemas() : []),
   ];
@@ -301,6 +304,8 @@ export async function runTool(
     case "install_plugin":
     case "set_plugin":
       return runPluginTool(name, args, ctx);
+    case PC_TOOL:
+      return pcTool(args, ctx);
     case "find_mcp_servers":
     case "add_mcp_server":
     case "set_mcp_server":

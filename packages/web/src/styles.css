@@ -5715,6 +5715,16 @@ a.source-spec:hover {
   background: var(--hover);
 }
 
+.pane-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+
 .builtin-icon {
   flex: none;
   width: 34px;
@@ -6834,6 +6844,9 @@ a.source-spec:hover {
   padding: 0 11px;
   font-size: 12.5px;
   border-radius: 8px;
+}
+.approval-actions .approval-yes {
+  min-width: 56px;
 }
 /* Narrow screens: the request gets a full line (file names stay readable), the buttons go below */
 @media (max-width: 640px) {

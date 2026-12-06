@@ -6,6 +6,7 @@
 import type {
   AgentLoopSettings,
   BuiltinSettings,
+  PcSettings,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   ShellChoice,
@@ -67,6 +68,10 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     language: "",
     vocabulary: [],
   },
+  pc: {
+    enabled: false,
+    askInstall: true,
+  },
 };
 
 export interface Secrets {
@@ -83,6 +88,7 @@ interface StoredShape {
   shell?: Partial<ShellSettings>;
   agent?: Partial<AgentLoopSettings>;
   voice?: Partial<VoiceSettings>;
+  pc?: Partial<PcSettings>;
   secrets?: Partial<Secrets>;
 }
 
@@ -245,6 +251,14 @@ export function normalizeVoice(v: Partial<VoiceSettings> | undefined, base: Voic
   };
 }
 
+export function normalizePc(v: Partial<PcSettings> | undefined, base: PcSettings = DEFAULT_SETTINGS.pc): PcSettings {
+  const x = (v ?? {}) as Record<string, unknown>;
+  return {
+    enabled: bool(x.enabled, base.enabled),
+    askInstall: bool(x.askInstall, base.askInstall),
+  };
+}
+
 // ---------- access ----------
 
 /** Current settings (defaults until loadSettings() ran). */
@@ -281,6 +295,7 @@ export function loadSettings(store: RaffiaStore): BuiltinSettings {
     shell: normalizeShell(raw.shell),
     agent: normalizeAgent(raw.agent),
     voice: normalizeVoice(raw.voice),
+    pc: normalizePc(raw.pc),
   };
   secrets = {
     braveApiKey: typeof raw.secrets?.braveApiKey === "string" ? raw.secrets.braveApiKey : "",
@@ -306,6 +321,7 @@ export function updateSettings(store: RaffiaStore | null, patch: BuiltinSettings
     shell: p.shell ? normalizeShell({ ...current.shell, ...p.shell }, current.shell) : current.shell,
     agent: p.agent ? normalizeAgent({ ...current.agent, ...p.agent }, current.agent) : current.agent,
     voice: p.voice ? normalizeVoice({ ...current.voice, ...p.voice }, current.voice) : current.voice,
+    pc: p.pc ? normalizePc({ ...current.pc, ...p.pc }, current.pc) : current.pc,
   };
   const nextSecrets: Secrets = {
     braveApiKey: secretPatch(p.web?.braveApiKey, secrets.braveApiKey),
@@ -351,6 +367,7 @@ export function publicSettings(): BuiltinSettingsPublic {
       hasGroqKey: Boolean(s.groqApiKey),
       groqKeyHint: hint(secrets.groqApiKey, "GROQ_API_KEY"),
     },
+    pc: current.pc,
     defaults: DEFAULT_SETTINGS,
   };
 }

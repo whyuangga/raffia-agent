@@ -26,6 +26,20 @@ async function load(lang: "id" | "en") {
 const step = (name: string, args: Record<string, unknown>, status: ToolActivity["status"] = "done"): ToolActivity => ({ name, args, status });
 
 describe("tool steps in plain words", () => {
+  it("Kendali PC: install, open, find and list apps", async () => {
+    const { stepLabel } = await load("id");
+    expect(stepLabel(step("pc", { action: "install_package", id: "VideoLAN.VLC", name: "VLC media player" }, "running"))).toBe("Memasang VLC media player");
+    expect(stepLabel(step("pc", { action: "install_package", id: "VideoLAN.VLC" }))).toBe("Pemasangan VideoLAN.VLC");
+    expect(stepLabel(step("pc", { action: "open_app", name: "Notepad" }))).toBe("Dibuka aplikasi Notepad");
+    expect(stepLabel(step("pc", { action: "open_app", uri: "ms-settings:bluetooth" }, "running"))).toBe("Membuka aplikasi ms-settings:bluetooth");
+    expect(stepLabel(step("pc", { action: "find_package", query: "vlc" }))).toBe("Dicari aplikasi “vlc”");
+    expect(stepLabel(step("pc", { action: "list_apps" }))).toBe("pc(list_apps)");
+    vi.resetModules();
+    const en = await load("en");
+    expect(en.stepLabel(step("pc", { action: "install_package", name: "VLC" }, "running"))).toBe("Installing VLC");
+    expect(en.stepLabel(step("pc", { action: "list_apps", query: "studio" }))).toBe("Checked installed apps “studio”");
+  });
+
   it("says what happens now and what was done, with short names", async () => {
     const { stepLabel } = await load("id");
     expect(stepLabel(step("read_file", { path: "docs/laporan.docx" }, "running"))).toBe("Membaca laporan.docx");

@@ -67,6 +67,12 @@ const ALLOW: Array<[string, string]> = [
   ["mcp_tools.ts", "Tambah server MCP {} ({})?"], // approval reasons: catalog has the joined sentences
   ["mcp_tools.ts", "Tambah server MCP {}? Server lokal"],
   ["index.ts", ""],
+  ["pc_control.ts", "list_apps = aplikasi yang sudah terpasang"], // pc tool description (model-only)
+  ["pc_control.ts", "open_app = buka aplikasi"],
+  ["pc_control.ts", "find_package = cari aplikasi"],
+  ["pc_control.ts", "install_package = pasang satu aplikasi"],
+  ["pc_control.ts", "Alur: kalau pengguna minta membuka aplikasi"],
+  ["pc_control.ts", "Pakai alat ini untuk memasang/membuka aplikasi"],
 ];
 
 interface Lit {

@@ -4,6 +4,7 @@ import type {
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   InstalledPlugin,
+  PcStatus,
   ShellChoice,
   ShellSettings,
   ShellsInfo,
@@ -16,8 +17,9 @@ import type {
   WebSearchStatus,
   WebSettings,
 } from "@raffia/shared";
-import { clearWebSearchCooldown, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
+import { clearWebSearchCooldown, getPcStatus, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
 import {
+  IconAppWindow,
   IconChevronLeft,
   IconChevronRight,
   IconExternal,
@@ -37,7 +39,7 @@ import { desktopBridge } from "../../desktop";
 import { looksLikeFolder } from "../../files";
 import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
 
-export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser";
+export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser" | "pc";
 
 export const BROWSER_PLUGIN = "@raffia/dsh-browser";
 
@@ -122,6 +124,13 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
       meta: browser.enabled ? (browser.state === "active" ? t("Aktif") : browser.state) : t("Nonaktif"),
     });
   }
+  rows.push({
+    id: "pc",
+    icon: <IconAppWindow size={18} />,
+    title: t("Kendali PC"),
+    desc: t("Agent mencari, memasang, dan membuka aplikasi di PC kamu (Windows)."),
+    meta: settings ? (settings.pc.enabled ? t("Aktif") : t("Nonaktif")) : undefined,
+  });
   return (
     <section className="builtin-section">
       <div className="builtin-section-title">{t("Pengaturan plugin bawaan")}</div>
@@ -287,6 +296,7 @@ export function BuiltinDetail(props: DetailProps) {
   if (props.id === "shell") return <ShellDetail {...props} />;
   if (props.id === "agent") return <AgentDetail {...props} />;
   if (props.id === "voice") return <VoiceDetail {...props} />;
+  if (props.id === "pc") return <PcDetail {...props} />;
   return <BrowserDetail {...props} />;
 }
 
@@ -1318,6 +1328,100 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
               ...(d.groqApiKey.trim() ? { groqApiKey: d.groqApiKey.trim() } : d.clearGroq ? { groqApiKey: null } : {}),
             },
           });
+          setSaving(false);
+        }}
+      />
+    </div>
+  );
+}
+
+// ----- Kendali PC (find, install and open apps; Windows first) -----
+
+const APP_INSTALLER_URL = "ms-windows-store://pdp/?productid=9NBLGGH4NNS1";
+
+function PcDetail({ settings, onBack, onSave }: DetailProps) {
+  const [d, setD] = useState(() => ({ ...settings.pc }));
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<PcStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
+  useEffect(() => setD({ ...settings.pc }), [settings.pc]);
+  useEffect(() => {
+    let alive = true;
+    getPcStatus()
+      .then((s) => alive && setStatus(s))
+      .catch(() => alive && setStatusFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
+  const dirty = JSON.stringify(d) !== JSON.stringify(settings.pc);
+  const unsupported = status !== null && !status.supported;
+  const examples = [t("Buka Notepad"), t("Pasang VLC lalu buka"), t("Buka pengaturan Bluetooth")];
+  return (
+    <div className="pane">
+      <Head
+        title={t("Kendali PC")}
+        desc={t("Agent bisa mencari, memasang, dan membuka aplikasi di PC kamu. Sebelum memasang aplikasi, selalu muncul pertanyaan “Pasang …? Ya / Tidak”. Mengendalikan isi aplikasi (klik dan ketik di aplikasi) menyusul di tahap berikutnya.")}
+        onBack={onBack}
+      />
+
+      <section className="pane-card">
+        <Toggle
+          label={t("Nyalakan Kendali PC")}
+          hint={t("Mati secara bawaan. Kalau dinyalakan, agent boleh melihat daftar aplikasi, mencari aplikasi di winget, memasang (setelah kamu jawab Ya), dan membuka aplikasi.")}
+          checked={d.enabled && !unsupported}
+          onChange={(v) => !unsupported && set("enabled", v)}
+        />
+        {status === null && !statusFailed && <div className="pane-note">{t("Memeriksa PC ini…")}</div>}
+        {statusFailed && <div className="pane-notice warn">{t("Status PC tidak bisa dibaca. Coba buka halaman ini lagi.")}</div>}
+        {status && !status.supported && (
+          <div className="pane-notice warn">{t("Kendali PC baru tersedia untuk Windows. Linux menyusul.")}</div>
+        )}
+        {status?.supported && status.winget && (
+          <div className="pane-notice ok">
+            {t("Siap: Windows dengan winget {version}.", { version: status.wingetVersion ?? "" })}
+          </div>
+        )}
+        {status?.supported && !status.winget && (
+          <div className="pane-notice warn">
+            {t("winget belum ada di PC ini, jadi agent belum bisa memasang aplikasi (membuka aplikasi tetap bisa). Pasang “App Installer” dari Microsoft Store.")}{" "}
+            <a href={APP_INSTALLER_URL} target="_blank" rel="noreferrer">
+              {t("Buka Microsoft Store")}
+            </a>
+          </div>
+        )}
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Izin")}</div>
+        <Toggle
+          label={t("Tanya dulu sebelum memasang, juga di mode Full access")}
+          hint={t("Di mode Read-only dan Workspace, pertanyaan Ya / Tidak selalu muncul. Matikan ini kalau di mode Full access agent boleh langsung memasang.")}
+          checked={d.askInstall}
+          onChange={(v) => set("askInstall", v)}
+        />
+        <p className="pane-note">
+          {t("Membuka aplikasi tidak perlu izin, kecuali di mode Read-only. Windows bisa menampilkan pertanyaan izin admin (UAC) saat memasang: klik Ya kalau kamu setuju.")}
+        </p>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Contoh perintah")}</div>
+        <ul className="pane-list">
+          {examples.map((x) => (
+            <li key={x}>“{x}”</li>
+          ))}
+        </ul>
+      </section>
+
+      <Footer
+        dirty={dirty}
+        saving={saving}
+        onReset={() => setD({ ...settings.defaults.pc })}
+        onSave={async () => {
+          setSaving(true);
+          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall } });
           setSaving(false);
         }}
       />

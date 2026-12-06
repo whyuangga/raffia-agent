@@ -351,6 +351,8 @@ export type ChatEvent =
       diffs?: FileDiff[];
       /** The site "Selalu izinkan di …" would trust (answer with remember: true) */
       remember?: string;
+      /** A plain yes/no question ("Pasang VLC? Ya / Tidak") instead of Deny · Allow · Approve all */
+      yesNo?: boolean;
     }
   /** The browser tool's live picture of the page (right panel → Browser) */
   | ({ type: "browser_view"; tool: string } & ToolView)
@@ -966,11 +968,32 @@ export interface TranscribeResponse {
   text: string;
 }
 
+// ---------- Kendali PC (find, install and open apps; Windows first) ----------
+
+export interface PcSettings {
+  /** The agent may find, install and open apps (off by default) */
+  enabled: boolean;
+  /** Ask "Pasang …? Ya / Tidak" before every install, also in Full access (the other modes always ask) */
+  askInstall: boolean;
+}
+
+/** GET /api/pc/status */
+export interface PcStatus {
+  /** Node's process.platform of the PC running Raffia */
+  platform: string;
+  /** Kendali PC works on this OS (Windows for now) */
+  supported: boolean;
+  /** winget (Windows Package Manager) answers */
+  winget: boolean;
+  wingetVersion?: string;
+}
+
 export interface BuiltinSettings {
   web: WebSettings;
   shell: ShellSettings;
   agent: AgentLoopSettings;
   voice: VoiceSettings;
+  pc: PcSettings;
 }
 
 export interface BuiltinSettingsPublic {
@@ -978,6 +1001,7 @@ export interface BuiltinSettingsPublic {
   shell: ShellSettings;
   agent: AgentLoopSettings;
   voice: VoiceSettingsPublic;
+  pc: PcSettings;
   defaults: BuiltinSettings;
 }
 
@@ -986,6 +1010,7 @@ export interface BuiltinSettingsPatch {
   shell?: Partial<ShellSettings>;
   agent?: Partial<AgentLoopSettings>;
   voice?: VoiceSettingsPatch;
+  pc?: Partial<PcSettings>;
 }
 
 export interface WebSearchResult {

@@ -79,6 +79,17 @@ function plainStep(a: ToolActivity): string | null {
       const x = [action, u ? shortUrl(u) : ""].filter(Boolean).join(" ");
       return x ? (running ? t("Memakai browser: {x}", { x }) : t("Browser dipakai: {x}", { x })) : null;
     }
+    case "pc": {
+      const action = str(args.action);
+      const what = str(args.name) || str(args.id) || str(args.app_id) || str(args.uri) || str(args.query);
+      if (!what) return null;
+      const x = clip(what, 50);
+      if (action === "install_package") return running ? t("Memasang {x}", { x }) : t("Pemasangan {x}", { x });
+      if (action === "open_app") return running ? t("Membuka aplikasi {x}", { x }) : t("Dibuka aplikasi {x}", { x });
+      if (action === "find_package") return running ? t("Mencari aplikasi “{x}”", { x }) : t("Dicari aplikasi “{x}”", { x });
+      if (action === "list_apps") return running ? t("Melihat aplikasi terpasang “{x}”", { x }) : t("Dilihat aplikasi terpasang “{x}”", { x });
+      return null;
+    }
     case PLAN_TOOL:
       return running ? t("Menyusun rencana") : t("Rencana disusun");
     case PLAN_PROGRESS_TOOL: {
