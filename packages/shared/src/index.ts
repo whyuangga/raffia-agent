@@ -997,6 +997,8 @@ export interface PcSettings {
   blockedApps: string[];
   /** Tahap 3b "Tonton langsung": a small picture of the window being operated in the right panel (never sent to the model). On by default. */
   liveView: boolean;
+  /** Tahap 4 "Cadangan screenshot": models that see images may get a picture of the window (numbered boxes + grid) and click at x/y. On by default. */
+  screenshots: boolean;
 }
 
 export type PcAskSteps = "every" | "risky";

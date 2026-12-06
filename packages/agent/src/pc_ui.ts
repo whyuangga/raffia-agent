@@ -121,6 +121,97 @@ public static class RaffiaWin {
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
   }
   public static uint PidOf(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  // The top-level window under a screen point (0 = none)
+  public static long RootAt(int x, int y) {
+    POINT p; p.X = x; p.Y = y;
+    IntPtr w = WindowFromPoint(p);
+    if (w == IntPtr.Zero) return 0;
+    return GetAncestor(w, 2).ToInt64();
+  }
+  public static int[] Rect(IntPtr h) {
+    RECT r;
+    if (!GetWindowRect(h, out r)) return null;
+    return new int[] { r.Left, r.Top, r.Right, r.Bottom };
+  }
+  static string Jpeg(Bitmap b, long quality) {
+    ImageCodecInfo jpeg = null;
+    foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) { if (c.MimeType == "image/jpeg") jpeg = c; }
+    if (jpeg == null) return null;
+    using (EncoderParameters ep = new EncoderParameters(1)) {
+      ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+      using (MemoryStream ms = new MemoryStream()) {
+        b.Save(ms, jpeg, ep);
+        return Convert.ToBase64String(ms.ToArray());
+      }
+    }
+  }
+  // Tahap 4 (vision models): the window's picture with a numbered box over each element (boxes = x, y, w, h, number
+  // in picture pixels) and a dashed coordinate grid every grid picture pixels, labelled at the top and left edge
+  public static string MarkedShot(IntPtr h, double scale, int[] boxes, int grid, long quality) {
+    RECT r;
+    if (IsIconic(h) || !GetWindowRect(h, out r)) return null;
+    int w = r.Right - r.Left, ht = r.Bottom - r.Top;
+    if (w < 8 || ht < 8 || w > 10000 || ht > 10000) return null;
+    using (Bitmap full = new Bitmap(w, ht)) {
+      using (Graphics g = Graphics.FromImage(full)) {
+        IntPtr dc = g.GetHdc();
+        bool ok = PrintWindow(h, dc, 2);
+        g.ReleaseHdc(dc);
+        if (!ok) return null;
+      }
+      int nw = Math.Max(1, (int)(w * scale)), nh = Math.Max(1, (int)(ht * scale));
+      using (Bitmap pic = new Bitmap(nw, nh)) {
+        using (Graphics g2 = Graphics.FromImage(pic)) {
+          g2.InterpolationMode = InterpolationMode.HighQualityBicubic;
+          g2.DrawImage(full, 0, 0, nw, nh);
+          g2.SmoothingMode = SmoothingMode.AntiAlias;
+          if (grid > 0) {
+            using (Pen gp = new Pen(Color.FromArgb(160, 230, 30, 30), 1))
+            using (Font gf = new Font("Arial", 10, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (SolidBrush gt = new SolidBrush(Color.FromArgb(230, 200, 20, 20)))
+            using (SolidBrush gb = new SolidBrush(Color.FromArgb(200, 255, 255, 255))) {
+              gp.DashStyle = DashStyle.Dash;
+              for (int x = grid; x < nw; x += grid) {
+                g2.DrawLine(gp, x, 0, x, nh);
+                string s = x.ToString();
+                SizeF z = g2.MeasureString(s, gf);
+                g2.FillRectangle(gb, x + 1, 1, z.Width, z.Height);
+                g2.DrawString(s, gf, gt, x + 1, 1);
+              }
+              for (int y = grid; y < nh; y += grid) {
+                g2.DrawLine(gp, 0, y, nw, y);
+                string s = y.ToString();
+                SizeF z = g2.MeasureString(s, gf);
+                g2.FillRectangle(gb, 1, y + 1, z.Width, z.Height);
+                g2.DrawString(s, gf, gt, 1, y + 1);
+              }
+            }
+          }
+          if (boxes != null) {
+            using (Pen bp = new Pen(Color.FromArgb(230, 20, 110, 230), 2))
+            using (Font bf = new Font("Arial", 11, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (SolidBrush lb = new SolidBrush(Color.FromArgb(235, 20, 110, 230)))
+            using (SolidBrush wt = new SolidBrush(Color.White)) {
+              for (int i = 0; i + 4 < boxes.Length; i += 5) {
+                int bx = boxes[i], by = boxes[i + 1], bw = Math.Max(1, boxes[i + 2]), bh = Math.Max(1, boxes[i + 3]);
+                g2.DrawRectangle(bp, bx, by, bw, bh);
+                string s = boxes[i + 4].ToString();
+                SizeF z = g2.MeasureString(s, bf);
+                float ly = by - z.Height;
+                if (ly < 0) ly = by;
+                g2.FillRectangle(lb, bx, ly, z.Width, z.Height);
+                g2.DrawString(s, bf, wt, bx, ly);
+              }
+            }
+          }
+        }
+        return Jpeg(pic, quality);
+      }
+    }
+  }
   // The window's own picture (PrintWindow: also when other windows cover it), scaled down to a small JPEG
   public static string Shot(IntPtr h, int maxW) {
     RECT r;
@@ -304,6 +395,36 @@ function Shot-Of([int64]$h) {
   if (-not $req.shot -or $h -eq 0) { return $null }
   try { return [RaffiaWin]::Shot([IntPtr]$h, [int]$req.shot) } catch { return $null }
 }
+# Tahap 4: a point on the vision screenshot -> the screen, only while the window has not moved or changed size
+function Point-At($w, $at) {
+  $g = $req.geom
+  if ($null -eq $g -or $null -eq $at) { Fail 'no_geom' 'no screenshot' }
+  $h = [IntPtr][int64]$w.info.hwnd
+  $r = [RaffiaWin]::Rect($h)
+  if ($null -eq $r) { Fail 'window_gone' 'window not found' }
+  $gr = @($g.rect)
+  if ($gr.Count -ne 4 -or [int]$r[0] -ne [int]$gr[0] -or [int]$r[1] -ne [int]$gr[1] -or [int]$r[2] -ne [int]$gr[2] -or [int]$r[3] -ne [int]$gr[3]) { Fail 'moved' 'the window moved or changed size' }
+  $s = [double]$g.scale
+  if ($s -le 0) { Fail 'no_geom' 'bad scale' }
+  $sx = [int][Math]::Round([int]$r[0] + [double]$at.x / $s)
+  $sy = [int][Math]::Round([int]$r[1] + [double]$at.y / $s)
+  if ($sx -lt [int]$r[0] -or $sx -ge [int]$r[2] -or $sy -lt [int]$r[1] -or $sy -ge [int]$r[3]) { Fail 'outside' 'the point is outside the window' }
+  @{ x = $sx; y = $sy }
+}
+# The top-level window under the point must be this window or another window of the same app (its menu / dialog)
+function Point-Owner($w, $pt) {
+  $mine = [int64]$w.info.hwnd
+  $root = [RaffiaWin]::RootAt([int]$pt.x, [int]$pt.y)
+  if ($root -eq $mine) { return }
+  if ($root -ne 0 -and [RaffiaWin]::PidOf([IntPtr]$root) -eq [RaffiaWin]::PidOf([IntPtr]$mine)) { return }
+  $what = ''
+  try {
+    $info = Win-Info ($AE::FromHandle([IntPtr]$root))
+    $why = Deny-Reason $info
+    $what = if ($why) { 'blocked:' + $why } else { [string]$info.process }
+  } catch {}
+  Fail 'covered' $what
+}
 function Has-Focus($el) {
   $f = $null
   try { $f = $AE::FocusedElement } catch {}
@@ -423,6 +544,48 @@ try {
       $pops = Read-All $w.el
       Out-Json @{ ok = $true; window = $w.info; items = @($items); cut = $script:cut; visited = $script:visited; popups = $pops; cursor = (Get-Cursor); shot = (Shot-Of $w.info.hwnd) }
     }
+    'snap' {
+      $w = Get-Window ([int64]$req.hwnd)
+      $h = [IntPtr][int64]$w.info.hwnd
+      # A minimized window has no picture: show it again without taking the keyboard focus
+      if ([RaffiaWin]::IsIconic($h)) { [void][RaffiaWin]::ShowWindow($h, 4); Start-Sleep -Milliseconds 300 }
+      $pops = Read-All $w.el
+      $r = [RaffiaWin]::Rect($h)
+      if ($null -eq $r) { Fail 'window_gone' 'window not found' }
+      $ww = [int]$r[2] - [int]$r[0]
+      $wh = [int]$r[3] - [int]$r[1]
+      if ($ww -lt 8 -or $wh -lt 8) { Fail 'no_picture' 'the window has no size' }
+      $s = [Math]::Min(1.0, [Math]::Min([double]$req.maxW / $ww, [double]$req.maxH / $wh))
+      $pw = [int][Math]::Floor($ww * $s)
+      $ph = [int][Math]::Floor($wh * $s)
+      $boxes = New-Object System.Collections.Generic.List[int]
+      for ($k = 0; $k -lt $items.Count; $k++) {
+        $it = $items[$k]
+        # Menus are windows of their own (not in this picture): listed, but not boxed
+        if ($it.popup -or $null -eq $it.rect) { continue }
+        $rc = @($it.rect)
+        $bx = [int](([int]$rc[0] - [int]$r[0]) * $s)
+        $by = [int](([int]$rc[1] - [int]$r[1]) * $s)
+        $bw = [int]([int]$rc[2] * $s)
+        $bh = [int]([int]$rc[3] * $s)
+        if ($bx + $bw -le 0 -or $by + $bh -le 0 -or $bx -ge $pw -or $by -ge $ph) { continue }
+        $boxes.Add($bx); $boxes.Add($by); $boxes.Add($bw); $boxes.Add($bh); $boxes.Add($k + 1)
+      }
+      $img = [RaffiaWin]::MarkedShot($h, $s, $boxes.ToArray(), [int]$req.grid, [int64]$req.quality)
+      if ($null -eq $img) { Fail 'no_picture' 'the window could not be pictured' }
+      Out-Json @{ ok = $true; window = $w.info; items = @($items); cut = $script:cut; visited = $script:visited; popups = $pops; image = $img; rect = @($r); scale = $s; width = $pw; height = $ph; cursor = (Get-Cursor) }
+    }
+    'point' {
+      $w = Get-Window ([int64]$req.hwnd)
+      $pt = Point-At $w $req.at
+      Point-Owner $w $pt
+      $el = $null
+      try {
+        $hit = $AE::FromPoint([System.Windows.Point]::new([double]$pt.x, [double]$pt.y))
+        if ($null -ne $hit) { $el = @{ type = (Type-Of $hit); name = [string]$hit.Current.Name; password = $hit.Current.IsPassword } }
+      } catch {}
+      Out-Json @{ ok = $true; screen = $pt; element = $el; cursor = (Get-Cursor) }
+    }
     'focus' {
       $w = Get-Window ([int64]$req.hwnd)
       if (Prev-Moved) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
@@ -434,10 +597,19 @@ try {
     'click' {
       $w = Get-Window ([int64]$req.hwnd)
       if (Prev-Moved) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
+      $right = ([string]$req.button -eq 'right')
+      if ($null -ne $req.at) {
+        if (-not [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) { Fail 'no_focus' 'could not bring the window to the front' }
+        $pt = Point-At $w $req.at
+        Point-Owner $w $pt
+        if ($right) { [RaffiaWin]::RightClick([int]$pt.x, [int]$pt.y) } else { [RaffiaWin]::Click([int]$pt.x, [int]$pt.y, [bool]$req.double) }
+        $a = After-Info
+        Out-Json @{ ok = $true; how = 'point'; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+        break
+      }
       $el = Resolve-Target $w.el $req.target
       if (-not $el.Current.IsEnabled) { Fail 'disabled' 'element is disabled' }
       $how = $null
-      $right = ([string]$req.button -eq 'right')
       # An item of an open menu: bringing the window to the front would close the menu
       $inMenu = ([string]$req.target.path).StartsWith('@')
       $front = if ($inMenu) { $true } else { [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd) }
@@ -509,6 +681,16 @@ try {
       $dir = [string]$req.direction
       $vert = ($dir -eq 'up' -or $dir -eq 'down')
       $fwd = ($dir -eq 'down' -or $dir -eq 'right')
+      if ($null -ne $req.at) {
+        if (-not [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) { Fail 'no_focus' 'could not bring the window to the front' }
+        $pt = Point-At $w $req.at
+        Point-Owner $w $pt
+        $delta = if ($vert) { if ($fwd) { -120 } else { 120 } } else { if ($fwd) { 120 } else { -120 } }
+        [RaffiaWin]::Wheel([int]$pt.x, [int]$pt.y, $delta, (-not $vert), [Math]::Max(1, [Math]::Min(10, [int]$req.amount)) * 4)
+        $a = After-Info
+        Out-Json @{ ok = $true; how = 'wheel'; before = $null; position = $null; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+        break
+      }
       $el = $null
       if ($req.target) { $el = Resolve-Target $w.el $req.target }
       $sp = $null
@@ -572,6 +754,17 @@ try {
     'drag' {
       $w = Get-Window ([int64]$req.hwnd)
       if (Prev-Moved) { Out-Json @{ ok = $false; error = 'takeover'; cursor = (Get-Cursor) }; break }
+      if ($null -ne $req.at) {
+        if (-not [RaffiaWin]::Activate([IntPtr][int64]$w.info.hwnd)) { Fail 'no_focus' 'could not bring the window to the front' }
+        $q1 = Point-At $w $req.at
+        $q2 = Point-At $w $req.toAt
+        try { Point-Owner $w $q1 } catch { Fail 'covered' 'from' }
+        try { Point-Owner $w $q2 } catch { Fail 'covered' 'to' }
+        [RaffiaWin]::Drag([int]$q1.x, [int]$q1.y, [int]$q2.x, [int]$q2.y)
+        $a = After-Info
+        Out-Json @{ ok = $true; how = 'point'; cursor = $a.cursor; foreground = $a.foreground; windowAlive = $a.windowAlive; shot = $a.shot }
+        break
+      }
       $src = Resolve-Target $w.el $req.target
       $dst = Resolve-Target $w.el $req.to
       if (-not $src.Current.IsEnabled) { Fail 'disabled' 'element is disabled' }
@@ -738,6 +931,15 @@ export interface UiReply {
   waitedMs?: number;
   found?: { type?: string; name?: string } | null;
   opened?: { hwnd: number; title?: string; process?: string } | null;
+  /** snap (tahap 4): base64 JPEG with numbered boxes and a grid, the window rect [left, top, right, bottom], picture scale and size */
+  image?: string | null;
+  rect?: number[];
+  scale?: number;
+  width?: number;
+  height?: number;
+  /** point: the element under the point (screen coordinates in `screen`) */
+  element?: { type?: string; name?: string; password?: boolean } | null;
+  screen?: UiPoint;
 }
 
 /** The script's JSON (the last {...} line; PowerShell may print warnings before it). */

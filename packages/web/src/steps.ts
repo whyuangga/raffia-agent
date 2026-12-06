@@ -31,10 +31,10 @@ function shortUrl(u: string): string {
   }
 }
 
-/** Kendali PC tahap 3a/3b: the agent operates the inside of apps */
-const PC_CONTROL_ACTIONS = new Set(["list_windows", "read_window", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait", "handoff"]);
+/** Kendali PC tahap 3a/3b/4: the agent operates the inside of apps */
+const PC_CONTROL_ACTIONS = new Set(["list_windows", "read_window", "screenshot", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait", "handoff"]);
 /** Steps that click / type / press keys (the "Agent mengendalikan PC" bar shows while a reply does these) */
-const PC_ACTING = new Set(["read_window", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait"]);
+const PC_ACTING = new Set(["read_window", "screenshot", "focus_window", "click", "type", "press_keys", "scroll", "drag", "wait"]);
 
 /** First sentence of the tool's answer ("“Simpan” diklik."), already in plain words. */
 function firstSentence(out: string | undefined): string {
@@ -60,6 +60,9 @@ function pcControlStep(a: ToolActivity, action: string): string | null {
       if (!w || /^\d+$/.test(w)) return running ? t("Membaca isi jendela") : t("Dibaca isi jendela");
       return running ? t("Membaca jendela “{x}”", { x: w }) : t("Dibaca jendela “{x}”", { x: w });
     }
+    case "screenshot":
+      if (!running && a.outcome === "failed") return firstSentence(a.output) || null;
+      return running ? t("Mengambil gambar jendela") : t("Diambil gambar jendela (dengan kotak bernomor)");
     case "handoff": {
       const r = clip(str(args.reason), 50);
       return running ? t("Menunggu kamu: {x}", { x: r || t("ambil alih sebentar") }) : t("Kamu mengambil alih: {x}", { x: r || t("selesai") });

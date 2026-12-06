@@ -1468,4 +1468,9 @@ export const en = {
     "After each step, the right panel → Agent shows a small picture of the window being operated. The picture is not sent to the AI and not saved in the chat.",
   "Agent juga bisa menggulir, menyeret (mis. file ke folder), klik kanan untuk membuka menu, dan menunggu sampai proses selesai. Menyeret ke Tempat Sampah selalu ditanya.":
     "The agent can also scroll, drag (e.g. a file onto a folder), right-click to open menus, and wait until something finishes. Dragging to the Recycle Bin always asks.",
+  "Mengambil gambar jendela": "Taking a picture of the window",
+  "Diambil gambar jendela (dengan kotak bernomor)": "Pictured the window (with numbered boxes)",
+  "Cadangan screenshot untuk aplikasi yang tidak terbaca": "Screenshot fallback for apps that can't be read",
+  "Untuk game atau aplikasi yang tombolnya tidak bisa dibaca: agent mengirim gambar jendela itu (dengan kotak bernomor dan garis koordinat) ke AI, lalu mengklik di titik tertentu. Hanya untuk model yang bisa melihat gambar. Jendela lain tidak ikut tergambar, dan gambarnya tidak disimpan di chat.":
+    "For games or apps whose buttons can't be read: the agent sends a picture of that window (with numbered boxes and a coordinate grid) to the AI, then clicks at a point. Only for models that see images. Other windows are not in the picture, and it is not saved in the chat.",
 } as const satisfies Record<string, string>;

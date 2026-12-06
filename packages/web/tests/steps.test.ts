@@ -83,6 +83,23 @@ describe("tool steps in plain words", () => {
     expect(pcControlling([step("pc", { action: "wait", text: "Selesai" }, "running")])).toBe(true);
   });
 
+  it("Kendali PC tahap 4: the screenshot fallback, in plain words", async () => {
+    const { stepLabel, pcControlling } = await load("id");
+    expect(stepLabel(step("pc", { action: "screenshot", window: "300" }, "running"))).toBe("Mengambil gambar jendela");
+    expect(stepLabel(step("pc", { action: "screenshot", window: "300" }))).toBe("Diambil gambar jendela (dengan kotak bernomor)");
+    expect(stepLabel({ name: "pc", args: { action: "screenshot" }, status: "done", output: "Model ini (deepseek-chat) tidak bisa melihat gambar. Screenshot tidak diambil; pakai read_window.", outcome: "failed" })).toBe(
+      "Model ini (deepseek-chat) tidak bisa melihat gambar"
+    );
+    expect(stepLabel({ name: "pc", args: { action: "click", x: 300, y: 200 }, status: "done", output: "Diklik di titik (300, 200). Ambil screenshot lagi untuk melihat hasilnya." })).toBe("Diklik di titik (300, 200)");
+    expect(pcControlling([step("pc", { action: "screenshot" }, "running")])).toBe(true);
+  });
+
+  it("Kendali PC tahap 4 in English", async () => {
+    const { stepLabel } = await load("en");
+    expect(stepLabel(step("pc", { action: "screenshot" }, "running"))).toBe("Taking a picture of the window");
+    expect(stepLabel(step("pc", { action: "screenshot" }))).toBe("Pictured the window (with numbered boxes)");
+  });
+
   it("shows the “Agent mengendalikan PC” bar only while a reply operates an app", async () => {
     const { pcControlling } = await load("en");
     expect(pcControlling([])).toBe(false);

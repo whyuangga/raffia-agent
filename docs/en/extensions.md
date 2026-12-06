@@ -79,3 +79,10 @@ The agent can also:
 - **Right-click** to open a menu, then pick one of its options. Risky options (e.g. "Delete") still always ask.
 - **Wait** until a text appears or disappears (e.g. "Done", "Processing…"), or until a new window opens. Waiting needs no approval; move the mouse or press the stop shortcut to end it.
 - **Watch live:** after each step, the right panel → Agent shows a small picture of the window being operated, with the step and a Stop button. The picture is not sent to the AI and not saved in the chat. You can turn it off ("Watch live in the right panel").
+
+**Screenshot fallback (for models that see images).** Some apps — games, custom-drawn apps, canvases, maps — don't tell Windows about their buttons, so the agent can't read them. For apps like that the agent can take a picture of **just that window**, with a numbered blue box over each element it could read and a red coordinate grid every 100 pixels, then click, drag or scroll at a point.
+
+- Only for models that see images (e.g. Gemini, GPT-4o, Claude, Qwen-VL; set in **Settings → Agent loop → Images from tools (vision)**). Other models keep the normal way, and the agent tells you when an app needs a model that sees images.
+- Only that app's window is in the picture — other windows (including browsers and blocked apps) are not. The picture is not saved in the chat.
+- Before clicking at a point, the agent checks the window has not moved since the picture was taken and that no other window covers the point. The approval card names what is at that point; risky names (e.g. "Delete") always ask.
+- You can turn it off: **Screenshot fallback for apps that can't be read**.
