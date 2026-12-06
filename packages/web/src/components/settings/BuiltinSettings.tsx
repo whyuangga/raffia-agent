@@ -1442,6 +1442,7 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
           <li>{t("Password dan kode OTP/PIN selalu diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan.")}</li>
           <li>{t("Mau ambil alih? Gerakkan mouse, klik Stop di bar “Agent mengendalikan PC”, atau tekan Ctrl+Alt+Shift+Backspace (aplikasi desktop).")}</li>
           <li>{t("Jendela Raffia sendiri dan jendela login Windows tidak pernah dikendalikan agent.")}</li>
+          <li>{t("Browser (Chrome, Edge, Firefox, dll.) tidak dikendalikan lewat sini: urusan website selalu lewat plugin Browser, yang punya daftar situs terlarang.")}</li>
         </ul>
       </section>
 

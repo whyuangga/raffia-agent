@@ -1424,6 +1424,7 @@ export const en = {
   "Password dan kode OTP/PIN selalu diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan.": "Passwords and OTP codes / PINs are always entered by you via “Take over for a moment” — the agent waits until you click Continue.",
   "Mau ambil alih? Gerakkan mouse, klik Stop di bar “Agent mengendalikan PC”, atau tekan Ctrl+Alt+Shift+Backspace (aplikasi desktop).": "Want to take over? Move the mouse, click Stop on the “The agent is controlling the PC” bar, or press Ctrl+Alt+Shift+Backspace (desktop app).",
   "Jendela Raffia sendiri dan jendela login Windows tidak pernah dikendalikan agent.": "Raffia's own window and Windows sign-in prompts are never operated by the agent.",
+  "Browser (Chrome, Edge, Firefox, dll.) tidak dikendalikan lewat sini: urusan website selalu lewat plugin Browser, yang punya daftar situs terlarang.": "Browsers (Chrome, Edge, Firefox, etc.) aren't operated from here: websites always go through the Browser plugin, which has the blocked-sites list.",
   "Di Notepad, tulis daftar belanja lalu simpan": "In Notepad, write a shopping list and save it",
   "Buka Kalkulator dan hitung 125 × 48": "Open Calculator and work out 125 × 48",
   "Matikan Bluetooth di Pengaturan Windows": "Turn off Bluetooth in Windows Settings",

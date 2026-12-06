@@ -10,6 +10,7 @@ const WINDOWS = [
   { hwnd: 200, title: "Raffia", process: "Raffia", procId: 12 },
   { hwnd: 300, title: "Passwords.kdbx - KeePassXC", process: "KeePassXC", procId: 13 },
   { hwnd: 400, title: "Chat - WhatsApp", process: "WhatsApp", procId: 14 },
+  { hwnd: 500, title: "KlikBCA Individual - Google Chrome", process: "chrome", procId: 15 },
 ];
 
 const ITEMS = [
@@ -25,7 +26,7 @@ const ITEMS = [
 type Req = Record<string, unknown> & { op: string };
 
 /** Fake powershell.exe running the UIA script: answers by op; `takeover` makes steps report a moved mouse. */
-function fakeUia(opts: { takeover?: boolean } = {}) {
+function fakeUia(opts: { takeover?: boolean; browserInFront?: boolean } = {}) {
   const reqs: Req[] = [];
   setPcRunnerForTests(async (file, args) => {
     if (file !== "powershell.exe") return { code: 1, stdout: "", stderr: "nope" };
@@ -45,7 +46,15 @@ function fakeUia(opts: { takeover?: boolean } = {}) {
       case "type":
       case "keys":
       case "focus":
-        return reply({ ok: true, how: "mouse", cursor: { x: 10, y: 10 }, foreground: { hwnd: 100, title: "Untitled - Notepad", process: "Notepad" }, windowAlive: true, window: WINDOWS[0] });
+        return reply({
+          ok: true,
+          how: "mouse",
+          cursor: { x: 10, y: 10 },
+          // A link clicked in an app can open the browser in front (the script marks it, without its title)
+          foreground: opts.browserInFront ? { hwnd: 500, blocked: "browser", process: "chrome" } : { hwnd: 100, title: "Untitled - Notepad", process: "Notepad" },
+          windowAlive: true,
+          window: WINDOWS[0],
+        });
       default:
         return reply({ ok: false, error: "bad_request" });
     }
@@ -74,7 +83,8 @@ function ctxWith(answer: boolean | "expire", asked: Asked[], more: Partial<ToolC
   };
 }
 
-const ops = (reqs: Req[]) => reqs.map((r) => r.op);
+// Steps that read or act; "list" (looking a window up by number or title) is left out
+const ops = (reqs: Req[]) => reqs.map((r) => r.op).filter((o) => o !== "list");
 
 describe("pc tool: operating apps (tahap 3a)", () => {
   beforeEach(() => {
@@ -117,6 +127,40 @@ describe("pc tool: operating apps (tahap 3a)", () => {
     expect(deny.pids).toContain(process.pid);
     expect(deny.system).toEqual(expect.arrayContaining(["raffia", "credentialuibroker"]));
     expect(deny.names).toContain("keepassxc");
+    // Browsers: listed, but only as "use the browser tool" (no title — it could be a bank site)
+    expect(r.output).toContain("[hwnd 500] (browser: chrome — use the browser tool)");
+    expect(r.output).not.toContain("KlikBCA");
+    expect((reqs[0]!.deny as { browsers: string[] }).browsers).toContain("chrome");
+  });
+
+  it("never operates a browser window: points the model to the browser tool instead", async () => {
+    const reqs = fakeUia();
+    const asked: Asked[] = [];
+    const ctx = ctxWith(true, asked, { lang: "en" });
+    for (const window of ["500", "Google Chrome", "chrome"]) {
+      const r = await pcTool({ action: "read_window", window }, ctx);
+      expect(r.outcome).toBe("declined");
+      expect(r.output).toMatch(/web browser window \(chrome\).*browser tool \("browser"\).*Settings → Plugins/s);
+    }
+    for (const args of [{ action: "focus_window", window: "500" }, { action: "press_keys", window: "500", keys: "ctrl+l" }]) {
+      const r = await pcTool(args, ctx);
+      expect(r.output).toMatch(/browser tool/);
+    }
+    // Nothing was read from or done in the browser, and nobody was asked to approve it
+    expect(ops(reqs)).toEqual([]);
+    expect(asked).toHaveLength(0);
+    // The model is told up front
+    const pc = getToolSchemas().find((t) => t.function.name === "pc")!;
+    expect(pc.function.description).toMatch(/website SELALU lewat alat browser/);
+  });
+
+  it("says when a step brought a browser to the front", async () => {
+    fakeUia({ browserInFront: true });
+    const asked: Asked[] = [];
+    const ctx = ctxWith(true, asked, { lang: "en" });
+    await pcTool({ action: "read_window", window: "100" }, ctx);
+    const r = await pcTool({ action: "click", ref: 2 }, ctx);
+    expect(r.output).toMatch(/In front now: a web browser \(chrome\)\. To continue on that website, use the browser tool/);
   });
 
   it("reads a window by title as a numbered list (cards masked, secret fields marked)", async () => {
@@ -254,7 +298,7 @@ describe("pc tool: operating apps (tahap 3a)", () => {
     expect((await pcTool({ action: "press_keys", keys: "ctrl+hyper", window: "100" }, ctxWith(true, asked))).output).toMatch(/Tombol tidak dikenal/);
     expect(reqs).toHaveLength(0);
     await pcTool({ action: "press_keys", keys: "ctrl+s", window: "100" }, ctxWith(true, asked));
-    expect(reqs[0]).toMatchObject({ op: "keys", hwnd: 100, sendkeys: "^s" });
+    expect(reqs.find((r) => r.op !== "list")).toMatchObject({ op: "keys", hwnd: 100, sendkeys: "^s" });
     expect(asked[0]!.reason).toBe("Tekan Ctrl+S di hwnd 100?");
   });
 

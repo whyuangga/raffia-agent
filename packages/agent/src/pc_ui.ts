@@ -112,13 +112,14 @@ function Win-Info($w) {
   $fg = [RaffiaWin]::GetForegroundWindow().ToInt64()
   @{ hwnd = $h; title = [string]$c.Name; process = (Proc-Name $c.ProcessId); procId = $c.ProcessId; cls = [string]$c.ClassName; focused = ($h -eq $fg); minimized = [RaffiaWin]::IsIconic([IntPtr]$h) }
 }
-# Blocked windows (the agent's own app, sign-in prompts, bank apps, password managers): never read or touched
+# Blocked windows (the agent's own app, sign-in prompts, web browsers, bank apps, password managers): never read or touched
 function Deny-Reason($info) {
   $d = $req.deny
   if ($null -eq $d) { return $null }
   if (@($d.pids) -contains [int]$info.procId) { return 'self' }
   $p = Norm $info.process
   foreach ($n in @($d.system)) { if ($p -eq (' ' + $n + ' ')) { return 'system' } }
+  foreach ($n in @($d.browsers)) { if ($p -eq (' ' + $n + ' ')) { return 'browser' } }
   $t = Norm $info.title
   foreach ($n in @($d.names)) {
     if ($p -eq (' ' + $n + ' ')) { return 'blocked' }
@@ -487,22 +488,48 @@ export const normWords = (s: string): string => s.toLowerCase().replace(/[^\p{L}
 export const SYSTEM_BLOCKED_PROCESSES = ["consent", "credentialuibroker", "logonui", "lockapp"];
 export const SELF_PROCESSES = ["raffia", "raffia agent"];
 
+/**
+ * Web browsers (process names, normalized): websites go through the browser plugin, which has the site blocklist,
+ * the allowed-sites list, per-site approval and card masking. Kendali PC operating a browser window would skip all
+ * of that (e.g. a bank site), so it never reads or touches one. Helium runs as chrome.exe.
+ */
+export const BROWSER_PROCESSES = [
+  "chrome",
+  "chromium",
+  "msedge",
+  "brave",
+  "helium",
+  "firefox",
+  "librewolf",
+  "waterfox",
+  "floorp",
+  "zen",
+  "opera",
+  "opera gx",
+  "vivaldi",
+  "arc",
+  "thorium",
+  "iexplore",
+];
+
 export interface DenyList {
   pids: number[];
   system: string[];
+  browsers: string[];
   names: string[];
 }
 
 export function denyList(blockedApps: string[], selfPids: number[]): DenyList {
   const names = [...new Set(blockedApps.map(normWords).filter(Boolean))];
-  return { pids: selfPids.filter((p) => Number.isInteger(p) && p > 0), system: [...SYSTEM_BLOCKED_PROCESSES, ...SELF_PROCESSES], names };
+  return { pids: selfPids.filter((p) => Number.isInteger(p) && p > 0), system: [...SYSTEM_BLOCKED_PROCESSES, ...SELF_PROCESSES], browsers: [...BROWSER_PROCESSES], names };
 }
 
-/** Same rule as the script's Deny-Reason: a process name, or whole words in the window title. */
-export function denyReason(w: { procId?: number; process?: string; title?: string }, d: DenyList): "self" | "system" | "blocked" | null {
+/** Same rule as the script's Deny-Reason: Raffia, sign-in prompts, browsers, then the user's list (a process name, or whole words in the window title). */
+export function denyReason(w: { procId?: number; process?: string; title?: string }, d: DenyList): "self" | "system" | "browser" | "blocked" | null {
   if (w.procId && d.pids.includes(w.procId)) return "self";
   const p = normWords(w.process ?? "");
   if (d.system.includes(p)) return SELF_PROCESSES.includes(p) ? "self" : "system";
+  if (d.browsers.includes(p)) return "browser";
   const t = ` ${normWords(w.title ?? "")} `;
   for (const n of d.names) {
     if (p === n || t.includes(` ${n} `)) return "blocked";

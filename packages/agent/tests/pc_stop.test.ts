@@ -83,7 +83,7 @@ describe("Kendali PC stop", () => {
     expect(stopped).toEqual({ ok: true, stopped: 1 });
     expect(sse).toContain('"type":"notice","code":"pc_stopped"');
     expect(sse).not.toContain("Selesai");
-    expect(ops).toEqual(["read", "click"]);
+    expect(ops.filter((o) => o !== "list")).toEqual(["read", "click"]);
     // The stop closed the open card: that step reads "stopped", not "declined"
     expect(sse).toContain('"outcome":"stopped"');
     expect(sse).not.toContain('"outcome":"declined"');

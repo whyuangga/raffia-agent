@@ -68,6 +68,7 @@ Saklar terpisah di halaman yang sama (juga mati secara bawaan). Kalau dinyalakan
 - **Izin:** setiap langkah muncul di kartu izin (Tolak / Izinkan / Setujui semua). Bisa diganti ke "Hanya langkah berisiko". Langkah berisiko (kirim, hapus, bayar, tutup aplikasi, tekan Enter) **selalu** ditanya, juga setelah "Setujui semua".
 - **Password dan kode OTP/PIN** tidak pernah diketik agent: kamu mengisinya sendiri lewat "Ambil alih sebentar", lalu klik Lanjutkan.
 - **Aplikasi terlarang:** pengelola password dan aplikasi bank (daftarnya bisa diubah), jendela login Windows, dan jendela Raffia sendiri tidak pernah dibaca atau dikendalikan.
+- **Browser tidak ikut:** jendela Chrome, Edge, Firefox, Brave, Helium, dll. tidak dibaca atau dikendalikan Kendali PC. Urusan website selalu lewat [plugin Browser](#tool-browser-bawaan), supaya daftar situs terlarang dan izin per situs tetap berlaku. Kalau plugin Browser mati, agent meminta kamu menyalakannya.
 - **Ambil alih kapan saja:** gerakkan mouse, klik **Stop** di bar "Agent mengendalikan PC", atau tekan **Ctrl+Alt+Shift+Backspace** (aplikasi desktop) — agent berhenti dan tidak klik/ketik lagi di balasan itu.
 - Nomor kartu di layar disamarkan (••••) sebelum dibaca model, dan teks dari layar diperlakukan sebagai data, bukan perintah.
 

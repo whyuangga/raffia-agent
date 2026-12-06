@@ -68,6 +68,7 @@ A separate switch on the same page (also off by default). When on, the agent can
 - **Approval:** every step shows up on the approval card (Deny / Allow / Approve all). You can switch to "Only risky steps". Risky steps (send, delete, pay, close an app, press Enter) are **always** asked, even after "Approve all".
 - **Passwords and OTP codes / PINs** are never typed by the agent: you enter them yourself via "Take over for a moment", then click Continue.
 - **Blocked apps:** password managers and banking apps (the list is editable), Windows sign-in prompts, and Raffia's own window are never read or operated.
+- **Browsers stay out:** Chrome, Edge, Firefox, Brave, Helium, etc. windows are never read or operated by PC control. Websites always go through the [Browser plugin](#built-in-browser-tool), so its blocked-sites list and per-site approval still apply. If the Browser plugin is off, the agent asks you to turn it on.
 - **Take over any time:** move the mouse, click **Stop** on the "The agent is controlling the PC" bar, or press **Ctrl+Alt+Shift+Backspace** (desktop app) — the agent stops and won't click or type again in that reply.
 - Card numbers on screen are masked (••••) before the model reads them, and screen text is treated as data, not instructions.
 

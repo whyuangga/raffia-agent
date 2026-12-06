@@ -93,8 +93,21 @@ describe("blocked apps", () => {
     expect(denyReason({ procId: 1, process: "Raffia Agent", title: "" }, d)).toBe("self");
     expect(denyReason({ procId: 1, process: "CredentialUIBroker", title: "Windows Security" }, d)).toBe("system");
     expect(denyReason({ procId: 1, process: "KeePassXC", title: "Passwords.kdbx" }, d)).toBe("blocked");
-    expect(denyReason({ procId: 1, process: "chrome", title: "KlikBCA Individual - Google Chrome" }, d)).toBe("blocked");
-    expect(denyReason({ procId: 1, process: "msedge", title: "BRI Internet Banking — Edge" }, d)).toBe("blocked");
+    expect(denyReason({ procId: 1, process: "ApplicationFrameHost", title: "KlikBCA Individual" }, d)).toBe("blocked");
+    expect(denyReason({ procId: 1, process: "BRImo", title: "BRI Internet Banking" }, d)).toBe("blocked");
+  });
+
+  it("never touches a web browser: websites go through the browser plugin (its site blocklist applies there)", () => {
+    for (const p of ["chrome", "msedge", "brave", "firefox", "opera", "vivaldi", "Helium"]) {
+      expect(denyReason({ procId: 1, process: p, title: "Beranda - YouTube" }, d)).toBe("browser");
+    }
+    // Before the user's list: a bank site in a browser is "use the browser tool", where it is blocked by site
+    expect(denyReason({ procId: 1, process: "chrome", title: "KlikBCA Individual - Google Chrome" }, d)).toBe("browser");
+    // Apps built on web tech are not browsers
+    expect(denyReason({ procId: 1, process: "WhatsApp", title: "WhatsApp" }, d)).toBe(null);
+    expect(denyReason({ procId: 1, process: "Code", title: "index.ts - Visual Studio Code" }, d)).toBe(null);
+    // The script gets the same list
+    expect(d.browsers).toEqual(expect.arrayContaining(["chrome", "msedge", "firefox"]));
   });
 
   it("matches whole words only", () => {
