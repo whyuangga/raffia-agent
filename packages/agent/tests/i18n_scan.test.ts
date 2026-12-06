@@ -68,6 +68,7 @@ const ALLOW: Array<[string, string]> = [
   ["mcp_tools.ts", "Tambah server MCP {}? Server lokal"],
   ["index.ts", ""],
   ["pc_control.ts", "list_apps = aplikasi yang sudah terpasang"], // pc tool description (model-only)
+  ["pc_control.ts", "MENGENDALIKAN ISI APLIKASI: list_windows"], // pc tool description, tahap 3a part (model-only)
   ["pc_control.ts", "open_app = buka aplikasi"],
   ["pc_control.ts", "find_package = cari aplikasi"],
   ["pc_control.ts", "install_package = pasang satu aplikasi"],

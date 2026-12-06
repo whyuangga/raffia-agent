@@ -1003,7 +1003,7 @@ export function planProgressField(meta: string | null | undefined): { planProgre
   }
 }
 
-const OUTCOMES: readonly string[] = ["declined", "expired", "failed", "unchanged"];
+const OUTCOMES: readonly string[] = ["declined", "expired", "failed", "unchanged", "stopped"];
 
 /** How a tool call ended (`tool_meta.outcome`), when it was not a plain success. */
 export function metaOutcome(meta: string | null | undefined): ToolOutcome | undefined {

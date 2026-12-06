@@ -53,6 +53,7 @@ import {
 } from "./api";
 import QueueRows from "./components/QueueRows";
 import ApprovalBar from "./components/ApprovalBar";
+import PcControlBar from "./components/PcControlBar";
 import { fixMessage, type CheckState } from "./check";
 import {
   MAX_PENDING_MESSAGES,
@@ -111,6 +112,7 @@ import {
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
+import { pcControlling } from "./steps";
 import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
 import { autoOpenEnabled, pickResultFile } from "./files";
@@ -932,6 +934,8 @@ export default function App() {
             setToast(t("Model ini tidak mendukung tingkat berpikir, jadi dikirim tanpa pengaturan itu."));
             setThinkingByModel((prev) => withThinking(prev, sentThinkingKey, "auto"));
           }
+          // Kendali PC stopped with the shortcut (Ctrl+Alt+Shift+Backspace) while the agent operated an app
+          if (ev.code === "pc_stopped") setToast(t("Kendali PC dihentikan. Agent tidak akan klik atau ketik lagi."));
         } else if (ev.type === "error") {
           failed = true;
           appendToLastAssistant(`⚠️ ${ev.message}`);
@@ -1935,6 +1939,11 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                <PcControlBar
+                  active={streaming && streamingId === activeId && pcControlling(liveActivities)}
+                  shortcut={desktopBridge()?.platform === "win32"}
+                  onStop={stopStreaming}
+                />
                 <ApprovalBar
                   prompt={confirmPrompt}
                   autoApproved={autoApproved}

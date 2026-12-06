@@ -7888,3 +7888,36 @@ button.update-link .spinner {
     max-width: 120px;
   }
 }
+
+/* Kendali PC: "Agent mengendalikan PC · Stop" while a reply operates an app */
+.approval-bar.pc-bar {
+  border-color: color-mix(in srgb, var(--red) 55%, var(--card-border));
+}
+.pc-bar .approval-icon {
+  color: var(--red);
+}
+.pc-bar-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--red);
+}
+.pc-bar-hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.pc-bar-stop {
+  height: 26px;
+  flex-shrink: 0;
+}
+/* Narrow screens: one line — dot, icon, title, Stop (the hint is for the PC, where the mouse is) */
+@media (max-width: 640px) {
+  .approval-bar.pc-bar .approval-text {
+    flex: 1 1 auto;
+    flex-basis: auto;
+  }
+  .pc-bar-hint {
+    display: none;
+  }
+}

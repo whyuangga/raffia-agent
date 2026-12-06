@@ -19,7 +19,7 @@ import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.j
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 import { getMcp } from "./mcp.js";
 import { MCP_TOOLS_CONCURRENCY_SAFE, mcpToolSchemas, runMcpTool } from "./mcp_tools.js";
-import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas } from "./pc_control.js";
+import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas, pcToolSchemasNow } from "./pc_control.js";
 
 export interface ToolContext {
   /** Workspace access mode of the chat (default workspace-write) */
@@ -35,7 +35,14 @@ export interface ToolContext {
     args: Record<string, unknown>,
     reason?: string,
     /** onExpire: the card was not answered in time (the promise then resolves false) */
-    extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean; onExpire?: () => void }
+    extra?: {
+      diffs?: FileDiff[];
+      remember?: ConfirmRemember;
+      yesNo?: boolean;
+      onExpire?: () => void;
+      /** Ask even when "Approve all" is on for this reply (Kendali PC's risky steps: send, delete, pay, Enter…) */
+      always?: boolean;
+    }
   ) => Promise<boolean>;
   /** The chat this tool call belongs to */
   chat?: { model: string; providerId?: string; folderId?: string | null; conversationId?: string; scheduled?: boolean };
@@ -245,7 +252,7 @@ export function getToolSchemas(): ToolSchema[] {
     ...(memoryToolsEnabled() ? memoryToolSchemas : []),
     ...(getScheduler() ? scheduleToolSchemas : []),
     ...(mcp ? mcpToolSchemas : []),
-    ...(pcToolEnabled() ? pcToolSchemas : []),
+    ...(pcToolEnabled() ? pcToolSchemasNow() : []),
     ...externalTools.schemas(),
     ...(mcp ? mcp.schemas() : []),
   ];

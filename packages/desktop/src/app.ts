@@ -16,6 +16,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -547,6 +548,32 @@ async function updateFeed(): Promise<UpdateFeed | null> {
   }
 }
 
+/** Kendali PC's emergency stop: works while another app is in front (the agent may be clicking in it). */
+const PC_STOP_SHORTCUT = "Control+Alt+Shift+Backspace";
+
+/** The stop shortcut was pressed: every reply operating an app stops (POST /api/pc/stop). */
+async function stopPcControl(): Promise<void> {
+  if (!origin) return;
+  let stopped = 0;
+  try {
+    const res = await fetch(`${origin}/api/pc/stop`, {
+      method: "POST",
+      headers: { "X-Raffia-Desktop-Key": DESKTOP_KEY, ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}) },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.ok) stopped = Number(((await res.json()) as { stopped?: unknown }).stopped) || 0;
+  } catch {
+    /* server down: nothing is operating the PC anyway */
+  }
+  if (stopped > 0 && Notification.isSupported()) {
+    new Notification({
+      title: "Raffia",
+      body: L("Kendali PC dihentikan. Agent tidak akan klik atau ketik lagi.", "PC control stopped. The agent won't click or type anymore."),
+      icon: icon("window"),
+    }).show();
+  }
+}
+
 /** Is an agent working (chat, phone / editor session, "Check now" tests, a scheduled task)? null = server down. */
 async function agentBusy(): Promise<DesktopBusy | null> {
   if (!origin) return null;
@@ -904,6 +931,11 @@ if (!app.requestSingleInstanceLock()) {
       quitting = true;
     });
 
+    // Kendali PC (Windows): stop the agent operating apps even while another app is in front
+    if (process.platform === "win32" && !globalShortcut.register(PC_STOP_SHORTCUT, () => void stopPcControl())) {
+      console.error(`Pintasan ${PC_STOP_SHORTCUT} sudah dipakai aplikasi lain.`);
+    }
+
     createWindow(startHidden);
     await bootServer();
   });
@@ -925,6 +957,7 @@ if (!app.requestSingleInstanceLock()) {
     if (stopped) return;
     e.preventDefault();
     updater.stop();
+    globalShortcut.unregisterAll();
     clearServerState();
     void server.stop().finally(() => {
       stopped = true;

@@ -54,7 +54,7 @@ import {
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSecrets, getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
-import { pcStatus } from "./pc_control.js";
+import { endPcControl, pcStatus, stopPcControl } from "./pc_control.js";
 import { clearCooldowns, refreshQuotas, searchStatus, setSearchStatusStore, webSearch } from "./web_search.js";
 import { getSkills, setSkills, SkillError, type SkillManager } from "./skills.js";
 import { addMemory, clearMemories, deleteMemory, MemoryError, memoryState, setMemoryConfig, setMemoryStore, updateMemory } from "./memory.js";
@@ -210,7 +210,8 @@ export function createServer(deps: ServerDeps = {}) {
    * steer: messages sent with "Arahkan sekarang" that the agent hasn't read yet (it takes them between steps).
    */
   /** `autoApprove`: the user chose "Approve all" — the rest of this reply's approvals are given without asking */
-  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[]; autoApprove: boolean }>();
+  /** `abort`: stop this reply from the server side (Kendali PC's stop shortcut) */
+  const runningChats = new Map<string, { signal: AbortSignal; done: Promise<void>; steer: string[]; autoApprove: boolean; abort: () => void }>();
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -440,6 +441,13 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Settings → Plugins → Kendali PC: does this PC support it (Windows + winget)? ----------
   app.get("/api/pc/status", async (_req: Request, res: Response) => {
     res.json(await pcStatus());
+  });
+
+  // Kendali PC's stop: the desktop's global shortcut (Ctrl+Alt+Shift+Backspace) — every reply operating an app stops now
+  app.post("/api/pc/stop", (_req: Request, res: Response) => {
+    const ids = stopPcControl();
+    for (const id of ids) runningChats.get(id)?.abort();
+    res.json({ ok: true, stopped: ids.length });
   });
 
   // ---------- Voice input: raw audio (MediaRecorder blob) → text via Groq Whisper ----------
@@ -1777,6 +1785,10 @@ export function createServer(deps: ServerDeps = {}) {
         done: new Promise<void>((r) => (finishTurn = r)),
         steer: [] as string[],
         autoApprove: false,
+        abort: () => {
+          send({ type: "notice", code: "pc_stopped" });
+          abortController.abort();
+        },
       };
       if (editTurnId) {
         // The session counts as busy while the old part is taken away (restoring files takes a moment)
@@ -1824,10 +1836,10 @@ export function createServer(deps: ServerDeps = {}) {
         action: string,
         args: Record<string, unknown>,
         reason?: string,
-        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean; onExpire?: () => void }
+        extra?: { diffs?: FileDiff[]; remember?: ConfirmRemember; yesNo?: boolean; onExpire?: () => void; always?: boolean }
       ): Promise<boolean> => {
-        // "Approve all" was chosen earlier in this reply: no need to ask again
-        if (running.autoApprove && !abortController.signal.aborted) {
+        // "Approve all" was chosen earlier in this reply: no need to ask again (risky PC steps still ask)
+        if (running.autoApprove && !extra?.always && !abortController.signal.aborted) {
           send({ type: "confirm_auto", tool, action });
           return Promise.resolve(true);
         }
@@ -1977,7 +1989,10 @@ export function createServer(deps: ServerDeps = {}) {
         send({ type: "error", message: (e as Error)?.message ?? String(e) });
       }
     } finally {
-      if (runningId) runningChats.delete(runningId);
+      if (runningId) {
+        runningChats.delete(runningId);
+        endPcControl(runningId);
+      }
       finishTurn();
       if (!res.writableEnded) {
         res.end();

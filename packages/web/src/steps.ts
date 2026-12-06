@@ -31,6 +31,66 @@ function shortUrl(u: string): string {
   }
 }
 
+/** Kendali PC tahap 3a: the agent operates the inside of apps */
+const PC_CONTROL_ACTIONS = new Set(["list_windows", "read_window", "focus_window", "click", "type", "press_keys", "handoff"]);
+/** Steps that click / type / press keys (the "Agent mengendalikan PC" bar shows while a reply does these) */
+const PC_ACTING = new Set(["read_window", "focus_window", "click", "type", "press_keys"]);
+
+/** First sentence of the tool's answer ("“Simpan” diklik."), already in plain words. */
+function firstSentence(out: string | undefined): string {
+  const line = (out ?? "").split("\n")[0]!.trim();
+  const m = /^(.+?[.!?])(\s|$)/.exec(line);
+  return clip((m ? m[1]! : line).replace(/\.$/, ""), 70);
+}
+
+function pcControlStep(a: ToolActivity, action: string): string | null {
+  const running = a.status === "running";
+  const args = a.args ?? {};
+  const outcome = a.outcome;
+  if (!running) {
+    if (outcome === "stopped") return t("Kendali PC dihentikan");
+    if (outcome === "declined") return action === "handoff" ? t("Ambil alih dibatalkan") : t("Langkah ditolak");
+    if (outcome === "expired") return t("Tidak dijawab, langkah dilewati");
+  }
+  switch (action) {
+    case "list_windows":
+      return running ? t("Melihat jendela yang terbuka") : t("Dilihat jendela yang terbuka");
+    case "read_window": {
+      const w = clip(str(args.window), 40);
+      if (!w || /^\d+$/.test(w)) return running ? t("Membaca isi jendela") : t("Dibaca isi jendela");
+      return running ? t("Membaca jendela “{x}”", { x: w }) : t("Dibaca jendela “{x}”", { x: w });
+    }
+    case "handoff": {
+      const r = clip(str(args.reason), 50);
+      return running ? t("Menunggu kamu: {x}", { x: r || t("ambil alih sebentar") }) : t("Kamu mengambil alih: {x}", { x: r || t("selesai") });
+    }
+  }
+  if (running) {
+    if (action === "click") return t("Mengklik di aplikasi");
+    if (action === "type") {
+      const x = clip(str(args.text), 40);
+      return x ? t("Mengetik “{x}”", { x }) : t("Mengetik di aplikasi");
+    }
+    if (action === "press_keys") return t("Menekan {x}", { x: clip(str(args.keys), 30) });
+    return t("Membawa jendela ke depan");
+  }
+  // Done: the tool's own first sentence ("“Simpan” diklik.", "Ctrl+S ditekan.")
+  return firstSentence(a.output) || null;
+}
+
+/** The reply operates an app right now: it read / clicked / typed in an app, and was not stopped since. */
+export function pcControlling(activities: ToolActivity[]): boolean {
+  let acting = false;
+  for (const a of activities) {
+    if (a.name !== "pc") continue;
+    const action = str(a.args?.action);
+    if (!PC_CONTROL_ACTIONS.has(action)) continue;
+    if (a.outcome === "stopped") acting = false;
+    else if (PC_ACTING.has(action)) acting = true;
+  }
+  return acting;
+}
+
 /** The step in plain words; `null` when there is nothing better than the technical label. */
 function plainStep(a: ToolActivity): string | null {
   const running = a.status === "running";
@@ -81,6 +141,7 @@ function plainStep(a: ToolActivity): string | null {
     }
     case "pc": {
       const action = str(args.action);
+      if (PC_CONTROL_ACTIONS.has(action)) return pcControlStep(a, action);
       const what = str(args.name) || str(args.id) || str(args.app_id) || str(args.uri) || str(args.query);
       const x = clip(what, 50);
       const outcome = a.outcome;

@@ -4,6 +4,7 @@ import type {
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   InstalledPlugin,
+  PcAskSteps,
   PcStatus,
   ShellChoice,
   ShellSettings,
@@ -1340,12 +1341,19 @@ function VoiceDetail({ settings, onBack, onSave }: DetailProps) {
 const APP_INSTALLER_URL = "ms-windows-store://pdp/?productid=9NBLGGH4NNS1";
 
 function PcDetail({ settings, onBack, onSave }: DetailProps) {
-  const saved = { enabled: settings.pc.enabled, askInstall: settings.pc.askInstall };
-  const [d, setD] = useState(() => ({ ...saved }));
+  const fromSettings = (pc: BuiltinSettingsPublic["pc"]) => ({
+    enabled: pc.enabled,
+    askInstall: pc.askInstall,
+    control: pc.control,
+    askSteps: pc.askSteps,
+    blockedApps: pc.blockedApps.join("\n"),
+  });
+  const saved = fromSettings(settings.pc);
+  const [d, setD] = useState(() => fromSettings(settings.pc));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<PcStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
-  useEffect(() => setD({ enabled: settings.pc.enabled, askInstall: settings.pc.askInstall }), [settings.pc]);
+  useEffect(() => setD(fromSettings(settings.pc)), [settings.pc]);
   useEffect(() => {
     let alive = true;
     getPcStatus()
@@ -1356,14 +1364,16 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
     };
   }, []);
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
-  const dirty = d.enabled !== saved.enabled || d.askInstall !== saved.askInstall;
+  const dirty = (Object.keys(saved) as (keyof typeof saved)[]).some((k) => d[k] !== saved[k]);
   const unsupported = !settings.pc.supported || (status !== null && !status.supported);
   const examples = [t("Buka Notepad"), t("Pasang VLC lalu buka"), t("Buka pengaturan Bluetooth")];
+  const controlExamples = [t("Di Notepad, tulis daftar belanja lalu simpan"), t("Buka Kalkulator dan hitung 125 × 48"), t("Matikan Bluetooth di Pengaturan Windows")];
+  const controlOn = d.enabled && d.control && !unsupported;
   return (
     <div className="pane">
       <Head
         title={t("Kendali PC")}
-        desc={t("Agent bisa mencari, memasang, dan membuka aplikasi di PC kamu. Sebelum memasang aplikasi, selalu muncul pertanyaan “Pasang …? Ya / Tidak”. Mengendalikan isi aplikasi (klik dan ketik di aplikasi) menyusul di tahap berikutnya.")}
+        desc={t("Agent bisa mencari, memasang, dan membuka aplikasi di PC kamu — dan kalau kamu izinkan, juga mengklik dan mengetik di dalam aplikasi. Sebelum memasang aplikasi, selalu muncul pertanyaan “Pasang …? Ya / Tidak”.")}
         onBack={onBack}
       />
 
@@ -1408,9 +1418,38 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
       </section>
 
       <section className="pane-card">
+        <div className="pane-card-title">{t("Kendalikan isi aplikasi")}</div>
+        <Toggle
+          label={t("Agent boleh mengklik dan mengetik di aplikasi")}
+          hint={t("Mati secara bawaan. Agent membaca tombol, kolom, dan menu sebuah jendela (tanpa tangkapan layar, jadi semua model bisa), lalu mengklik, mengetik, dan menekan pintasan. Selama itu, mouse dan keyboard PC dipakai agent.")}
+          checked={controlOn}
+          onChange={(v) => d.enabled && !unsupported && set("control", v)}
+        />
+        {!d.enabled && !unsupported && <p className="pane-note">{t("Nyalakan Kendali PC dulu.")}</p>}
+        <Field label={t("Minta izin")} hint={t("Langkah berisiko — kirim, hapus, bayar, tutup aplikasi, tekan Enter — selalu ditanya, juga setelah “Setujui semua”. Mode akses Read-only menanyakan setiap langkah.")}>
+          <select className="field" value={d.askSteps} disabled={!controlOn} onChange={(e) => set("askSteps", e.target.value as PcAskSteps)}>
+            <option value="every">{t("Setiap langkah (disarankan)")}</option>
+            <option value="risky">{t("Hanya langkah berisiko")}</option>
+          </select>
+        </Field>
+        <Field
+          label={t("Aplikasi terlarang")}
+          hint={t("Satu per baris: nama aplikasi (proses) atau kata di judul jendela. Agent tidak boleh membaca atau mengendalikannya. Bawaan: pengelola password dan aplikasi bank.")}
+        >
+          <textarea className="field mono-input" rows={5} value={d.blockedApps} disabled={!controlOn} onChange={(e) => set("blockedApps", e.target.value)} />
+        </Field>
+        <ul className="pane-list">
+          <li>{t("Password dan kode OTP/PIN selalu diisi kamu sendiri lewat “Ambil alih sebentar” — agent menunggu sampai kamu klik Lanjutkan.")}</li>
+          <li>{t("Mau ambil alih? Gerakkan mouse, klik Stop di bar “Agent mengendalikan PC”, atau tekan Ctrl+Alt+Shift+Backspace (aplikasi desktop).")}</li>
+          <li>{t("Jendela Raffia sendiri dan jendela login Windows tidak pernah dikendalikan agent.")}</li>
+          <li>{t("Browser (Chrome, Edge, Firefox, dll.) tidak dikendalikan lewat sini: urusan website selalu lewat plugin Browser, yang punya daftar situs terlarang.")}</li>
+        </ul>
+      </section>
+
+      <section className="pane-card">
         <div className="pane-card-title">{t("Contoh perintah")}</div>
         <ul className="pane-list">
-          {examples.map((x) => (
+          {(controlOn ? [...examples, ...controlExamples] : examples).map((x) => (
             <li key={x}>“{x}”</li>
           ))}
         </ul>
@@ -1419,10 +1458,10 @@ function PcDetail({ settings, onBack, onSave }: DetailProps) {
       <Footer
         dirty={dirty}
         saving={saving}
-        onReset={() => setD({ ...settings.defaults.pc })}
+        onReset={() => setD(fromSettings({ ...settings.defaults.pc, supported: settings.pc.supported }))}
         onSave={async () => {
           setSaving(true);
-          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall } });
+          await onSave({ pc: { enabled: d.enabled, askInstall: d.askInstall, control: d.control, askSteps: d.askSteps, blockedApps: lines(d.blockedApps) } });
           setSaving(false);
         }}
       />
