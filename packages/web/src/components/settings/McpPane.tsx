@@ -44,6 +44,7 @@ import {
   IconUpload,
 } from "../icons";
 import { getLang, locale, t, tk, tx, type TKey } from "../../i18n";
+import { useBackLayer } from "../../back";
 import type { BrandIcon } from "../../brandIcons";
 import { brandIconFor, glyphColor } from "../../mcpBrand";
 
@@ -148,6 +149,8 @@ export default function McpPane({ enabled }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<McpCatalogItem[] | null>(null);
   const [view, setView] = useState<View>({ kind: "list" });
+  // Back from a sub-page (add / edit) returns to the list before it closes Settings
+  useBackLayer(view.kind !== "list", () => setView({ kind: "list" }));
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [authUrls, setAuthUrls] = useState<Record<string, string>>({});

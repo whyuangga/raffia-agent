@@ -14,6 +14,16 @@ No camera? Click **Copy link** on the PC and paste it on the scan screen. You ca
 
 Phone access is **off by default**. Turning it on opens the server to the network with a random **Access Token**. You can change the token any time (tray → **Change Access Token…**).
 
+## Back button
+
+Swiping back (or the Back button) in the phone app closes what is on top first, one at a time: a menu or dialog, the `/btw` card, search or the edit box, a page inside Settings, Settings, the right panel, then the sidebar. With nothing left open you see **"Press back again to exit"**; press Back again within 2 seconds to leave. This also works in the PWA added to the home screen.
+
+## Updates on the phone
+
+The phone app checks GitHub Releases itself, without needing the PC. When a new version is out, a banner offers **Download & install**.
+
+**Settings → General → Updates → Install updates automatically** (off by default): new versions download by themselves in the background (about 5 MB), then the banner shows an **Install** button. Android always asks you to tap **Install** yourself, so nothing installs silently.
+
 ## From anywhere with Tailscale
 
 Without Tailscale, the phone must be on the same Wi-Fi as the PC. With [Tailscale](https://tailscale.com) (free for personal use), it connects from anywhere, including mobile data:

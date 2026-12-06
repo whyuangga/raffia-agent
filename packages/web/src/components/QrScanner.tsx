@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
+import { useBackLayer } from "../back";
 import { parseConnectLink } from "../phone";
 import { IconX } from "./icons";
 
@@ -48,6 +49,7 @@ async function makeReader(): Promise<(video: HTMLVideoElement, canvas: HTMLCanva
 }
 
 export default function QrScanner({ onResult, onClose }: { onResult: (r: { url: string; token: string }) => void; onClose: () => void }) {
+  useBackLayer(true, onClose);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string | null>(null);

@@ -1480,4 +1480,6 @@ export const en = {
   "Gagal menjawab. Coba lagi.": "Could not answer. Try again.",
   "Jawaban sambilan · tidak disimpan ke chat": "Side answer · not saved in the chat",
   "Raffia di PC belum mendukung /btw. Perbarui aplikasinya di PC dulu.": "Raffia on your PC doesn't support /btw yet. Update the app on your PC first.",
+  "Tekan kembali sekali lagi untuk keluar": "Press back again to exit",
+  "Unduh versi baru di latar belakang (sekitar 5 MB), lalu tampilkan tombol Pasang. Android tetap meminta kamu menekan Pasang.": "Download new versions in the background (about 5 MB), then show an Install button. Android still asks you to tap Install.",
 } as const satisfies Record<string, string>;

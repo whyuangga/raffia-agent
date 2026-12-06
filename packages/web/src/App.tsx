@@ -54,6 +54,7 @@ import {
 } from "./api";
 import BtwCard, { type BtwState } from "./components/BtwCard";
 import QueueRows from "./components/QueueRows";
+import { installBackHandler, useBackLayer, useMaxWidth } from "./back";
 import ApprovalBar from "./components/ApprovalBar";
 import PcControlBar from "./components/PcControlBar";
 import { fixMessage, type CheckState } from "./check";
@@ -116,7 +117,7 @@ import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { pcControlling } from "./steps";
 import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
-import { cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
+import { autoDownloadUpdate, cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
@@ -550,6 +551,12 @@ export default function App() {
       clearInterval(t);
     };
   }, [serverUrl, authToken]);
+
+  // Phone app with "Install updates automatically": fetch the new APK in the background; the banner then offers
+  // Install (Android always asks before it installs, so the last tap stays with the user)
+  useEffect(() => {
+    if (phone && update) void autoDownloadUpdate(update);
+  }, [phone, update]);
 
   const handleSaveConnection = useCallback((nextUrl: string, nextToken: string) => {
     saveConnectionSettings(nextUrl, nextToken);
@@ -1499,6 +1506,30 @@ export default function App() {
       return !o;
     });
   };
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    // The Groq key for voice input may have changed → refresh which mic engine the composer uses
+    void loadRuntimeConfig();
+  };
+
+  // ---------- Back (phone gesture / button, installed web app): closes the top layer first ----------
+  // Registered oldest-first, so whatever opened last closes first. The sidebar and right panel only count
+  // where they cover the chat (narrow screens).
+  const sidebarOverlay = useMaxWidth(MOBILE_BP);
+  const panelOverlay = useMaxWidth(1100);
+  useBackLayer(sidebarOpen && sidebarOverlay, () => setSidebarOpen(false));
+  useBackLayer(rightOpen && panelOverlay, toggleRight);
+  useBackLayer(searchOpen, closeSearch);
+  useBackLayer(btw !== null, closeBtw);
+  useBackLayer(infoOpen, () => {
+    setInfoOpen(false);
+    setInfoAction(null);
+  });
+  useBackLayer(settingsOpen, closeSettings);
+  useBackLayer(fullAccessAsk, () => setFullAccessAsk(false));
+  useBackLayer(restoreTurnId !== null, () => setRestoreTurnId(null));
+  useBackLayer(undoOpen, () => setUndoOpen(false));
+  useEffect(() => installBackHandler((text) => setToast(text)), []);
 
   /** Example task on Home: fill the composer (the user still presses Send) with the cursor at the end */
   const pickExample = useCallback((text: string) => {
@@ -2105,11 +2136,7 @@ export default function App() {
               refresh().then(() => selectConversation(id));
             }}
             onUpdateInfo={setUpdate}
-            onClose={() => {
-              setSettingsOpen(false);
-              // The Groq key for voice input may have changed → refresh which mic engine the composer uses
-              void loadRuntimeConfig();
-            }}
+            onClose={closeSettings}
           />
         </Suspense>
       )}
@@ -2163,6 +2190,7 @@ function ContextRing({ pct, tokensLabel, onCompact, busy }: { pct: number; token
   const c = 2 * Math.PI * r;
   const level = pct >= 85 ? "high" : pct >= 50 ? "mid" : "low";
   const [open, setOpen] = useState(false);
+  useBackLayer(open, () => setOpen(false));
   const wrapRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;

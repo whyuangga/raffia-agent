@@ -5,6 +5,7 @@ import { shortModelName } from "../format";
 import { menuSide } from "../popover";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
 import { t, type TKey } from "../i18n";
+import { useBackLayer } from "../back";
 
 export interface RecentModel {
   providerId: string;
@@ -55,6 +56,7 @@ const coarsePointer = () => typeof window !== "undefined" && window.matchMedia?.
 export default function ModelSelector(p: Props) {
   const { model, providerId, providers, setModel, recentModels, placement = "up" } = p;
   const [open, setOpen] = useState(false);
+  useBackLayer(open, () => setOpen(false));
   const [query, setQuery] = useState("");
   const [targetProvider, setTargetProvider] = useState(providerId);
   const wrapRef = useRef<HTMLDivElement>(null);

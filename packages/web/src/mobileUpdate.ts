@@ -61,6 +61,8 @@ export function pickApk(assets: Asset[]): Asset | undefined {
 
 interface Saved {
   autoCheck: boolean;
+  /** Download a new version in the background; Android still asks before it installs (off by default) */
+  autoInstall: boolean;
   latest: string | null;
   url: string | null;
   downloadUrl: string | null;
@@ -70,12 +72,12 @@ interface Saved {
   error: string | null;
 }
 
-const EMPTY: Saved = { autoCheck: true, latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
+const EMPTY: Saved = { autoCheck: true, autoInstall: false, latest: null, url: null, downloadUrl: null, notes: null, publishedAt: null, checkedAt: null, error: null };
 
 function load(): Saved {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}") as Partial<Saved>;
-    return { ...EMPTY, ...raw, autoCheck: raw.autoCheck !== false };
+    return { ...EMPTY, ...raw, autoCheck: raw.autoCheck !== false, autoInstall: raw.autoInstall === true };
   } catch {
     return { ...EMPTY };
   }
@@ -103,7 +105,7 @@ function toInfo(s: Saved): UpdateInfo {
     error: s.error,
     hasToken: false,
     autoCheck: s.autoCheck,
-    autoInstall: false,
+    autoInstall: s.autoInstall,
     repo: UPDATE_REPO,
   };
 }
@@ -162,9 +164,10 @@ export function mobileUpdateInfo(check = false): Promise<UpdateInfo> {
   return Promise.resolve(toInfo(saved));
 }
 
-export function setMobileUpdateConfig(p: { autoCheck?: boolean }): Promise<UpdateInfo> {
+export function setMobileUpdateConfig(p: { autoCheck?: boolean; autoInstall?: boolean }): Promise<UpdateInfo> {
   const s = load();
   if (p.autoCheck !== undefined) s.autoCheck = p.autoCheck;
+  if (p.autoInstall !== undefined) s.autoInstall = p.autoInstall;
   save(s);
   return Promise.resolve(toInfo(s));
 }
@@ -235,7 +238,8 @@ function openInBrowser(url: string): void {
   a.remove();
 }
 
-export type InstallResult = "started" | "permission" | "browser" | "busy" | "cancelled" | "error";
+/** "downloaded": a background download finished; the banner's Install button does the rest */
+export type InstallResult = "started" | "permission" | "browser" | "busy" | "cancelled" | "error" | "downloaded";
 
 /** Opens Android's install screen for the downloaded APK. */
 export async function installDownloaded(): Promise<InstallResult> {
@@ -252,8 +256,12 @@ export async function installDownloaded(): Promise<InstallResult> {
   }
 }
 
-/** "Download & install": the APK of `info` via the download manager, then Android's install screen. */
-export async function downloadAndInstall(info: Pick<UpdateInfo, "latest" | "downloadUrl" | "url">): Promise<InstallResult> {
+/**
+ * "Download & install": the APK of `info` via the download manager, then Android's install screen.
+ * `install: false` (automatic updates) stops after the download.
+ */
+export async function downloadAndInstall(info: Pick<UpdateInfo, "latest" | "downloadUrl" | "url">, opts: { install?: boolean } = {}): Promise<InstallResult> {
+  const install = opts.install !== false;
   const url = info.downloadUrl;
   if (!url) {
     if (info.url) openInBrowser(info.url);
@@ -264,7 +272,7 @@ export async function downloadAndInstall(info: Pick<UpdateInfo, "latest" | "down
     return "browser";
   }
   if (dl.stage === "downloading") return "busy";
-  if (dl.stage === "ready" && dl.path && dl.version === info.latest) return installDownloaded();
+  if (dl.stage === "ready" && dl.path && dl.version === info.latest) return install ? installDownloaded() : "downloaded";
   const version = info.latest ?? "";
   setDl({ stage: "downloading", version, percent: 0, path: null, error: null });
   let off: PluginListenerHandle | null = null;
@@ -284,7 +292,22 @@ export async function downloadAndInstall(info: Pick<UpdateInfo, "latest" | "down
   } finally {
     void off?.remove();
   }
-  return installDownloaded();
+  return install ? installDownloaded() : "downloaded";
+}
+
+/** Versions already fetched automatically (a failed or cancelled one is not retried until the app restarts) */
+const autoTried = new Set<string>();
+
+/**
+ * "Install updates automatically" on the phone: downloads a new version in the background once. It never opens
+ * Android's install screen by itself; the banner offers Install (Android always asks the user anyway).
+ * Returns null when there is nothing to do.
+ */
+export function autoDownloadUpdate(info: UpdateInfo): Promise<InstallResult> | null {
+  if (!info.autoInstall || !info.available || !info.latest || !info.downloadUrl || !hasUpdater()) return null;
+  if (dl.stage !== "idle" || autoTried.has(info.latest)) return null;
+  autoTried.add(info.latest);
+  return downloadAndInstall(info, { install: false });
 }
 
 /** Stops a running download (the banner's X / Settings). */
@@ -310,6 +333,7 @@ export function installMessage(r: InstallResult, version: string | null): string
     case "busy":
       return t("Update sedang diunduh…");
     case "cancelled":
+    case "downloaded":
       return null;
     case "error":
       return dl.error ?? t("Gagal memasang update");

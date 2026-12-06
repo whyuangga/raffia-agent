@@ -4160,7 +4160,8 @@ button.summary-file:hover {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 28px;
+  /* Above the phone's gesture bar */
+  bottom: calc(28px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 120;
   max-width: calc(100vw - 32px);
@@ -4171,7 +4172,8 @@ button.summary-file:hover {
   font-size: 13px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
   animation: pop-in 0.15s ease-out;
-  word-break: break-all;
+  /* Long paths still wrap, without splitting ordinary words */
+  overflow-wrap: anywhere;
 }
 
 /* =====================================================================
@@ -4184,9 +4186,10 @@ button.summary-file:hover {
 
   .rpanel {
     position: fixed;
-    top: 9px;
+    /* Clear of the phone's status bar and gesture bar */
+    top: calc(9px + env(safe-area-inset-top));
     right: 9px;
-    bottom: 9px;
+    bottom: calc(9px + env(safe-area-inset-bottom));
     margin: 0;
     width: min(356px, calc(100vw - 18px));
     z-index: 70;
@@ -4213,11 +4216,18 @@ button.summary-file:hover {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  /* Dialogs stay between the status bar and the gesture bar */
+  .modal-backdrop {
+    padding-top: calc(16px + env(safe-area-inset-top));
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
   .sidebar {
     position: fixed;
-    top: 8px;
+    /* Clear of the phone's status bar and gesture bar */
+    top: calc(8px + env(safe-area-inset-top));
     left: 8px;
-    bottom: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
     margin: 0;
     width: min(300px, calc(100vw - 48px));
     z-index: 80;
@@ -4365,7 +4375,7 @@ button.summary-file:hover {
     top: auto;
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
     max-width: none;
   }
 
@@ -6167,7 +6177,7 @@ a.source-spec:hover {
     top: auto;
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
     width: auto;
   }
 }

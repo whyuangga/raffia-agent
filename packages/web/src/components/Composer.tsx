@@ -5,6 +5,7 @@ import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { t, useLang } from "../i18n";
+import { useBackLayer } from "../back";
 import { findWorkspaceFiles, transcribeAudio } from "../api";
 import {
   PATH_DRAG_TYPE,
@@ -236,6 +237,8 @@ export default function Composer(p: Props) {
           : [];
   const menuKind: "command" | "file" | null = menuClosedFor === p.input ? null : slash !== null && p.commands ? "command" : mention ? "file" : null;
   const fileMenuPending = menuKind === "file" && fileMatches?.query !== mentionQuery;
+  // Back closes the "/" or "@" menu (like Esc); the text stays
+  useBackLayer(menuItems.length > 0, () => setMenuClosedFor(p.input));
   useEffect(() => setMenuIndex(0), [menuKind, slash, mentionQuery]);
   const activeIndex = Math.min(menuIndex, Math.max(0, menuItems.length - 1));
 

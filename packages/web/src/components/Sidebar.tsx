@@ -22,6 +22,7 @@ import {
 } from "./icons";
 import CheckCommandForm from "./CheckCommandForm";
 import { locale, t, tk } from "../i18n";
+import { useBackLayer } from "../back";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { isPinned, orderWorkspaces, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
@@ -168,6 +169,19 @@ export default function Sidebar(props: Props) {
     setQuery("");
     setSearching(false);
   };
+  // Back closes an open menu (session ⋯, workspace ⋯, view), then the search box; a half-typed workspace name
+  // (new or renamed) is dropped, like Esc. Only while the sidebar is shown: a hidden search must not eat a Back.
+  useBackLayer(open && searching, closeSearch);
+  useBackLayer(open && creatingFolder, () => {
+    setCreatingFolder(false);
+    setFolderName("");
+  });
+  useBackLayer(open && renaming !== null, () => setRenaming(null));
+  useBackLayer(open && Boolean(menuFor || wsMenuFor || viewMenu), () => {
+    setMenuFor(null);
+    setWsMenuFor(null);
+    setViewMenu(false);
+  });
 
   const setCollapsed = (id: string, value: boolean) =>
     setPrefs((p) => ({ ...p, collapsed: { ...p.collapsed, [id]: value } }));
@@ -651,6 +665,7 @@ function SessionRow({
   const pinned = isPinned(conv);
   const menuRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
+  useBackLayer(renaming, () => setRenaming(false));
   const [confirming, setConfirming] = useState(false);
   const currentFolder = conv.folderId && folders.some((f) => f.id === conv.folderId) ? conv.folderId : null;
 

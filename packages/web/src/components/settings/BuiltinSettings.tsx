@@ -39,6 +39,7 @@ import { pttSendEnabled, setPttSend } from "../../ptt";
 import { desktopBridge } from "../../desktop";
 import { looksLikeFolder } from "../../files";
 import { locale, t, tMaybe, tk, type TKey } from "../../i18n";
+import { useBackLayer } from "../../back";
 
 export type BuiltinId = "web" | "shell" | "agent" | "voice" | "browser" | "pc";
 
@@ -155,6 +156,8 @@ export function BuiltinList({ settings, browser, onOpen }: ListProps) {
 // ---------- shared bits ----------
 
 function Head({ title, desc, onBack }: { title: string; desc: string; onBack: () => void }) {
+  // Back from a plugin's detail page returns to the plugin list before it closes Settings
+  useBackLayer(true, onBack);
   return (
     <header className="pane-head with-back">
       <button type="button" className="back-link" onClick={onBack}>
