@@ -234,6 +234,9 @@ const MIME: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   wasm: "application/wasm",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+  jsx: "text/javascript; charset=utf-8",
 };
 
 /** Content type for serving a workspace file (unknown types download as bytes). */

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import {
+  designRequest,
+  fitRect,
+  layoutRow,
+  loadDesign,
+  nextMode,
+  pickProject,
+  pngName,
+  presetOf,
+  projectOfPath,
+  zoomAt,
+  zoomStep,
+} from "../src/kanvas";
+import type { KanvasProject } from "@raffia/shared";
+
+describe("chat-box modes", () => {
+  it("Shift+Tab cycles Agent → Rencana → Desain → Agent", () => {
+    expect(nextMode("agent")).toBe("plan");
+    expect(nextMode("plan")).toBe("design");
+    expect(nextMode("design")).toBe("agent");
+  });
+});
+
+describe("Desain settings", () => {
+  it("falls back to defaults for broken or old values", () => {
+    expect(loadDesign(null)).toEqual({ kind: "auto", tech: "html", libs: [], variants: 3 });
+    expect(loadDesign("{oops")).toEqual({ kind: "auto", tech: "html", libs: [], variants: 3 });
+    expect(loadDesign(JSON.stringify({ kind: "graphic", tech: "react", libs: ["gsap", "x", "gsap"], variants: 1, size: { w: 99999, h: 5 } }))).toEqual({
+      kind: "graphic",
+      tech: "react",
+      libs: ["gsap"],
+      variants: 1,
+      size: { w: 8000, h: 16 },
+    });
+  });
+
+  it("sends the size only for graphics, with the preset name", () => {
+    expect(designRequest({ kind: "web", tech: "html", libs: [], variants: 3, size: { w: 1080, h: 1080 } })).toEqual({ kind: "web", tech: "html", libs: [], variants: 3 });
+    const g = designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3 });
+    expect(g.size).toMatchObject({ w: 1080, h: 1080 });
+    expect(g.size?.label).toBeTruthy();
+    expect(designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3, size: { w: 777, h: 333 } }).size).toEqual({ w: 777, h: 333 });
+    expect(presetOf({ w: 1080, h: 1920 })).toBe("story");
+    expect(presetOf({ w: 1, h: 2 })).toBe("free");
+  });
+});
+
+describe("boards", () => {
+  it("lays boards out in a row with a gap", () => {
+    expect(layoutRow([1440, 1440, 390], 100)).toEqual([0, 1540, 3080]);
+  });
+
+  it("knows which project a changed file belongs to", () => {
+    expect(projectOfPath("desain/kopi/arah-a/index.html")).toBe("kopi");
+    expect(projectOfPath("desain\\kopi\\kanvas.json")).toBe("kopi");
+    expect(projectOfPath("desain/_lib/gsap/gsap.min.js")).toBeNull();
+    expect(projectOfPath("desain/x.html")).toBeNull();
+    expect(projectOfPath("src/app.ts")).toBeNull();
+  });
+
+  it("names PNG downloads after the board and section", () => {
+    expect(pngName("desain/kopi/arah-a/index.html")).toBe("kopi-arah-a-index.png");
+    expect(pngName("desain/kopi/arah-b/index.html", "Hero Utama")).toBe("kopi-arah-b-index-hero-utama.png");
+  });
+
+  it("keeps the saved project, else the newest", () => {
+    const p = (slug: string) => ({ slug, name: slug, kind: "web", tech: "html", pages: [], updatedAt: 0 }) as KanvasProject;
+    expect(pickProject([p("a"), p("b")], "b")?.slug).toBe("b");
+    expect(pickProject([p("a"), p("b")], "gone")?.slug).toBe("a");
+    expect(pickProject([], "a")).toBeNull();
+  });
+});
+
+describe("camera", () => {
+  it("zooms around the pointer", () => {
+    const c = zoomAt({ x: 0, y: 0, z: 1 }, 2, 100, 50);
+    expect(c).toEqual({ x: -100, y: -50, z: 2 });
+    // the world point under the pointer stays put
+    expect((100 - c.x) / c.z).toBe(100);
+  });
+
+  it("fits a rectangle without zooming in past 100%", () => {
+    const c = fitRect({ x: 0, y: 0, w: 3000, h: 900 }, 1000, 600, 50);
+    expect(c.z).toBeCloseTo(0.3);
+    expect(fitRect({ x: 0, y: 0, w: 100, h: 100 }, 1000, 600).z).toBe(1);
+  });
+
+  it("steps the zoom buttons", () => {
+    expect(zoomStep(1, 1)).toBe(1.25);
+    expect(zoomStep(1, -1)).toBe(0.75);
+    expect(zoomStep(0.3, 1)).toBe(0.33);
+  });
+});

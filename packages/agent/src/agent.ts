@@ -23,6 +23,11 @@ import {
   planModePrompt,
   tickTasks,
 } from "./plan.js";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { DESIGN_CHECK_TOOL, KANVAS_DIR } from "@raffia/shared";
+import { DESIGN_ALLOWED, DESIGN_CHECK_SCHEMA, KANVAS_AGENT_HINT, blockedInDesign, designModePrompt, type DesignRun } from "./kanvas.js";
+import { designCheckTool } from "./kanvas_shot.js";
 
 export interface StepRecord {
   /** "user": a steering message read between two steps ("Arahkan sekarang") */
@@ -73,6 +78,8 @@ export interface RunOptions {
   plan?: boolean;
   /** Carry out an approved plan: these tasks are ticked off with update_plan */
   planTasks?: string[];
+  /** Desain mode (Kanvas): design prompt, writes only in desain/<project>/, design_check; ignored with plan/planTasks */
+  design?: Omit<DesignRun, "vision">;
   /** How hard a reasoning model thinks (absent/"auto" = the provider's default) */
   thinking?: ThinkingLevel;
   /**
@@ -190,6 +197,8 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     }
   };
   const mode = contextMode(opts);
+  const root = workspaceDir ?? config.workspaceDir;
+  const design: DesignRun | null = opts.design && !opts.plan && !opts.planTasks?.length ? { ...opts.design, vision } : null;
   const skillsIndex = await getSkills().prompt(availableToolNames());
   const memory = memoryPrompt();
   const systemExtra = [
@@ -202,6 +211,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     opts.summary ? summaryPrompt(opts.summary) : "",
     opts.systemNote ?? "",
     opts.plan ? planModePrompt() : opts.planTasks?.length ? executePrompt(opts.planTasks) : "",
+    design ? designModePrompt(design) : existsSync(path.join(root, KANVAS_DIR)) ? KANVAS_AGENT_HINT : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -212,9 +222,11 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   const toolSchemas = () =>
     opts.plan
       ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
-      : planTasks
-        ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
-        : getToolSchemas();
+      : design
+        ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA]
+        : planTasks
+          ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
+          : getToolSchemas();
   const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(toolSchemas()).length);
   const toModel = (h: ChatMessage[]) =>
     toOpenAIMessages(trimToolOutput(h, Math.max(1_000, trimBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
@@ -251,6 +263,12 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
         };
       }
       if (!PLAN_ALLOWED.has(call.name)) return { output: blockedInPlan(call.name, opts.lang) };
+    }
+    // Desain mode: only looking + writing inside desain/<project>/ (checked before any tool runs)
+    if (design) {
+      if (call.name === DESIGN_CHECK_TOOL) return designCheckTool(call.args, root, opts.lang);
+      const refused = await blockedInDesign(call.name, call.args, root, opts.lang);
+      if (refused) return { output: refused };
     }
     if (planTasks && call.name === PLAN_PROGRESS_TOOL) {
       const r = tickTasks(planDone, planTasks, call.args, opts.lang);

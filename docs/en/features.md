@@ -93,11 +93,39 @@ Turn it on in **Settings → Plugins → Agent loop → Test check** (off by def
 - When they fail, a fix request with the end of the output is sent to Raffia right away (or queued if Raffia is working).
 - Time limit: 10 minutes.
 
+## Working modes: Agent, Plan, Design
+
+The mode button in the chat box has three choices. **Shift+Tab** cycles Agent → Plan → Design. You can switch any time in the same chat.
+
+- **Agent** (default): Raffia does what you ask right away.
+- **Plan**: make a plan first (see below).
+- **Design**: design websites, app screens or graphics on the **Kanvas** (see [Kanvas](#kanvas-design)).
+
 ## Plan mode
 
-Click **Plan** in the chat box (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
+Pick **Plan** on the mode button (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
 
-The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: Plan mode turns off, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
+The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: the mode goes back to Agent, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
+
+## Kanvas (design)
+
+The Kanvas is a large design board next to the chat. Designs are real HTML/CSS/JS pages, so you can view them right away and turn them into a website later.
+
+1. Pick **Design** on the mode button (or type `/design`). Options appear under the chat box: **Type** (Automatic, Website, App, Graphic), **Tech** (HTML or React), **Libraries** (GSAP, three.js, Lenis, Tailwind) and **Options** (1 or 3 design directions). Graphics also get a **Size**: Instagram post, story, YouTube thumbnail, A4, A3, banner, business card, slide or a custom size.
+2. Describe what you want, e.g. "a landing page for a coffee shop" or "a dashboard for a point-of-sale app".
+3. The Kanvas opens by itself and shows each direction (Direction A, B, C) as a board. Raffia checks the result with a screenshot when the model can see images. If it can't, Raffia says the visual check was skipped.
+
+On the Kanvas:
+
+- **Pan** by dragging or scrolling, **zoom** with Ctrl+scroll, a pinch on touch screens, or the − / + buttons at the top. The square button shows every board.
+- **PC / Tablet / Phone** changes the board's screen width. Boards grow with their page.
+- **Edit** shows the section lines and names. The lines only exist on the Kanvas, not in the design.
+- **＋ Section** under a board prepares an "add a new section" request in the chat box.
+- **▶ View** opens a board as a real, clickable page.
+- **Download PNG**: the whole board or one section. The picture is made by Chrome, Edge or Brave on your PC.
+- The Kanvas button in the top bar opens and closes it, remembered per chat. Drag the divider to change the chat width; there is a full-screen button too. On a phone the Kanvas covers the chat.
+
+Safety rule: in Design mode Raffia may only write in the `desain/<project>/` folder. Shell commands and other files are blocked by the app. Libraries are kept in `desain/_lib/`, downloaded once and then usable without internet. If you change a design in Agent mode, the change still shows up on the Kanvas right away.
 
 ## @files and /commands
 
@@ -111,12 +139,13 @@ Type **/** at the start of the chat box for quick commands:
 |---|---|
 | `/new` | Start a new session |
 | `/plan` | Turn Plan mode on / off |
+| `/design` | Switch to Design mode and open the Kanvas |
 | `/compact` | Summarize the conversation to save context |
 | `/continue` | Ask Raffia to carry on |
 | `/btw question` | Ask a side question without interrupting Raffia |
 | `/settings` | Open Settings |
 
-The Indonesian names (`/baru`, `/rencana`, `/ringkas`, `/lanjutkan`, `/pengaturan`) work too.
+The Indonesian names (`/baru`, `/rencana`, `/desain`, `/ringkas`, `/lanjutkan`, `/pengaturan`) work too.
 
 ### Side questions (/btw)
 

@@ -2455,38 +2455,6 @@ body.is-resizing .sidebar {
   color: var(--accent);
 }
 
-/* Plan mode switch in the chat box */
-.plan-toggle {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.plan-toggle svg {
-  color: var(--muted);
-}
-
-.plan-toggle:hover {
-  background: var(--hover);
-}
-
-.plan-toggle.on {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
-}
-
-.plan-toggle.on svg {
-  color: var(--accent);
-}
-
 /* "/" commands and the "@" file picker above (thread) / below (Home) the chat box */
 .composer-menu {
   position: absolute;
@@ -7988,6 +7956,598 @@ button.update-link .spinner {
     flex-basis: auto;
   }
   .pc-bar-hint {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- Kanvas (design mode) */
+
+/* Mode menu (Agent / Rencana / Desain) */
+.mode-trigger.mode-plan,
+.mode-trigger.mode-plan svg,
+.mode-trigger.mode-design,
+.mode-trigger.mode-design svg {
+  color: var(--accent);
+}
+
+.mode-trigger.mode-plan,
+.mode-trigger.mode-design {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* Desain settings under the chat box */
+.design-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 2px 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dbar-label {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.dbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Narrow chat next to the Kanvas: the controls speak for themselves */
+.main.with-kanvas .dbar-label,
+.main.with-kanvas .access-trigger:not(.mode-trigger) .access-trigger-label {
+  display: none;
+}
+
+.kv-board-tools[hidden],
+.kv-section-tag[hidden] {
+  display: none;
+}
+
+.dbar-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.dbar-seg button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.dbar-seg button.on {
+  background: var(--card);
+  color: var(--accent);
+  font-weight: 550;
+  box-shadow: 0 1px 2px rgba(17, 17, 26, 0.08);
+}
+
+.dbar-pop-wrap {
+  margin-left: 0;
+}
+
+.dbar-chip {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dbar-chip:hover,
+.dbar-chip.open {
+  background: var(--hover);
+}
+
+.dbar-dim {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.dbar-lib {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.dbar-lib input {
+  accent-color: var(--accent);
+  margin: 3px 2px 0 0;
+  align-self: flex-start;
+}
+
+.dbar-free {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.dbar-free input {
+  width: 72px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Chat narrowed to the left of the Kanvas */
+.main.with-kanvas {
+  flex: 0 0 var(--chat-w, 420px);
+  width: var(--chat-w, 420px);
+}
+
+.kanvas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-left: 4px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  z-index: 30;
+}
+
+.app.kanvas-open .kanvas.full {
+  position: fixed;
+  inset: calc(9px + env(safe-area-inset-top)) 9px calc(9px + env(safe-area-inset-bottom));
+  margin: 0;
+  z-index: 75;
+}
+
+.kv-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.kv-bar-left,
+.kv-bar-mid,
+.kv-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kv-bar-left {
+  flex: 1 1 auto;
+}
+
+.kv-bar-mid {
+  flex: 0 0 auto;
+}
+
+.kv-bar-right {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.kv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text);
+  margin-right: 4px;
+}
+
+.kv-title svg {
+  color: var(--accent);
+}
+
+.kv-select {
+  height: 28px;
+  max-width: 180px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.kv-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 1px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.kv-group button {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kv-group button:hover {
+  color: var(--text);
+}
+
+.kv-group button.on {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(17, 17, 26, 0.08);
+}
+
+.kv-zoom {
+  min-width: 46px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.kv-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.kv-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.kv-btn.on {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+
+.kv-btn.primary {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--card);
+}
+
+.kv-btn.primary:hover:not(:disabled) {
+  background: var(--text-2);
+}
+
+.kv-btn:disabled {
+  opacity: 0.5;
+}
+
+.kv-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.kv-empty svg {
+  color: var(--accent);
+}
+
+.kv-empty strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.kv-empty p {
+  max-width: 380px;
+  line-height: 1.5;
+}
+
+.kv-empty.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The infinite canvas: dotted background that moves with the camera */
+.kv-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--faint) 45%, transparent) 1px, transparent 1.2px);
+}
+
+.kv-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.kv-board {
+  position: absolute;
+  background: #fff;
+  outline: 1px solid var(--card-border);
+  box-shadow: 0 2px 18px rgba(17, 17, 26, 0.08);
+}
+
+.kv-board.selected {
+  outline-color: var(--accent);
+}
+
+/* Board pages are not clicked on the canvas (▶ Lihat for that): dragging and zooming always work */
+.kv-frame {
+  display: block;
+  border: 0;
+  pointer-events: none;
+  background: #fff;
+}
+
+.kv-board-head {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  transform-origin: 0 100%;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.kv-board-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+  color: var(--text-2);
+}
+
+.kv-board-name small {
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.kv-board-tools {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.kv-board-tools button {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.kv-board-tools button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.kv-menu {
+  right: 0;
+  top: 100%;
+  bottom: auto;
+  max-height: 320px;
+  overflow: auto;
+  white-space: normal;
+}
+
+/* Edit view: section lines and names (never part of the design itself) */
+.kv-section {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 0 dashed var(--accent);
+  pointer-events: none;
+}
+
+.kv-stage.editing .kv-board {
+  outline-style: dashed;
+}
+
+.kv-section-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 7px;
+  border-radius: 0 0 6px 0;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 550;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.kv-section-tag button {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.kv-section-tag button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.kv-add {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 14px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 12.5px;
+  transform-origin: 50% 0;
+  white-space: nowrap;
+}
+
+.kv-add:hover {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+/* ▶ Lihat */
+.kv-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.kv-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px 6px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  font-size: 13px;
+}
+
+.kv-viewer-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+}
+
+.kv-viewer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+.kv-viewer-body iframe {
+  flex-shrink: 0;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 2px 18px rgba(17, 17, 26, 0.1);
+  transform-origin: 50% 0;
+}
+
+@media (max-width: 1100px) {
+  /* Kanvas over the chat (phones: view + chat; the chat is one tap away) */
+  .main.with-kanvas {
+    flex: 1;
+    width: auto;
+  }
+
+  .kanvas {
+    position: fixed;
+    inset: calc(9px + env(safe-area-inset-top)) 9px calc(9px + env(safe-area-inset-bottom));
+    margin: 0;
+    z-index: 75;
+    box-shadow: 0 20px 60px rgba(17, 17, 26, 0.18);
+  }
+
+  .kv-btn-text {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Mode menu and Desain menus: a sheet at the bottom on phones, also under the Home chat box */
+  .mode-wrap .access-pop.up,
+  .mode-wrap .access-pop.down,
+  .dbar-pop-wrap .access-pop.up,
+  .dbar-pop-wrap .access-pop.down {
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .kv-bar {
+    flex-wrap: wrap;
+  }
+
+  .kv-bar-mid {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+
+  .kv-select {
+    max-width: 120px;
+  }
+
+  .design-bar .dbar-label {
     display: none;
   }
 }

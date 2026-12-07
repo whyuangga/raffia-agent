@@ -61,6 +61,12 @@ export const config = {
     const db = process.env.RAFFIA_DB_PATH;
     return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "backups") : path.join(repoRoot, ".raffia", "backups");
   },
+  /** Kanvas libraries downloaded once (GSAP, three.js, …): next to the database, or <repo>/.raffia/kanvas-lib in development. */
+  get kanvasLibDir(): string {
+    if (process.env.RAFFIA_KANVAS_LIB_DIR) return path.resolve(process.env.RAFFIA_KANVAS_LIB_DIR);
+    const db = process.env.RAFFIA_DB_PATH;
+    return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "kanvas-lib") : path.join(repoRoot, ".raffia", "kanvas-lib");
+  },
   /** RAFFIA_DISABLE_PLUGINS=1 turns the plugin system off (no install, no loading). */
   get pluginsEnabled(): boolean {
     return !/^(1|true|yes|on)$/i.test(process.env.RAFFIA_DISABLE_PLUGINS ?? "");
