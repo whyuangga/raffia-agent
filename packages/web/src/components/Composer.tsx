@@ -4,7 +4,7 @@ import type { AccessMode, Attachment, DesignOptions } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
 import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
-import { DesignBar, ModePicker } from "./ChatMode";
+import { DesignPicker, ModePicker } from "./ChatMode";
 import { nextMode, type ChatMode } from "../kanvas";
 import { t, useLang } from "../i18n";
 import { useBackLayer } from "../back";
@@ -804,8 +804,6 @@ export default function Composer(p: Props) {
         }}
       />
 
-      {p.mode?.value === "design" && <DesignBar value={p.mode.design} onChange={p.mode.onDesign} placement={p.variant === "hero" ? "down" : "up"} />}
-
       <div className="composer-toolbar">
         <div className="composer-tools-left">
           <button
@@ -878,6 +876,7 @@ export default function Composer(p: Props) {
             </span>
           )}
           {p.mode && <ModePicker mode={p.mode.value} onChange={p.mode.onChange} placement={p.variant === "hero" ? "down" : "up"} />}
+          {p.mode?.value === "design" && <DesignPicker value={p.mode.design} onChange={p.mode.onDesign} placement={p.variant === "hero" ? "down" : "up"} />}
           {p.accessMode && (
             <AccessModePicker
               mode={p.accessMode.mode}

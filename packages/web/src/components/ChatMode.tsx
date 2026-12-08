@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DESIGN_LIBS, type DesignKind, type DesignLib, type DesignOptions } from "@raffia/shared";
-import { IconCheck, IconChevronDown, IconListChecks, IconPalette, IconZap } from "./icons";
+import { DESIGN_LIBS, type DesignKind, type DesignLib, type DesignOptions, type DesignTech } from "@raffia/shared";
+import { IconCheck, IconChevronDown, IconListChecks, IconPalette, IconSliders, IconZap } from "./icons";
 import { t } from "../i18n";
 import { useBackLayer } from "../back";
-import { CHAT_MODES, GRAPHIC_PRESETS, clampSide, modeDescription, modeLabel, presetLabel, presetOf, type ChatMode } from "../kanvas";
+import {
+  CHAT_MODES,
+  DEFAULT_DESIGN,
+  GRAPHIC_PRESETS,
+  LIB_LABEL,
+  clampSide,
+  designSummary,
+  isAllAuto,
+  kindLabel,
+  modeDescription,
+  modeLabel,
+  presetLabel,
+  presetOf,
+  type ChatMode,
+} from "../kanvas";
 
 const MODE_ICON: Record<ChatMode, (size: number) => ReactNode> = {
   agent: (s) => <IconZap size={s} />,
@@ -80,15 +94,6 @@ export function ModePicker({ mode, onChange, placement = "up" }: { mode: ChatMod
   );
 }
 
-const KIND_LABEL: Record<DesignKind, () => string> = {
-  auto: () => t("Otomatis"),
-  web: () => t("Website"),
-  app: () => t("Aplikasi"),
-  graphic: () => t("Grafis"),
-};
-
-const LIB_LABEL: Record<DesignLib, string> = { gsap: "GSAP", three: "three.js", lenis: "Lenis", tailwind: "Tailwind" };
-
 function libHint(l: DesignLib): string {
   switch (l) {
     case "gsap":
@@ -114,121 +119,155 @@ function Segmented<T extends string | number>({ label, value, options, onChange 
   );
 }
 
-/** Desain settings under the chat box: type, tech, libraries, graphic size, number of directions */
-export function DesignBar({ value, onChange, placement = "up" }: { value: DesignOptions; onChange: (d: DesignOptions) => void; placement?: "up" | "down" }) {
-  const libs = usePop();
-  const size = usePop();
+/**
+ * Desain settings: one small button next to the Mode button ("Otomatis", or what was chosen). It opens a panel with
+ * type, size (graphics), tech, libraries and number of directions. "Otomatis" everywhere = the AI chooses, and asks
+ * with option cards when it is unsure. Every choice can be changed again at any time (it counts from the next message).
+ */
+export function DesignPicker({ value, onChange, placement = "up" }: { value: DesignOptions; onChange: (d: DesignOptions) => void; placement?: "up" | "down" }) {
+  const pop = usePop();
   const preset = presetOf(value.size);
   const cur = value.size ?? { w: GRAPHIC_PRESETS[0]!.w, h: GRAPHIC_PRESETS[0]!.h };
-  const toggleLib = (l: DesignLib) => onChange({ ...value, libs: value.libs.includes(l) ? value.libs.filter((x) => x !== l) : [...value.libs, l] });
+  const libs = value.libs;
+  const toggleLib = (l: DesignLib) => {
+    const list = libs === "auto" ? [] : libs;
+    onChange({ ...value, libs: list.includes(l) ? list.filter((x) => x !== l) : [...list, l] });
+  };
+  const summary = designSummary(value);
   return (
-    <div className="design-bar" aria-label={t("Pengaturan desain")}>
-      <span className="dbar-field">
-        <span className="dbar-label">{t("Jenis")}</span>
-        <Segmented
-          label={t("Jenis")}
-          value={value.kind}
-          options={(["auto", "web", "app", "graphic"] as DesignKind[]).map((k) => ({ value: k, text: KIND_LABEL[k]() }))}
-          onChange={(kind) => onChange({ ...value, kind })}
-        />
-      </span>
-      {value.kind === "graphic" && (
-        <div className="access-wrap dbar-pop-wrap" ref={size.ref}>
-          <button type="button" className={`dbar-chip ${size.open ? "open" : ""}`} onClick={() => size.setOpen((o) => !o)} aria-expanded={size.open}>
-            {preset === "free" ? `${cur.w}×${cur.h}` : `${presetLabel(preset)} ${cur.w}×${cur.h}`}
-            <IconChevronDown size={12} className="chip-caret" />
-          </button>
-          {size.open && (
-            <div className={`menu-pop access-pop ${placement}`} role="menu">
-              <div className="menu-label">{t("Ukuran")}</div>
-              {GRAPHIC_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={p.id === preset}
-                  className={`menu-item ${p.id === preset ? "selected" : ""}`}
-                  onClick={() => {
-                    onChange({ ...value, size: { w: p.w, h: p.h } });
-                    size.setOpen(false);
+    <div className="access-wrap design-wrap" ref={pop.ref}>
+      <button
+        type="button"
+        className={`access-trigger design-trigger ${pop.open ? "open" : ""}`}
+        onClick={() => pop.setOpen((o) => !o)}
+        title={t("Pengaturan desain: {value}", { value: summary })}
+        aria-label={t("Pengaturan desain: {value}", { value: summary })}
+        aria-expanded={pop.open}
+      >
+        <IconSliders size={14} />
+        <span className="design-trigger-label">{summary}</span>
+        <IconChevronDown size={12} className="chip-caret" />
+      </button>
+      {pop.open && (
+        <div className={`menu-pop access-pop design-pop ${placement}`} role="dialog" aria-label={t("Pengaturan desain")}>
+          <div className="design-pop-head">
+            <span className="menu-label">{t("Pengaturan desain")}</span>
+            {!isAllAuto(value) && (
+              <button type="button" className="design-reset" onClick={() => onChange({ ...DEFAULT_DESIGN })}>
+                {t("Semua otomatis")}
+              </button>
+            )}
+          </div>
+          <p className="design-pop-hint">{t("Biarkan Otomatis: AI memilih sendiri, dan memberi pilihan untuk diklik kalau ragu. Bisa diganti kapan saja.")}</p>
+
+          <div className="design-row">
+            <span className="design-row-label">{t("Jenis")}</span>
+            <Segmented
+              label={t("Jenis")}
+              value={value.kind}
+              options={(["auto", "web", "app", "graphic"] as DesignKind[]).map((k) => ({ value: k, text: kindLabel(k) }))}
+              onChange={(kind) => onChange({ ...value, kind })}
+            />
+          </div>
+
+          {value.kind === "graphic" && (
+            <div className="design-row">
+              <span className="design-row-label">{t("Ukuran")}</span>
+              <div className="design-size">
+                <select
+                  className="design-select"
+                  aria-label={t("Ukuran")}
+                  value={preset}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (id === "auto") onChange({ ...value, size: undefined });
+                    else if (id === "free") onChange({ ...value, size: { w: cur.w, h: cur.h + (presetOf(cur) === "free" ? 0 : 1) } });
+                    else {
+                      const p = GRAPHIC_PRESETS.find((x) => x.id === id)!;
+                      onChange({ ...value, size: { w: p.w, h: p.h } });
+                    }
                   }}
                 >
-                  <span>{presetLabel(p.id)}</span>
-                  <small className="dbar-dim">
-                    {p.w}×{p.h}
-                  </small>
-                </button>
-              ))}
-              <div className="menu-sep" />
-              <div className="dbar-free">
-                <span>{t("Ukuran bebas")}</span>
-                <input
-                  type="number"
-                  min={16}
-                  max={8000}
-                  aria-label={t("Lebar (px)")}
-                  value={cur.w}
-                  onChange={(e) => onChange({ ...value, size: { w: clampSide(Number(e.target.value)), h: cur.h } })}
-                />
-                <span>×</span>
-                <input
-                  type="number"
-                  min={16}
-                  max={8000}
-                  aria-label={t("Tinggi (px)")}
-                  value={cur.h}
-                  onChange={(e) => onChange({ ...value, size: { w: cur.w, h: clampSide(Number(e.target.value)) } })}
-                />
+                  <option value="auto">{t("Otomatis")}</option>
+                  {GRAPHIC_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {`${presetLabel(p.id)} · ${p.w}×${p.h}`}
+                    </option>
+                  ))}
+                  <option value="free">{t("Ukuran bebas")}</option>
+                </select>
+                {preset === "free" && (
+                  <span className="dbar-free">
+                    <input
+                      type="number"
+                      min={16}
+                      max={8000}
+                      aria-label={t("Lebar (px)")}
+                      value={cur.w}
+                      onChange={(e) => onChange({ ...value, size: { w: clampSide(Number(e.target.value)), h: cur.h } })}
+                    />
+                    <span>×</span>
+                    <input
+                      type="number"
+                      min={16}
+                      max={8000}
+                      aria-label={t("Tinggi (px)")}
+                      value={cur.h}
+                      onChange={(e) => onChange({ ...value, size: { w: cur.w, h: clampSide(Number(e.target.value)) } })}
+                    />
+                  </span>
+                )}
               </div>
             </div>
           )}
-        </div>
-      )}
-      <span className="dbar-field">
-        <span className="dbar-label">{t("Teknologi")}</span>
-        <Segmented
-          label={t("Teknologi")}
-          value={value.tech}
-          options={[
-            { value: "html", text: "HTML" },
-            { value: "react", text: "React" },
-          ]}
-          onChange={(tech) => onChange({ ...value, tech })}
-        />
-      </span>
-      <div className="access-wrap dbar-pop-wrap" ref={libs.ref}>
-        <button type="button" className={`dbar-chip ${libs.open ? "open" : ""}`} onClick={() => libs.setOpen((o) => !o)} aria-expanded={libs.open}>
-          {value.libs.length ? t("Library: {list}", { list: value.libs.map((l) => LIB_LABEL[l]).join(", ") }) : t("Library")}
-          <IconChevronDown size={12} className="chip-caret" />
-        </button>
-        {libs.open && (
-          <div className={`menu-pop access-pop ${placement}`} role="menu">
-            <div className="menu-label">{t("Library (disimpan offline)")}</div>
-            {DESIGN_LIBS.map((l) => (
-              <label key={l} className="menu-item tall dbar-lib">
-                <input type="checkbox" checked={value.libs.includes(l)} onChange={() => toggleLib(l)} />
+
+          <div className="design-row">
+            <span className="design-row-label">{t("Teknologi")}</span>
+            <Segmented
+              label={t("Teknologi")}
+              value={value.tech}
+              options={(["auto", "html", "react"] as DesignTech[]).map((x) => ({ value: x, text: x === "auto" ? t("Otomatis") : x === "html" ? "HTML" : "React" }))}
+              onChange={(tech) => onChange({ ...value, tech })}
+            />
+          </div>
+
+          <div className="design-row top">
+            <span className="design-row-label">{t("Library")}</span>
+            <div className="design-libs">
+              <label className="design-lib">
+                <input type="checkbox" checked={libs === "auto"} onChange={() => onChange({ ...value, libs: libs === "auto" ? [] : "auto" })} />
                 <span>
-                  <strong>{LIB_LABEL[l]}</strong>
-                  <small>{libHint(l)}</small>
+                  <strong>{t("Otomatis")}</strong>
+                  <small>{t("AI memakai yang cocok saja")}</small>
                 </span>
               </label>
-            ))}
-            <div className="menu-foot">{t("Diunduh sekali saat pertama dipakai, lalu bisa dipakai tanpa internet.")}</div>
+              {DESIGN_LIBS.map((l) => (
+                <label key={l} className={`design-lib ${libs === "auto" ? "dim" : ""}`}>
+                  <input type="checkbox" disabled={libs === "auto"} checked={libs !== "auto" && libs.includes(l)} onChange={() => toggleLib(l)} />
+                  <span>
+                    <strong>{LIB_LABEL[l]}</strong>
+                    <small>{libHint(l)}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
-        )}
-      </div>
-      <span className="dbar-field">
-        <span className="dbar-label">{t("Pilihan")}</span>
-        <Segmented
-          label={t("Pilihan")}
-          value={value.variants}
-          options={[
-            { value: 1, text: "1" },
-            { value: 3, text: "3" },
-          ]}
-          onChange={(variants) => onChange({ ...value, variants })}
-        />
-      </span>
+
+          <div className="design-row">
+            <span className="design-row-label">{t("Pilihan")}</span>
+            <Segmented
+              label={t("Pilihan")}
+              value={value.variants}
+              options={[
+                { value: 3, text: t("3 arah") },
+                { value: 1, text: t("1 arah") },
+              ]}
+              onChange={(variants) => onChange({ ...value, variants })}
+            />
+          </div>
+          <div className="menu-foot">{t("Library diunduh sekali saat pertama dipakai, lalu bisa dipakai tanpa internet.")}</div>
+        </div>
+      )}
     </div>
   );
 }

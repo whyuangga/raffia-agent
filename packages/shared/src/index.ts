@@ -1574,9 +1574,9 @@ export const KANVAS_DIR = "desain";
 /** Tool the agent checks its design with (screenshot of a board; vision models only) */
 export const DESIGN_CHECK_TOOL = "design_check";
 
-/** What the chat box sends in Desain mode */
+/** What the chat box sends in Desain mode ("auto" = the AI chooses, and asks with option cards when unsure) */
 export type DesignKind = "auto" | "web" | "app" | "graphic";
-export type DesignTech = "html" | "react";
+export type DesignTech = "auto" | "html" | "react";
 export type DesignLib = "gsap" | "three" | "lenis" | "tailwind";
 export const DESIGN_LIBS: readonly DesignLib[] = ["gsap", "three", "lenis", "tailwind"];
 
@@ -1584,10 +1584,11 @@ export interface DesignOptions {
   /** Website / Aplikasi (app screens with sample data) / Grafis; "auto" = the AI guesses from the request */
   kind: DesignKind;
   tech: DesignTech;
-  libs: DesignLib[];
+  /** Chosen libraries, or "auto": the AI uses what fits (downloaded the first time a design refers to it) */
+  libs: DesignLib[] | "auto";
   /** Number of directions to make (arah-a, arah-b, arah-c) */
   variants: 1 | 3;
-  /** Graphic size in px (Grafis): e.g. 1080×1080 for an Instagram post */
+  /** Graphic size in px (Grafis): e.g. 1080×1080 for an Instagram post; absent = the AI picks a fitting size */
   size?: { w: number; h: number; label?: string };
 }
 
@@ -1614,7 +1615,7 @@ export interface KanvasProject {
   slug: string;
   name: string;
   kind: Exclude<DesignKind, "auto">;
-  tech: DesignTech;
+  tech: Exclude<DesignTech, "auto">;
   pages: KanvasPage[];
   /** Newest file change in the project (ms), for sorting and reloading */
   updatedAt: number;

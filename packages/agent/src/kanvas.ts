@@ -52,8 +52,8 @@ export function sanitizeDesign(v: unknown): DesignOptions | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const kind = typeof o.kind === "string" && KINDS.has(o.kind) ? (o.kind as DesignOptions["kind"]) : "auto";
-  const tech = o.tech === "react" ? "react" : "html";
-  const libs = Array.isArray(o.libs) ? [...new Set(o.libs.filter((l): l is DesignLib => (DESIGN_LIBS as readonly string[]).includes(l as string)))] : [];
+  const tech = o.tech === "react" ? "react" : o.tech === "html" ? "html" : "auto";
+  const libs = Array.isArray(o.libs) ? [...new Set(o.libs.filter((l): l is DesignLib => (DESIGN_LIBS as readonly string[]).includes(l as string)))] : "auto";
   const variants = o.variants === 1 ? 1 : 3;
   const out: DesignOptions = { kind, tech, libs, variants };
   const s = o.size as Record<string, unknown> | undefined;
@@ -67,9 +67,16 @@ export function sanitizeDesign(v: unknown): DesignOptions | null {
   return out;
 }
 
-/** Libraries to have ready for this design (React designs also need React + Babel) */
+/** Libraries to have ready before the design starts (React designs also need React + Babel); "auto" ones come later */
 export function libsFor(o: DesignOptions): KanvasLib[] {
-  return [...o.libs, ...(o.tech === "react" ? (["react"] as const) : [])];
+  return [...(o.libs === "auto" ? [] : o.libs), ...(o.tech === "react" ? (["react"] as const) : [])];
+}
+
+const LIB_REF = /_lib\/(gsap|three|lenis|tailwind|react)\//g;
+
+/** Libraries a written design file refers to (../../_lib/gsap/… → gsap) */
+export function libsReferenced(text: string): KanvasLib[] {
+  return [...new Set([...text.matchAll(LIB_REF)].map((m) => m[1] as KanvasLib))];
 }
 
 function insideDir(abs: string, dir: string): string | null {
@@ -121,7 +128,7 @@ export async function blockedInDesign(name: string, args: Record<string, unknown
 // ---------------------------------------------------------------- prompt
 
 const KIND_TEXT: Record<DesignOptions["kind"], string> = {
-  auto: "not chosen: decide from the request whether it is a website, app screens or a graphic (and say which)",
+  auto: "AUTO (you choose): website, app screens or a graphic, from the request",
   web: "website (landing page / marketing site)",
   app: "app / SaaS screens",
   graphic: "graphic (social post, story, thumbnail, poster, banner, card, slide…)",
@@ -141,6 +148,8 @@ export interface DesignRun {
   options: DesignOptions;
   /** Libraries that are ready in desain/_lib (false = could not be downloaded) */
   libs: Partial<Record<KanvasLib, boolean>>;
+  /** Makes libraries ready the first time a written file refers to them ("auto" libraries) */
+  ensure?: (libs: KanvasLib[]) => Promise<Partial<Record<KanvasLib, boolean>>>;
   /** Existing project folders (desain/<slug>) */
   projects: string[];
   /** The model sees images: design_check returns screenshots */
@@ -152,12 +161,23 @@ export function designModePrompt(run: DesignRun): string {
   const o = run.options;
   const dirs = o.variants === 3 ? "arah-a/, arah-b/ and arah-c/ (three clearly different directions: layout, type, colour, mood)" : "arah-a/ only (one direction)";
   const libs = Object.entries(run.libs) as [KanvasLib, boolean][];
-  const ready = libs.filter(([, ok]) => ok).map(([l]) => `- ${LIB_TEXT[l]}`);
   const missing = libs.filter(([, ok]) => !ok).map(([l]) => l);
+  const autoLibs = o.libs === "auto";
+  // Auto: every library may be used (fetched the first time a file refers to it); chosen: only the ready ones
+  const usable = autoLibs
+    ? (["gsap", "lenis", "three", "tailwind", ...(o.tech === "html" ? [] : ["react"])] as KanvasLib[]).filter((l) => run.libs[l] !== false)
+    : libs.filter(([, ok]) => ok).map(([l]) => l);
   const size = o.size ? `${o.size.w}×${o.size.h} px${o.size.label ? ` (${o.size.label})` : ""}` : "";
+  const tech =
+    o.tech === "react" ? "React (JSX in the page, see library notes)" : o.tech === "html" ? "plain HTML/CSS/JS" : "AUTO (you choose): plain HTML/CSS/JS by default; React for app screens with a lot of interaction/state";
+  const anyAuto = o.kind === "auto" || o.tech === "auto" || autoLibs || (o.kind !== "web" && o.kind !== "app" && !o.size);
   return [
     "DESIGN MODE (Kanvas) is ON. You are a senior product/web/graphic designer who designs in real HTML/CSS/JS. Every HTML file you write appears live as a board on the user's infinite canvas next to this chat.",
-    `Type: ${KIND_TEXT[o.kind]}. Tech: ${o.tech === "react" ? "React (JSX in the page, see library notes)" : "plain HTML/CSS/JS"}. Directions: ${dirs}.${size ? ` Graphic size: ${size}.` : ""}`,
+    `Type: ${KIND_TEXT[o.kind]}. Tech: ${tech}. Directions: ${dirs}.${size ? ` Graphic size: ${size}.` : o.kind === "graphic" ? " Graphic size: AUTO (pick the usual size for the purpose, e.g. 1080×1080 Instagram post, 1080×1920 story, 1280×720 YouTube thumbnail, A4 794×1123)." : ""}`,
+    anyAuto
+      ? `CHOICES MARKED AUTO are yours. Decide from the request. When the request really leaves an important choice open (e.g. "a design for my coffee shop": website or Instagram post?), call ask_user ONCE before designing with 2-4 concrete options, your recommendation first (and say why in its description), covering only the open choices (type, size, style direction…). Otherwise decide yourself. Either way, start your final answer with one short line saying what you chose (type · tech · size/libraries) and that it can be changed with the Desain button in the chat box.`
+      : "",
+    `The user can change type/tech between messages (also by mistake). When continuing a project whose kanvas.json "kind" or "tech" differs from the current choice, ask once with ask_user: convert this project to the new choice, or start a new project (recommend one).`,
     "FILES (enforced: you can only write inside desain/<project>/; shell and other tools are off in this mode):",
     `- One project per design: desain/<project-slug>/ (lowercase-kebab).${run.projects.length ? ` Existing projects: ${run.projects.slice(0, 20).join(", ")} — continue the right one when the request is about it.` : ""}`,
     `- Each direction is a folder: desain/<project>/${o.variants === 3 ? "arah-a|arah-b|arah-c" : "arah-a"}/index.html, with its own CSS/JS/SVG files next to it if needed. More screens or slides = more HTML files in the same direction folder (dashboard.html, login.html, slide-2.html…), linked with relative links so clicking works in the preview. The same file name across directions is one page of the canvas.`,
@@ -170,7 +190,9 @@ export function designModePrompt(run: DesignRun): string {
     `- Graphics: every board is exactly ${size || "the chosen size"}: html, body { margin: 0; width/height = that size; overflow: hidden }. RGB colours. A carousel = slide-1.html, slide-2.html… in each direction.`,
     "- Images: no stock photos from the internet; use tasteful placeholders drawn in code (gradients, shapes, inline SVG) and say the user can upload real images later.",
     "- Motion is allowed inside designs (hover, reveal, scroll effects, live 3D) when it fits the request.",
-    ready.length ? `LIBRARIES (ready offline; paths are relative to a direction folder):\n${ready.join("\n")}` : "LIBRARIES: none chosen — plain CSS/JS.",
+    usable.length
+      ? `LIBRARIES (${autoLibs ? "AUTO: use only what the design needs; each is fetched and kept offline the first time a file refers to it" : "chosen by the user, ready offline"}; paths are relative to a direction folder):\n${usable.map((l) => `- ${LIB_TEXT[l]}`).join("\n")}`
+      : "LIBRARIES: none chosen — plain CSS/JS.",
     missing.length ? `NOT AVAILABLE (download failed / offline): ${missing.join(", ")} — design without it and tell the user.` : "",
     "WORK:",
     run.vision

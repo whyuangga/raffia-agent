@@ -75,7 +75,7 @@ import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckComm
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
 import { isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
-import { ensureKanvasLibs } from "./kanvas_lib.js";
+import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 
 function isDirectory(p: string): boolean {
@@ -2097,6 +2097,7 @@ export function createServer(deps: ServerDeps = {}) {
         ? {
             options: designOpts,
             libs: await ensureKanvasLibs(workDir, libsFor(designOpts), { cacheDir: config.kanvasLibDir, signal: abortController.signal }).catch(() => ({})),
+            ensure: (libs: KanvasLib[]) => ensureKanvasLibs(workDir, libs, { cacheDir: config.kanvasLibDir, signal: abortController.signal }),
             projects: (await listKanvasProjects(workDir).catch(() => [])).map((p) => p.slug),
           }
         : null;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_DESIGN,
+  designSummary,
+  isAllAuto,
+  kindLabel,
   designRequest,
   fitRect,
   layoutRow,
@@ -24,8 +28,8 @@ describe("chat-box modes", () => {
 
 describe("Desain settings", () => {
   it("falls back to defaults for broken or old values", () => {
-    expect(loadDesign(null)).toEqual({ kind: "auto", tech: "html", libs: [], variants: 3 });
-    expect(loadDesign("{oops")).toEqual({ kind: "auto", tech: "html", libs: [], variants: 3 });
+    expect(loadDesign(null)).toEqual({ kind: "auto", tech: "auto", libs: "auto", variants: 3 });
+    expect(loadDesign("{oops")).toEqual({ kind: "auto", tech: "auto", libs: "auto", variants: 3 });
     expect(loadDesign(JSON.stringify({ kind: "graphic", tech: "react", libs: ["gsap", "x", "gsap"], variants: 1, size: { w: 99999, h: 5 } }))).toEqual({
       kind: "graphic",
       tech: "react",
@@ -37,12 +41,23 @@ describe("Desain settings", () => {
 
   it("sends the size only for graphics, with the preset name", () => {
     expect(designRequest({ kind: "web", tech: "html", libs: [], variants: 3, size: { w: 1080, h: 1080 } })).toEqual({ kind: "web", tech: "html", libs: [], variants: 3 });
-    const g = designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3 });
+    // No size chosen: the AI picks one
+    expect(designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3 }).size).toBeUndefined();
+    const g = designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3, size: { w: 1080, h: 1080 } });
     expect(g.size).toMatchObject({ w: 1080, h: 1080 });
     expect(g.size?.label).toBeTruthy();
     expect(designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3, size: { w: 777, h: 333 } }).size).toEqual({ w: 777, h: 333 });
     expect(presetOf({ w: 1080, h: 1920 })).toBe("story");
     expect(presetOf({ w: 1, h: 2 })).toBe("free");
+    expect(presetOf(undefined)).toBe("auto");
+  });
+
+  it("starts on Otomatis and sums up manual choices on the Desain button", () => {
+    expect(isAllAuto(DEFAULT_DESIGN)).toBe(true);
+    expect(designSummary(DEFAULT_DESIGN)).toBe(kindLabel("auto"));
+    expect(designSummary({ ...DEFAULT_DESIGN, kind: "web", tech: "react" })).toBe(`${kindLabel("web")} · React`);
+    expect(designSummary({ kind: "graphic", tech: "auto", libs: ["gsap"], variants: 1, size: { w: 1080, h: 1920 } })).toContain("GSAP");
+    expect(designSummary({ ...DEFAULT_DESIGN, libs: [] })).not.toBe(kindLabel("auto"));
   });
 });
 

@@ -26,7 +26,8 @@ import {
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { DESIGN_CHECK_TOOL, KANVAS_DIR } from "@raffia/shared";
-import { DESIGN_ALLOWED, DESIGN_CHECK_SCHEMA, KANVAS_AGENT_HINT, blockedInDesign, designModePrompt, type DesignRun } from "./kanvas.js";
+import { DESIGN_ALLOWED, DESIGN_CHECK_SCHEMA, KANVAS_AGENT_HINT, blockedInDesign, designModePrompt, libsReferenced, type DesignRun } from "./kanvas.js";
+import type { KanvasLib } from "./kanvas_lib.js";
 import { designCheckTool } from "./kanvas_shot.js";
 
 export interface StepRecord {
@@ -198,7 +199,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   };
   const mode = contextMode(opts);
   const root = workspaceDir ?? config.workspaceDir;
-  const design: DesignRun | null = opts.design && !opts.plan && !opts.planTasks?.length ? { ...opts.design, vision } : null;
+  const design: DesignRun | null = opts.design && !opts.plan && !opts.planTasks?.length ? { ...opts.design, libs: { ...opts.design.libs }, vision } : null;
   const skillsIndex = await getSkills().prompt(availableToolNames());
   const memory = memoryPrompt();
   const systemExtra = [
@@ -269,6 +270,14 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       if (call.name === DESIGN_CHECK_TOOL) return designCheckTool(call.args, root, opts.lang);
       const refused = await blockedInDesign(call.name, call.args, root, opts.lang);
       if (refused) return { output: refused };
+      // A design file that uses a library not fetched yet ("auto" libraries): fetch it first, so the board works
+      if ((call.name === "write_file" || call.name === "edit_file") && design.ensure) {
+        const wanted = libsReferenced(JSON.stringify(call.args)).filter((l) => design.libs[l] === undefined);
+        if (wanted.length) {
+          const ready = await design.ensure(wanted).catch(() => ({}) as Partial<Record<KanvasLib, boolean>>);
+          for (const l of wanted) design.libs[l] = ready[l] ?? false;
+        }
+      }
     }
     if (planTasks && call.name === PLAN_PROGRESS_TOOL) {
       const r = tickTasks(planDone, planTasks, call.args, opts.lang);

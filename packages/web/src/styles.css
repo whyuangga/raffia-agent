@@ -7975,32 +7975,135 @@ button.update-link .spinner {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-/* Desain settings under the chat box */
-.design-bar {
+/* Desain settings: one small button next to the Mode button, the choices live in its panel */
+.design-trigger {
+  max-width: 220px;
+}
+
+.design-trigger-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.design-pop {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+}
+
+.design-pop-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  padding: 6px 2px 2px;
+  justify-content: space-between;
+}
+
+.design-reset {
   font-size: 12px;
+  color: var(--accent);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.design-reset:hover {
+  background: var(--hover);
+}
+
+.design-pop-hint {
+  margin: 0 8px 8px;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--muted);
 }
 
-.dbar-label {
-  color: var(--faint);
-  font-size: 11.5px;
+.design-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
 }
 
-.dbar-field {
-  display: inline-flex;
-  align-items: center;
+.design-row.top {
+  align-items: start;
+}
+
+.design-row-label {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.design-row.top .design-row-label {
+  padding-top: 4px;
+}
+
+.design-size {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+  min-width: 0;
+}
+
+.design-select {
+  height: 28px;
+  width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.design-libs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.design-lib {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.design-lib:hover {
+  background: var(--hover);
+}
+
+.design-lib.dim {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.design-lib input {
+  accent-color: var(--accent);
+  margin: 3px 0 0;
+}
+
+.design-lib span {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.design-lib small {
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
 /* Narrow chat next to the Kanvas: the controls speak for themselves */
-.main.with-kanvas .dbar-label,
-.main.with-kanvas .access-trigger:not(.mode-trigger) .access-trigger-label {
+.main.with-kanvas .access-trigger:not(.mode-trigger):not(.design-trigger) .access-trigger-label {
   display: none;
+}
+
+.main.with-kanvas .design-trigger {
+  max-width: 150px;
 }
 
 .kv-board-tools[hidden],
@@ -8010,6 +8113,7 @@ button.update-link .spinner {
 
 .dbar-seg {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 2px;
   gap: 2px;
   border-radius: 8px;
@@ -8031,52 +8135,10 @@ button.update-link .spinner {
   box-shadow: 0 1px 2px rgba(17, 17, 26, 0.08);
 }
 
-.dbar-pop-wrap {
-  margin-left: 0;
-}
-
-.dbar-chip {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--text-2);
-  max-width: 260px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.dbar-chip:hover,
-.dbar-chip.open {
-  background: var(--hover);
-}
-
-.dbar-dim {
-  color: var(--faint);
-  font-size: 11.5px;
-}
-
-.dbar-lib {
-  justify-content: flex-start;
-  cursor: pointer;
-}
-
-.dbar-lib input {
-  accent-color: var(--accent);
-  margin: 3px 2px 0 0;
-  align-self: flex-start;
-}
-
 .dbar-free {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
   font-size: 12.5px;
   color: var(--text-2);
 }
@@ -8523,8 +8585,8 @@ button.update-link .spinner {
   /* Mode menu and Desain menus: a sheet at the bottom on phones, also under the Home chat box */
   .mode-wrap .access-pop.up,
   .mode-wrap .access-pop.down,
-  .dbar-pop-wrap .access-pop.up,
-  .dbar-pop-wrap .access-pop.down {
+  .design-wrap .access-pop.up,
+  .design-wrap .access-pop.down {
     top: auto;
     bottom: calc(12px + env(safe-area-inset-bottom));
     max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
@@ -8545,9 +8607,5 @@ button.update-link .spinner {
 
   .kv-select {
     max-width: 120px;
-  }
-
-  .design-bar .dbar-label {
-    display: none;
   }
 }

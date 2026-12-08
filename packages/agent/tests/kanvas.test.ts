@@ -9,7 +9,8 @@ import { createRaffiaDb } from "../src/db.js";
 import type { StreamChatFn } from "../src/llm.js";
 import { createServer } from "../src/server.js";
 import { resetSettings } from "../src/settings.js";
-import { blockedInDesign, designModePrompt, designWritable, isBoardPath, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "../src/kanvas.js";
+import { blockedInDesign, designModePrompt, designWritable, isBoardPath, libsFor,
+  libsReferenced, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "../src/kanvas.js";
 import { ensureKanvasLibs, integrityOf, KANVAS_LIBS, untar } from "../src/kanvas_lib.js";
 
 let ws: string;
@@ -40,7 +41,7 @@ const put = (rel: string, text: string) => {
 describe("design options", () => {
   it("keeps only valid choices", () => {
     expect(sanitizeDesign(null)).toBeNull();
-    expect(sanitizeDesign({})).toEqual({ kind: "auto", tech: "html", libs: [], variants: 3 });
+    expect(sanitizeDesign({})).toEqual({ kind: "auto", tech: "auto", libs: "auto", variants: 3 });
     expect(sanitizeDesign({ kind: "graphic", tech: "react", libs: ["gsap", "evil", "gsap", "three"], variants: 1, size: { w: 1080, h: 1350, label: "IG" } })).toEqual({
       kind: "graphic",
       tech: "react",
@@ -50,6 +51,20 @@ describe("design options", () => {
     });
     expect(sanitizeDesign({ size: { w: 99999, h: 10 } })?.size).toBeUndefined();
     expect(libsFor({ kind: "web", tech: "react", libs: ["lenis"], variants: 3 })).toEqual(["lenis", "react"]);
+    // "auto" libraries are fetched later, when a design first refers to them
+    expect(libsFor({ kind: "auto", tech: "auto", libs: "auto", variants: 3 })).toEqual([]);
+    expect(libsReferenced('<script src="../../_lib/gsap/gsap.min.js"></script><script src="../../_lib/lenis/lenis.min.js">')).toEqual(["gsap", "lenis"]);
+    expect(libsReferenced("no libraries")).toEqual([]);
+  });
+
+  it("lets the AI choose (and ask with option cards) when everything is Otomatis", () => {
+    const p = designModePrompt({ options: { kind: "auto", tech: "auto", libs: "auto", variants: 3 }, libs: {}, projects: [], vision: true });
+    expect(p).toContain("CHOICES MARKED AUTO");
+    expect(p).toContain("ask_user");
+    expect(p).toContain("_lib/gsap/gsap.min.js");
+    expect(p).toContain("_lib/three/");
+    const fixed = designModePrompt({ options: { kind: "web", tech: "html", libs: [], variants: 3 }, libs: {}, projects: [], vision: true });
+    expect(fixed).not.toContain("CHOICES MARKED AUTO");
   });
 
   it("writes a prompt with the folder rules, ready libraries and the missing ones", () => {

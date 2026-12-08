@@ -31,7 +31,8 @@ export function modeDescription(m: ChatMode): string {
 
 // ---------------------------------------------------------------- Desain settings
 
-export const DEFAULT_DESIGN: DesignOptions = { kind: "auto", tech: "html", libs: [], variants: 3 };
+/** Everything on "Otomatis": the AI chooses (and asks with option cards when it is unsure) */
+export const DEFAULT_DESIGN: DesignOptions = { kind: "auto", tech: "auto", libs: "auto", variants: 3 };
 const DESIGN_KEY = "raffia.design";
 
 export interface SizePreset {
@@ -73,6 +74,8 @@ export function presetLabel(id: string): string {
       return t("Kartu nama");
     case "slide":
       return t("Slide presentasi");
+    case "auto":
+      return t("Otomatis");
     default:
       return t("Ukuran bebas");
   }
@@ -80,7 +83,7 @@ export function presetLabel(id: string): string {
 
 /** The preset a size matches ("free" when none) */
 export function presetOf(size: DesignOptions["size"]): string {
-  if (!size) return GRAPHIC_PRESETS[0]!.id;
+  if (!size) return "auto";
   return GRAPHIC_PRESETS.find((p) => p.w === size.w && p.h === size.h)?.id ?? "free";
 }
 
@@ -93,9 +96,10 @@ export function loadDesign(raw: string | null = readStore(DESIGN_KEY)): DesignOp
   try {
     const o = JSON.parse(raw ?? "{}") as Partial<DesignOptions>;
     const kind = o.kind === "web" || o.kind === "app" || o.kind === "graphic" ? o.kind : "auto";
-    const libs = Array.isArray(o.libs) ? o.libs.filter((l): l is DesignLib => (DESIGN_LIBS as readonly string[]).includes(l)) : [];
+    const libs = Array.isArray(o.libs) ? [...new Set(o.libs.filter((l): l is DesignLib => (DESIGN_LIBS as readonly string[]).includes(l)))] : "auto";
     const size = o.size && Number.isFinite(o.size.w) && Number.isFinite(o.size.h) ? { w: clampSide(o.size.w), h: clampSide(o.size.h) } : undefined;
-    return { kind, tech: o.tech === "react" ? "react" : "html", libs: [...new Set(libs)], variants: o.variants === 1 ? 1 : 3, ...(size ? { size } : {}) };
+    const tech = o.tech === "react" ? "react" : o.tech === "html" ? "html" : "auto";
+    return { kind, tech, libs, variants: o.variants === 1 ? 1 : 3, ...(size ? { size } : {}) };
   } catch {
     return { ...DEFAULT_DESIGN };
   }
@@ -105,13 +109,38 @@ export function saveDesign(d: DesignOptions): void {
   writeStore(DESIGN_KEY, JSON.stringify(d));
 }
 
-/** What the server gets: the graphic size only for graphics (with its preset name for the model) */
+/** What the server gets: the graphic size only for graphics when one is chosen (with its preset name for the model) */
 export function designRequest(d: DesignOptions): DesignOptions {
   const { size, ...rest } = d;
-  if (d.kind !== "graphic") return rest;
-  const s = size ?? { w: GRAPHIC_PRESETS[0]!.w, h: GRAPHIC_PRESETS[0]!.h };
-  const id = presetOf(s);
-  return { ...rest, size: { w: s.w, h: s.h, ...(id !== "free" ? { label: presetLabel(id) } : {}) } };
+  if (d.kind !== "graphic" || !size) return rest;
+  const id = presetOf(size);
+  return { ...rest, size: { w: size.w, h: size.h, ...(id !== "free" ? { label: presetLabel(id) } : {}) } };
+}
+
+/** Everything left to the AI */
+export function isAllAuto(d: DesignOptions): boolean {
+  return d.kind === "auto" && d.tech === "auto" && d.libs === "auto" && d.variants === 3;
+}
+
+export const LIB_LABEL: Record<DesignLib, string> = { gsap: "GSAP", three: "three.js", lenis: "Lenis", tailwind: "Tailwind" };
+
+export function kindLabel(k: DesignOptions["kind"]): string {
+  return k === "web" ? t("Website") : k === "app" ? t("Aplikasi") : k === "graphic" ? t("Grafis") : t("Otomatis");
+}
+
+/** Short text on the Desain button: "Otomatis", or what was chosen ("Website · React · 1 pilihan") */
+export function designSummary(d: DesignOptions): string {
+  if (isAllAuto(d)) return t("Otomatis");
+  const parts: string[] = [];
+  if (d.kind !== "auto") parts.push(kindLabel(d.kind));
+  if (d.kind === "graphic" && d.size) {
+    const id = presetOf(d.size);
+    parts.push(id === "free" ? `${d.size.w}×${d.size.h}` : presetLabel(id));
+  }
+  if (d.tech !== "auto") parts.push(d.tech === "react" ? "React" : "HTML");
+  if (d.libs !== "auto") parts.push(d.libs.length ? d.libs.map((l) => LIB_LABEL[l]).join(", ") : t("Tanpa library"));
+  if (d.variants === 1) parts.push(t("1 pilihan"));
+  return parts.join(" · ");
 }
 
 // ---------------------------------------------------------------- devices and boards
