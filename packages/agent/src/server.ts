@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import { existsSync, statSync } from "node:fs";
-import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
+import { readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -74,8 +74,10 @@ import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
-import { isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
+import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
 import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
+import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
+import { KANVAS_EDITOR } from "./kanvas_editor.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 
 function isDirectory(p: string): boolean {
@@ -144,8 +146,9 @@ async function previewHtml(abs: string, board = false): Promise<string | null> {
   if (st.size > PREVIEW_SHIM_MAX) return null;
   let html = await readFileAsync(abs, "utf8");
   // Kanvas board: vh pinned to the device height + the size/section reporter
-  const shim = board ? PREVIEW_SHIM + KANVAS_SHIM : PREVIEW_SHIM;
-  if (board) html = rewriteHtmlVh(html);
+  const shim = board ? PREVIEW_SHIM + KANVAS_SHIM + KANVAS_EDITOR : PREVIEW_SHIM;
+  // Numbers on the file's elements (direct edits name them), then vh pinned to the device height
+  if (board) html = rewriteHtmlVh(tagBoardIds(html));
   const head = /<head(\s[^>]*)?>/i.exec(html);
   if (head) return html.slice(0, head.index + head[0].length) + shim + html.slice(head.index + head[0].length);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
@@ -1225,6 +1228,7 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // ---------- Kanvas (design mode) ----------
+  const boardUndo = new BoardUndo();
   app.get("/api/kanvas/projects", async (_req: Request, res: Response) => {
     res.json(await listKanvasProjects(config.workspaceDir).catch(() => []));
   });
@@ -1262,6 +1266,58 @@ export function createServer(deps: ServerDeps = {}) {
             ? pick(lang, "Section itu tidak ada lagi.", "That section no longer exists.")
             : pick(lang, `Gagal membuat gambar: ${(e as Error)?.message ?? e}`, `Could not make the picture: ${(e as Error)?.message ?? e}`);
       res.status(e instanceof NoBrowserError ? 503 : 400).json({ error: msg });
+    }
+  });
+
+  /**
+   * Direct edit of a board (text, colour, font, size, alignment, delete, duplicate, section order / height, empty
+   * space) or "undo" of the last one. Only board files inside desain/<project>/ are changed.
+   */
+  app.post("/api/kanvas/edit", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.body?.path ?? "");
+    if (!isBoardPath(rel) || !(await designWritable(config.workspaceDir, rel))) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const abs = path.join(config.workspaceDir, rel);
+    try {
+      const cur = await readFileAsync(abs, "utf8");
+      if (req.body?.undo === true) {
+        const prev = boardUndo.pop(abs);
+        if (prev === undefined) {
+          res.status(409).json({ error: pick(lang, "Tidak ada lagi yang bisa dibatalkan di papan ini.", "Nothing more to undo on this board.") });
+          return;
+        }
+        await writeFileAsync(abs, prev, "utf8");
+        res.json({ ok: true, select: null, undo: boardUndo.size(abs), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+        return;
+      }
+      const edit = sanitizeBoardEdit(req.body?.edit);
+      if (!edit) {
+        res.status(400).json({ error: pick(lang, "Perubahan ini tidak bisa dipakai.", "This change cannot be used.") });
+        return;
+      }
+      const out = applyBoardEdit(cur, edit);
+      if (out.html !== cur) {
+        await writeFileAsync(abs, out.html, "utf8");
+        boardUndo.push(abs, cur);
+      }
+      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+    } catch (e) {
+      if (e instanceof BoardEditError) {
+        const msg =
+          e.code === "stale"
+            ? pick(lang, "Papan ini baru saja berubah. Sudah dimuat ulang, silakan pilih lagi.", "This board just changed. It was reloaded, please select again.")
+            : e.code === "mixed"
+              ? pick(lang, "Teks ini bercampur dengan bagian lain. Klik bagian yang lebih kecil, atau minta AI mengubahnya.", "This text is mixed with other parts. Click a smaller part, or ask the AI to change it.")
+              : e.code === "siblings"
+                ? pick(lang, "Section ini tidak bisa dipindah ke sana.", "This section cannot be moved there.")
+                : pick(lang, "Perubahan ini tidak bisa dipakai.", "This change cannot be used.");
+        res.status(e.code === "stale" ? 409 : 400).json({ error: msg, code: e.code });
+        return;
+      }
+      res.status(500).json({ error: pick(lang, `Gagal mengubah papan: ${(e as Error)?.message ?? e}`, `Could not change the board: ${(e as Error)?.message ?? e}`) });
     }
   });
 

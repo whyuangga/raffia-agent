@@ -7987,8 +7987,10 @@ button.update-link .spinner {
 }
 
 .design-pop {
-  width: 340px;
+  width: 400px;
   max-width: calc(100vw - 32px);
+  max-height: min(560px, calc(100dvh - 160px));
+  overflow: auto;
   padding: 8px;
 }
 
@@ -8057,9 +8059,13 @@ button.update-link .spinner {
 }
 
 .design-libs {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 2px;
+}
+
+.design-libs .design-lib:first-child {
+  grid-column: 1 / -1;
 }
 
 .design-lib {
@@ -8102,8 +8108,9 @@ button.update-link .spinner {
   display: none;
 }
 
-.main.with-kanvas .design-trigger {
-  max-width: 150px;
+/* Narrow chat next to the Kanvas: the Desain button shows its icon only (its title says what is chosen) */
+.main.with-kanvas .design-trigger-label {
+  display: none;
 }
 
 .kv-board-tools[hidden],
@@ -8607,5 +8614,345 @@ button.update-link .spinner {
 
   .kv-select {
     max-width: 120px;
+  }
+}
+
+/* ---------------------------------------------------------------- Kanvas: direct edits (Edit view) */
+
+/* Edit view + Pilih: the boards take clicks (the page script picks parts; links and buttons do not fire) */
+.kv-stage.pick .kv-frame {
+  pointer-events: auto;
+}
+
+.kv-section.quiet {
+  border-top-width: 0;
+}
+
+.kv-section.space {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--accent) 7%, transparent) 0 10px, transparent 10px 20px);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -1px;
+}
+
+.kv-section.dragging {
+  z-index: 4;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.kv-section.menu-open {
+  z-index: 6;
+}
+
+.kv-section-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kv-section-tag .kv-grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.kv-sec-menu.up {
+  transform-origin: 0 100%;
+}
+
+.kv-sec-menu {
+  animation: none;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  min-width: 250px;
+}
+
+.kv-sec-height,
+.kv-sec-fixed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.kv-sec-height > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 58px;
+}
+
+.kv-sec-fixed > span:first-child {
+  min-width: 58px;
+}
+
+.kv-sec-fixed input {
+  width: 72px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.kv-sec-fixed .kv-btn {
+  height: 26px;
+  margin-left: auto;
+}
+
+.kv-fill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  pointer-events: auto;
+  box-shadow: 0 4px 14px rgba(17, 17, 26, 0.16);
+}
+
+.kv-drop-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.kv-area {
+  position: absolute;
+  z-index: 5;
+  border: 0 dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.kv-area-pop {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgba(17, 17, 26, 0.14);
+  transform-origin: 0 0;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+/* Bottom edge of a board: drag down to add empty space */
+.kv-grow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.kv-grow span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0;
+  transform-origin: center;
+}
+
+.kv-grow:hover span,
+.kv-grow.active span,
+.kv-board.selected .kv-grow span {
+  opacity: 1;
+}
+
+.kv-grow-ghost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-top: 0;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+
+.kv-grow-ghost span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+/* Edit panel at the bottom of the canvas */
+.kv-inspect {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  z-index: 10;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 10px 34px rgba(17, 17, 26, 0.14), 0 2px 6px rgba(17, 17, 26, 0.05);
+  cursor: default;
+}
+
+.kv-inspect > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.kv-inspect > .kv-inspect-name {
+  flex-shrink: 1;
+}
+
+.kv-inspect.hint {
+  white-space: normal;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.kv-inspect-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 150px;
+  line-height: 1.2;
+}
+
+.kv-inspect-name strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.kv-inspect-name small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kv-inspect-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+}
+
+.kv-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.kv-swatch:hover {
+  background: var(--hover);
+}
+
+.kv-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.kv-swatch-a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.kv-swatch-a i {
+  width: 16px;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  border: 1px solid rgba(17, 17, 26, 0.18);
+}
+
+.kv-swatch-bg {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(17, 17, 26, 0.18);
+}
+
+.kv-swatch-bg.none {
+  background: linear-gradient(135deg, transparent 45%, #d33 45% 55%, transparent 55%), var(--card);
+}
+
+.kv-font {
+  max-width: 112px;
+}
+
+.kv-size {
+  width: 58px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+/* Phones: the Kanvas is for viewing (and chatting) */
+@media (max-width: 560px) {
+  .kv-desk-only,
+  .kv-inspect,
+  .kv-grow {
+    display: none;
   }
 }

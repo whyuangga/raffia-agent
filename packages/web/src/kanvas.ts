@@ -294,3 +294,115 @@ export function saveKanvasState(chat: string, patch: Partial<KanvasChatState>): 
 export function pickProject(projects: readonly KanvasProject[], wanted?: string): KanvasProject | null {
   return projects.find((p) => p.slug === wanted) ?? projects[0] ?? null;
 }
+
+// ---------------------------------------------------------------- direct edits (stage 2)
+
+/** A part of a board picked in Edit view (what the page reports about it) */
+export interface PickedPart {
+  path: string;
+  kv: number;
+  tag: string;
+  cls: string;
+  text: string;
+  textOnly: boolean;
+  section: { kv: number; name: string } | null;
+  rect: { x: number; y: number; w: number; h: number };
+  style: { color: string; background: string; fontFamily: string; fontSize: number; fontWeight: string; textAlign: string };
+  fonts: string[];
+}
+
+/** `rgb(12, 34, 56)` → `#0c2238`; transparent / unknown → null */
+export function cssColorHex(css: string): string | null {
+  const m = /^rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/i.exec(css.trim());
+  if (m) {
+    const alpha = m[4] === undefined ? 1 : Number(m[4]) / (m[5] ? 100 : 1);
+    if (alpha === 0) return null;
+    return "#" + [m[1], m[2], m[3]].map((v) => Math.max(0, Math.min(255, Math.round(Number(v)))).toString(16).padStart(2, "0")).join("");
+  }
+  return /^#[0-9a-f]{6}$/i.test(css.trim()) ? css.trim().toLowerCase() : null;
+}
+
+/** First family of a CSS font-family list, without quotes */
+export function firstFont(family: string): string {
+  return (family.split(",")[0] ?? "").trim().replace(/^["']|["']$/g, "");
+}
+
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace"]);
+
+/** CSS value for a chosen font: `"Playfair Display", serif` (keeps the serif / sans feel of the current font) */
+export function fontValue(name: string, current: string): string {
+  if (GENERIC_FONTS.has(name)) return name;
+  const fallback = /(^|,)\s*serif\b/i.test(current) || /georgia|times|playfair|serif/i.test(name) ? "serif" : "sans-serif";
+  return `${/[^a-z0-9-]/i.test(name) ? `"${name}"` : name}, ${fallback}`;
+}
+
+/** Fonts offered in the inspector: the page's own first, then common ones */
+export function fontChoices(pageFonts: string[], current: string): string[] {
+  return [...new Set([firstFont(current), ...pageFonts, "system-ui", "Georgia", "serif", "monospace"].filter(Boolean))].slice(0, 16);
+}
+
+/** `<h1 class="hero title">` "Kopi yang…" */
+export function partLabel(p: Pick<PickedPart, "tag" | "cls" | "text">, textMax = 60): string {
+  const cls = p.cls ? ` class="${p.cls.split(/\s+/).slice(0, 3).join(" ")}"` : "";
+  const text = p.text ? ` "${p.text.length > textMax ? p.text.slice(0, textMax - 1) + "…" : p.text}"` : "";
+  return `<${p.tag}${cls}>${text}`;
+}
+
+/** Short name in the inspector: Judul / Paragraf / Tombol / Gambar … or the tag */
+export function partKind(tag: string): string {
+  if (/^h[1-6]$/.test(tag)) return t("Judul");
+  switch (tag) {
+    case "p":
+      return t("Paragraf");
+    case "a":
+      return t("Tautan");
+    case "button":
+      return t("Tombol");
+    case "img":
+    case "picture":
+    case "svg":
+      return t("Gambar");
+    case "section":
+    case "header":
+    case "footer":
+    case "nav":
+    case "main":
+      return t("Section");
+    case "span":
+    case "em":
+    case "strong":
+    case "b":
+    case "i":
+    case "small":
+      return t("Teks");
+    case "li":
+      return t("Item daftar");
+    default:
+      return t("Kotak");
+  }
+}
+
+/** Section index under a y position of the board (or -1) */
+export function sectionAt(sections: { top: number; height: number }[], y: number): number {
+  return sections.findIndex((s) => y >= s.top && y < s.top + s.height);
+}
+
+/** Where a dragged section lands: the insertion index 0…n (in the original order) for a pointer at board y */
+export function dropIndex(sections: { top: number; height: number }[], from: number, y: number): number {
+  let to = 0;
+  sections.forEach((s, i) => {
+    if (i !== from && y > s.top + s.height / 2) to = i + 1;
+  });
+  return to;
+}
+
+/** The move edit for a section dropped at insertion index `to` (null = it stays where it was) */
+export function moveFor(sections: { kv: number | null }[], from: number, to: number): { before: number } | { after: number } | null {
+  if (to === from || to === from + 1) return null;
+  if (to < from) {
+    const ref = sections[to]?.kv;
+    return typeof ref === "number" ? { before: ref } : null;
+  }
+  const ref = sections[to - 1]?.kv;
+  return typeof ref === "number" ? { after: ref } : null;
+}

@@ -323,6 +323,35 @@ export async function workspacePreviewUrl(path: string): Promise<string> {
 // ---------- Kanvas (design mode) ----------
 export const listKanvasProjects = () => apiFetch("/api/kanvas/projects").then(json<KanvasProject[]>);
 
+/** A direct edit of a board (the server changes the HTML file in place), or undo of the last one */
+export type KanvasEdit =
+  | { op: "text"; id: number; tag: string; text: string }
+  | { op: "style"; id: number; tag: string; styles: Record<string, string | null> }
+  | { op: "delete" | "duplicate"; id: number; tag: string }
+  | { op: "move"; id: number; tag: string; before?: number; after?: number }
+  | { op: "height"; id: number; tag: string; mode: "auto" | "full" | "fixed"; px?: number }
+  | { op: "space"; after?: number; px: number; name: string };
+
+export class KanvasEditError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string
+  ) {
+    super(message);
+  }
+}
+
+export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): Promise<{ select: number | null; undo: number; updatedAt: number }> {
+  const res = await apiFetch("/api/kanvas/edit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(edit === "undo" ? { path, undo: true } : { path, edit }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new KanvasEditError(body?.error ?? `${res.status} ${res.statusText}`, body?.code);
+  return { select: typeof body.select === "number" ? body.select : null, undo: Number(body.undo) || 0, updatedAt: Number(body.updatedAt) || Date.now() };
+}
+
 /** PNG of a board (or one section) made by the server in a headless browser, as a file download */
 export async function downloadKanvasPng(
   path: string,

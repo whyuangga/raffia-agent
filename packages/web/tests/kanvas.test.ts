@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_DESIGN,
+  cssColorHex,
+  dropIndex,
+  firstFont,
+  fontValue,
+  moveFor,
+  partLabel,
+  sectionAt,
   designSummary,
   isAllAuto,
   kindLabel,
@@ -105,5 +112,40 @@ describe("camera", () => {
     expect(zoomStep(1, 1)).toBe(1.25);
     expect(zoomStep(1, -1)).toBe(0.75);
     expect(zoomStep(0.3, 1)).toBe(0.33);
+  });
+});
+
+describe("direct edits", () => {
+  it("reads page colours and fonts for the edit panel", () => {
+    expect(cssColorHex("rgb(12, 34, 56)")).toBe("#0c2238");
+    expect(cssColorHex("rgba(255, 255, 255, 0.5)")).toBe("#ffffff");
+    expect(cssColorHex("rgba(0, 0, 0, 0)")).toBeNull();
+    expect(cssColorHex("color(srgb 1 0 0)")).toBeNull();
+    expect(firstFont('"Playfair Display", Georgia, serif')).toBe("Playfair Display");
+    expect(fontValue("Playfair Display", "Inter, sans-serif")).toBe('"Playfair Display", serif');
+    expect(fontValue("Inter", "Georgia, serif")).toBe("Inter, serif");
+    expect(fontValue("monospace", "x")).toBe("monospace");
+  });
+
+  it("describes the picked part for the AI", () => {
+    expect(partLabel({ tag: "h1", cls: "hero title big extra", text: "Kopi yang hangat" })).toBe('<h1 class="hero title big"> "Kopi yang hangat"');
+    expect(partLabel({ tag: "img", cls: "", text: "" })).toBe("<img>");
+    expect(partLabel({ tag: "p", cls: "", text: "x".repeat(80) }, 10)).toBe(`<p> "${"x".repeat(9)}…"`);
+  });
+
+  it("works out where a dragged section lands", () => {
+    const secs = [
+      { top: 0, height: 100, kv: 1 },
+      { top: 100, height: 300, kv: 5 },
+      { top: 400, height: 200, kv: 9 },
+    ];
+    expect(sectionAt(secs, 150)).toBe(1);
+    expect(sectionAt(secs, 700)).toBe(-1);
+    // Hero (index 1) dragged above the navbar / below the footer / barely moved
+    expect(dropIndex(secs, 1, 20)).toBe(0);
+    expect(moveFor(secs, 1, 0)).toEqual({ before: 1 });
+    expect(dropIndex(secs, 1, 560)).toBe(3);
+    expect(moveFor(secs, 1, 3)).toEqual({ after: 9 });
+    expect(moveFor(secs, 1, dropIndex(secs, 1, 260))).toBeNull();
   });
 });

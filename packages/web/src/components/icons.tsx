@@ -680,3 +680,47 @@ export const IconFit = (p: IconProps) => (
     <rect x="8.5" y="8.5" width="7" height="7" rx="1" />
   </Icon>
 );
+
+/** Kanvas Area tool: draw a box and ask the AI to fill it */
+export const IconArea = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7V5a1 1 0 0 1 1-1h2M11 4h2M17 4h2a1 1 0 0 1 1 1v2M20 11v2M20 17v2a1 1 0 0 1-1 1h-2M13 20h-2M7 20H5a1 1 0 0 1-1-1v-2M4 13v-2" />
+  </Icon>
+);
+
+/** Drag handle (move a section) */
+export const IconGrip = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="9" cy="6" r="1" />
+    <circle cx="15" cy="6" r="1" />
+    <circle cx="9" cy="12" r="1" />
+    <circle cx="15" cy="12" r="1" />
+    <circle cx="9" cy="18" r="1" />
+    <circle cx="15" cy="18" r="1" />
+  </Icon>
+);
+
+export const IconAlignLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M4 12h10M4 18h13" />
+  </Icon>
+);
+
+export const IconAlignCenter = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M7 12h10M5.5 18h13" />
+  </Icon>
+);
+
+export const IconAlignRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M10 12h10M7 18h13" />
+  </Icon>
+);
+
+/** Section height: grow to the content / full screen / fixed */
+export const IconHeight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
+  </Icon>
+);

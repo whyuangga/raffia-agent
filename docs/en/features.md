@@ -111,7 +111,7 @@ The result is a **Plan** card: a short summary, the files it will touch, things 
 
 The Kanvas is a large design board next to the chat. Designs are real HTML/CSS/JS pages, so you can view them right away and turn them into a website later.
 
-1. Pick **Design** on the mode button (or type `/design`). Options appear under the chat box: **Type** (Automatic, Website, App, Graphic), **Tech** (HTML or React), **Libraries** (GSAP, three.js, Lenis, Tailwind) and **Options** (1 or 3 design directions). Graphics also get a **Size**: Instagram post, story, YouTube thumbnail, A4, A3, banner, business card, slide or a custom size.
+1. Pick **Design** on the mode button (or type `/design`). One small button appears next to it, set to **Automatic** at first: the AI chooses the type, tech, libraries and size from your request. When it is unsure (e.g. "a design for my coffee shop": website or Instagram post?), it offers a few options to tap. Want to decide yourself? Click that button: **Type** (Automatic, Website, App, Graphic), **Size** for graphics (Instagram post, story, YouTube thumbnail, A4, A3, banner, business card, slide or a custom size), **Tech** (Automatic, HTML, React), **Libraries** (Automatic, or pick GSAP, three.js, Lenis, Tailwind) and **Options** (1 or 3 directions). Everything can be changed any time and counts from the next message.
 2. Describe what you want, e.g. "a landing page for a coffee shop" or "a dashboard for a point-of-sale app".
 3. The Kanvas opens by itself and shows each direction (Direction A, B, C) as a board. Raffia checks the result with a screenshot when the model can see images. If it can't, Raffia says the visual check was skipped.
 
@@ -119,7 +119,15 @@ On the Kanvas:
 
 - **Pan** by dragging or scrolling, **zoom** with Ctrl+scroll, a pinch on touch screens, or the − / + buttons at the top. The square button shows every board.
 - **PC / Tablet / Phone** changes the board's screen width. Boards grow with their page.
-- **Edit** shows the section lines and names. The lines only exist on the Kanvas, not in the design.
+- **Edit** shows the section lines and names (only on the Kanvas, not in the design), and lets you change boards directly:
+  - **Click** a part of a board to pick it. The panel at the bottom changes the text colour, background, font, font size and alignment, duplicates it (Ctrl+D) or deletes it (Delete).
+  - **Double-click** text to type right on the board (Enter = save, Esc = cancel).
+  - **Ask AI** in that panel prepares a "change only this part" message in the chat box, so the AI leaves the rest alone.
+  - The **⋯** button on a section name: height **Automatic / Full screen / Fixed (px)**, move up/down, duplicate, delete, ask the AI to change this section, or download a PNG. You can also **drag** a section by the dots before its name to reorder it.
+  - **Undo** (Ctrl+Z) reverts the last change made by hand.
+  - Parts made by scripts (e.g. React content) are changed through the AI.
+- **Drag a board's bottom edge** down to add empty space. It shows striped, with a **Fill with AI** button.
+- The **Area** tool (A): draw a box on a board, then **Ask the AI to fill this area**. Its position and size go along to the AI.
 - **＋ Section** under a board prepares an "add a new section" request in the chat box.
 - **▶ View** opens a board as a real, clickable page.
 - **Download PNG**: the whole board or one section. The picture is made by Chrome, Edge or Brave on your PC.

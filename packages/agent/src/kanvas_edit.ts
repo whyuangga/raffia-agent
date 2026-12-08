@@ -1,0 +1,337 @@
+/**
+ * Kanvas direct edits (Desain stage 2): the user clicks a part of a board and changes it by hand. The page is served
+ * with a number on every element that is in the HTML file (data-kv="N", counted in document order inside <body>);
+ * an edit names that number and is applied to the file's source text in place, so the rest of the file stays
+ * byte-for-byte the same. Elements made by scripts have no number: those are changed through the AI.
+ */
+import { parse } from "parse5";
+import type { DefaultTreeAdapterMap } from "parse5";
+
+type Node = DefaultTreeAdapterMap["node"];
+type Element = DefaultTreeAdapterMap["element"];
+
+interface Located {
+  el: Element;
+  /** Start of `<tag` */
+  start: number;
+  /** End of the element (after `</tag>`, or after the start tag of void / unclosed elements) */
+  end: number;
+  /** End of the start tag (`>` + 1) */
+  startTagEnd: number;
+  /** Start of `</tag>`, when the element has one */
+  endTagStart?: number;
+}
+
+/** Elements of <body> that come from the source, in document order: their index is the data-kv number */
+export function boardElements(html: string): Located[] {
+  const doc = parse(html, { sourceCodeLocationInfo: true });
+  const out: Located[] = [];
+  const walk = (node: Node, inBody: boolean) => {
+    const kids = "childNodes" in node ? (node.childNodes as Node[]) : [];
+    for (const child of kids) {
+      if (!("tagName" in child)) continue;
+      const el = child as Element;
+      const loc = el.sourceCodeLocation;
+      const body = inBody || el.tagName === "body";
+      if (inBody && loc?.startTag) {
+        out.push({ el, start: loc.startOffset, end: loc.endOffset, startTagEnd: loc.startTag.endOffset, endTagStart: loc.endTag?.startOffset });
+      }
+      walk(el, body);
+    }
+  };
+  walk(doc, false);
+  return out;
+}
+
+/** The page with data-kv="N" on every source element of <body> (what the Kanvas serves) */
+export function tagBoardIds(html: string): string {
+  let els: Located[];
+  try {
+    els = boardElements(html);
+  } catch {
+    return html;
+  }
+  let out = "";
+  let at = 0;
+  els.forEach((e, i) => {
+    const after = e.start + 1 + e.el.tagName.length;
+    // Only where the source really says `<tag` (case may differ)
+    if (html.slice(e.start + 1, after).toLowerCase() !== e.el.tagName) return;
+    out += html.slice(at, after) + ` data-kv="${i}"`;
+    at = after;
+  });
+  return out + html.slice(at);
+}
+
+export type HeightMode = "auto" | "full" | "fixed";
+
+export type BoardEdit =
+  | { op: "text"; id: number; tag: string; text: string }
+  | { op: "style"; id: number; tag: string; styles: Record<string, string | null> }
+  | { op: "delete"; id: number; tag: string }
+  | { op: "duplicate"; id: number; tag: string }
+  | { op: "move"; id: number; tag: string; before?: number; after?: number }
+  | { op: "height"; id: number; tag: string; mode: HeightMode; px?: number }
+  | { op: "space"; after?: number; px: number; name: string };
+
+export class BoardEditError extends Error {
+  constructor(
+    readonly code: "stale" | "mixed" | "invalid" | "siblings",
+    message = code
+  ) {
+    super(message);
+  }
+}
+
+/** CSS properties a direct edit may set (inline style) */
+export const EDIT_STYLE_PROPS = new Set([
+  "color",
+  "background",
+  "background-color",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "text-align",
+  "text-decoration",
+  "letter-spacing",
+  "line-height",
+  "height",
+  "min-height",
+  "overflow",
+  "opacity",
+  "border-radius",
+]);
+
+/** A value that cannot leave its declaration or load anything */
+function safeCssValue(v: string): boolean {
+  return v.length <= 200 && !/[<>{};\\`]/.test(v) && !/url\s*\(|expression\s*\(|@import/i.test(v);
+}
+
+/** `a: 1; b: url(x;y)` → [["a","1"],["b","url(x;y)"]] (semicolons in quotes / parentheses stay) */
+export function parseStyle(style: string): [string, string][] {
+  const out: [string, string][] = [];
+  let depth = 0;
+  let quote = "";
+  let cur = "";
+  const push = () => {
+    const i = cur.indexOf(":");
+    if (i > 0) out.push([cur.slice(0, i).trim().toLowerCase(), cur.slice(i + 1).trim()]);
+    cur = "";
+  };
+  for (const ch of style) {
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === ";" && depth === 0) {
+      push();
+      continue;
+    }
+    cur += ch;
+  }
+  push();
+  return out.filter(([k, v]) => k && v);
+}
+
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const escText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Whitespace before `start` on its line (when nothing else is there), and whether a newline follows `end` */
+function lineBlock(html: string, start: number, end: number): { a: number; b: number; indent: string } | null {
+  let a = start;
+  while (a > 0 && (html[a - 1] === " " || html[a - 1] === "\t")) a--;
+  if (a > 0 && html[a - 1] !== "\n") return null;
+  let b = end;
+  while (b < html.length && (html[b] === " " || html[b] === "\t")) b++;
+  if (html[b] === "\r") b++;
+  if (html[b] !== "\n" && b < html.length) return null;
+  return { a, b: Math.min(html.length, b + 1), indent: html.slice(a, start) };
+}
+
+function find(els: Located[], id: number, tag: string): Located {
+  const e = Number.isInteger(id) ? els[id] : undefined;
+  // The file changed since the page was shown (the AI or another edit): the numbers no longer match
+  if (!e || e.el.tagName !== String(tag).toLowerCase()) throw new BoardEditError("stale");
+  return e;
+}
+
+function withStyle(html: string, e: Located, styles: Record<string, string | null>): string {
+  const cur = e.el.attrs.find((a) => a.name === "style")?.value ?? "";
+  const set = Object.entries(styles).filter(([k]) => EDIT_STYLE_PROPS.has(k));
+  if (!set.length) throw new BoardEditError("invalid");
+  for (const [, v] of set) if (v !== null && !safeCssValue(String(v))) throw new BoardEditError("invalid");
+  const drop = new Set(set.map(([k]) => k));
+  const decls = parseStyle(cur).filter(([k]) => !drop.has(k));
+  for (const [k, v] of set) if (v !== null && String(v).trim()) decls.push([k, String(v).trim()]);
+  const value = decls.map(([k, v]) => `${k}: ${v}`).join("; ");
+  const loc = e.el.sourceCodeLocation?.attrs?.style;
+  if (loc) {
+    return value ? html.slice(0, loc.startOffset) + `style="${escAttr(value)}"` + html.slice(loc.endOffset) : html.slice(0, loc.startOffset).replace(/\s+$/, "") + html.slice(loc.endOffset);
+  }
+  if (!value) return html;
+  const at = e.start + 1 + e.el.tagName.length;
+  return html.slice(0, at) + ` style="${escAttr(value)}"` + html.slice(at);
+}
+
+/** Can the text of this element be retyped (only text and line breaks inside)? */
+export function textEditable(el: Element): boolean {
+  return el.childNodes.every((n) => n.nodeName === "#text" || n.nodeName === "#comment" || n.nodeName === "br");
+}
+
+const HEIGHT_STYLES: Record<HeightMode, (px?: number) => Record<string, string | null>> = {
+  auto: () => ({ height: "auto", "min-height": "0", overflow: null }),
+  full: () => ({ height: "auto", "min-height": "100vh", overflow: null }),
+  fixed: (px) => ({ height: `${Math.round(Math.min(8000, Math.max(16, px ?? 400)))}px`, "min-height": "0", overflow: "hidden" }),
+};
+
+/**
+ * Apply one edit to the HTML source. Returns the new source and the number of the element to keep selected (when
+ * there is one). Throws BoardEditError when the edit no longer fits the file or is not allowed.
+ */
+export function applyBoardEdit(html: string, edit: BoardEdit): { html: string; select: number | null } {
+  const els = boardElements(html);
+  const idAt = (next: string, offset: number) => {
+    const i = boardElements(next).findIndex((x) => x.start === offset);
+    return i >= 0 ? i : null;
+  };
+  switch (edit.op) {
+    case "text": {
+      const e = find(els, edit.id, edit.tag);
+      if (!textEditable(e.el) || e.endTagStart === undefined) throw new BoardEditError("mixed");
+      const text = String(edit.text ?? "").slice(0, 5000);
+      const inner = escText(text).replace(/\r?\n/g, "<br>");
+      return { html: html.slice(0, e.startTagEnd) + inner + html.slice(e.endTagStart), select: edit.id };
+    }
+    case "style": {
+      const e = find(els, edit.id, edit.tag);
+      return { html: withStyle(html, e, edit.styles ?? {}), select: edit.id };
+    }
+    case "height": {
+      const e = find(els, edit.id, edit.tag);
+      const mode = edit.mode in HEIGHT_STYLES ? edit.mode : "auto";
+      return { html: withStyle(html, e, HEIGHT_STYLES[mode](edit.px)), select: edit.id };
+    }
+    case "delete": {
+      const e = find(els, edit.id, edit.tag);
+      const blk = lineBlock(html, e.start, e.end);
+      const [a, b] = blk ? [blk.a, blk.b] : [e.start, e.end];
+      return { html: html.slice(0, a) + html.slice(b), select: null };
+    }
+    case "duplicate": {
+      const e = find(els, edit.id, edit.tag);
+      const blk = lineBlock(html, e.start, e.end);
+      const copy = html.slice(e.start, e.end);
+      const insert = blk ? `\n${blk.indent}${copy}` : copy;
+      const next = html.slice(0, e.end) + insert + html.slice(e.end);
+      return { html: next, select: idAt(next, e.end + (blk ? 1 + blk.indent.length : 0)) };
+    }
+    case "move": {
+      const e = find(els, edit.id, edit.tag);
+      const refId = edit.before ?? edit.after;
+      const ref = refId !== undefined && Number.isInteger(refId) ? els[refId] : undefined;
+      if (!ref) throw new BoardEditError("stale");
+      if (ref === e) return { html, select: edit.id };
+      if (ref.el.parentNode !== e.el.parentNode) throw new BoardEditError("siblings");
+      const blk = lineBlock(html, e.start, e.end);
+      const refBlk = lineBlock(html, ref.start, ref.end);
+      const [a, b] = blk ? [blk.a, blk.b] : [e.start, e.end];
+      const block = html.slice(a, b);
+      const before = edit.before !== undefined;
+      const p = before ? (refBlk && blk ? refBlk.a : ref.start) : refBlk && blk ? refBlk.b : ref.end;
+      const lead = blk ? blk.indent.length : 0;
+      if (p >= b) {
+        const next = html.slice(0, a) + html.slice(b, p) + block + html.slice(p);
+        return { html: next, select: idAt(next, p - (b - a) + lead) };
+      }
+      if (p <= a) {
+        const next = html.slice(0, p) + block + html.slice(p, a) + html.slice(b);
+        return { html: next, select: idAt(next, p + lead) };
+      }
+      throw new BoardEditError("invalid");
+    }
+    case "space": {
+      const px = Math.round(Math.min(4000, Math.max(16, Number(edit.px) || 0)));
+      const name = String(edit.name || "Space").slice(0, 40);
+      const tagText = `<section data-section="${escAttr(name)}" data-kv-space style="height: ${px}px"></section>`;
+      const ref = edit.after !== undefined && Number.isInteger(edit.after) ? els[edit.after] : undefined;
+      let at: number;
+      let indent = "";
+      if (ref) {
+        at = ref.end;
+        indent = lineBlock(html, ref.start, ref.end)?.indent ?? "";
+      } else {
+        const close = /<\/body\s*>/i.exec(html);
+        at = close ? close.index : html.length;
+      }
+      const insert = `\n${indent}${tagText}`;
+      const next = html.slice(0, at) + insert + html.slice(at);
+      return { html: next, select: idAt(next, at + 1 + indent.length) };
+    }
+  }
+  throw new BoardEditError("invalid");
+}
+
+/** Edits from the request body, checked (null = not a valid edit) */
+export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const id = Number(o.id);
+  const tag = typeof o.tag === "string" ? o.tag.slice(0, 40) : "";
+  const num = (v: unknown) => (v === undefined || v === null ? undefined : Number.isInteger(Number(v)) ? Number(v) : undefined);
+  const hasEl = Number.isInteger(id) && id >= 0 && /^[a-z][a-z0-9-]*$/i.test(tag);
+  switch (o.op) {
+    case "text":
+      return hasEl && typeof o.text === "string" ? { op: "text", id, tag, text: o.text } : null;
+    case "style": {
+      if (!hasEl || !o.styles || typeof o.styles !== "object") return null;
+      const styles: Record<string, string | null> = {};
+      for (const [k, v] of Object.entries(o.styles as Record<string, unknown>)) {
+        if (!EDIT_STYLE_PROPS.has(k)) continue;
+        if (v === null || typeof v === "string") styles[k] = v;
+      }
+      return Object.keys(styles).length ? { op: "style", id, tag, styles } : null;
+    }
+    case "delete":
+    case "duplicate":
+      return hasEl ? { op: o.op, id, tag } : null;
+    case "move": {
+      const before = num(o.before);
+      const after = num(o.after);
+      return hasEl && (before !== undefined) !== (after !== undefined) ? { op: "move", id, tag, ...(before !== undefined ? { before } : { after }) } : null;
+    }
+    case "height":
+      return hasEl && (o.mode === "auto" || o.mode === "full" || o.mode === "fixed")
+        ? { op: "height", id, tag, mode: o.mode, ...(typeof o.px === "number" && Number.isFinite(o.px) ? { px: o.px } : {}) }
+        : null;
+    case "space": {
+      const px = Number(o.px);
+      if (!Number.isFinite(px) || px < 1) return null;
+      const after = num(o.after);
+      return { op: "space", px, name: typeof o.name === "string" ? o.name : "", ...(after !== undefined ? { after } : {}) };
+    }
+  }
+  return null;
+}
+
+/** Earlier versions of edited boards, for "Batalkan" (newest last, per file, in memory) */
+export class BoardUndo {
+  private stacks = new Map<string, string[]>();
+  constructor(private readonly max = 30) {}
+  push(file: string, prev: string) {
+    const s = this.stacks.get(file) ?? [];
+    s.push(prev);
+    if (s.length > this.max) s.shift();
+    this.stacks.set(file, s);
+  }
+  pop(file: string): string | undefined {
+    const s = this.stacks.get(file);
+    const v = s?.pop();
+    if (s && !s.length) this.stacks.delete(file);
+    return v;
+  }
+  size(file: string): number {
+    return this.stacks.get(file)?.length ?? 0;
+  }
+}
