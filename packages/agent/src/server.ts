@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import { existsSync, statSync } from "node:fs";
-import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
+import { readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -73,6 +73,12 @@ import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
 import type { McpServerInfo, McpTemplate } from "@raffia/shared";
+import { KANVAS_DIR } from "@raffia/shared";
+import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
+import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
+import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
+import { KANVAS_EDITOR } from "./kanvas_editor.js";
+import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 
 function isDirectory(p: string): boolean {
   try {
@@ -135,15 +141,19 @@ const PREVIEW_SHIM = `<script>(function(){function m(){var d=new Map();return{ge
 const PREVIEW_SHIM_MAX = 5 * 1024 * 1024;
 
 /** The page with the storage shim first (right after <head> or the doctype), or null to send the file as is. */
-async function previewHtml(abs: string): Promise<string | null> {
+async function previewHtml(abs: string, board = false): Promise<string | null> {
   const st = await statAsync(abs);
   if (st.size > PREVIEW_SHIM_MAX) return null;
-  const html = await readFileAsync(abs, "utf8");
+  let html = await readFileAsync(abs, "utf8");
+  // Kanvas board: vh pinned to the device height + the size/section reporter
+  const shim = board ? PREVIEW_SHIM + KANVAS_SHIM + KANVAS_EDITOR : PREVIEW_SHIM;
+  // Numbers on the file's elements (direct edits name them), then vh pinned to the device height
+  if (board) html = rewriteHtmlVh(tagBoardIds(html));
   const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + PREVIEW_SHIM + html.slice(head.index + head[0].length);
+  if (head) return html.slice(0, head.index + head[0].length) + shim + html.slice(head.index + head[0].length);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   const at = doctype ? doctype[0].length : 0;
-  return html.slice(0, at) + PREVIEW_SHIM + html.slice(at);
+  return html.slice(0, at) + shim + html.slice(at);
 }
 
 export function createServer(deps: ServerDeps = {}) {
@@ -277,7 +287,10 @@ export function createServer(deps: ServerDeps = {}) {
       notFound(pick(lang, "Pratinjau tidak ditemukan.", "Preview not found."));
       return;
     }
-    const rel = String((req.params as Record<string, string>)[0] ?? "");
+    let rel = String((req.params as Record<string, string>)[0] ?? "");
+    // Kanvas boards: /preview/<key>/~kanvas/desain/… (relative links keep the prefix, so their CSS is adjusted too)
+    const board = rel.startsWith(KANVAS_PREFIX) && rel.slice(KANVAS_PREFIX.length).startsWith(`${KANVAS_DIR}/`);
+    if (board) rel = rel.slice(KANVAS_PREFIX.length);
     try {
       // A folder needs a trailing slash, or the page's relative links (style.css, img/…) would miss it
       const abs = await servableFile(config.workspaceDir, rel);
@@ -286,7 +299,14 @@ export function createServer(deps: ServerDeps = {}) {
         res.redirect(302, `${req.path}/${q >= 0 ? req.originalUrl.slice(q) : ""}`);
         return;
       }
-      const html = /^text\/html/.test(mimeOf(abs)) ? await previewHtml(abs) : null;
+      if (board && /^text\/css/.test(mimeOf(abs)) && (await statAsync(abs)).size <= PREVIEW_SHIM_MAX) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Content-Security-Policy", SANDBOX_CSP);
+        res.type("text/css; charset=utf-8").send(rewriteVh(await readFileAsync(abs, "utf8")));
+        return;
+      }
+      const html = /^text\/html/.test(mimeOf(abs)) ? await previewHtml(abs, board) : null;
       if (html === null) {
         sendWorkspaceFile(res, abs);
         return;
@@ -1207,6 +1227,110 @@ export function createServer(deps: ServerDeps = {}) {
     res.json({ base: `/preview/${previewKey}/` });
   });
 
+  // ---------- Kanvas (design mode) ----------
+  const boardUndo = new BoardUndo();
+  app.get("/api/kanvas/projects", async (_req: Request, res: Response) => {
+    res.json(await listKanvasProjects(config.workspaceDir).catch(() => []));
+  });
+  /** PNG of a board (whole page, or the graphic's exact size) or of one of its sections */
+  app.get("/api/kanvas/png", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.query.path ?? "");
+    if (!isBoardPath(rel)) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const device = isDevice(req.query.device) ? req.query.device : "pc";
+    const w = Math.round(Number(req.query.w));
+    const h = Math.round(Number(req.query.h));
+    const fixed = w >= 16 && h >= 16 && w <= 8000 && h <= 8000;
+    const n = Number(req.query.section);
+    const section = Number.isInteger(n) && n >= 0 ? n : undefined;
+    try {
+      const shot = await shootBoard({
+        root: config.workspaceDir,
+        rel,
+        width: fixed ? w : DEVICE_SIZE[device].w,
+        height: fixed ? h : DEVICE_SIZE[device].h,
+        fullPage: !fixed,
+        section,
+        format: "png",
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.type("image/png").send(shot.data);
+    } catch (e) {
+      const msg =
+        e instanceof NoBrowserError
+          ? pick(lang, "Butuh Chrome, Edge, atau Brave di PC ini untuk membuat gambar.", "Chrome, Edge or Brave is needed on this PC to make the picture.")
+          : e instanceof RangeError
+            ? pick(lang, "Section itu tidak ada lagi.", "That section no longer exists.")
+            : pick(lang, `Gagal membuat gambar: ${(e as Error)?.message ?? e}`, `Could not make the picture: ${(e as Error)?.message ?? e}`);
+      res.status(e instanceof NoBrowserError ? 503 : 400).json({ error: msg });
+    }
+  });
+
+  /**
+   * Direct edit of a board (text, colour, font, size, alignment, delete, duplicate, section order / height, empty
+   * space) or "undo" of the last one. Only board files inside desain/<project>/ are changed.
+   */
+  app.post("/api/kanvas/edit", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.body?.path ?? "");
+    if (!isBoardPath(rel) || !(await designWritable(config.workspaceDir, rel))) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const abs = path.join(config.workspaceDir, rel);
+    try {
+      const cur = await readFileAsync(abs, "utf8");
+      if (req.body?.undo === true) {
+        const prev = boardUndo.pop(abs, cur);
+        if (prev === undefined || prev === "changed") {
+          res.status(409).json({
+            code: "noundo",
+            error:
+              prev === "changed"
+                ? pick(
+                    lang,
+                    "Papan ini sudah diubah lagi (misalnya oleh AI), jadi Batalkan tidak dipakai supaya perubahan itu tidak hilang. Untuk mundur, pakai tombol Kembalikan di chat.",
+                    "This board was changed again (for example by the AI), so Undo is skipped to keep that change. To go back, use Restore in the chat."
+                  )
+                : pick(lang, "Tidak ada lagi yang bisa dibatalkan di papan ini.", "Nothing more to undo on this board."),
+          });
+          return;
+        }
+        await writeFileAsync(abs, prev, "utf8");
+        res.json({ ok: true, select: null, undo: boardUndo.size(abs, prev), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+        return;
+      }
+      const edit = sanitizeBoardEdit(req.body?.edit);
+      if (!edit) {
+        res.status(400).json({ error: pick(lang, "Perubahan ini tidak bisa dipakai.", "This change cannot be used.") });
+        return;
+      }
+      const out = applyBoardEdit(cur, edit);
+      if (out.html !== cur) {
+        await writeFileAsync(abs, out.html, "utf8");
+        boardUndo.push(abs, cur, out.html);
+      }
+      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs, out.html), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+    } catch (e) {
+      if (e instanceof BoardEditError) {
+        const msg =
+          e.code === "stale"
+            ? pick(lang, "Papan ini baru saja berubah. Sudah dimuat ulang, silakan pilih lagi.", "This board just changed. It was reloaded, please select again.")
+            : e.code === "mixed"
+              ? pick(lang, "Teks ini bercampur dengan bagian lain. Klik bagian yang lebih kecil, atau minta AI mengubahnya.", "This text is mixed with other parts. Click a smaller part, or ask the AI to change it.")
+              : e.code === "siblings"
+                ? pick(lang, "Section ini tidak bisa dipindah ke sana.", "This section cannot be moved there.")
+                : pick(lang, "Perubahan ini tidak bisa dipakai.", "This change cannot be used.");
+        res.status(e.code === "stale" ? 409 : 400).json({ error: msg, code: e.code });
+        return;
+      }
+      res.status(500).json({ error: pick(lang, `Gagal mengubah papan: ${(e as Error)?.message ?? e}`, `Could not change the board: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
   // ---------- Tool Confirmation ----------
   app.post("/api/confirm/:id", (req: Request, res: Response) => {
     const resolver = pendingConfirms.get(req.params.id);
@@ -2007,7 +2131,6 @@ export function createServer(deps: ServerDeps = {}) {
       const convId = conv.id;
       // Result files (right panel + chips under the reply): only for the workspace the panel shows
       const watchFiles = path.resolve(workDir) === path.resolve(config.workspaceDir);
-      const before: Map<string, FileStamp> | null = watchFiles ? await snapshotFiles(workDir).catch(() => null) : null;
       const edited = new Set<string>();
       let finalId: number | undefined;
       let thoughtMs = 0;
@@ -2034,12 +2157,25 @@ export function createServer(deps: ServerDeps = {}) {
       // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
+      // Desain mode (Kanvas): the chosen libraries are made ready offline in desain/_lib first
+      const designOpts = planMode || planTasks ? null : sanitizeDesign(body.design);
+      const design = designOpts
+        ? {
+            options: designOpts,
+            libs: await ensureKanvasLibs(workDir, libsFor(designOpts), { cacheDir: config.kanvasLibDir, signal: abortController.signal }).catch(() => ({})),
+            ensure: (libs: KanvasLib[]) => ensureKanvasLibs(workDir, libs, { cacheDir: config.kanvasLibDir, signal: abortController.signal }),
+            projects: (await listKanvasProjects(workDir).catch(() => [])).map((p) => p.slug),
+          }
+        : null;
+      // After the library copies above: they are not results of this turn
+      const before: Map<string, FileStamp> | null = watchFiles ? await snapshotFiles(workDir).catch(() => null) : null;
       let planDone = planTasks ? planTasks.map(() => false) : [];
       // A chat sent right after start-up: the plugin tools (browser) are loaded first
       await startBackground();
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
       await runAgent({
         ...(planMode ? { plan: true } : {}),
+        ...(design ? { design } : {}),
         ...(planTasks
           ? {
               planTasks,

@@ -1,0 +1,1334 @@
+/**
+ * Kanvas: the design canvas next to the chat. Every HTML file of a desain/<project>/ is a board (real page in a
+ * sandboxed iframe); the same file across directions (arah-a, arah-b, …) is one page. Infinite canvas: drag or
+ * scroll to move, Ctrl+scroll / pinch to zoom. Boards grow with their page; Edit shows the section lines.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
+import { createPortal } from "react-dom";
+import type { KanvasBoard, KanvasProject } from "@raffia/shared";
+import { KanvasEditError, downloadKanvasPng, editKanvasBoard, listKanvasProjects, workspacePreviewUrl, type KanvasEdit } from "../api";
+import { t } from "../i18n";
+import { useBackLayer } from "../back";
+import { mentionToken } from "../commands";
+import {
+  DEVICES,
+  DEVICE_SIZE,
+  MAX_BOARD_HEIGHT,
+  boardLabel,
+  cssColorHex,
+  dropIndex,
+  firstFont,
+  fitRect,
+  fontChoices,
+  fontValue,
+  layoutRow,
+  loadKanvasState,
+  moveFor,
+  pageLabel,
+  partKind,
+  partLabel,
+  pickProject,
+  pngName,
+  saveKanvasState,
+  sectionAt,
+  zoomAt,
+  zoomStep,
+  type Camera,
+  type Device,
+  type PickedPart,
+} from "../kanvas";
+import {
+  IconAlignCenter,
+  IconAlignLeft,
+  IconAlignRight,
+  IconArea,
+  IconAtSign,
+  IconChevronDown,
+  IconChevronUp,
+  IconCopy,
+  IconDownload,
+  IconFit,
+  IconGrip,
+  IconHand,
+  IconHeight,
+  IconMaximize,
+  IconMinimize,
+  IconMinus,
+  IconMonitor,
+  IconMoreH,
+  IconPalette,
+  IconPencil,
+  IconPhone,
+  IconPlay,
+  IconPlus,
+  IconPointer,
+  IconRefresh,
+  IconSparkles,
+  IconTablet,
+  IconTrash,
+  IconUndo,
+  IconX,
+} from "./icons";
+
+interface Props {
+  /** Chat the Kanvas state is saved for ("" = new chat) */
+  chatKey: string;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
+  onClose: () => void;
+  /** Bumped when the agent changed files: the projects are read again, changed boards reload */
+  fileTick: number;
+  /** Show this project (the agent just wrote into it) */
+  focusProject: { slug: string; seq: number } | null;
+  /** Put text into the chat box (＋ Section, Sebut di chat) */
+  onCompose: (text: string) => void;
+  /** Switch the chat box to Desain mode */
+  onDesignMode: () => void;
+  onToast: (text: string) => void;
+}
+
+type Tool = "select" | "hand" | "area";
+
+interface Section {
+  name: string;
+  top: number;
+  height: number;
+  /** data-kv number of the section element (null = made by a script: not editable by hand) */
+  kv: number | null;
+  /** Empty space added by dragging the board's bottom edge */
+  space: boolean;
+  /** Element tag (header, section, …): edits check it against the file */
+  tag: string;
+}
+
+interface BoardSize {
+  h: number;
+  sections: Section[];
+}
+
+/** Box drawn with the Area tool (board coordinates) */
+interface AreaBox {
+  path: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  done: boolean;
+}
+
+const DEVICE_ICON: Record<Device, typeof IconMonitor> = { pc: IconMonitor, tablet: IconTablet, hp: IconPhone };
+
+function deviceName(d: Device): string {
+  return d === "pc" ? t("PC") : d === "tablet" ? t("Tablet") : t("HP");
+}
+
+export default function Kanvas(p: Props) {
+  const saved = useMemo(() => loadKanvasState(p.chatKey), [p.chatKey]);
+  const [projects, setProjects] = useState<KanvasProject[] | null>(null);
+  const [slug, setSlug] = useState<string | undefined>(saved.project);
+  const [pageIdx, setPageIdx] = useState(saved.page ?? 0);
+  const [device, setDevice] = useState<Device>(saved.device ?? "pc");
+  const [tool, setTool] = useState<Tool>("select");
+  const [edit, setEdit] = useState(false);
+  const [cam, setCam] = useState<Camera>({ x: 60, y: 80, z: 0.3 });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [sizes, setSizes] = useState<Record<string, BoardSize>>({});
+  const [base, setBase] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<KanvasBoard | null>(null);
+  const [menu, setMenu] = useState<{ path: string; kind: "more" | "download" } | null>(null);
+  const [reloadSeq, setReloadSeq] = useState<Record<string, number>>({});
+  const [space, setSpace] = useState(false);
+  // Edit view: the picked part, a box drawn with Area, the bottom edge being dragged, a section being moved
+  const [picked, setPicked] = useState<PickedPart | null>(null);
+  const [area, setArea] = useState<AreaBox | null>(null);
+  const [grow, setGrow] = useState<{ path: string; startY: number; extra: number } | null>(null);
+  const [secDrag, setSecDrag] = useState<{ path: string; from: number; startY: number; dy: number } | null>(null);
+  const [secMenu, setSecMenu] = useState<{ path: string; index: number; up: boolean } | null>(null);
+  const [undoLeft, setUndoLeft] = useState<Record<string, number>>({});
+  const [fixedPx, setFixedPx] = useState("");
+  const lastEdited = useRef<string | null>(null);
+  const editQueue = useRef<Promise<void>>(Promise.resolve());
+  // Part to select again after a board reloads (null = nothing)
+  const reselect = useRef<Record<string, number | null>>({});
+  const styleTimer = useRef(0);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const fittedFor = useRef("");
+  // The camera follows the panel size until the user moves or zooms it
+  const userMoved = useRef(false);
+
+  // Per-chat state follows the chat
+  useEffect(() => {
+    setSlug(saved.project);
+    setPageIdx(saved.page ?? 0);
+    setDevice(saved.device ?? "pc");
+  }, [saved]);
+
+  const project = useMemo(() => (projects ? pickProject(projects, slug) : null), [projects, slug]);
+  const page = project?.pages[Math.min(pageIdx, project.pages.length - 1)] ?? null;
+  const graphic = project?.kind === "graphic";
+
+  // Projects: on open, after the agent changes files (debounced), and on request
+  const load = useCallback(() => {
+    listKanvasProjects()
+      .then(setProjects)
+      .catch(() => setProjects((prev) => prev ?? []));
+  }, []);
+  useEffect(() => {
+    const id = setTimeout(load, p.fileTick ? 400 : 0);
+    return () => clearTimeout(id);
+  }, [load, p.fileTick]);
+
+  // Preview base URL (/preview/<key>/~kanvas/)
+  useEffect(() => {
+    let alive = true;
+    workspacePreviewUrl("~kanvas/")
+      .then((u) => alive && setBase(u))
+      .catch(() => alive && setBase(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!p.focusProject) return;
+    setSlug(p.focusProject.slug);
+    load();
+  }, [p.focusProject, load]);
+
+  // Remember what is shown for this chat
+  useEffect(() => {
+    if (!project) return;
+    saveKanvasState(p.chatKey, { project: project.slug, page: pageIdx, device });
+  }, [p.chatKey, project, pageIdx, device]);
+
+  // Messages from the boards: heights / sections, and in Edit view the picked part, typed text, keys, wheel
+  const onFrameMsg = useRef<(path: string, d: Record<string, unknown>) => void>(() => {});
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as Record<string, unknown> | null;
+      if (!d || typeof d !== "object" || d.kanvas !== 1) return;
+      for (const [path, frame] of frames.current) {
+        if (frame.contentWindow === e.source) onFrameMsg.current(path, d);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  // A new device = new page heights
+  useEffect(() => setSizes({}), [device]);
+
+  const dev = DEVICE_SIZE[device];
+  const boards = page?.boards ?? [];
+  const boxes = useMemo(() => {
+    const widths = boards.map((b) => (graphic && b.w ? b.w : dev.w));
+    const xs = layoutRow(widths);
+    return boards.map((b, i) => {
+      const fixedH = graphic && b.h ? b.h : null;
+      const h = fixedH ?? Math.max(dev.h, sizes[b.path]?.h ?? dev.h);
+      return { board: b, x: xs[i]!, w: widths[i]!, h, viewH: fixedH ?? dev.h };
+    });
+  }, [boards, graphic, dev, sizes]);
+
+  const worldRect = useMemo(() => {
+    if (!boxes.length) return { x: 0, y: 0, w: 1, h: 1 };
+    const right = Math.max(...boxes.map((b) => b.x + b.w));
+    const bottom = Math.max(...boxes.map((b) => b.h));
+    return { x: 0, y: 0, w: right, h: Math.min(bottom, dev.h * 1.6) };
+  }, [boxes, dev.h]);
+
+  const fit = useCallback(
+    (r = worldRect) => {
+      const el = stageRef.current;
+      if (!el || el.clientWidth < 80 || el.clientHeight < 80) return;
+      setCam(fitRect(r, el.clientWidth, el.clientHeight, 56));
+    },
+    [worldRect]
+  );
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+
+  // Fit when the page / device / project changes (not on every height report)
+  const fitKey = `${project?.slug ?? ""}|${pageIdx}|${device}|${boxes.length}`;
+  useLayoutEffect(() => {
+    if (!boxes.length || fittedFor.current === fitKey) return;
+    fittedFor.current = fitKey;
+    userMoved.current = false;
+    fit();
+  }, [fitKey, boxes.length, fit]);
+  // Panel resized (divider, full screen, window) or the first page heights came in: fit again if untouched
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      if (!userMoved.current) fitRef.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [project]);
+
+  // ---------------------------------------------------------------- pan / zoom
+  /** Wheel: move the canvas, Ctrl = zoom at the pointer (also for wheels inside a board in Edit view) */
+  const wheel = useCallback((w: { deltaX: number; deltaY: number; deltaMode: number; ctrl: boolean; shift: boolean; clientX: number; clientY: number }) => {
+    const el = stageRef.current;
+    if (!el) return;
+    userMoved.current = true;
+    const r = el.getBoundingClientRect();
+    if (w.ctrl) {
+      const factor = Math.exp(-w.deltaY * (w.deltaMode === 1 ? 0.05 : 0.0025));
+      setCam((c) => zoomAt(c, factor, w.clientX - r.left, w.clientY - r.top));
+    } else {
+      const k = w.deltaMode === 1 ? 16 : 1;
+      const dx = (w.shift && !w.deltaX ? w.deltaY : w.deltaX) * k;
+      const dy = (w.shift && !w.deltaX ? 0 : w.deltaY) * k;
+      setCam((c) => ({ ...c, x: c.x - dx, y: c.y - dy }));
+    }
+  }, []);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      wheel({ deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, clientX: e.clientX, clientY: e.clientY });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [project, wheel]);
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const areaStart = useRef<{ path: string; x: number; y: number; left: number; top: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; moved: boolean; board: string | null; pinch?: number } | null>(null);
+
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button, a, input, .kv-menu")) return;
+    if (e.button !== 0 && e.button !== 1) return;
+    stageRef.current?.focus({ preventScroll: true });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const boardEl = (e.target as HTMLElement).closest<HTMLElement>("[data-board]");
+    // Area tool: draw a box on a board, then ask the AI to fill it
+    if (tool === "area" && !space && boardEl && pointers.current.size === 1 && e.button === 0) {
+      const r = boardEl.getBoundingClientRect();
+      const x = (e.clientX - r.left) / cam.z;
+      const y = (e.clientY - r.top) / cam.z;
+      drag.current = { x: e.clientX, y: e.clientY, moved: false, board: boardEl.dataset.board ?? null };
+      areaStart.current = { path: boardEl.dataset.board!, x, y, left: r.left, top: r.top };
+      setArea({ path: boardEl.dataset.board!, x, y, w: 0, h: 0, done: false });
+      setMenu(null);
+      return;
+    }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      drag.current = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2, moved: true, board: null, pinch: Math.hypot(a!.x - b!.x, a!.y - b!.y) };
+    } else {
+      drag.current = { x: e.clientX, y: e.clientY, moved: false, board: boardEl?.dataset.board ?? null };
+    }
+    setMenu(null);
+  };
+
+  const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId) || !drag.current) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const d = drag.current;
+    const a0 = areaStart.current;
+    if (a0) {
+      const x = (e.clientX - a0.left) / cam.z;
+      const y = (e.clientY - a0.top) / cam.z;
+      setArea({ path: a0.path, x: Math.min(a0.x, x), y: Math.min(a0.y, y), w: Math.abs(x - a0.x), h: Math.abs(y - a0.y), done: false });
+      return;
+    }
+    if (pointers.current.size >= 2 && d.pinch) {
+      const [a, b] = [...pointers.current.values()];
+      const mx = (a!.x + b!.x) / 2;
+      const my = (a!.y + b!.y) / 2;
+      const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      const r = stageRef.current!.getBoundingClientRect();
+      setCam((c) => {
+        const moved = { ...c, x: c.x + (mx - d.x), y: c.y + (my - d.y) };
+        return zoomAt(moved, dist / d.pinch!, mx - r.left, my - r.top);
+      });
+      drag.current = { ...d, x: mx, y: my, pinch: dist };
+      userMoved.current = true;
+      return;
+    }
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    d.moved = true;
+    userMoved.current = true;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    setCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
+  };
+
+  const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(e.pointerId);
+    const d = drag.current;
+    if (areaStart.current) {
+      areaStart.current = null;
+      drag.current = null;
+      pointers.current.clear();
+      // A tap (no box): nothing to fill
+      setArea((a) => (a && a.w * cam.z >= 8 && a.h * cam.z >= 8 ? { ...a, done: true } : null));
+      return;
+    }
+    if (pointers.current.size === 0) {
+      drag.current = null;
+      if (d && !d.moved && tool === "select") {
+        setSelected(d.board);
+        if (!d.board) pickPart(null);
+      }
+      if (d && !d.moved) setArea(null);
+    } else if (d?.pinch) {
+      const [a] = [...pointers.current.values()];
+      drag.current = { x: a!.x, y: a!.y, moved: true, board: null };
+    }
+  };
+
+  const zoomBy = (dir: 1 | -1) => {
+    const el = stageRef.current;
+    if (!el) return;
+    userMoved.current = true;
+    setCam((c) => zoomAt(c, zoomStep(c.z, dir) / c.z, el.clientWidth / 2, el.clientHeight / 2));
+  };
+  const zoomTo = (z: number) => {
+    const el = stageRef.current;
+    if (!el) return;
+    userMoved.current = true;
+    setCam((c) => zoomAt(c, z / c.z, el.clientWidth / 2, el.clientHeight / 2));
+  };
+  const focusBoard = (path: string) => {
+    const b = boxes.find((x) => x.board.path === path);
+    if (!b) return;
+    userMoved.current = true;
+    fit({ x: b.x, y: 0, w: b.w, h: Math.min(b.h, b.viewH * 1.4) });
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+    if (e.key === " " && !space) {
+      e.preventDefault();
+      setSpace(true);
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      void undo();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "D")) {
+      e.preventDefault();
+      if (picked) void runEdit(picked.path, { op: "duplicate", id: picked.kv, tag: picked.tag });
+    } else if ((e.key === "Delete" || e.key === "Backspace") && picked && edit) {
+      e.preventDefault();
+      void runEdit(picked.path, { op: "delete", id: picked.kv, tag: picked.tag });
+    } else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (e.key === "v" || e.key === "V") setTool("select");
+    else if (e.key === "h" || e.key === "H") setTool("hand");
+    else if (e.key === "a" || e.key === "A") setTool("area");
+    else if (e.key === "+" || e.key === "=") zoomBy(1);
+    else if (e.key === "-") zoomBy(-1);
+    else if (e.key === "0") zoomTo(1);
+    else if (e.key === "!" || (e.shiftKey && e.key === "1")) {
+      userMoved.current = false;
+      fit();
+    }
+    else if (e.key === "Escape") {
+      if (menu || secMenu) (setMenu(null), setSecMenu(null));
+      else if (area) setArea(null);
+      else if (picked) pickPart(null);
+      else setSelected(null);
+    }
+  };
+
+  // ---------------------------------------------------------------- board actions
+  const frameUrl = (b: KanvasBoard, viewH: number) => {
+    if (!base) return null;
+    const rel = b.path.split("/").map(encodeURIComponent).join("/");
+    return `${base}${rel}?kh=${viewH}&v=${b.updatedAt ?? 0}.${reloadSeq[b.path] ?? 0}`;
+  };
+
+  const download = async (b: KanvasBoard, section?: { index: number; name: string }) => {
+    setMenu(null);
+    p.onToast(t("Membuat gambar…"));
+    try {
+      await downloadKanvasPng(
+        b.path,
+        { device, ...(section ? { section: section.index } : {}), ...(graphic && b.w && b.h ? { w: b.w, h: b.h } : {}) },
+        pngName(b.path, section?.name)
+      );
+      p.onToast(t("Gambar diunduh"));
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal membuat gambar"));
+    }
+  };
+
+  const addSection = (b: KanvasBoard) => {
+    p.onCompose(`${mentionToken(b.path)} ${t("tambahkan section baru di bagian bawah:")} `);
+  };
+
+  // ---------------------------------------------------------------- direct edits (Edit view)
+  const accent = useMemo(() => {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    return /^#[0-9a-f]{3,8}$/i.test(v) ? v : "#b4692e";
+  }, []);
+
+  /** Tell a board whether Edit view is on, and which of its parts is picked */
+  const tellBoard = useCallback(
+    (path: string, sel: number | null) => {
+      frames.current.get(path)?.contentWindow?.postMessage({ kanvas: 1, type: "edit", on: edit, sel, color: accent }, "*");
+    },
+    [edit, accent]
+  );
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  useEffect(() => {
+    for (const path of frames.current.keys()) tellBoard(path, pickedRef.current?.path === path ? pickedRef.current.kv : null);
+    if (!edit) (setPicked(null), setSecMenu(null));
+  }, [edit, tellBoard]);
+
+  const pickPart = (part: PickedPart | null) => {
+    const prev = pickedRef.current;
+    if (prev && prev.path !== part?.path) tellBoard(prev.path, null);
+    setPicked(part);
+  };
+
+  /** A board was (re)loaded: Edit view state, and the part to keep selected after an edit */
+  const onFrameLoad = (path: string) => {
+    const again = reselect.current[path];
+    delete reselect.current[path];
+    tellBoard(path, again !== undefined ? again : pickedRef.current?.path === path ? pickedRef.current.kv : null);
+  };
+
+  const touchBoard = (path: string, updatedAt: number) => {
+    // New file time on the board → its frame reloads once (the project list later reports the same time)
+    setProjects((prev) =>
+      prev
+        ? prev.map((pr) => ({
+            ...pr,
+            pages: pr.pages.map((pg) => ({ ...pg, boards: pg.boards.map((b) => (b.path === path ? { ...b, updatedAt: Math.max(updatedAt, (b.updatedAt ?? 0) + 1) } : b)) })),
+          }))
+        : prev
+    );
+  };
+
+  // One edit at a time, in order (a colour picked right after typing waits for the text to be written)
+  const runEdit = (path: string, change: KanvasEdit | "undo") => {
+    const next = editQueue.current.then(() => doEdit(path, change));
+    editQueue.current = next.catch(() => {});
+    return next;
+  };
+  const doEdit = async (path: string, change: KanvasEdit | "undo") => {
+    try {
+      const r = await editKanvasBoard(path, change);
+      lastEdited.current = path;
+      setUndoLeft((u) => ({ ...u, [path]: r.undo }));
+      reselect.current[path] = r.select;
+      if (r.select === null && pickedRef.current?.path === path) setPicked(null);
+      touchBoard(path, r.updatedAt);
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal mengubah papan"));
+      if (e instanceof KanvasEditError && e.code === "noundo") setUndoLeft((u) => ({ ...u, [path]: 0 }));
+      if (e instanceof KanvasEditError && e.code === "stale") {
+        reselect.current[path] = null;
+        setPicked(null);
+        setReloadSeq((r) => ({ ...r, [path]: (r[path] ?? 0) + 1 }));
+        load();
+      }
+    }
+  };
+
+  const undo = async () => {
+    const path = lastEdited.current;
+    if (!path || !undoLeft[path]) return;
+    await runEdit(path, "undo");
+  };
+
+  /** Colour / font / size / alignment of the picked part: shown at once, written to the file a moment later */
+  const setStyle = (styles: Record<string, string | null>, now = false) => {
+    const part = pickedRef.current;
+    if (!part) return;
+    frames.current.get(part.path)?.contentWindow?.postMessage({ kanvas: 1, type: "style", kv: part.kv, styles }, "*");
+    window.clearTimeout(styleTimer.current);
+    const write = () => void runEdit(part.path, { op: "style", id: part.kv, tag: part.tag, styles });
+    if (now) write();
+    else styleTimer.current = window.setTimeout(write, 450);
+  };
+
+  onFrameMsg.current = (path, d) => {
+    switch (d.type) {
+      case "size": {
+        if (typeof d.h !== "number") return;
+        const sections: Section[] = Array.isArray(d.sections)
+          ? (d.sections as Record<string, unknown>[])
+              .filter((s) => s && typeof s.top === "number" && typeof s.height === "number")
+              .slice(0, 80)
+              .map((s) => ({
+                name: String(s.name ?? "").slice(0, 40),
+                top: s.top as number,
+                height: s.height as number,
+                kv: typeof s.kv === "number" && Number.isInteger(s.kv) ? s.kv : null,
+                space: s.space === true,
+                tag: typeof s.tag === "string" && /^[a-z][a-z0-9-]*$/.test(s.tag) ? s.tag : "section",
+              }))
+          : [];
+        setSizes((prev) => ({ ...prev, [path]: { h: Math.min(MAX_BOARD_HEIGHT, Math.max(1, Math.round(d.h as number))), sections } }));
+        return;
+      }
+      case "select": {
+        if (!edit) return;
+        if (typeof d.kv !== "number") {
+          if (pickedRef.current?.path === path) setPicked(null);
+          return;
+        }
+        const st = (d.style ?? {}) as Record<string, unknown>;
+        const sec = d.section as { kv?: unknown; name?: unknown } | null;
+        const r = (d.rect ?? {}) as Record<string, unknown>;
+        const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+        pickPart({
+          path,
+          kv: d.kv,
+          tag: String(d.tag ?? "div").slice(0, 30),
+          cls: String(d.cls ?? "").slice(0, 80),
+          text: String(d.text ?? "").slice(0, 120),
+          textOnly: d.textOnly === true,
+          section: sec && typeof sec.kv === "number" ? { kv: sec.kv, name: String(sec.name ?? "").slice(0, 40) } : null,
+          rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) },
+          style: {
+            color: String(st.color ?? ""),
+            background: String(st.background ?? ""),
+            fontFamily: String(st.fontFamily ?? ""),
+            fontSize: num(st.fontSize) || 16,
+            fontWeight: String(st.fontWeight ?? ""),
+            textAlign: String(st.textAlign ?? ""),
+          },
+          fonts: Array.isArray(d.fonts) ? d.fonts.filter((f): f is string => typeof f === "string").map((f) => f.slice(0, 60)).slice(0, 12) : [],
+        });
+        setSelected(path);
+        // Keys (Delete, Ctrl+D, Ctrl+Z, Esc) work right away, also when the chat box had the focus
+        if (!(document.activeElement instanceof HTMLIFrameElement)) stageRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      case "text":
+        if (edit && typeof d.kv === "number" && typeof d.text === "string" && typeof d.tag === "string") void runEdit(path, { op: "text", id: d.kv, tag: d.tag, text: d.text });
+        return;
+      case "key": {
+        const part = pickedRef.current;
+        const key = String(d.key ?? "");
+        if (d.ctrl && /^z$/i.test(key)) void undo();
+        else if (d.ctrl && /^d$/i.test(key) && part) void runEdit(part.path, { op: "duplicate", id: part.kv, tag: part.tag });
+        else if ((key === "Delete" || key === "Backspace") && part) void runEdit(part.path, { op: "delete", id: part.kv, tag: part.tag });
+        else if (key === "Escape") pickPart(null);
+        return;
+      }
+      case "wheel": {
+        const frame = frames.current.get(path);
+        if (!frame) return;
+        const r = frame.getBoundingClientRect();
+        const z = r.width / (frame.offsetWidth || 1);
+        const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+        wheel({ deltaX: n(d.dx), deltaY: n(d.dy), deltaMode: n(d.mode), ctrl: d.ctrl === true, shift: d.shift === true, clientX: r.left + n(d.x) * z, clientY: r.top + n(d.y) * z });
+        return;
+      }
+      case "hint":
+        p.onToast(t("Teks ini bercampur dengan bagian lain. Klik bagian yang lebih kecil, atau minta AI mengubahnya."));
+        return;
+    }
+  };
+
+  /** "Minta AI": the chat box gets the board + exactly which part to change */
+  const askAiPart = (part: PickedPart) => {
+    const where = part.section ? ` ${t("(di section \"{name}\")", { name: part.section.name })}` : "";
+    p.onCompose(`${mentionToken(part.path)} ${t("ubah hanya bagian ini:")} ${partLabel(part)}${where}. ${t("Ubah jadi:")} `);
+  };
+  const askAiSection = (path: string, s: Section) => {
+    p.onCompose(`${mentionToken(path)} ${t("ubah hanya section \"{name}\":", { name: s.name })} `);
+  };
+  const askAiSpace = (path: string, s: Section) => {
+    p.onCompose(`${mentionToken(path)} ${t("isi ruang kosong \"{name}\" (tinggi {h} px) dengan:", { name: s.name, h: Math.round(s.height) })} `);
+  };
+  const askAiArea = (a: AreaBox) => {
+    const secs = sizes[a.path]?.sections ?? [];
+    const i = sectionAt(secs, a.y + a.h / 2);
+    const where = i >= 0 ? ` ${t("(di section \"{name}\")", { name: secs[i]!.name || String(i + 1) })}` : "";
+    const box = { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.w), h: Math.round(a.h), dw: graphic ? Math.round(boxes.find((b) => b.board.path === a.path)?.w ?? dev.w) : dev.w };
+    p.onCompose(`${mentionToken(a.path)} ${t("isi area ini: x {x}, y {y}, lebar {w} px, tinggi {h} px (layar {dw} px)", box)}${where}. ${t("Isinya:")} `);
+    setArea(null);
+  };
+
+  // Bottom edge of a board: drag down to add empty space (one "Ruang kosong" section at the end)
+  const onGrowDown = (e: RPointerEvent<HTMLDivElement>, path: string) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setGrow({ path, startY: e.clientY, extra: 0 });
+  };
+  const onGrowMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!grow) return;
+    setGrow({ ...grow, extra: Math.max(0, Math.min(3000, (e.clientY - grow.startY) / cam.z)) });
+  };
+  const onGrowUp = () => {
+    const g = grow;
+    setGrow(null);
+    if (!g || g.extra < 24) return;
+    const secs = sizes[g.path]?.sections ?? [];
+    const last = secs[secs.length - 1];
+    const extra = Math.round(g.extra);
+    if (last?.space && last.kv !== null) void runEdit(g.path, { op: "height", id: last.kv, tag: last.tag, mode: "fixed", px: Math.round(last.height) + extra });
+    else void runEdit(g.path, { op: "space", px: extra, name: t("Ruang kosong"), ...(last?.kv != null ? { after: last.kv } : {}) });
+  };
+
+  // Section grip: drag up / down to change the order
+  const onSecDown = (e: RPointerEvent<HTMLButtonElement>, path: string, from: number) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setSecMenu(null);
+    setSecDrag({ path, from, startY: e.clientY, dy: 0 });
+  };
+  const onSecMove = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (!secDrag) return;
+    setSecDrag({ ...secDrag, dy: (e.clientY - secDrag.startY) / cam.z });
+  };
+  const onSecUp = () => {
+    const d = secDrag;
+    setSecDrag(null);
+    if (!d || Math.abs(d.dy) < 6) return;
+    const secs = sizes[d.path]?.sections ?? [];
+    const s = secs[d.from];
+    if (!s || s.kv === null) return;
+    const to = dropIndex(secs, d.from, s.top + s.height / 2 + d.dy);
+    const where = moveFor(secs, d.from, to);
+    if (where) void runEdit(d.path, { op: "move", id: s.kv, tag: s.tag, ...where });
+  };
+
+  useBackLayer(viewing !== null, () => setViewing(null));
+  useBackLayer(menu !== null, () => setMenu(null));
+
+  // ---------------------------------------------------------------- render
+  const grid = Math.max(8, 24 * cam.z);
+  const stageStyle: CSSProperties = {
+    backgroundSize: `${grid}px ${grid}px`,
+    backgroundPosition: `${cam.x}px ${cam.y}px`,
+    cursor: tool === "hand" || space ? (drag.current?.moved ? "grabbing" : "grab") : tool === "area" ? "crosshair" : "default",
+  };
+  const inv = 1 / cam.z;
+
+  return (
+    <section className={`kanvas ${p.fullscreen ? "full" : ""}`} aria-label="Kanvas">
+      <header className="kv-bar">
+        <div className="kv-bar-left">
+          <span className="kv-title">
+            <IconPalette size={15} />
+            Kanvas
+          </span>
+          {projects && projects.length > 0 && (
+            <select className="kv-select" value={project?.slug ?? ""} onChange={(e) => (setSlug(e.target.value), setPageIdx(0))} aria-label={t("Proyek")}>
+              {projects.map((pr) => (
+                <option key={pr.slug} value={pr.slug}>
+                  {pr.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {project && project.pages.length > 1 && (
+            <select className="kv-select" value={Math.min(pageIdx, project.pages.length - 1)} onChange={(e) => setPageIdx(Number(e.target.value))} aria-label={t("Halaman")}>
+              {project.pages.map((pg, i) => (
+                <option key={pg.name + i} value={i}>
+                  {pageLabel(pg.name)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {project && (
+          <div className="kv-bar-mid">
+            <div className="kv-group" role="radiogroup" aria-label={t("Alat")}>
+              <button type="button" role="radio" aria-checked={tool === "select"} className={tool === "select" ? "on" : ""} onClick={() => setTool("select")} title={t("Pilih (V)")} aria-label={t("Pilih (V)")}>
+                <IconPointer size={15} />
+              </button>
+              <button type="button" role="radio" aria-checked={tool === "hand"} className={tool === "hand" ? "on" : ""} onClick={() => setTool("hand")} title={t("Geser (H, atau tahan Spasi)")} aria-label={t("Geser (H, atau tahan Spasi)")}>
+                <IconHand size={15} />
+              </button>
+              <button type="button" role="radio" aria-checked={tool === "area"} className={`kv-desk-only ${tool === "area" ? "on" : ""}`} onClick={() => setTool("area")} title={t("Area (A): tandai tempat, lalu minta AI mengisinya")} aria-label={t("Area (A): tandai tempat, lalu minta AI mengisinya")}>
+                <IconArea size={15} />
+              </button>
+            </div>
+            <button type="button" className={`kv-btn kv-desk-only ${edit ? "on" : ""}`} aria-pressed={edit} onClick={() => setEdit((v) => !v)} title={t("Edit: pilih bagian papan untuk diubah langsung")}>
+              <IconPencil size={14} />
+              <span className="kv-btn-text">{t("Edit")}</span>
+            </button>
+            {edit && (
+              <button
+                type="button"
+                className="ghost-icon kv-desk-only"
+                onClick={() => void undo()}
+                disabled={!lastEdited.current || !undoLeft[lastEdited.current]}
+                title={t("Batalkan perubahan terakhir (Ctrl+Z)")}
+                aria-label={t("Batalkan perubahan terakhir (Ctrl+Z)")}
+              >
+                <IconUndo size={15} />
+              </button>
+            )}
+            {!graphic && (
+              <div className="kv-group" role="radiogroup" aria-label={t("Ukuran layar")}>
+                {DEVICES.map((d) => {
+                  const Icon = DEVICE_ICON[d];
+                  return (
+                    <button key={d} type="button" role="radio" aria-checked={device === d} className={device === d ? "on" : ""} onClick={() => setDevice(d)} title={`${deviceName(d)} · ${DEVICE_SIZE[d].w} px`} aria-label={deviceName(d)}>
+                      <Icon size={15} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="kv-bar-right">
+          {project && (
+            <>
+              <div className="kv-group">
+                <button type="button" onClick={() => zoomBy(-1)} title={t("Perkecil (-)")} aria-label={t("Perkecil (-)")}>
+                  <IconMinus size={15} />
+                </button>
+                <button type="button" className="kv-zoom" onClick={() => zoomTo(1)} title={t("Ukuran asli (0)")}>
+                  {Math.round(cam.z * 100)}%
+                </button>
+                <button type="button" onClick={() => zoomBy(1)} title={t("Perbesar (+)")} aria-label={t("Perbesar (+)")}>
+                  <IconPlus size={15} />
+                </button>
+                <button type="button" onClick={() => ((userMoved.current = false), fit())} title={t("Tampilkan semua (Shift+1)")} aria-label={t("Tampilkan semua (Shift+1)")}>
+                  <IconFit size={15} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="kv-btn primary"
+                onClick={() => setViewing(boards.find((b) => b.path === selected) ?? boards[0] ?? null)}
+                disabled={!boards.length}
+                title={t("Lihat papan seperti halaman sungguhan")}
+              >
+                <IconPlay size={13} />
+                <span className="kv-btn-text">{t("Lihat")}</span>
+              </button>
+            </>
+          )}
+          <button type="button" className="ghost-icon" onClick={p.onToggleFullscreen} title={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")} aria-label={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")}>
+            {p.fullscreen ? <IconMinimize size={16} /> : <IconMaximize size={16} />}
+          </button>
+          <button type="button" className="ghost-icon" onClick={p.onClose} title={t("Tutup Kanvas")} aria-label={t("Tutup Kanvas")}>
+            <IconX size={16} />
+          </button>
+        </div>
+      </header>
+
+      {projects === null ? (
+        <div className="kv-empty">{t("Memuat…")}</div>
+      ) : !project ? (
+        <div className="kv-empty">
+          <IconPalette size={28} />
+          <strong>{t("Belum ada desain")}</strong>
+          <p>{t("Pilih mode Desain di kotak chat, lalu ceritakan website, aplikasi, atau grafis yang mau dibuat. Hasilnya muncul di sini.")}</p>
+          <button type="button" className="btn-primary" onClick={p.onDesignMode}>
+            {t("Pakai mode Desain")}
+          </button>
+        </div>
+      ) : (
+        <div
+          ref={stageRef}
+          className={`kv-stage ${edit ? "editing" : ""} ${edit && tool === "select" && !space ? "pick" : ""} ${tool === "area" && !space ? "area-tool" : ""}`}
+          style={stageStyle}
+          tabIndex={0}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onKeyDown={onKeyDown}
+          onKeyUp={(e) => e.key === " " && setSpace(false)}
+          onBlur={() => setSpace(false)}
+        >
+          <div className="kv-world" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})` }}>
+            {boxes.map(({ board: b, x, w, h, viewH }) => {
+              const url = frameUrl(b, viewH);
+              const secs = sizes[b.path]?.sections ?? [];
+              const sel = selected === b.path;
+              const screenW = w * cam.z;
+              // Small on screen: only the name (tools on the selected board / when zoomed in)
+              const roomy = screenW >= 190;
+              return (
+                <div key={b.path} className={`kv-board ${sel ? "selected" : ""}`} data-board={b.path} style={{ left: x, top: 0, width: w, height: h, outlineWidth: (sel ? 2 : 1) * inv }}>
+                  <div className="kv-board-head" style={{ width: w * cam.z, transform: `scale(${inv})` }}>
+                    <span className="kv-board-name" title={b.path}>
+                      {boardLabel(b.title)}
+                      <small>
+                        {screenW >= 120 ? (graphic && b.w && b.h ? `${b.w}×${b.h}` : `${w} px`) : null}
+                      </small>
+                    </span>
+                    <span className="kv-board-tools" hidden={!roomy && !sel}>
+                      <button type="button" onClick={() => setViewing(b)} title={t("Lihat")} aria-label={t("Lihat")}>
+                        <IconPlay size={13} />
+                      </button>
+                      <button type="button" onClick={() => focusBoard(b.path)} title={t("Fokus ke papan ini")} aria-label={t("Fokus ke papan ini")}>
+                        <IconFit size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => (graphic || !secs.length ? void download(b) : setMenu((m) => (m?.path === b.path && m.kind === "download" ? null : { path: b.path, kind: "download" })))}
+                        title={graphic ? t("Unduh PNG") : t("Unduh PNG")}
+                        aria-label={t("Unduh PNG")}
+                      >
+                        <IconDownload size={14} />
+                      </button>
+                      <button type="button" onClick={() => setMenu((m) => (m?.path === b.path && m.kind === "more" ? null : { path: b.path, kind: "more" }))} title={t("Lainnya")} aria-label={t("Lainnya")}>
+                        <IconMoreH size={14} />
+                      </button>
+                    </span>
+                    {menu?.path === b.path && (
+                      <div className="menu-pop kv-menu" role="menu">
+                        {menu.kind === "download" ? (
+                          <>
+                            <div className="menu-label">{t("Unduh PNG")}</div>
+                            <button type="button" className="menu-item" onClick={() => void download(b)}>
+                              {t("Seluruh papan")}
+                            </button>
+                            {secs.map((s, i) => (
+                              <button key={i} type="button" className="menu-item" onClick={() => void download(b, { index: i, name: s.name })}>
+                                {t("Section: {name}", { name: s.name || String(i + 1) })}
+                              </button>
+                            ))}
+                          </>
+                        ) : (
+                          <>
+                            <button type="button" className="menu-item" onClick={() => (setMenu(null), p.onCompose(`${mentionToken(b.path)} `))}>
+                              <span>{t("Sebut di chat")}</span>
+                              <IconAtSign size={14} />
+                            </button>
+                            <button type="button" className="menu-item" onClick={() => (setMenu(null), setReloadSeq((r) => ({ ...r, [b.path]: (r[b.path] ?? 0) + 1 })))}>
+                              <span>{t("Muat ulang")}</span>
+                              <IconRefresh size={14} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {url && (
+                    <iframe
+                      ref={(el) => {
+                        if (el) frames.current.set(b.path, el);
+                        else frames.current.delete(b.path);
+                      }}
+                      key={url}
+                      className="kv-frame"
+                      src={url}
+                      title={`${boardLabel(b.title)} · ${b.path}`}
+                      width={w}
+                      height={h}
+                      // Opaque origin: the design cannot reach the Raffia API, the app's storage or the token
+                      sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      tabIndex={-1}
+                      onLoad={() => onFrameLoad(b.path)}
+                    />
+                  )}
+                  {!graphic &&
+                    secs.map((s, i) => {
+                      if (!edit && !s.space) return null;
+                      const dragging = secDrag?.path === b.path && secDrag.from === i;
+                      const canEdit = edit && s.kv !== null;
+                      const open = secMenu?.path === b.path && secMenu.index === i;
+                      return (
+                        <div
+                          key={i}
+                          className={`kv-section ${s.space ? "space" : ""} ${dragging ? "dragging" : ""} ${open ? "menu-open" : ""} ${edit ? "" : "quiet"}`}
+                          style={{ top: s.top, height: s.height, borderTopWidth: i && edit ? 1.5 * inv : 0, transform: dragging ? `translateY(${secDrag!.dy}px)` : undefined }}
+                        >
+                          {edit && (
+                            <span className="kv-section-tag" hidden={s.height * cam.z < 26 || screenW < 120} style={{ transform: `scale(${inv})` }}>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  className="kv-grip"
+                                  onPointerDown={(e) => onSecDown(e, b.path, i)}
+                                  onPointerMove={onSecMove}
+                                  onPointerUp={onSecUp}
+                                  onPointerCancel={() => setSecDrag(null)}
+                                  title={t("Tarik untuk memindah section")}
+                                  aria-label={t("Tarik untuk memindah section")}
+                                >
+                                  <IconGrip size={12} />
+                                </button>
+                              )}
+                              <span className="kv-section-name">{s.name || String(i + 1)}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  // Low on the screen: the menu opens upwards so it stays in view
+                                  const st = stageRef.current?.getBoundingClientRect();
+                                  const up = st ? e.currentTarget.getBoundingClientRect().top - st.top > st.height * 0.45 : false;
+                                  setSecMenu(open ? null : { path: b.path, index: i, up });
+                                  setFixedPx(String(Math.round(s.height)));
+                                }}
+                                title={t("Pengaturan section")}
+                                aria-label={t("Pengaturan section")}
+                                aria-expanded={open}
+                              >
+                                <IconMoreH size={12} />
+                              </button>
+                            </span>
+                          )}
+                          {open && (
+                            <div
+                              className={`menu-pop kv-menu kv-sec-menu ${secMenu.up ? "up" : ""}`}
+                              role="menu"
+                              style={secMenu.up ? { transform: `scale(${inv})`, top: "auto", bottom: s.height + 4 * inv } : { transform: `scale(${inv})`, top: 28 * inv }}
+                            >
+                              <div className="menu-label">{s.name || String(i + 1)}</div>
+                              {canEdit && (
+                                <>
+                                  <div className="kv-sec-height">
+                                    <span>
+                                      <IconHeight size={13} />
+                                      {t("Tinggi")}
+                                    </span>
+                                    <div className="dbar-seg">
+                                      <button type="button" onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "height", id: s.kv!, tag: s.tag, mode: "auto" }))}>
+                                        {t("Otomatis")}
+                                      </button>
+                                      <button type="button" onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "height", id: s.kv!, tag: s.tag, mode: "full" }))}>
+                                        {t("Layar penuh")}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <form
+                                    className="kv-sec-fixed"
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      const px = Number(fixedPx);
+                                      if (!Number.isFinite(px) || px < 16) return;
+                                      setSecMenu(null);
+                                      void runEdit(b.path, { op: "height", id: s.kv!, tag: s.tag, mode: "fixed", px });
+                                    }}
+                                  >
+                                    <span>{t("Tetap")}</span>
+                                    <input type="number" min={16} max={8000} value={fixedPx} onChange={(e) => setFixedPx(e.target.value)} aria-label={t("Tinggi tetap (px)")} />
+                                    <span>px</span>
+                                    <button type="submit" className="kv-btn">
+                                      {t("Pakai")}
+                                    </button>
+                                  </form>
+                                  <div className="menu-sep" />
+                                  <button type="button" className="menu-item" disabled={i === 0 || secs[i - 1]?.kv == null} onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "move", id: s.kv!, tag: s.tag, before: secs[i - 1]!.kv! }))}>
+                                    <span>{t("Naikkan")}</span>
+                                    <IconChevronUp size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="menu-item"
+                                    disabled={i === secs.length - 1 || secs[i + 1]?.kv == null}
+                                    onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "move", id: s.kv!, tag: s.tag, after: secs[i + 1]!.kv! }))}
+                                  >
+                                    <span>{t("Turunkan")}</span>
+                                    <IconChevronDown size={14} />
+                                  </button>
+                                  <button type="button" className="menu-item" onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "duplicate", id: s.kv!, tag: s.tag }))}>
+                                    <span>{t("Duplikat")}</span>
+                                    <IconCopy size={14} />
+                                  </button>
+                                  <button type="button" className="menu-item danger" onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "delete", id: s.kv!, tag: s.tag }))}>
+                                    <span>{t("Hapus")}</span>
+                                    <IconTrash size={14} />
+                                  </button>
+                                  <div className="menu-sep" />
+                                </>
+                              )}
+                              <button type="button" className="menu-item" onClick={() => (setSecMenu(null), askAiSection(b.path, s))}>
+                                <span>{t("Minta AI ubah section ini")}</span>
+                                <IconSparkles size={14} />
+                              </button>
+                              <button type="button" className="menu-item" onClick={() => (setSecMenu(null), void download(b, { index: i, name: s.name }))}>
+                                <span>{t("Unduh PNG section ini")}</span>
+                                <IconDownload size={14} />
+                              </button>
+                              {edit && s.kv === null && <div className="menu-foot">{t("Section ini dibuat oleh skrip, jadi diubah lewat AI.")}</div>}
+                            </div>
+                          )}
+                          {s.space && s.height * cam.z >= 40 && screenW >= 120 && (
+                            <button type="button" className="kv-fill" style={{ transform: `translate(-50%, -50%) scale(${inv})` }} onClick={() => askAiSpace(b.path, s)}>
+                              <IconSparkles size={13} />
+                              {t("Isi dengan AI")}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  {secDrag?.path === b.path &&
+                    (() => {
+                      const from = secs[secDrag.from];
+                      if (!from) return null;
+                      const to = dropIndex(secs, secDrag.from, from.top + from.height / 2 + secDrag.dy);
+                      if (!moveFor(secs, secDrag.from, to)) return null;
+                      const y = to < secs.length ? secs[to]!.top : secs[secs.length - 1]!.top + secs[secs.length - 1]!.height;
+                      return <div className="kv-drop-line" style={{ top: y, height: 3 * inv, marginTop: -1.5 * inv }} />;
+                    })()}
+                  {area?.path === b.path && (
+                    <div className="kv-area" style={{ left: area.x, top: area.y, width: area.w, height: area.h, borderWidth: 1.5 * inv }}>
+                      {area.done && (
+                        <div className="kv-area-pop" style={{ transform: `scale(${inv})` }}>
+                          <button type="button" className="kv-btn primary" onClick={() => askAiArea(area)}>
+                            <IconSparkles size={13} />
+                            {t("Minta AI isi area ini")}
+                          </button>
+                          <button type="button" className="ghost-icon" onClick={() => setArea(null)} title={t("Batal")} aria-label={t("Batal")}>
+                            <IconX size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {!graphic && (screenW >= 130 || sel) && (
+                    <div
+                      className={`kv-grow ${grow?.path === b.path ? "active" : ""}`}
+                      style={{ height: 14 * inv, bottom: -7 * inv }}
+                      onPointerDown={(e) => onGrowDown(e, b.path)}
+                      onPointerMove={onGrowMove}
+                      onPointerUp={onGrowUp}
+                      onPointerCancel={() => setGrow(null)}
+                      title={t("Tarik ke bawah untuk menambah ruang kosong")}
+                    >
+                      <span style={{ transform: `translate(-50%, -50%) scale(${inv})` }} />
+                    </div>
+                  )}
+                  {grow?.path === b.path && grow.extra > 0 && (
+                    <div className="kv-grow-ghost" style={{ top: h, height: grow.extra }}>
+                      <span style={{ transform: `scale(${inv})` }}>{t("+{n} px ruang kosong", { n: Math.round(grow.extra) })}</span>
+                    </div>
+                  )}
+                  {!graphic && screenW >= 130 && grow?.path !== b.path && (
+                    <button type="button" className="kv-add" style={{ transform: `translateX(-50%) scale(${inv})`, marginTop: 14 * inv }} onClick={() => addSection(b)} title={t("Minta AI menambah section di bawah papan ini")}>
+                      <IconPlus size={13} />
+                      {t("Section")}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {!boards.length && <div className="kv-empty overlay">{t("Halaman ini belum punya papan.")}</div>}
+          {edit && !secMenu && <Inspector part={picked} onStyle={setStyle} onEdit={(c) => picked && void runEdit(picked.path, c)} onText={() => picked && frames.current.get(picked.path)?.contentWindow?.postMessage({ kanvas: 1, type: "text-edit", kv: picked.kv }, "*")} onAsk={() => picked && askAiPart(picked)} onClose={() => pickPart(null)} />}
+        </div>
+      )}
+
+      {/* Over the whole app (the Kanvas card is its own stacking layer) */}
+      {viewing && createPortal(<Viewer board={viewing} graphic={graphic} device={device} onDevice={setDevice} onClose={() => setViewing(null)} />, document.body)}
+    </section>
+  );
+}
+
+/** ▶ Lihat: one board as a real, clickable page (its own links work) at the chosen screen width */
+/**
+ * Edit panel at the bottom of the canvas: what is picked, and the simple changes (text, colour, background, font,
+ * size, alignment, duplicate, delete) or "Minta AI" for anything bigger. Without a pick: a short how-to.
+ */
+function Inspector(p: {
+  part: PickedPart | null;
+  onStyle: (styles: Record<string, string | null>, now?: boolean) => void;
+  onEdit: (change: KanvasEdit) => void;
+  onText: () => void;
+  onAsk: () => void;
+  onClose: () => void;
+}) {
+  if (!p.part) {
+    return (
+      <div className="kv-inspect hint" onPointerDown={(e) => e.stopPropagation()}>
+        {t("Klik bagian papan untuk memilih · klik dua kali pada teks untuk mengetik · tarik tepi bawah papan untuk menambah ruang")}
+      </div>
+    );
+  }
+  return <InspectorFor key={`${p.part.path}:${p.part.kv}`} {...p} part={p.part} />;
+}
+
+function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Parameters<typeof Inspector>[0] & { part: PickedPart }) {
+  const [color, setColor] = useState(cssColorHex(part.style.color) ?? "#000000");
+  const [bg, setBg] = useState(cssColorHex(part.style.background));
+  const [size, setSize] = useState(String(Math.round(part.style.fontSize)));
+  const [font, setFont] = useState(firstFont(part.style.fontFamily));
+  const [align, setAlign] = useState(part.style.textAlign === "start" ? "left" : part.style.textAlign === "end" ? "right" : part.style.textAlign);
+  const fonts = useMemo(() => fontChoices(part.fonts, part.style.fontFamily), [part.fonts, part.style.fontFamily]);
+  const label = partLabel(part, 40);
+  return (
+    <div className="kv-inspect" role="toolbar" aria-label={t("Ubah bagian terpilih")} onPointerDown={(e) => e.stopPropagation()}>
+      <span className="kv-inspect-name" title={partLabel(part, 120)}>
+        <strong>{partKind(part.tag)}</strong>
+        <small>{label}</small>
+      </span>
+      <span className="kv-inspect-sep" />
+      {part.textOnly && (
+        <button type="button" className="ghost-icon kv-text-btn" onClick={onText} title={t("Ubah teks (atau klik dua kali di papan)")} aria-label={t("Ubah teks")}>
+          <IconPencil size={15} />
+        </button>
+      )}
+      <label className="kv-swatch" title={t("Warna teks")}>
+        <span className="kv-swatch-a">
+          A
+          <i style={{ background: color }} />
+        </span>
+        <input
+          type="color"
+          value={color}
+          aria-label={t("Warna teks")}
+          onChange={(e) => {
+            setColor(e.target.value);
+            onStyle({ color: e.target.value });
+          }}
+        />
+      </label>
+      <label className="kv-swatch" title={t("Warna latar")}>
+        <span className={`kv-swatch-bg ${bg ? "" : "none"}`} style={bg ? { background: bg } : undefined} />
+        <input
+          type="color"
+          value={bg ?? "#ffffff"}
+          aria-label={t("Warna latar")}
+          onChange={(e) => {
+            setBg(e.target.value);
+            onStyle({ background: e.target.value });
+          }}
+        />
+      </label>
+      <select
+        className="kv-select kv-font"
+        value={font}
+        aria-label={t("Font")}
+        title={t("Font")}
+        onChange={(e) => {
+          setFont(e.target.value);
+          onStyle({ "font-family": fontValue(e.target.value, part.style.fontFamily) }, true);
+        }}
+      >
+        {fonts.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+      </select>
+      <input
+        className="kv-size"
+        type="number"
+        min={6}
+        max={400}
+        value={size}
+        aria-label={t("Ukuran huruf (px)")}
+        title={t("Ukuran huruf (px)")}
+        onChange={(e) => {
+          setSize(e.target.value);
+          const n = Number(e.target.value);
+          if (Number.isFinite(n) && n >= 6 && n <= 400) onStyle({ "font-size": `${n}px` });
+        }}
+      />
+      <div className="kv-group" role="radiogroup" aria-label={t("Rata")}>
+        {(
+          [
+            ["left", IconAlignLeft, t("Rata kiri")],
+            ["center", IconAlignCenter, t("Rata tengah")],
+            ["right", IconAlignRight, t("Rata kanan")],
+          ] as const
+        ).map(([v, Icon, name]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={align === v}
+            className={align === v ? "on" : ""}
+            title={name}
+            aria-label={name}
+            onClick={() => {
+              setAlign(v);
+              onStyle({ "text-align": v }, true);
+            }}
+          >
+            <Icon size={14} />
+          </button>
+        ))}
+      </div>
+      <span className="kv-inspect-sep" />
+      <button type="button" className="ghost-icon" onClick={() => onEdit({ op: "duplicate", id: part.kv, tag: part.tag })} title={t("Duplikat (Ctrl+D)")} aria-label={t("Duplikat (Ctrl+D)")}>
+        <IconCopy size={15} />
+      </button>
+      <button type="button" className="ghost-icon" onClick={() => onEdit({ op: "delete", id: part.kv, tag: part.tag })} title={t("Hapus (Delete)")} aria-label={t("Hapus (Delete)")}>
+        <IconTrash size={15} />
+      </button>
+      <button type="button" className="kv-btn primary" onClick={onAsk} title={t("Minta AI mengubah bagian ini saja")}>
+        <IconSparkles size={13} />
+        <span className="kv-btn-text">{t("Minta AI")}</span>
+      </button>
+      <button type="button" className="ghost-icon" onClick={onClose} title={t("Batal pilih (Esc)")} aria-label={t("Batal pilih (Esc)")}>
+        <IconX size={15} />
+      </button>
+    </div>
+  );
+}
+
+function Viewer({ board, graphic, device, onDevice, onClose }: { board: KanvasBoard; graphic: boolean; device: Device; onDevice: (d: Device) => void; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    let alive = true;
+    workspacePreviewUrl(board.path)
+      .then((u) => alive && setUrl(`${u}?v=${board.updatedAt ?? 0}`))
+      .catch(() => alive && setUrl(null));
+    return () => {
+      alive = false;
+    };
+  }, [board]);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const w = graphic && board.w ? board.w : DEVICE_SIZE[device].w;
+  const h = graphic && board.h ? board.h : Math.max(200, box.h - 24);
+  // Wider than the window: shrink to fit (the page itself keeps its real width)
+  const scale = box.w ? Math.min(1, (box.w - 24) / w, graphic ? (box.h - 24) / h : 1) : 1;
+  return (
+    <div className="kv-viewer" role="dialog" aria-modal="true" aria-label={t("Lihat")}>
+      <div className="kv-viewer-bar">
+        <strong>{boardLabel(board.title)}</strong>
+        <span className="kv-viewer-path">{board.path}</span>
+        {!graphic && (
+          <div className="kv-group" role="radiogroup" aria-label={t("Ukuran layar")}>
+            {DEVICES.map((d) => {
+              const Icon = DEVICE_ICON[d];
+              return (
+                <button key={d} type="button" role="radio" aria-checked={device === d} className={device === d ? "on" : ""} onClick={() => onDevice(d)} title={`${deviceName(d)} · ${DEVICE_SIZE[d].w} px`} aria-label={deviceName(d)}>
+                  <Icon size={15} />
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <button type="button" className="ghost-icon" onClick={onClose} title={t("Tutup")} aria-label={t("Tutup")}>
+          <IconX size={16} />
+        </button>
+      </div>
+      <div className="kv-viewer-body" ref={boxRef}>
+        {url && (
+          <iframe
+            key={url}
+            src={url}
+            title={board.path}
+            style={{ width: w, height: scale < 1 && !graphic ? h / scale : h, transform: `scale(${scale})` }}
+            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+            referrerPolicy="no-referrer"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+

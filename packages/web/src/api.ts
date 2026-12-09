@@ -66,6 +66,8 @@ import type {
   AskResponse,
   CompactResponse,
   WorkspacePreview,
+  KanvasProject,
+  DesignOptions,
   ThinkingLevel,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
@@ -318,6 +320,65 @@ export async function workspacePreviewUrl(path: string): Promise<string> {
   const rel = path.split("/").map(encodeURIComponent).join("/");
   return buildUrl(`${previewBase.base}${rel}`);
 }
+// ---------- Kanvas (design mode) ----------
+export const listKanvasProjects = () => apiFetch("/api/kanvas/projects").then(json<KanvasProject[]>);
+
+/** A direct edit of a board (the server changes the HTML file in place), or undo of the last one */
+export type KanvasEdit =
+  | { op: "text"; id: number; tag: string; text: string }
+  | { op: "style"; id: number; tag: string; styles: Record<string, string | null> }
+  | { op: "delete" | "duplicate"; id: number; tag: string }
+  | { op: "move"; id: number; tag: string; before?: number; after?: number }
+  | { op: "height"; id: number; tag: string; mode: "auto" | "full" | "fixed"; px?: number }
+  | { op: "space"; after?: number; px: number; name: string };
+
+export class KanvasEditError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string
+  ) {
+    super(message);
+  }
+}
+
+export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): Promise<{ select: number | null; undo: number; updatedAt: number }> {
+  const res = await apiFetch("/api/kanvas/edit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(edit === "undo" ? { path, undo: true } : { path, edit }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new KanvasEditError(body?.error ?? `${res.status} ${res.statusText}`, body?.code);
+  return { select: typeof body.select === "number" ? body.select : null, undo: Number(body.undo) || 0, updatedAt: Number(body.updatedAt) || Date.now() };
+}
+
+/** PNG of a board (or one section) made by the server in a headless browser, as a file download */
+export async function downloadKanvasPng(
+  path: string,
+  opts: { device: "pc" | "tablet" | "hp"; section?: number; w?: number; h?: number },
+  fileName: string
+): Promise<void> {
+  const q = new URLSearchParams({ path, device: opts.device });
+  if (opts.section !== undefined) q.set("section", String(opts.section));
+  if (opts.w && opts.h) {
+    q.set("w", String(opts.w));
+    q.set("h", String(opts.h));
+  }
+  const res = await apiFetch(`/api/kanvas/png?${q}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 /** The server restarted (new preview key): ask again next time */
 export function forgetPreviewBase(): void {
   previewBase = null;
@@ -474,6 +535,8 @@ export interface ChatOptions {
   plan?: boolean;
   /** Carry out an approved plan (its tasks get ticked off) */
   planTasks?: string[];
+  /** Desain mode (Kanvas) */
+  design?: DesignOptions;
   /** How hard a reasoning model thinks; absent = the provider's default */
   thinking?: ThinkingLevel;
   signal?: AbortSignal;

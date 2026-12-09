@@ -93,11 +93,47 @@ Nyalakan di **Settings → Plugins → Agent loop → Cek tes** (mati secara baw
 - Kalau gagal, permintaan perbaikan berisi bagian akhir output langsung dikirim ke Raffia (atau masuk antrean kalau Raffia sedang bekerja).
 - Batas waktu 10 menit.
 
+## Mode kerja: Agent, Rencana, Desain
+
+Tombol mode di kotak chat punya tiga pilihan. **Shift+Tab** menggilir Agent → Rencana → Desain. Mode bisa diganti kapan saja di chat yang sama.
+
+- **Agent** (bawaan): Raffia langsung mengerjakan permintaanmu.
+- **Rencana**: susun rencana dulu (lihat di bawah).
+- **Desain**: buat desain website, layar aplikasi, atau grafis di **Kanvas** (lihat [Kanvas](#kanvas-desain)).
+
 ## Mode Rencana
 
-Klik **Rencana** di kotak chat (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
+Pilih **Rencana** di tombol mode (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
 
-Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode Rencana mati, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode kembali ke Agent, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+
+## Kanvas (desain)
+
+Kanvas adalah papan desain besar di samping chat. Desainnya halaman HTML/CSS/JS sungguhan, jadi bisa langsung dilihat dan nanti dijadikan website.
+
+1. Pilih **Desain** di tombol mode (atau ketik `/desain`). Di sebelahnya muncul satu tombol kecil, awalnya **Otomatis**: AI memilih sendiri jenis, teknologi, library, dan ukuran dari permintaanmu. Kalau ragu (misalnya "desain untuk kedai kopi": website atau post Instagram?), AI memberi beberapa pilihan untuk tinggal diklik. Mau menentukan sendiri? Klik tombol itu: **Jenis** (Otomatis, Website, Aplikasi, Grafis), **Ukuran** untuk Grafis (post Instagram, story, thumbnail YouTube, A4, A3, banner, kartu nama, slide, atau ukuran bebas), **Teknologi** (Otomatis, HTML, React), **Library** (Otomatis, atau pilih GSAP, three.js, Lenis, Tailwind), dan **Pilihan** (1 atau 3 arah). Semuanya bisa diganti kapan saja, berlaku untuk pesan berikutnya.
+2. Ceritakan yang mau dibuat, misalnya "landing page kedai kopi" atau "dasbor aplikasi kasir".
+3. Kanvas terbuka sendiri dan menampilkan tiap arah (Arah A, B, C) sebagai papan. Raffia mengecek hasilnya lewat screenshot kalau modelnya bisa melihat gambar. Kalau tidak bisa, Raffia memberi tahu bahwa cek tampilan dilewati.
+
+Di Kanvas:
+
+- **Geser** dengan seret atau scroll, **zoom** dengan Ctrl+scroll, cubit di layar sentuh, atau tombol − / + di atas. Tombol kotak menampilkan semua papan.
+- **PC / Tablet / HP** mengganti lebar layar papan. Papan memanjang sendiri mengikuti isi halaman.
+- **Edit** menampilkan garis dan nama section (hanya di Kanvas, tidak ikut di desain), dan papan bisa diubah langsung:
+  - **Klik** bagian papan untuk memilihnya. Panel di bawah bisa mengganti warna teks, warna latar, font, ukuran huruf, rata kiri/tengah/kanan, menduplikat (Ctrl+D), atau menghapus (Delete).
+  - **Klik dua kali** teks untuk mengetik langsung (Enter = simpan, Esc = batal).
+  - **Minta AI** di panel itu menyiapkan pesan "ubah hanya bagian ini" di kotak chat, jadi AI tidak menyentuh bagian lain.
+  - Tombol **⋯** di nama section: tinggi **Otomatis / Layar penuh / Tetap (px)**, naikkan/turunkan, duplikat, hapus, minta AI ubah section ini, atau unduh PNG. Section juga bisa **diseret** lewat titik-titik di depan namanya untuk mengubah urutan.
+  - **Batalkan** (Ctrl+Z) mengembalikan perubahan tangan terakhir.
+  - Bagian yang dibuat oleh skrip (misalnya isi React) diubah lewat AI.
+- **Tarik tepi bawah papan** ke bawah untuk menambah ruang kosong. Ruang ini muncul bergaris dengan tombol **Isi dengan AI**.
+- Alat **Area** (A): tandai kotak di papan, lalu **Minta AI isi area ini**. Posisi dan ukurannya ikut dikirim ke AI.
+- **＋ Section** di bawah papan menyiapkan permintaan "tambah section baru" di kotak chat.
+- **▶ Lihat** membuka papan sebagai halaman sungguhan yang bisa diklik.
+- **Unduh PNG**: seluruh papan atau satu section. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.
+- Tombol Kanvas di bar atas membuka dan menutup Kanvas. Keadaannya diingat per chat. Garis pemisah bisa diseret untuk mengubah lebar chat, dan ada tombol layar penuh. Di HP, Kanvas tampil menutupi chat.
+
+Aturan aman: di mode Desain, Raffia hanya boleh menulis di folder `desain/<proyek>/`. Perintah shell dan file lain diblokir oleh aplikasi. Library disimpan di `desain/_lib/` dan diunduh sekali saja, lalu bisa dipakai tanpa internet. Kalau desainnya perlu diubah di mode Agent, perubahannya tetap langsung tampil di Kanvas.
 
 ## @file dan /perintah
 
@@ -111,12 +147,13 @@ Ketik **/** di awal kotak chat untuk perintah cepat:
 |---|---|
 | `/baru` | Mulai sesi baru |
 | `/rencana` | Nyalakan / matikan Mode Rencana |
+| `/desain` | Pindah ke mode Desain dan buka Kanvas |
 | `/ringkas` | Ringkas percakapan supaya hemat konteks |
 | `/lanjutkan` | Minta Raffia melanjutkan pekerjaannya |
 | `/btw pertanyaan` | Tanya sambilan tanpa mengganggu Raffia |
 | `/pengaturan` | Buka Settings |
 
-Nama bahasa Inggrisnya (`/new`, `/plan`, `/compact`, `/continue`, `/settings`) juga bisa dipakai.
+Nama bahasa Inggrisnya (`/new`, `/plan`, `/design`, `/compact`, `/continue`, `/settings`) juga bisa dipakai.
 
 ### Tanya sambilan (/btw)
 

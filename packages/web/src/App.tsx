@@ -112,6 +112,7 @@ import {
   IconPanelLeftOpen,
   IconPanelRight,
   IconUndo,
+  IconKanvas,
 } from "./components/icons";
 import { locale, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
@@ -120,6 +121,8 @@ import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./
 import { autoDownloadUpdate, cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
+import { designRequest, loadDesign, loadKanvasState, projectOfPath, saveDesign, saveKanvasState, type ChatMode } from "./kanvas";
+import type { DesignOptions } from "@raffia/shared";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
 
 // Settings (all tabs, the QR code library, plugin/skill forms) is only loaded when it is first opened:
@@ -127,6 +130,14 @@ import { loadThinking, thinkingKey, withThinking } from "./thinking";
 const Settings = lazy(
   loadChunk(
     () => import("./components/Settings").then((m) => ({ default: m.default })),
+    () => ({ default: ({ onClose }: { onClose: () => void }) => <ChunkError overlay onClose={onClose} /> })
+  )
+);
+
+// Kanvas (design canvas): only loaded when it is first opened
+const Kanvas = lazy(
+  loadChunk(
+    () => import("./components/Kanvas").then((m) => ({ default: m.default })),
     () => ({ default: ({ onClose }: { onClose: () => void }) => <ChunkError overlay onClose={onClose} /> })
   )
 );
@@ -337,8 +348,24 @@ export default function App() {
   );
   // Workspace access mode of the current chat; the last picked mode is the default for new chats.
   const [accessMode, setAccessMode] = useState<AccessMode>(() => loadAccessMode());
-  // Plan mode (Shift+Tab): the next messages only research and propose a plan; "Jalankan" turns it off
-  const [planMode, setPlanMode] = useState(false);
+  // Mode of the chat box (Shift+Tab): Agent (default) · Rencana = research + propose a plan ("Jalankan" goes back
+  // to Agent) · Desain = design on the Kanvas
+  const [chatMode, setChatMode] = useState<ChatMode>("agent");
+  const chatModeRef = useRef<ChatMode>("agent");
+  chatModeRef.current = chatMode;
+  const [design, setDesignState] = useState<DesignOptions>(() => loadDesign());
+  const setDesign = useCallback((d: DesignOptions) => {
+    setDesignState(d);
+    saveDesign(d);
+  }, []);
+  // Kanvas next to the chat (saved per chat), full screen, and the project the agent just wrote into
+  const [kanvasOpen, setKanvasOpen] = useState(false);
+  const [kanvasFull, setKanvasFull] = useState(false);
+  const [kanvasFocus, setKanvasFocus] = useState<{ slug: string; seq: number } | null>(null);
+  const [kanvasChatW, setKanvasChatW] = useState(() => {
+    const v = Number(localStorage.getItem("raffia.kanvasChatW"));
+    return Number.isFinite(v) && v >= 320 ? v : 420;
+  });
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -772,7 +799,13 @@ export default function App() {
         accessMode,
         attachments: currentAttachments,
         // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
-        ...(extra?.planTasks?.length ? { planTasks: extra.planTasks } : planMode ? { plan: true } : {}),
+        ...(extra?.planTasks?.length
+          ? { planTasks: extra.planTasks }
+          : chatMode === "plan"
+            ? { plan: true }
+            : chatMode === "design"
+              ? { design: designRequest(design) }
+              : {}),
         ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
         ...(edit ? { edit } : {}),
         signal: controller.signal,
@@ -861,6 +894,12 @@ export default function App() {
           setLiveActivities([...turnActivities]);
           // A file changed: the file open in the panel (e.g. a website preview) reloads right away
           if (ev.diffs?.length) setFileTick((n) => n + 1);
+          // The agent wrote into a Kanvas project: show it (Desain mode also opens the Kanvas)
+          const designed = (ev.diffs ?? []).map((d) => projectOfPath(d.kind === "move" && d.newPath ? d.newPath : d.path)).find(Boolean);
+          if (designed && (activeIdRef.current === null || activeIdRef.current === convId)) {
+            setKanvasFocus((f) => ({ slug: designed, seq: (f?.seq ?? 0) + 1 }));
+            if (chatModeRef.current === "design" && window.innerWidth > 1100) setKanvasOpen(true);
+          }
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember, yesNo: ev.yesNo });
         } else if (ev.type === "browser_view") {
@@ -1027,7 +1066,7 @@ export default function App() {
       refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, planMode, thinkingLevel, currentThinkingKey, refresh, markSeen]);
+  }, [input, attachments, model, providerId, activeId, selectedFolderId, conversations, accessMode, chatMode, design, thinkingLevel, currentThinkingKey, refresh, markSeen]);
 
   // ---------- Queue ("Antre") and steering ("Arahkan sekarang") ----------
   const queueKey = activeId ?? NEW_CHAT_KEY;
@@ -1148,7 +1187,7 @@ export default function App() {
   const runPlan = useCallback(
     (tasks: string[]) => {
       if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
-      setPlanMode(false);
+      setChatMode("agent");
       const list = tasks.map((x, i) => `${i + 1}. ${x}`).join("\n");
       void send(`${t("Jalankan rencana ini:")}\n${list}`, { planTasks: tasks });
     },
@@ -1480,7 +1519,59 @@ export default function App() {
   const usedPct = Math.min(100, Math.round(((contextTokens(messages) + (serverConfig?.baseTokens ?? 0) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
 
-  const panelVisible = inSession && rightOpen;
+  // ---------- Kanvas ----------
+  const kanvasKey = activeId ?? "";
+  const kanvasShown = inSession && kanvasOpen;
+  // Each chat remembers whether its Kanvas was open; a new chat that just got its id keeps the open Kanvas
+  const kanvasPrevKey = useRef(kanvasKey);
+  useEffect(() => {
+    const prev = kanvasPrevKey.current;
+    kanvasPrevKey.current = kanvasKey;
+    if (prev === "" && kanvasKey && kanvasOpen) {
+      saveKanvasState(kanvasKey, { open: true });
+      return;
+    }
+    setKanvasOpen(loadKanvasState(kanvasKey).open);
+    setKanvasFull(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kanvasKey]);
+  const openKanvas = useCallback(() => {
+    setKanvasOpen(true);
+    saveKanvasState(kanvasKey, { open: true });
+  }, [kanvasKey]);
+  const closeKanvas = useCallback(() => {
+    setKanvasOpen(false);
+    setKanvasFull(false);
+    saveKanvasState(kanvasKey, { open: false });
+  }, [kanvasKey]);
+  /** Agent / Rencana / Desain; picking Desain in a session opens the Kanvas on wide screens */
+  const changeMode = useCallback(
+    (m: ChatMode) => {
+      setChatMode(m);
+      if (m === "design" && activeId && window.innerWidth > 1100) openKanvas();
+    },
+    [activeId, openKanvas]
+  );
+  /** Text from the Kanvas (＋ Section, Sebut di chat) goes into the chat box */
+  const composeFromKanvas = useCallback((text: string) => {
+    setInput((prev) => (prev.trim() ? `${prev.replace(/\s*$/, " ")}${text}` : text));
+    if (window.innerWidth <= 1100) {
+      setKanvasOpen(false);
+      setKanvasFull(false);
+    } else setKanvasFull(false);
+    requestAnimationFrame(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>(".composer-input");
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }, []);
+  const setChatWidth = useCallback((w: number) => {
+    setKanvasChatW(Math.round(w));
+    localStorage.setItem("raffia.kanvasChatW", String(Math.round(w)));
+  }, []);
+
+  const panelVisible = inSession && rightOpen && !kanvasShown;
   // Keep the panel / Settings mounted briefly after closing so they can animate out
   const panelPresence = usePresence(panelVisible, 240);
   const settingsPresence = usePresence(settingsOpen, 180);
@@ -1518,7 +1609,9 @@ export default function App() {
   const sidebarOverlay = useMaxWidth(MOBILE_BP);
   const panelOverlay = useMaxWidth(1100);
   useBackLayer(sidebarOpen && sidebarOverlay, () => setSidebarOpen(false));
-  useBackLayer(rightOpen && panelOverlay, toggleRight);
+  useBackLayer(rightOpen && panelOverlay && !kanvasShown, toggleRight);
+  useBackLayer(kanvasShown && panelOverlay, closeKanvas);
+  useBackLayer(kanvasShown && kanvasFull, () => setKanvasFull(false));
   useBackLayer(searchOpen, closeSearch);
   useBackLayer(btw !== null, closeBtw);
   useBackLayer(infoOpen, () => {
@@ -1558,13 +1651,17 @@ export default function App() {
     onSteer: steerFromComposer,
     onStop: stopStreaming,
     streaming,
-    plan: { on: planMode, onToggle: () => setPlanMode((v) => !v) },
+    mode: { value: chatMode, onChange: changeMode, design, onDesign: setDesign },
     conversationId: activeId,
     commands: {
-      available: (activeId ? ["new", "plan", "compact", "continue", "btw", "settings"] : ["new", "plan", "settings"]) as CommandId[],
+      available: (activeId ? ["new", "plan", "design", "compact", "continue", "btw", "settings"] : ["new", "plan", "design", "settings"]) as CommandId[],
       run: (id: CommandId) => {
         if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
-        else if (id === "plan") setPlanMode((v) => !v);
+        else if (id === "plan") changeMode(chatMode === "plan" ? "agent" : "plan");
+        else if (id === "design") {
+          changeMode("design");
+          if (activeId) openKanvas();
+        }
         else if (id === "compact") void handleCompactNow();
         else if (id === "continue") {
           if (!streaming) void send(t("Lanjutkan"));
@@ -1590,7 +1687,7 @@ export default function App() {
 
   return (
     <div
-      className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"}`}
+      className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"} ${kanvasShown ? "kanvas-open" : ""}`}
       style={{ "--sb-w": `${layout.sidebar}px`, "--rp-w": `${layout.panel}px` } as CSSProperties}
     >
       <Sidebar
@@ -1672,7 +1769,7 @@ export default function App() {
         />
       )}
 
-      <main className="main">
+      <main className={`main ${kanvasShown ? "with-kanvas" : ""}`} style={kanvasShown ? ({ "--chat-w": `${kanvasChatW}px` } as CSSProperties) : undefined}>
         <header className="topbar">
           <div className="topbar-left">
             {!sidebarOpen && (
@@ -1689,8 +1786,18 @@ export default function App() {
             {inSession && <span className="topbar-title">{activeConversation?.title ?? "New session"}</span>}
           </div>
 
-          {inSession && !rightOpen && (
+          {inSession && (!rightOpen || kanvasShown) && (
             <div className="topbar-right">
+              <button
+                type="button"
+                className={`ghost-icon ${kanvasShown ? "active" : ""}`}
+                onClick={() => (kanvasShown ? closeKanvas() : openKanvas())}
+                title={kanvasShown ? t("Tutup Kanvas") : t("Buka Kanvas (desain)")}
+                aria-label={kanvasShown ? t("Tutup Kanvas") : t("Buka Kanvas (desain)")}
+                aria-pressed={kanvasShown}
+              >
+                <IconKanvas size={18} />
+              </button>
               <button
                 type="button"
                 className={`ghost-icon ${searchOpen ? "active" : ""}`}
@@ -1788,21 +1895,28 @@ export default function App() {
                 )}
               </div>
               <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
-              <button
-                type="button"
-                className="ghost-icon"
-                onClick={toggleRight}
-                title={t("Buka panel")}
-                aria-label={t("Buka panel")}
-              >
-                <IconPanelRight size={18} />
-              </button>
+              {!kanvasShown && (
+                <button
+                  type="button"
+                  className="ghost-icon"
+                  onClick={toggleRight}
+                  title={t("Buka panel")}
+                  aria-label={t("Buka panel")}
+                >
+                  <IconPanelRight size={18} />
+                </button>
+              )}
             </div>
           )}
-          {/* The right panel hides the bar's buttons; a new version still shows (and can be installed) from here */}
-          {inSession && rightOpen && updateKind(deskUpdate, update, phone ? phoneDl : null) !== "idle" && (
+          {/* The right panel hides the bar's buttons; the Kanvas button and a new version still show from here */}
+          {inSession && rightOpen && !kanvasShown && (
             <div className="topbar-right">
-              <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
+              <button type="button" className="ghost-icon" onClick={openKanvas} title={t("Buka Kanvas (desain)")} aria-label={t("Buka Kanvas (desain)")}>
+                <IconKanvas size={18} />
+              </button>
+              {updateKind(deskUpdate, update, phone ? phoneDl : null) !== "idle" && (
+                <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
+              )}
             </div>
           )}
         </header>
@@ -2069,6 +2183,36 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Kanvas: large design canvas beside the chat (drag the divider), full screen, or over the chat on narrow screens */}
+      {kanvasShown && (
+        <>
+          {!kanvasFull && (
+            <ResizeHandle
+              edge="right"
+              label={t("Lebar chat")}
+              width={kanvasChatW}
+              min={320}
+              max={Math.max(320, Math.round(window.innerWidth * 0.5))}
+              defaultWidth={420}
+              onResize={setChatWidth}
+            />
+          )}
+          <Suspense fallback={null}>
+            <Kanvas
+              chatKey={kanvasKey}
+              fullscreen={kanvasFull}
+              onToggleFullscreen={() => setKanvasFull((v) => !v)}
+              onClose={closeKanvas}
+              fileTick={fileTick}
+              focusProject={kanvasFocus}
+              onCompose={composeFromKanvas}
+              onDesignMode={() => changeMode("design")}
+              onToast={setToast}
+            />
+          </Suspense>
+        </>
+      )}
 
       {/* Right panel: full-height card mirroring the sidebar; its own header holds the collapse button. */}
       {panelPresence.mounted && (

@@ -35,7 +35,7 @@ Everything is on the **[Releases](https://github.com/whyuangga/raffia-agent/rele
 - **[MCP, Skills & Plugins](docs/en/extensions.md)**: connect Notion, GitHub, Figma and more in one click.
 - **[From your phone](docs/en/phone.md)**: scan a QR code and use the Raffia on your PC from Android, even away from home with Tailscale.
 - **[In code editors](docs/en/editors.md)**: the AI agent in Zed and JetBrains over ACP.
-- **Message queue, side questions (`/btw`), Plan mode, the Restore button, memory, scheduled tasks, voice input and backups**: see [Features & Settings](docs/en/features.md).
+- **Message queue, side questions (`/btw`), Plan mode, the Kanvas for designing websites/apps/graphics, the Restore button, memory, scheduled tasks, voice input and backups**: see [Features & Settings](docs/en/features.md).
 - **Indonesian** and **English** interface.
 
 ### Documentation

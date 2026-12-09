@@ -604,3 +604,123 @@ export const IconCircle = (p: IconProps) => (
     <circle cx="12" cy="12" r="8.5" />
   </Icon>
 );
+
+/** Agent mode: works right away */
+export const IconZap = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12z" />
+  </Icon>
+);
+
+/** Desain mode (Kanvas) */
+export const IconPalette = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5C21 6.6 17 3 12 3Z" />
+    <circle cx="7.5" cy="11" r="1" />
+    <circle cx="10" cy="7" r="1" />
+    <circle cx="15" cy="7.5" r="1" />
+  </Icon>
+);
+
+/** Kanvas panel (boards on a canvas) */
+export const IconKanvas = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="8" height="10" rx="1.5" />
+    <rect x="13" y="4" width="8" height="6" rx="1.5" />
+    <rect x="13" y="12" width="8" height="8" rx="1.5" />
+    <path d="M3 18h8" />
+  </Icon>
+);
+
+export const IconPointer = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m5 3.5 13 6.2-5.6 1.7-2.2 5.6z" />
+    <path d="m12.5 11.5 5 5" />
+  </Icon>
+);
+
+export const IconHand = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" />
+    <path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0v6" />
+    <path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7.5" />
+    <path d="M8 12V9.5a1.5 1.5 0 0 0-3 0V14a7 7 0 0 0 7 7h1a6 6 0 0 0 6-6v-3a1.5 1.5 0 0 0-3 0" />
+  </Icon>
+);
+
+export const IconMinus = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 12h14" />
+  </Icon>
+);
+
+export const IconMaximize = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 3.5H3.5V8M16 3.5h4.5V8M8 20.5H3.5V16M16 20.5h4.5V16" />
+  </Icon>
+);
+
+export const IconMinimize = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.5 8H8V3.5M20.5 8H16V3.5M3.5 16H8v4.5M20.5 16H16v4.5" />
+  </Icon>
+);
+
+export const IconTablet = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="4.5" y="2.5" width="15" height="19" rx="2.5" />
+    <path d="M11 18.5h2" />
+  </Icon>
+);
+
+/** Zoom to fit / focus one board */
+export const IconFit = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+    <rect x="8.5" y="8.5" width="7" height="7" rx="1" />
+  </Icon>
+);
+
+/** Kanvas Area tool: draw a box and ask the AI to fill it */
+export const IconArea = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7V5a1 1 0 0 1 1-1h2M11 4h2M17 4h2a1 1 0 0 1 1 1v2M20 11v2M20 17v2a1 1 0 0 1-1 1h-2M13 20h-2M7 20H5a1 1 0 0 1-1-1v-2M4 13v-2" />
+  </Icon>
+);
+
+/** Drag handle (move a section) */
+export const IconGrip = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="9" cy="6" r="1" />
+    <circle cx="15" cy="6" r="1" />
+    <circle cx="9" cy="12" r="1" />
+    <circle cx="15" cy="12" r="1" />
+    <circle cx="9" cy="18" r="1" />
+    <circle cx="15" cy="18" r="1" />
+  </Icon>
+);
+
+export const IconAlignLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M4 12h10M4 18h13" />
+  </Icon>
+);
+
+export const IconAlignCenter = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M7 12h10M5.5 18h13" />
+  </Icon>
+);
+
+export const IconAlignRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M10 12h10M7 18h13" />
+  </Icon>
+);
+
+/** Section height: grow to the content / full screen / fixed */
+export const IconHeight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
+  </Icon>
+);

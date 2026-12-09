@@ -1,9 +1,11 @@
 import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AccessMode, Attachment } from "@raffia/shared";
+import type { AccessMode, Attachment, DesignOptions } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
+import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
+import { DesignPicker, ModePicker } from "./ChatMode";
+import { nextMode, type ChatMode } from "../kanvas";
 import { t, useLang } from "../i18n";
 import { useBackLayer } from "../back";
 import { findWorkspaceFiles, transcribeAudio } from "../api";
@@ -30,8 +32,8 @@ interface Props {
   variant: "hero" | "thread";
   /** The session already has a reply: the hint offers a follow-up ("Tambah lanjutan…") */
   followUp?: boolean;
-  /** Plan mode switch (Shift+Tab in the chat box): research + propose a plan, nothing is changed */
-  plan?: { on: boolean; onToggle: () => void };
+  /** Agent / Rencana / Desain menu (Shift+Tab cycles); Desain shows its settings bar */
+  mode?: { value: ChatMode; onChange: (m: ChatMode) => void; design: DesignOptions; onDesign: (d: DesignOptions) => void };
   input: string;
   setInput: (v: string) => void;
   attachments: Attachment[];
@@ -63,6 +65,7 @@ interface Props {
 const COMMAND_ICONS: Record<CommandId, typeof IconFile> = {
   new: IconPencil,
   plan: IconListChecks,
+  design: IconPalette,
   compact: IconArchive,
   continue: IconPlay,
   btw: IconMessageQuestion,
@@ -623,8 +626,10 @@ export default function Composer(p: Props) {
   const canSend = (p.input.trim().length > 0 || p.attachments.length > 0) && Boolean(p.modelSelector.model.trim());
   const placeholder = !p.modelSelector.model.trim()
     ? t("Pilih model dulu (kanan bawah), lalu jelaskan tugasnya…")
-    : p.plan?.on
+    : p.mode?.value === "plan"
       ? t("Jelaskan apa yang mau direncanakan…")
+      : p.mode?.value === "design"
+      ? t("Ceritakan desain yang mau dibuat…")
       : p.variant === "hero"
       ? t("Jelaskan tugas untuk memulai sesi baru…")
       : p.streaming && p.onSteer
@@ -778,10 +783,10 @@ export default function Composer(p: Props) {
             setMenuClosedFor(p.input);
             return;
           }
-          // Shift+Tab switches between Plan and normal mode (like Cursor / Claude Code)
-          if (e.key === "Tab" && e.shiftKey && p.plan && !e.nativeEvent.isComposing) {
+          // Shift+Tab cycles Agent → Rencana → Desain (like Cursor / Claude Code)
+          if (e.key === "Tab" && e.shiftKey && p.mode && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            p.plan.onToggle();
+            p.mode.onChange(nextMode(p.mode.value));
             return;
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -870,23 +875,8 @@ export default function Composer(p: Props) {
               )}
             </span>
           )}
-          {p.plan && (
-            <button
-              type="button"
-              className={`plan-toggle ${p.plan.on ? "on" : ""}`}
-              aria-pressed={p.plan.on}
-              aria-keyshortcuts="Shift+Tab"
-              onClick={p.plan.onToggle}
-              title={
-                p.plan.on
-                  ? t("Mode Rencana aktif: Raffia hanya membaca, mencari, dan menyusun rencana. Tidak ada yang diubah sampai kamu klik Jalankan. (Shift+Tab)")
-                  : t("Mode Rencana: susun rencana dulu sebelum mengubah apa pun (Shift+Tab)")
-              }
-            >
-              <IconListChecks size={15} />
-              <span>{t("Rencana")}</span>
-            </button>
-          )}
+          {p.mode && <ModePicker mode={p.mode.value} onChange={p.mode.onChange} placement={p.variant === "hero" ? "down" : "up"} />}
+          {p.mode?.value === "design" && <DesignPicker value={p.mode.design} onChange={p.mode.onDesign} placement={p.variant === "hero" ? "down" : "up"} />}
           {p.accessMode && (
             <AccessModePicker
               mode={p.accessMode.mode}

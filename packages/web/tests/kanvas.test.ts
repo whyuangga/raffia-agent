@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_DESIGN,
+  cssColorHex,
+  dropIndex,
+  firstFont,
+  fontValue,
+  moveFor,
+  partLabel,
+  sectionAt,
+  designSummary,
+  isAllAuto,
+  kindLabel,
+  designRequest,
+  fitRect,
+  layoutRow,
+  loadDesign,
+  nextMode,
+  pickProject,
+  pngName,
+  presetOf,
+  projectOfPath,
+  zoomAt,
+  zoomStep,
+} from "../src/kanvas";
+import type { KanvasProject } from "@raffia/shared";
+
+describe("chat-box modes", () => {
+  it("Shift+Tab cycles Agent → Rencana → Desain → Agent", () => {
+    expect(nextMode("agent")).toBe("plan");
+    expect(nextMode("plan")).toBe("design");
+    expect(nextMode("design")).toBe("agent");
+  });
+});
+
+describe("Desain settings", () => {
+  it("falls back to defaults for broken or old values", () => {
+    expect(loadDesign(null)).toEqual({ kind: "auto", tech: "auto", libs: "auto", variants: 3 });
+    expect(loadDesign("{oops")).toEqual({ kind: "auto", tech: "auto", libs: "auto", variants: 3 });
+    expect(loadDesign(JSON.stringify({ kind: "graphic", tech: "react", libs: ["gsap", "x", "gsap"], variants: 1, size: { w: 99999, h: 5 } }))).toEqual({
+      kind: "graphic",
+      tech: "react",
+      libs: ["gsap"],
+      variants: 1,
+      size: { w: 8000, h: 16 },
+    });
+  });
+
+  it("sends the size only for graphics, with the preset name", () => {
+    expect(designRequest({ kind: "web", tech: "html", libs: [], variants: 3, size: { w: 1080, h: 1080 } })).toEqual({ kind: "web", tech: "html", libs: [], variants: 3 });
+    // No size chosen: the AI picks one
+    expect(designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3 }).size).toBeUndefined();
+    const g = designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3, size: { w: 1080, h: 1080 } });
+    expect(g.size).toMatchObject({ w: 1080, h: 1080 });
+    expect(g.size?.label).toBeTruthy();
+    expect(designRequest({ kind: "graphic", tech: "html", libs: [], variants: 3, size: { w: 777, h: 333 } }).size).toEqual({ w: 777, h: 333 });
+    expect(presetOf({ w: 1080, h: 1920 })).toBe("story");
+    expect(presetOf({ w: 1, h: 2 })).toBe("free");
+    expect(presetOf(undefined)).toBe("auto");
+  });
+
+  it("starts on Otomatis and sums up manual choices on the Desain button", () => {
+    expect(isAllAuto(DEFAULT_DESIGN)).toBe(true);
+    expect(designSummary(DEFAULT_DESIGN)).toBe(kindLabel("auto"));
+    expect(designSummary({ ...DEFAULT_DESIGN, kind: "web", tech: "react" })).toBe(`${kindLabel("web")} · React`);
+    expect(designSummary({ kind: "graphic", tech: "auto", libs: ["gsap"], variants: 1, size: { w: 1080, h: 1920 } })).toContain("GSAP");
+    expect(designSummary({ ...DEFAULT_DESIGN, libs: [] })).not.toBe(kindLabel("auto"));
+  });
+});
+
+describe("boards", () => {
+  it("lays boards out in a row with a gap", () => {
+    expect(layoutRow([1440, 1440, 390], 100)).toEqual([0, 1540, 3080]);
+  });
+
+  it("knows which project a changed file belongs to", () => {
+    expect(projectOfPath("desain/kopi/arah-a/index.html")).toBe("kopi");
+    expect(projectOfPath("desain\\kopi\\kanvas.json")).toBe("kopi");
+    expect(projectOfPath("desain/_lib/gsap/gsap.min.js")).toBeNull();
+    expect(projectOfPath("desain/x.html")).toBeNull();
+    expect(projectOfPath("src/app.ts")).toBeNull();
+  });
+
+  it("names PNG downloads after the board and section", () => {
+    expect(pngName("desain/kopi/arah-a/index.html")).toBe("kopi-arah-a-index.png");
+    expect(pngName("desain/kopi/arah-b/index.html", "Hero Utama")).toBe("kopi-arah-b-index-hero-utama.png");
+  });
+
+  it("keeps the saved project, else the newest", () => {
+    const p = (slug: string) => ({ slug, name: slug, kind: "web", tech: "html", pages: [], updatedAt: 0 }) as KanvasProject;
+    expect(pickProject([p("a"), p("b")], "b")?.slug).toBe("b");
+    expect(pickProject([p("a"), p("b")], "gone")?.slug).toBe("a");
+    expect(pickProject([], "a")).toBeNull();
+  });
+});
+
+describe("camera", () => {
+  it("zooms around the pointer", () => {
+    const c = zoomAt({ x: 0, y: 0, z: 1 }, 2, 100, 50);
+    expect(c).toEqual({ x: -100, y: -50, z: 2 });
+    // the world point under the pointer stays put
+    expect((100 - c.x) / c.z).toBe(100);
+  });
+
+  it("fits a rectangle without zooming in past 100%", () => {
+    const c = fitRect({ x: 0, y: 0, w: 3000, h: 900 }, 1000, 600, 50);
+    expect(c.z).toBeCloseTo(0.3);
+    expect(fitRect({ x: 0, y: 0, w: 100, h: 100 }, 1000, 600).z).toBe(1);
+  });
+
+  it("steps the zoom buttons", () => {
+    expect(zoomStep(1, 1)).toBe(1.25);
+    expect(zoomStep(1, -1)).toBe(0.75);
+    expect(zoomStep(0.3, 1)).toBe(0.33);
+  });
+});
+
+describe("direct edits", () => {
+  it("reads page colours and fonts for the edit panel", () => {
+    expect(cssColorHex("rgb(12, 34, 56)")).toBe("#0c2238");
+    expect(cssColorHex("rgba(255, 255, 255, 0.5)")).toBe("#ffffff");
+    expect(cssColorHex("rgba(0, 0, 0, 0)")).toBeNull();
+    expect(cssColorHex("color(srgb 1 0 0)")).toBeNull();
+    expect(firstFont('"Playfair Display", Georgia, serif')).toBe("Playfair Display");
+    expect(fontValue("Playfair Display", "Inter, sans-serif")).toBe('"Playfair Display", serif');
+    expect(fontValue("Inter", "Georgia, serif")).toBe("Inter, serif");
+    expect(fontValue("monospace", "x")).toBe("monospace");
+  });
+
+  it("describes the picked part for the AI", () => {
+    expect(partLabel({ tag: "h1", cls: "hero title big extra", text: "Kopi yang hangat" })).toBe('<h1 class="hero title big"> "Kopi yang hangat"');
+    expect(partLabel({ tag: "img", cls: "", text: "" })).toBe("<img>");
+    expect(partLabel({ tag: "p", cls: "", text: "x".repeat(80) }, 10)).toBe(`<p> "${"x".repeat(9)}…"`);
+  });
+
+  it("works out where a dragged section lands", () => {
+    const secs = [
+      { top: 0, height: 100, kv: 1 },
+      { top: 100, height: 300, kv: 5 },
+      { top: 400, height: 200, kv: 9 },
+    ];
+    expect(sectionAt(secs, 150)).toBe(1);
+    expect(sectionAt(secs, 700)).toBe(-1);
+    // Hero (index 1) dragged above the navbar / below the footer / barely moved
+    expect(dropIndex(secs, 1, 20)).toBe(0);
+    expect(moveFor(secs, 1, 0)).toEqual({ before: 1 });
+    expect(dropIndex(secs, 1, 560)).toBe(3);
+    expect(moveFor(secs, 1, 3)).toEqual({ after: 9 });
+    expect(moveFor(secs, 1, dropIndex(secs, 1, 260))).toBeNull();
+  });
+});
