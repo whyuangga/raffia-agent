@@ -1284,13 +1284,23 @@ export function createServer(deps: ServerDeps = {}) {
     try {
       const cur = await readFileAsync(abs, "utf8");
       if (req.body?.undo === true) {
-        const prev = boardUndo.pop(abs);
-        if (prev === undefined) {
-          res.status(409).json({ error: pick(lang, "Tidak ada lagi yang bisa dibatalkan di papan ini.", "Nothing more to undo on this board.") });
+        const prev = boardUndo.pop(abs, cur);
+        if (prev === undefined || prev === "changed") {
+          res.status(409).json({
+            code: "noundo",
+            error:
+              prev === "changed"
+                ? pick(
+                    lang,
+                    "Papan ini sudah diubah lagi (misalnya oleh AI), jadi Batalkan tidak dipakai supaya perubahan itu tidak hilang. Untuk mundur, pakai tombol Kembalikan di chat.",
+                    "This board was changed again (for example by the AI), so Undo is skipped to keep that change. To go back, use Restore in the chat."
+                  )
+                : pick(lang, "Tidak ada lagi yang bisa dibatalkan di papan ini.", "Nothing more to undo on this board."),
+          });
           return;
         }
         await writeFileAsync(abs, prev, "utf8");
-        res.json({ ok: true, select: null, undo: boardUndo.size(abs), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+        res.json({ ok: true, select: null, undo: boardUndo.size(abs, prev), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
         return;
       }
       const edit = sanitizeBoardEdit(req.body?.edit);
@@ -1301,9 +1311,9 @@ export function createServer(deps: ServerDeps = {}) {
       const out = applyBoardEdit(cur, edit);
       if (out.html !== cur) {
         await writeFileAsync(abs, out.html, "utf8");
-        boardUndo.push(abs, cur);
+        boardUndo.push(abs, cur, out.html);
       }
-      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs, out.html), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
     } catch (e) {
       if (e instanceof BoardEditError) {
         const msg =

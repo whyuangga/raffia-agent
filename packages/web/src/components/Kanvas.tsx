@@ -525,6 +525,7 @@ export default function Kanvas(p: Props) {
       touchBoard(path, r.updatedAt);
     } catch (e) {
       p.onToast((e as Error)?.message || t("Gagal mengubah papan"));
+      if (e instanceof KanvasEditError && e.code === "noundo") setUndoLeft((u) => ({ ...u, [path]: 0 }));
       if (e instanceof KanvasEditError && e.code === "stale") {
         reselect.current[path] = null;
         setPicked(null);

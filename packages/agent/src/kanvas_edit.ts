@@ -175,8 +175,12 @@ function withStyle(html: string, e: Located, styles: Record<string, string | nul
   return html.slice(0, at) + ` style="${escAttr(value)}"` + html.slice(at);
 }
 
+/** Elements whose text is code or raw text, never retyped by hand */
+const RAW_TEXT = new Set(["script", "style", "textarea", "title", "noscript", "template", "iframe", "xmp", "noembed", "noframes", "plaintext"]);
+
 /** Can the text of this element be retyped (only text and line breaks inside)? */
 export function textEditable(el: Element): boolean {
+  if (RAW_TEXT.has(el.tagName)) return false;
   return el.childNodes.every((n) => n.nodeName === "#text" || n.nodeName === "#comment" || n.nodeName === "br");
 }
 
@@ -315,23 +319,36 @@ export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
   return null;
 }
 
-/** Earlier versions of edited boards, for "Batalkan" (newest last, per file, in memory) */
+/**
+ * Earlier versions of edited boards, for "Batalkan" (newest last, per file, in memory). Each step remembers the file
+ * before and after the hand edit: when the file was changed in between (by the AI, the user's editor, …) the history
+ * no longer fits and is dropped, so undo never throws away changes made elsewhere.
+ */
 export class BoardUndo {
-  private stacks = new Map<string, string[]>();
+  private stacks = new Map<string, { prev: string; next: string }[]>();
   constructor(private readonly max = 30) {}
-  push(file: string, prev: string) {
-    const s = this.stacks.get(file) ?? [];
-    s.push(prev);
+  push(file: string, prev: string, next: string) {
+    let s = this.stacks.get(file) ?? [];
+    if (s.length && s[s.length - 1].next !== prev) s = [];
+    s.push({ prev, next });
     if (s.length > this.max) s.shift();
     this.stacks.set(file, s);
   }
-  pop(file: string): string | undefined {
+  /** The version before the last hand edit, "changed" when the file was changed since, or undefined when empty */
+  pop(file: string, current: string): string | "changed" | undefined {
     const s = this.stacks.get(file);
-    const v = s?.pop();
-    if (s && !s.length) this.stacks.delete(file);
-    return v;
+    if (!s?.length) return undefined;
+    if (s[s.length - 1].next !== current) {
+      this.stacks.delete(file);
+      return "changed";
+    }
+    const v = s.pop()!;
+    if (!s.length) this.stacks.delete(file);
+    return v.prev;
   }
-  size(file: string): number {
-    return this.stacks.get(file)?.length ?? 0;
+  size(file: string, current?: string): number {
+    const s = this.stacks.get(file);
+    if (!s?.length) return 0;
+    return current !== undefined && s[s.length - 1].next !== current ? 0 : s.length;
   }
 }

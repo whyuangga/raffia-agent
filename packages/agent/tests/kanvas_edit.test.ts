@@ -97,13 +97,34 @@ describe("edit requests", () => {
 
   it("remembers earlier versions per board for undo", () => {
     const u = new BoardUndo(2);
-    u.push("a", "1");
-    u.push("a", "2");
-    u.push("a", "3");
-    expect(u.size("a")).toBe(2);
-    expect(u.pop("a")).toBe("3");
-    expect(u.pop("a")).toBe("2");
-    expect(u.pop("a")).toBeUndefined();
+    u.push("a", "1", "2");
+    u.push("a", "2", "3");
+    u.push("a", "3", "4");
+    expect(u.size("a", "4")).toBe(2);
+    expect(u.pop("a", "4")).toBe("3");
+    expect(u.pop("a", "3")).toBe("2");
+    expect(u.pop("a", "2")).toBeUndefined();
+  });
+
+  it("never undoes over a change made elsewhere (e.g. by the AI)", () => {
+    const u = new BoardUndo();
+    u.push("a", "v1", "v2");
+    // The AI rewrote the file after the hand edit
+    expect(u.size("a", "v3-ai")).toBe(0);
+    expect(u.pop("a", "v3-ai")).toBe("changed");
+    expect(u.size("a", "v3-ai")).toBe(0);
+    // A hand edit after an outside change starts a fresh history
+    u.push("a", "x1", "x2");
+    u.push("a", "y1", "y2");
+    expect(u.size("a", "y2")).toBe(1);
+    expect(u.pop("a", "y2")).toBe("y1");
+  });
+
+  it("does not retype code or raw-text elements", () => {
+    const html = "<html><body><p>Hi</p><script>var a = 1;</script><textarea>t</textarea></body></html>";
+    expect(() => applyBoardEdit(html, { op: "text", id: 1, tag: "script", text: "x" })).toThrow();
+    expect(() => applyBoardEdit(html, { op: "text", id: 2, tag: "textarea", text: "x" })).toThrow();
+    expect(applyBoardEdit(html, { op: "text", id: 0, tag: "p", text: "Halo" }).html).toContain("<p>Halo</p>");
   });
 
   it("ships the in-page editor as one script", () => {
