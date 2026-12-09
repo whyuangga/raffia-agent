@@ -149,3 +149,56 @@ describe("direct edits", () => {
     expect(moveFor(secs, 1, dropIndex(secs, 1, 260))).toBeNull();
   });
 });
+
+describe("stage 3a: Tambah, Bingkai, Rapikan untuk HP", () => {
+  it("knows the parts and labels them", async () => {
+    const k = await import("../src/kanvas");
+    expect(k.FREE_PARTS.map((p) => p.kind)).toEqual(["text", "heading", "button", "image", "box", "circle", "card"]);
+    expect(k.isFreePart("card")).toBe(true);
+    expect(k.isFreePart("navbar")).toBe(false);
+    expect(k.isBlockPart("navbar")).toBe(true);
+    expect(k.addLabel("testimonials")).toBe("Testimonials");
+    expect(k.addLabel("upload")).toBe("Upload picture…");
+  });
+
+  it("keeps only short theme strings from a board", async () => {
+    const { dropTheme } = await import("../src/kanvas");
+    expect(dropTheme({ font: "Inter", fg: 3, accent: "x".repeat(300), radius: "8px", evil: "y" })).toEqual({ font: "Inter", radius: "8px" });
+    expect(dropTheme(null)).toEqual({});
+  });
+
+  it("turns a drawn box into a frame size (and snaps to presets)", async () => {
+    const { drawnSize, snapToPreset } = await import("../src/kanvas");
+    expect(drawnSize({ x: 0, y: 0 }, { x: 10, y: 10 }, 0.5)).toBeNull();
+    expect(drawnSize({ x: 500, y: 300 }, { x: -580.4, y: 1400 }, 0.5)).toEqual({ w: 1080, h: 1100 });
+    expect(snapToPreset({ w: 1070, h: 1090 })).toEqual({ w: 1080, h: 1080, id: "ig-square" });
+    expect(snapToPreset({ w: 700, h: 300 })).toEqual({ w: 700, h: 300, id: "free" });
+  });
+
+  it("finds directions, pages and files", async () => {
+    const { directionsOf, pageOf, boardFile } = await import("../src/kanvas");
+    const pr = {
+      slug: "kopi",
+      name: "Kopi",
+      kind: "web",
+      tech: "html",
+      updatedAt: 0,
+      pages: [
+        { name: "index", boards: [{ path: "desain/kopi/arah-b/index.html", title: "arah-b" }, { path: "desain/kopi/arah-a/index.html", title: "arah-a" }] },
+        { name: "harga", boards: [{ path: "desain/kopi/arah-a/harga.html", title: "arah-a" }] },
+      ],
+    } as const;
+    expect(directionsOf(pr as never)).toEqual(["arah-a", "arah-b"]);
+    expect(pageOf(pr as never, "desain/kopi/arah-a/harga.html")).toBe(1);
+    expect(pageOf(pr as never, "desain/kopi/x.html")).toBe(-1);
+    expect(boardFile("desain/kopi/arah-a/harga.html")).toBe("harga.html");
+  });
+
+  it("asks the AI to tidy one board for phones without touching the PC look", async () => {
+    const { tidyPrompt } = await import("../src/kanvas");
+    const text = tidyPrompt("@desain/kopi/arah-a/index.html");
+    expect(text.startsWith("@desain/kopi/arah-a/index.html ")).toBe(true);
+    expect(text).toMatch(/390 px/);
+    expect(text).toMatch(/data-kv-free/);
+  });
+});

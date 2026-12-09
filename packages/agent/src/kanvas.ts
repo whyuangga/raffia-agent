@@ -188,6 +188,7 @@ export function designModePrompt(run: DesignRun): string {
     '- Build pages from top-level sections, each marked with data-section="<short name>" (navbar and footer too): <header data-section="Navbar">, <section data-section="Hero">… The canvas shows section lines only in its Edit view, so never draw borders or gaps between sections yourself. A seamless look is welcome: backgrounds may flow across sections, elements may overlap section edges, full-screen sections use min-height: 100vh.',
     "- POINTED CHANGES: when a message points at one part of a board (a file mention plus a tag/class/text snippet, a section name, or an area given as x/y/width/height px at a screen width), change ONLY that part with edit_file and keep the rest of the file exactly as it is. An area means: put the new content at that spot of that section. A section with data-kv-space is empty space the user made for new content: replace it with real content and remove data-kv-space (keep its height as a guide unless asked otherwise).",
     "- The user can also edit boards by hand (text, colours, fonts, sizes, section order and height): those land as inline style attributes and plain changes in the file. Read the file before editing it and keep the user's changes.",
+    '- The user can also place free elements by hand (marked data-kv-free, position: absolute with left/top in px inside their section, which then gets position: relative), add ready-made sections (navbar, gallery, form, testimonials, footer with a scoped class kv-<kind>-xxxx and their own <style>) and draw new empty boards. Keep them where they are unless asked. When asked to make a board fit phones and tablets, keep the desktop look identical and use media queries: free elements may move into the flow or get new positions at 834 px and 390 px so nothing is cut off, overlaps text or scrolls sideways.',
     "- App / SaaS screens: realistic sample data (names, numbers, dates, prices in the user's language and currency), and also the empty, loading and error states (as extra sections or screens). Typical screens: landing, pricing, login, dashboard, tables, forms, charts (inline SVG or canvas), settings. No real backend.",
     `- Graphics: every board is exactly ${size || "the chosen size"}: html, body { margin: 0; width/height = that size; overflow: hidden }. RGB colours. A carousel = slide-1.html, slide-2.html… in each direction.`,
     "- Images: no stock photos from the internet; use tasteful placeholders drawn in code (gradients, shapes, inline SVG) and say the user can upload real images later.",
@@ -294,10 +295,17 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
   const tech = manifest.tech === "react" ? "react" : "html";
   // Page names / order from kanvas.json, then index first, then by name (slide-2 before slide-10)
   const named = new Map<string, string>();
+  // A page can have its own size (a graphic frame drawn by the user in another size)
+  const pageSize = new Map<string, { w: number; h: number }>();
   if (Array.isArray(manifest.pages)) {
     for (const p of manifest.pages as Record<string, unknown>[]) {
       const file = cleanText(p?.file, 120);
-      if (file) named.set(file.toLowerCase(), cleanText(p?.name, 60));
+      if (!file) continue;
+      named.set(file.toLowerCase(), cleanText(p?.name, 60));
+      const s = p?.size as { w?: unknown; h?: unknown } | undefined;
+      const pw = Math.round(Number(s?.w));
+      const ph = Math.round(Number(s?.h));
+      if (pw >= 16 && ph >= 16 && pw <= MAX_SIDE && ph <= MAX_SIDE) pageSize.set(file.toLowerCase(), { w: pw, h: ph });
     }
   }
   const order = [...named.keys()];
@@ -309,13 +317,14 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
     return natural.compare(a, b);
   });
   const pages: KanvasPage[] = files.map((file) => {
+    const own = pageSize.get(file.toLowerCase()) ?? size;
     const boards: KanvasBoard[] = found.html
       .filter((f) => f.file === file)
       .sort((a, b) => natural.compare(a.dir, b.dir))
       .map((f) => ({
         path: [KANVAS_DIR, slug, f.dir, f.file].filter(Boolean).join("/"),
         title: f.dir,
-        ...(kind === "graphic" && size ? { w: size.w, h: size.h } : {}),
+        ...(kind === "graphic" && own ? { w: own.w, h: own.h } : {}),
         updatedAt: Math.round(found.newest.get(f.dir) ?? 0),
       }));
     return { name: named.get(file.toLowerCase()) || file.replace(/\.html?$/i, ""), boards };

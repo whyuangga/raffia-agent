@@ -6,6 +6,8 @@
  */
 import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
+import type { UiLang } from "@raffia/shared";
+import { blockHtml, freePartHtml, isBlockKind, isFreeKind, sanitizeTheme, type BlockKind, type FreeKind, type PartTheme } from "./kanvas_parts.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
@@ -72,7 +74,13 @@ export type BoardEdit =
   | { op: "duplicate"; id: number; tag: string }
   | { op: "move"; id: number; tag: string; before?: number; after?: number }
   | { op: "height"; id: number; tag: string; mode: HeightMode; px?: number }
-  | { op: "space"; after?: number; px: number; name: string };
+  | { op: "space"; after?: number; px: number; name: string }
+  /** A free element at x/y (px) inside a section (into = its data-kv; -1 = the page itself, e.g. a graphic) */
+  | { op: "insert"; kind: FreeKind; into: number; intoTag?: string; x: number; y: number; w?: number; h?: number; relative?: boolean; theme: PartTheme; src?: string }
+  /** A ready-made section before / after a section (neither = at the end of the page) */
+  | { op: "block"; kind: BlockKind; before?: number; after?: number; theme: PartTheme }
+  /** Move / resize a free element (data-kv-free) */
+  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number };
 
 export class BoardEditError extends Error {
   constructor(
@@ -157,14 +165,23 @@ function find(els: Located[], id: number, tag: string): Located {
   return e;
 }
 
-function withStyle(html: string, e: Located, styles: Record<string, string | null>): string {
+function withStyle(html: string, e: Located, styles: Record<string, string | null>, allowed: ReadonlySet<string> = EDIT_STYLE_PROPS): string {
   const cur = e.el.attrs.find((a) => a.name === "style")?.value ?? "";
-  const set = Object.entries(styles).filter(([k]) => EDIT_STYLE_PROPS.has(k));
+  const set = Object.entries(styles).filter(([k]) => allowed.has(k));
   if (!set.length) throw new BoardEditError("invalid");
   for (const [, v] of set) if (v !== null && !safeCssValue(String(v))) throw new BoardEditError("invalid");
-  const drop = new Set(set.map(([k]) => k));
-  const decls = parseStyle(cur).filter(([k]) => !drop.has(k));
-  for (const [k, v] of set) if (v !== null && String(v).trim()) decls.push([k, String(v).trim()]);
+  // A property that is already there keeps its place (only its value changes); new ones go at the end
+  const want = new Map(set.map(([k, v]) => [k, v === null ? "" : String(v).trim()]));
+  const done = new Set<string>();
+  const decls: [string, string][] = [];
+  for (const [k, v] of parseStyle(cur)) {
+    if (!want.has(k)) decls.push([k, v]);
+    else if (!done.has(k)) {
+      done.add(k);
+      if (want.get(k)) decls.push([k, want.get(k)!]);
+    }
+  }
+  for (const [k, v] of want) if (!done.has(k) && v) decls.push([k, v]);
   const value = decls.map(([k, v]) => `${k}: ${v}`).join("; ");
   const loc = e.el.sourceCodeLocation?.attrs?.style;
   if (loc) {
@@ -174,6 +191,23 @@ function withStyle(html: string, e: Located, styles: Record<string, string | nul
   const at = e.start + 1 + e.el.tagName.length;
   return html.slice(0, at) + ` style="${escAttr(value)}"` + html.slice(at);
 }
+
+const PLACE_PROPS = new Set(["left", "top", "width", "height"]);
+const FREE_ATTR = "data-kv-free";
+const isFree = (e: Located) => e.el.attrs.some((a) => a.name === FREE_ATTR);
+const styleOf = (e: Located) => new Map(parseStyle(e.el.attrs.find((a) => a.name === "style")?.value ?? ""));
+const clampPos = (v: number) => Math.round(Math.min(20000, Math.max(-4000, v)));
+const clampLen = (v: number) => Math.round(Math.min(8000, Math.max(8, v)));
+
+/** Remove one attribute (with the space before it) from an element's start tag */
+function withoutAttr(html: string, e: Located, name: string): string {
+  const loc = e.el.sourceCodeLocation?.attrs?.[name];
+  if (!loc) return html;
+  return html.slice(0, loc.startOffset).replace(/\s+$/, "") + html.slice(loc.endOffset);
+}
+
+/** Short random suffix for the scoped class of a ready-made section */
+const salt = () => Math.random().toString(36).slice(2, 6).padEnd(4, "0");
 
 /** Elements whose text is code or raw text, never retyped by hand */
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "noscript", "template", "iframe", "xmp", "noembed", "noframes", "plaintext"]);
@@ -194,7 +228,7 @@ const HEIGHT_STYLES: Record<HeightMode, (px?: number) => Record<string, string |
  * Apply one edit to the HTML source. Returns the new source and the number of the element to keep selected (when
  * there is one). Throws BoardEditError when the edit no longer fits the file or is not allowed.
  */
-export function applyBoardEdit(html: string, edit: BoardEdit): { html: string; select: number | null } {
+export function applyBoardEdit(html: string, edit: BoardEdit, lang?: UiLang): { html: string; select: number | null } {
   const els = boardElements(html);
   const idAt = (next: string, offset: number) => {
     const i = boardElements(next).findIndex((x) => x.start === offset);
@@ -229,7 +263,105 @@ export function applyBoardEdit(html: string, edit: BoardEdit): { html: string; s
       const copy = html.slice(e.start, e.end);
       const insert = blk ? `\n${blk.indent}${copy}` : copy;
       const next = html.slice(0, e.end) + insert + html.slice(e.end);
-      return { html: next, select: idAt(next, e.end + (blk ? 1 + blk.indent.length : 0)) };
+      const sel = idAt(next, e.end + (blk ? 1 + blk.indent.length : 0));
+      // A free element's copy lands a little lower right, so both can be seen (and dragged apart)
+      if (isFree(e) && sel !== null) {
+        const c = boardElements(next)[sel]!;
+        const st = styleOf(c);
+        const left = parseFloat(st.get("left") ?? "");
+        const top = parseFloat(st.get("top") ?? "");
+        if (Number.isFinite(left) && Number.isFinite(top)) return { html: withStyle(next, c, { left: `${clampPos(left + 24)}px`, top: `${clampPos(top + 24)}px` }, PLACE_PROPS), select: sel };
+      }
+      return { html: next, select: sel };
+    }
+    case "place": {
+      const e = find(els, edit.id, edit.tag);
+      if (!isFree(e)) throw new BoardEditError("invalid");
+      const styles: Record<string, string> = { left: `${clampPos(edit.x)}px`, top: `${clampPos(edit.y)}px` };
+      if (edit.w !== undefined) styles.width = `${clampLen(edit.w)}px`;
+      if (edit.h !== undefined) styles.height = `${clampLen(edit.h)}px`;
+      return { html: withStyle(html, e, styles, PLACE_PROPS), select: edit.id };
+    }
+    case "insert": {
+      const part = freePartHtml({ kind: edit.kind, x: clampPos(edit.x), y: clampPos(edit.y), w: edit.w, h: edit.h, theme: edit.theme, lang, src: edit.src });
+      let next = html;
+      let at: number;
+      let indent: string;
+      if (edit.into === -1) {
+        // The page itself (graphics, pages without sections): before </body>
+        const close = /<\/body\s*>/i.exec(next);
+        at = close ? close.index : next.length;
+        const lineStart = next.lastIndexOf("\n", at - 1) + 1;
+        const onlySpace = /^[ \t]*$/.test(next.slice(lineStart, at));
+        indent = "  ";
+        if (onlySpace) at = lineStart;
+        const insert = onlySpace ? `${indent}${part}\n` : `\n${indent}${part}\n`;
+        next = next.slice(0, at) + insert + next.slice(at);
+        return { html: next, select: idAt(next, at + (onlySpace ? 0 : 1) + indent.length) };
+      }
+      let box = find(els, edit.into, edit.intoTag ?? els[edit.into]?.el.tagName ?? "");
+      if (box.endTagStart === undefined || /^(img|input|br|hr|textarea|select|script|style|svg|video|canvas|iframe)$/.test(box.el.tagName)) throw new BoardEditError("invalid");
+      // An empty space the user made becomes a normal section once something is in it
+      if (box.el.attrs.some((a) => a.name === "data-kv-space")) {
+        next = withoutAttr(next, box, "data-kv-space");
+        box = boardElements(next)[edit.into]!;
+      }
+      // Absolute children need a positioned section (only added when the page said it is not positioned)
+      if (edit.relative && !styleOf(box).has("position")) {
+        next = withStyle(next, box, { position: "relative" }, new Set(["position"]));
+        box = boardElements(next)[edit.into]!;
+      }
+      const end = box.endTagStart!;
+      const lineStart = next.lastIndexOf("\n", end - 1) + 1;
+      const closeIndent = next.slice(lineStart, end);
+      if (/^[ \t]*$/.test(closeIndent) && lineStart > box.startTagEnd) {
+        at = lineStart;
+        indent = closeIndent + "  ";
+        next = next.slice(0, at) + `${indent}${part}\n` + next.slice(at);
+        return { html: next, select: idAt(next, at + indent.length) };
+      }
+      const blk = lineBlock(next, box.start, box.end);
+      indent = blk ? blk.indent + "  " : "";
+      at = end;
+      const insert = blk ? `\n${indent}${part}\n${blk.indent}` : part;
+      next = next.slice(0, at) + insert + next.slice(at);
+      return { html: next, select: idAt(next, at + (blk ? 1 + indent.length : 0)) };
+    }
+    case "block": {
+      const refId = edit.before ?? edit.after;
+      const ref = refId !== undefined && Number.isInteger(refId) ? els[refId] : undefined;
+      if (refId !== undefined && !ref) throw new BoardEditError("stale");
+      const make = (indent: string) => blockHtml(edit.kind, edit.theme, lang, salt(), indent);
+      let at: number;
+      let insert: string;
+      let sel: number;
+      if (ref) {
+        const blk = lineBlock(html, ref.start, ref.end);
+        const indent = blk?.indent ?? "";
+        if (edit.before !== undefined) {
+          at = blk ? blk.a : ref.start;
+          insert = blk ? `${indent}${make(indent)}\n` : make("");
+          sel = at + indent.length;
+        } else {
+          at = ref.end;
+          insert = blk ? `\n${indent}${make(indent)}` : make("");
+          sel = at + (blk ? 1 + indent.length : 0);
+        }
+      } else {
+        const close = /<\/body\s*>/i.exec(html);
+        at = close ? close.index : html.length;
+        const lineStart = html.lastIndexOf("\n", at - 1) + 1;
+        if (/^[ \t]*$/.test(html.slice(lineStart, at))) {
+          at = lineStart;
+          insert = `  ${make("  ")}\n`;
+          sel = at + 2;
+        } else {
+          insert = `\n  ${make("  ")}\n`;
+          sel = at + 3;
+        }
+      }
+      const next = html.slice(0, at) + insert + html.slice(at);
+      return { html: next, select: idAt(next, sel) };
     }
     case "move": {
       const e = find(els, edit.id, edit.tag);
@@ -309,6 +441,47 @@ export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
       return hasEl && (o.mode === "auto" || o.mode === "full" || o.mode === "fixed")
         ? { op: "height", id, tag, mode: o.mode, ...(typeof o.px === "number" && Number.isFinite(o.px) ? { px: o.px } : {}) }
         : null;
+    case "insert": {
+      const into = Number(o.into);
+      const x = Number(o.x);
+      const y = Number(o.y);
+      if (!isFreeKind(o.kind) || !Number.isInteger(into) || into < -1 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const intoTag = typeof o.intoTag === "string" && /^[a-z][a-z0-9-]*$/i.test(o.intoTag) ? o.intoTag.slice(0, 40) : undefined;
+      if (into >= 0 && !intoTag) return null;
+      const len = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+      const src = typeof o.src === "string" && /^img\/[a-z0-9][a-z0-9._-]{0,80}\.(png|jpe?g|webp|gif|avif)$/i.test(o.src) ? o.src : undefined;
+      const w = len(o.w);
+      const h = len(o.h);
+      return {
+        op: "insert",
+        kind: o.kind,
+        into,
+        ...(intoTag ? { intoTag } : {}),
+        x,
+        y,
+        ...(w !== undefined ? { w } : {}),
+        ...(h !== undefined ? { h } : {}),
+        relative: o.relative === true,
+        theme: sanitizeTheme(o.theme),
+        ...(src ? { src } : {}),
+      };
+    }
+    case "block": {
+      if (!isBlockKind(o.kind)) return null;
+      const before = num(o.before);
+      const after = num(o.after);
+      if (before !== undefined && after !== undefined) return null;
+      return { op: "block", kind: o.kind, theme: sanitizeTheme(o.theme), ...(before !== undefined ? { before } : after !== undefined ? { after } : {}) };
+    }
+    case "place": {
+      const x = Number(o.x);
+      const y = Number(o.y);
+      if (!hasEl || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const len = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+      const w = len(o.w);
+      const h = len(o.h);
+      return { op: "place", id, tag, x, y, ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}) };
+    }
     case "space": {
       const px = Number(o.px);
       if (!Number.isFinite(px) || px < 1) return null;

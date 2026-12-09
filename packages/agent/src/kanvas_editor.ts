@@ -4,6 +4,10 @@
  * fire), double-click = retype text in place, Delete / Ctrl+Z / Ctrl+D / Esc go to the app, the mouse wheel moves
  * the canvas. Only elements with data-kv (from the HTML file) can be selected. It talks to the app with
  * postMessage only; the app decides what is written to the file.
+ *
+ * Stage 3a: free elements (data-kv-free) can be dragged (with guide lines that snap to the section and to the other
+ * parts; Alt = no snapping), resized with the corner handle (Shift = keep the shape) and nudged with the arrow keys.
+ * "Place" mode (Tambah in the app) shows where a new part will land and reports the click with the look of that spot.
  */
 
 /* Browser globals: this function runs inside the board page, not in Node (only its source text is used here) */
@@ -28,6 +32,28 @@ function kanvasEditor(this: void) {
   let hov: HTMLElement | null = null;
   let box: HTMLElement | null = null;
   let tick = 0;
+  // Canvas zoom (screen px per page px): guide snapping and the handle keep the same size on screen
+  let z = 1;
+  let placing: { kind: string; block: boolean; w: number; h: number } | null = null;
+  let ghost: HTMLElement | null = null;
+  let handle: HTMLElement | null = null;
+  const guides: HTMLElement[] = [];
+  let drag: {
+    el: HTMLElement;
+    mode: "move" | "size";
+    sx: number;
+    sy: number;
+    left: number;
+    top: number;
+    w: number;
+    h: number;
+    r: { x: number; y: number; w: number; h: number };
+    keepH: boolean;
+    moved: boolean;
+    id: number;
+  } | null = null;
+  let nudgeTimer = 0;
+  const GUIDE = "#f2487b";
   const post = (m: Record<string, unknown>) => parent.postMessage(Object.assign({ kanvas: 1 }, m), "*");
   const make = () => {
     if (ui) return;
@@ -36,14 +62,260 @@ function kanvasEditor(this: void) {
     ui.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none";
     hov = document.createElement("div");
     box = document.createElement("div");
+    ghost = document.createElement("div");
+    handle = document.createElement("div");
     ui.appendChild(hov);
     ui.appendChild(box);
+    ui.appendChild(ghost);
+    for (let i = 0; i < 4; i++) {
+      const g = document.createElement("div");
+      guides.push(g);
+      ui.appendChild(g);
+    }
+    ui.appendChild(handle);
+    handle.addEventListener("pointerdown", (e: Event) => {
+      const el = find(selKv);
+      if (!on || !el || !isFree(el) || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      startDrag(el, "size", e);
+      try {
+        handle!.setPointerCapture(e.pointerId);
+      } catch (err) {}
+    });
     document.documentElement.appendChild(ui);
     paint();
   };
   const paint = () => {
     if (hov) hov.style.cssText = "position:absolute;box-sizing:border-box;border:1px solid " + color + ";pointer-events:none;display:none";
     if (box) box.style.cssText = "position:absolute;box-sizing:border-box;border:2px solid " + color + ";pointer-events:none;display:none";
+    if (ghost) ghost.style.cssText = "position:absolute;box-sizing:border-box;pointer-events:none;display:none";
+    if (handle) handle.style.cssText = "position:absolute;box-sizing:border-box;background:#fff;border:1.5px solid " + color + ";border-radius:2px;pointer-events:auto;cursor:nwse-resize;display:none";
+    guides.forEach((g) => (g.style.cssText = "position:absolute;background:" + GUIDE + ";pointer-events:none;display:none"));
+  };
+  const isFree = (el: HTMLElement | null) => !!el && el.hasAttribute("data-kv-free");
+  const pageRect = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+  };
+  /** The corner handle of a picked free element (same size on screen at every zoom) */
+  const placeHandle = () => {
+    if (!handle) return;
+    const el = find(selKv);
+    if (!on || !el || !isFree(el) || editing) {
+      handle.style.display = "none";
+      return;
+    }
+    const r = pageRect(el);
+    const s = 10 / z;
+    handle.style.display = "block";
+    handle.style.width = s + "px";
+    handle.style.height = s + "px";
+    handle.style.borderWidth = 1.5 / z + "px";
+    handle.style.left = r.x + r.w - s / 2 + "px";
+    handle.style.top = r.y + r.h - s / 2 + "px";
+  };
+  const hideGuides = () => guides.forEach((g) => (g.style.display = "none"));
+  /** Box a part is placed in: its section (data-kv), or the page itself (-1) */
+  const holderAt = (x: number, y: number): HTMLElement | null => {
+    const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (!hit || (hit.closest && hit.closest("[data-kv-ui]"))) return null;
+    const s = sectionOf(hit);
+    return s && s.hasAttribute("data-kv") ? s : null;
+  };
+  /** Lines to snap to: the box's edges and middle, and the edges / middles of the other parts in it */
+  const linesIn = (holder: HTMLElement | null, skip: HTMLElement | null) => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add = (r: { x: number; y: number; w: number; h: number }) => {
+      xs.push(r.x, r.x + r.w / 2, r.x + r.w);
+      ys.push(r.y, r.y + r.h / 2, r.y + r.h);
+    };
+    const hr = holder ? pageRect(holder) : { x: 0, y: 0, w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight };
+    add(hr);
+    const list = (holder || document.body).querySelectorAll("[data-kv]");
+    let n = 0;
+    for (let i = 0; i < list.length && n < 240; i++) {
+      const el = list[i] as HTMLElement;
+      if (el === skip || (skip && skip.contains(el)) || el === holder) continue;
+      const r = pageRect(el);
+      if (r.w < 2 || r.h < 2) continue;
+      n++;
+      add(r);
+    }
+    return { xs, ys, hr };
+  };
+  /** Snap a box to the nearest lines (within 6 screen px); shows the guide lines it snapped to */
+  const snap = (r: { x: number; y: number; w: number; h: number }, lines: { xs: number[]; ys: number[]; hr: { x: number; y: number; w: number; h: number } }, edges: { x: number[]; y: number[] }) => {
+    const th = 6 / z;
+    let dx = 0;
+    let dy = 0;
+    let gx: number | null = null;
+    let gy: number | null = null;
+    let best = th + 1;
+    for (const f of edges.x) {
+      const at = r.x + r.w * f;
+      for (const l of lines.xs) {
+        const d = l - at;
+        if (Math.abs(d) < best && Math.abs(d) <= th) {
+          best = Math.abs(d);
+          dx = d;
+          gx = l;
+        }
+      }
+    }
+    best = th + 1;
+    for (const f of edges.y) {
+      const at = r.y + r.h * f;
+      for (const l of lines.ys) {
+        const d = l - at;
+        if (Math.abs(d) < best && Math.abs(d) <= th) {
+          best = Math.abs(d);
+          dy = d;
+          gy = l;
+        }
+      }
+    }
+    hideGuides();
+    const t = 1 / z;
+    const hr = lines.hr;
+    if (gx !== null && guides[0]) {
+      const g = guides[0];
+      g.style.display = "block";
+      g.style.left = gx - t / 2 + "px";
+      g.style.width = t + "px";
+      g.style.top = Math.min(hr.y, r.y + dy) + "px";
+      g.style.height = Math.max(hr.y + hr.h, r.y + dy + r.h) - Math.min(hr.y, r.y + dy) + "px";
+    }
+    if (gy !== null && guides[1]) {
+      const g = guides[1];
+      g.style.display = "block";
+      g.style.top = gy - t / 2 + "px";
+      g.style.height = t + "px";
+      g.style.left = Math.min(hr.x, r.x + dx) + "px";
+      g.style.width = Math.max(hr.x + hr.w, r.x + dx + r.w) - Math.min(hr.x, r.x + dx) + "px";
+    }
+    return { dx, dy };
+  };
+  const startDrag = (el: HTMLElement, mode: "move" | "size", e: Event) => {
+    const cs = getComputedStyle(el);
+    const left = parseFloat(cs.left);
+    const top = parseFloat(cs.top);
+    drag = {
+      el,
+      mode,
+      sx: e.clientX,
+      sy: e.clientY,
+      left: isFinite(left) ? left : el.offsetLeft,
+      top: isFinite(top) ? top : el.offsetTop,
+      w: el.offsetWidth,
+      h: el.offsetHeight,
+      r: pageRect(el),
+      keepH: !!el.style.height,
+      moved: false,
+      id: e.pointerId,
+    };
+  };
+  const seeThrough = (c: string) => !c || c === "transparent" || /^rgba\(.*,\s*0\)$/.test(c.replace(/\s+/g, " "));
+  /** The look of a spot: font, text colour, background (first one that is not see-through), accent / radius of a button */
+  const themeAt = (el: HTMLElement) => {
+    let bg = "";
+    let n: HTMLElement | null = el;
+    while (n && n.nodeType === 1) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (!seeThrough(c)) {
+        bg = c;
+        break;
+      }
+      n = n.parentElement;
+    }
+    const cs = getComputedStyle(el);
+    const h = el.querySelector("h1,h2,h3") || document.querySelector("h1,h2,h3");
+    let accent = "";
+    let accentFg = "";
+    let radius = "";
+    const list = document.querySelectorAll("button, a, [class*=btn], [class*=button], [class*=cta]");
+    for (let i = 0; i < list.length && i < 300; i++) {
+      const b = list[i] as HTMLElement;
+      if (b.closest("[data-kv-ui]")) continue;
+      const s = getComputedStyle(b);
+      if (seeThrough(s.backgroundColor) || s.backgroundColor === bg || b.offsetWidth < 24) continue;
+      accent = s.backgroundColor;
+      accentFg = s.color;
+      radius = s.borderTopLeftRadius;
+      break;
+    }
+    return { font: cs.fontFamily, headFont: h ? getComputedStyle(h).fontFamily : cs.fontFamily, fg: cs.color, bg: bg || "#ffffff", accent, accentFg, radius };
+  };
+  /** Where a click in Place mode puts the part (and the ghost that shows it) */
+  const placeAt = (e: Event) => {
+    if (!placing) return null;
+    const x = e.clientX + scrollX;
+    const y = e.clientY + scrollY;
+    if (placing.block) {
+      const all = Array.from(document.querySelectorAll("[data-section]") as ArrayLike<HTMLElement>);
+      const list = all.length ? all : Array.from(document.body.children as ArrayLike<HTMLElement>).filter((el) => /^(SECTION|HEADER|FOOTER|NAV|MAIN)$/.test(el.tagName));
+      let hit: HTMLElement | null = null;
+      for (const s of list) {
+        const r = pageRect(s);
+        if (y >= r.y && y < r.y + r.h) hit = s;
+      }
+      if (!hit && list.length) hit = y < pageRect(list[0]!).y ? list[0]! : list[list.length - 1]!;
+      if (!hit) return { block: true, line: document.documentElement.scrollHeight, msg: {} as Record<string, unknown>, holder: document.body };
+      const r = pageRect(hit);
+      const before = y < r.y + r.h / 2;
+      const kv = hit.hasAttribute("data-kv") ? +hit.getAttribute("data-kv")! : null;
+      return { block: true, line: before ? r.y : r.y + r.h, msg: kv === null ? {} : before ? { before: kv } : { after: kv }, holder: hit };
+    }
+    const holder = holderAt(e.clientX, e.clientY);
+    const hr = holder ? pageRect(holder) : { x: 0, y: 0, w: 0, h: 0 };
+    const w = placing.w;
+    const h = placing.h;
+    const r = { x: x - w / 2, y: y - h / 2, w, h };
+    const s = e.altKey ? { dx: 0, dy: 0 } : snap(r, linesIn(holder, null), { x: [0, 0.5, 1], y: [0, 0.5, 1] });
+    if (e.altKey) hideGuides();
+    r.x += s.dx;
+    r.y += s.dy;
+    const bl = holder ? holder.clientLeft || 0 : 0;
+    const bt = holder ? holder.clientTop || 0 : 0;
+    return {
+      block: false,
+      rect: r,
+      holder: holder || document.body,
+      msg: {
+        into: holder ? +holder.getAttribute("data-kv")! : -1,
+        intoTag: holder ? holder.tagName.toLowerCase() : "",
+        x: Math.round(r.x - hr.x - bl),
+        y: Math.round(r.y - hr.y - bt),
+        relative: holder ? getComputedStyle(holder).position === "static" : false,
+      } as Record<string, unknown>,
+    };
+  };
+  const showGhost = (e: Event) => {
+    if (!ghost) return;
+    const at = placeAt(e);
+    if (!at) {
+      ghost.style.display = "none";
+      return;
+    }
+    ghost.style.display = "block";
+    if (at.block) {
+      const t = 3 / z;
+      ghost.style.border = "0";
+      ghost.style.background = color;
+      ghost.style.left = "0px";
+      ghost.style.width = document.documentElement.scrollWidth + "px";
+      ghost.style.top = (at.line as number) - t / 2 + "px";
+      ghost.style.height = t + "px";
+    } else {
+      const r = at.rect!;
+      ghost.style.background = color + "22";
+      ghost.style.border = 1.5 / z + "px dashed " + color;
+      ghost.style.left = r.x + "px";
+      ghost.style.top = r.y + "px";
+      ghost.style.width = r.w + "px";
+      ghost.style.height = r.h + "px";
+    }
   };
   const place = (d: HTMLElement | null, el: Element | null) => {
     if (!d) return;
@@ -105,6 +377,7 @@ function kanvasEditor(this: void) {
       id: el.id || "",
       text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120),
       textOnly: textOnly(el),
+      free: isFree(el),
       section: s && s.hasAttribute("data-kv") ? { kv: +s.getAttribute("data-kv")!, name: (s.getAttribute("data-section") || s.id || s.tagName.toLowerCase()).slice(0, 40) } : null,
       rect: { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) },
       style: {
@@ -122,6 +395,7 @@ function kanvasEditor(this: void) {
     selKv = el ? +el.getAttribute("data-kv")! : null;
     place(box, el);
     place(hov, null);
+    placeHandle();
     if (tell) post(el ? info(el) : { type: "select", kv: null });
   };
   const finish = (commit: boolean) => {
@@ -163,6 +437,13 @@ function kanvasEditor(this: void) {
       if (editing && editing.contains(e.target as Node)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (placing) {
+        const at = placeAt(e);
+        if (ghost) ghost.style.display = "none";
+        hideGuides();
+        if (at) post(Object.assign({ type: "drop", kind: placing.kind, block: placing.block, theme: themeAt(at.holder) }, at.msg));
+        return;
+      }
       if (editing) finish(true);
       select(target(e), true);
     },
@@ -171,12 +452,15 @@ function kanvasEditor(this: void) {
   addEventListener(
     "dblclick",
     (e) => {
-      if (!on) return;
+      if (!on || placing) return;
       e.preventDefault();
       e.stopPropagation();
       const el = target(e);
       if (!el) return;
-      if (textOnly(el)) start(el);
+      if (textOnly(el)) {
+        start(el);
+        placeHandle();
+      }
       else post({ type: "hint", reason: "mixed" });
     },
     true
@@ -184,12 +468,94 @@ function kanvasEditor(this: void) {
   addEventListener(
     "pointermove",
     (e) => {
-      if (!on || editing) return;
+      if (!on) return;
+      if (drag) {
+        const d = drag;
+        const dx = e.clientX - d.sx;
+        const dy = e.clientY - d.sy;
+        if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+        if (!d.moved) {
+          d.moved = true;
+          document.documentElement.style.userSelect = "none";
+          place(hov, null);
+          // Captured only once it really moves, so a plain click still picks the part under the pointer
+          try {
+            if (d.mode === "move") d.el.setPointerCapture(d.id);
+          } catch (err) {}
+        }
+        const holder = d.el.offsetParent as HTMLElement | null;
+        const lines = linesIn(holder && holder !== document.body ? holder : null, d.el);
+        if (d.mode === "move") {
+          const r = { x: d.r.x + dx, y: d.r.y + dy, w: d.r.w, h: d.r.h };
+          const s = e.altKey ? { dx: 0, dy: 0 } : snap(r, lines, { x: [0, 0.5, 1], y: [0, 0.5, 1] });
+          if (e.altKey) hideGuides();
+          d.el.style.left = Math.round(d.left + dx + s.dx) + "px";
+          d.el.style.top = Math.round(d.top + dy + s.dy) + "px";
+        } else {
+          let w = Math.max(8, d.w + dx);
+          let h = d.keepH ? Math.max(8, d.h + dy) : d.h;
+          if (e.shiftKey && d.keepH && d.w > 0) h = Math.max(8, (w * d.h) / d.w);
+          const r = { x: d.r.x, y: d.r.y, w, h };
+          const s = e.altKey ? { dx: 0, dy: 0 } : snap(r, lines, { x: [1], y: d.keepH && !e.shiftKey ? [1] : [] });
+          if (e.altKey) hideGuides();
+          w = Math.round(w + s.dx);
+          h = Math.round(h + s.dy);
+          d.el.style.width = w + "px";
+          if (d.keepH) d.el.style.height = h + "px";
+        }
+        place(box, d.el);
+        placeHandle();
+        return;
+      }
+      if (placing) {
+        showGhost(e);
+        return;
+      }
+      if (editing) return;
       const el = target(e);
       place(hov, el && el !== find(selKv) ? el : null);
     },
     true
   );
+  // Free elements: press and drag to move (the click that follows still selects it)
+  addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!on || editing || placing || e.button !== 0) return;
+      const t = e.target as HTMLElement | null;
+      if (!t || !t.closest || t.closest("[data-kv-ui]")) return;
+      // A part inside a free element (a card's title) moves the whole free element
+      const el = t.closest("[data-kv-free][data-kv]") as HTMLElement | null;
+      if (!el) return;
+      e.preventDefault();
+      startDrag(el, "move", e);
+    },
+    true
+  );
+  const endDrag = (e: Event, commit: boolean) => {
+    const d = drag;
+    if (!d || (e && e.pointerId !== undefined && e.pointerId !== d.id)) return;
+    drag = null;
+    hideGuides();
+    document.documentElement.style.userSelect = "";
+    if (!d.moved) return;
+    const el = d.el;
+    if (!commit) {
+      el.style.left = d.left + "px";
+      el.style.top = d.top + "px";
+      return;
+    }
+    const m: Record<string, unknown> = { type: "moved", kv: +el.getAttribute("data-kv")!, tag: el.tagName.toLowerCase(), x: parseFloat(el.style.left) || d.left, y: parseFloat(el.style.top) || d.top };
+    if (d.mode === "size") {
+      m.w = parseFloat(el.style.width) || d.w;
+      if (d.keepH) m.h = parseFloat(el.style.height) || d.h;
+    }
+    post(m);
+    // The click after a drag selects the element: keep it picked
+    if (selKv !== m.kv) select(el, true);
+  };
+  addEventListener("pointerup", (e) => endDrag(e, true), true);
+  addEventListener("pointercancel", (e) => endDrag(e, false), true);
   document.addEventListener("pointerleave", () => place(hov, null));
   addEventListener(
     "keydown",
@@ -207,6 +573,32 @@ function kanvasEditor(this: void) {
         return;
       }
       const ctrl = e.ctrlKey || e.metaKey;
+      // Arrow keys nudge a picked free element (Shift = 10 px); written to the file a moment after the last press
+      const sel = find(selKv);
+      const arrow = /^Arrow(Left|Right|Up|Down)$/.exec(e.key);
+      if (arrow && !ctrl && sel && isFree(sel) && !placing) {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.shiftKey ? 10 : 1;
+        const cs = getComputedStyle(sel);
+        const l = parseFloat(sel.style.left || cs.left) || 0;
+        const t = parseFloat(sel.style.top || cs.top) || 0;
+        const dir = arrow[1];
+        sel.style.left = l + (dir === "Left" ? -step : dir === "Right" ? step : 0) + "px";
+        sel.style.top = t + (dir === "Up" ? -step : dir === "Down" ? step : 0) + "px";
+        place(box, sel);
+        placeHandle();
+        clearTimeout(nudgeTimer);
+        nudgeTimer = w.setTimeout(() => post({ type: "moved", kv: +sel.getAttribute("data-kv")!, tag: sel.tagName.toLowerCase(), x: parseFloat(sel.style.left) || 0, y: parseFloat(sel.style.top) || 0 }), 400);
+        return;
+      }
+      if (e.key === "Escape" && (placing || drag)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (drag) endDrag({ pointerId: drag.id }, false);
+        post({ type: "key", key: "Escape", ctrl: false, shift: false });
+        return;
+      }
       if (e.key === "Delete" || e.key === "Backspace" || e.key === "Escape" || (ctrl && /^[zyd]$/i.test(e.key))) {
         e.preventDefault();
         e.stopPropagation();
@@ -231,20 +623,40 @@ function kanvasEditor(this: void) {
     if (!d || d.kanvas !== 1) return;
     if (d.type === "edit") {
       if (typeof d.color === "string" && /^#[0-9a-f]{3,8}$/i.test(d.color)) color = d.color;
+      if (typeof d.z === "number" && d.z > 0.01 && d.z < 20) z = d.z;
       on = !!d.on;
       if (on) {
         make();
         paint();
         clearInterval(tick);
         // Animations and late layout move things: keep the outline on the element
-        tick = w.setInterval(() => place(box, find(selKv)), 400);
+        tick = w.setInterval(() => {
+          if (drag) return;
+          place(box, find(selKv));
+          placeHandle();
+        }, 400);
         const el = typeof d.sel === "number" ? find(d.sel) : null;
         select(el, typeof d.sel === "number");
       } else {
         clearInterval(tick);
         if (editing) finish(false);
+        placing = null;
+        document.documentElement.style.cursor = "";
+        if (ghost) ghost.style.display = "none";
+        hideGuides();
         select(null, false);
       }
+    } else if (d.type === "zoom") {
+      if (typeof d.z === "number" && d.z > 0.01 && d.z < 20) z = d.z;
+      placeHandle();
+    } else if (d.type === "place") {
+      // Tambah: the next click puts this part here (Esc / the app ends it)
+      placing = on && d.on && typeof d.kind === "string" ? { kind: d.kind, block: !!d.block, w: +d.w || 200, h: +d.h || 80 } : null;
+      document.documentElement.style.cursor = placing ? "crosshair" : "";
+      if (!placing) {
+        if (ghost) ghost.style.display = "none";
+        hideGuides();
+      } else place(hov, null);
     } else if (d.type === "text-edit" && on) {
       // "Ubah teks" in the app: type right in the page
       const el = find(d.kv);
@@ -260,6 +672,7 @@ function kanvasEditor(this: void) {
           else el.style.removeProperty(k);
         }
         place(box, el);
+        placeHandle();
       }
     }
   });

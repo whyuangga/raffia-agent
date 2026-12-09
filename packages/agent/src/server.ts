@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import { existsSync, statSync } from "node:fs";
-import { readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
+import { mkdir as mkdirAsync, readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -78,6 +78,7 @@ import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listK
 import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
 import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
 import { KANVAS_EDITOR } from "./kanvas_editor.js";
+import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 
 function isDirectory(p: string): boolean {
@@ -1308,7 +1309,7 @@ export function createServer(deps: ServerDeps = {}) {
         res.status(400).json({ error: pick(lang, "Perubahan ini tidak bisa dipakai.", "This change cannot be used.") });
         return;
       }
-      const out = applyBoardEdit(cur, edit);
+      const out = applyBoardEdit(cur, edit, lang);
       if (out.html !== cur) {
         await writeFileAsync(abs, out.html, "utf8");
         boardUndo.push(abs, cur, out.html);
@@ -1328,6 +1329,81 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
       res.status(500).json({ error: pick(lang, `Gagal mengubah papan: ${(e as Error)?.message ?? e}`, `Could not change the board: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
+  /** Bingkai: a new empty board (new page, new direction of a page, or a new project) */
+  app.post("/api/kanvas/frame", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const np = b.newProject as Record<string, unknown> | undefined;
+    try {
+      // An existing project must really be inside desain/ (no symlink leading elsewhere)
+      if (typeof b.project === "string" && !(await designWritable(config.workspaceDir, `${KANVAS_DIR}/${b.project}/kanvas.json`))) throw new FrameError("project");
+      const out = await createFrame(config.workspaceDir, {
+        ...(typeof b.project === "string" ? { project: b.project } : {}),
+        ...(np && typeof np === "object" ? { newProject: { name: String(np.name ?? ""), kind: np.kind === "app" || np.kind === "graphic" ? np.kind : "web" } } : {}),
+        target: b.target === "direction" ? "direction" : "page",
+        ...(typeof b.dir === "string" ? { dir: b.dir } : {}),
+        ...(typeof b.page === "string" ? { page: b.page } : {}),
+        name: typeof b.name === "string" ? b.name : "",
+        w: Number(b.w),
+        h: Number(b.h),
+        lang,
+      });
+      if (!(await designWritable(config.workspaceDir, out.path))) throw new FrameError("invalid");
+      res.json({ ok: true, ...out });
+    } catch (e) {
+      const code = e instanceof FrameError ? e.code : "";
+      const msg =
+        code === "project"
+          ? pick(lang, "Proyek desain itu tidak ditemukan.", "That design project was not found.")
+          : code === "page"
+            ? pick(lang, "Halaman itu tidak ditemukan.", "That page was not found.")
+            : code === "dir"
+              ? pick(lang, "Arah desain itu tidak ditemukan.", "That design direction was not found.")
+              : pick(lang, `Gagal membuat bingkai: ${(e as Error)?.message ?? e}`, `Could not make the frame: ${(e as Error)?.message ?? e}`);
+      res.status(code ? 400 : 500).json({ error: msg, code });
+    }
+  });
+
+  /** A picture for a board (Tambah → Unggah gambar): saved next to the board in img/, returns its relative path */
+  const rawAsset = express.raw({ type: () => true, limit: 15 * 1024 * 1024 });
+  app.post("/api/kanvas/asset", rawAsset, async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.query.path ?? "");
+    if (!isBoardPath(rel) || !(await designWritable(config.workspaceDir, rel))) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const head = data.subarray(0, 16);
+    const ext =
+      head[0] === 0x89 && head.toString("latin1", 1, 4) === "PNG"
+        ? "png"
+        : head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
+          ? "jpg"
+          : head.toString("latin1", 0, 4) === "GIF8"
+            ? "gif"
+            : head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WEBP"
+              ? "webp"
+              : head.toString("latin1", 4, 12) === "ftypavif"
+                ? "avif"
+                : null;
+    if (!ext) {
+      res.status(400).json({ error: pick(lang, "Pilih gambar PNG, JPG, WebP, GIF, atau AVIF.", "Pick a PNG, JPG, WebP, GIF or AVIF picture.") });
+      return;
+    }
+    try {
+      const dir = path.join(config.workspaceDir, path.dirname(rel), "img");
+      await mkdirAsync(dir, { recursive: true });
+      const name = await assetName(dir, String(req.query.name ?? ""), ext);
+      const relImg = `${path.posix.dirname(rel)}/img/${name}`;
+      if (!(await designWritable(config.workspaceDir, relImg))) throw new Error("path");
+      await writeFileAsync(path.join(dir, name), data);
+      res.json({ ok: true, src: `img/${name}` });
+    } catch (e) {
+      res.status(500).json({ error: pick(lang, `Gagal menyimpan gambar: ${(e as Error)?.message ?? e}`, `Could not save the picture: ${(e as Error)?.message ?? e}`) });
     }
   });
 

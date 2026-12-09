@@ -330,7 +330,38 @@ export type KanvasEdit =
   | { op: "delete" | "duplicate"; id: number; tag: string }
   | { op: "move"; id: number; tag: string; before?: number; after?: number }
   | { op: "height"; id: number; tag: string; mode: "auto" | "full" | "fixed"; px?: number }
-  | { op: "space"; after?: number; px: number; name: string };
+  | { op: "space"; after?: number; px: number; name: string }
+  | { op: "insert"; kind: string; into: number; intoTag?: string; x: number; y: number; w?: number; h?: number; relative?: boolean; theme: Record<string, string>; src?: string }
+  | { op: "block"; kind: string; before?: number; after?: number; theme: Record<string, string> }
+  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number };
+
+/** Bingkai: a new empty board (new page in a direction, new direction of a page, or a new project) */
+export interface KanvasFrameRequest {
+  project?: string;
+  newProject?: { name: string; kind: "web" | "app" | "graphic" };
+  target: "page" | "direction";
+  dir?: string;
+  page?: string;
+  name: string;
+  w: number;
+  h: number;
+}
+
+export async function createKanvasFrame(req: KanvasFrameRequest): Promise<{ path: string; slug: string }> {
+  const res = await apiFetch("/api/kanvas/frame", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  return { path: String(body.path), slug: String(body.slug) };
+}
+
+/** A picture saved next to a board (img/<name>); returns the path to use in the board (img/<name>) */
+export async function uploadKanvasAsset(boardPath: string, file: File): Promise<string> {
+  const q = new URLSearchParams({ path: boardPath, name: file.name });
+  const res = await apiFetch(`/api/kanvas/asset?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  return String(body.src);
+}
 
 export class KanvasEditError extends Error {
   constructor(

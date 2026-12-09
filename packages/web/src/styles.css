@@ -8189,6 +8189,10 @@ button.update-link .spinner {
 }
 
 .kv-bar {
+  /* Container (narrow panel → icon buttons); its own layer keeps its menus above the canvas */
+  container-type: inline-size;
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -8808,6 +8812,173 @@ button.update-link .spinner {
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
+}
+
+/* A narrow Kanvas panel: the bar's buttons become icons (their names stay in the tooltips) */
+@container (max-width: 1040px) {
+  .kv-btn-text {
+    display: none;
+  }
+}
+
+@container (max-width: 860px) {
+  .kv-title {
+    display: none;
+  }
+}
+
+/* Bingkai: the box being drawn (world px) and its size */
+.kv-frame-draw {
+  position: absolute;
+  z-index: 6;
+  border: 0 dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+
+.kv-frame-draw span {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  transform-origin: 50% 0;
+}
+
+/* Tambah: menu under its button; boards show a crosshair while placing */
+.kv-add-wrap {
+  position: relative;
+}
+
+.kv-add-menu {
+  left: 0;
+  right: auto;
+  min-width: 220px;
+  max-height: min(620px, calc(100vh - 140px));
+  z-index: 30;
+}
+
+.kv-stage.placing .kv-frame {
+  cursor: crosshair;
+}
+
+.kv-place-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+
+/* Bingkai form (over the canvas) */
+.kv-empty {
+  position: relative;
+}
+
+.kv-dialog-back {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  cursor: default;
+}
+
+.kv-dialog {
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 18px 50px rgba(17, 17, 26, 0.2);
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.kv-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+}
+
+.kv-dialog-title svg {
+  color: var(--accent);
+}
+
+.kv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kv-field > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kv-field input:not([type="number"]),
+.kv-field > input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.kv-field .dbar-seg {
+  align-self: flex-start;
+}
+
+.kv-size-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kv-size-row .kv-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.kv-size-row input {
+  width: 72px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.kv-dialog-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.kv-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* Edit panel at the bottom of the canvas */
