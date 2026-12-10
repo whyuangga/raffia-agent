@@ -305,6 +305,8 @@ export interface PickedPart {
   cls: string;
   text: string;
   textOnly: boolean;
+  /** Placed by hand (data-kv-free): can be dragged, resized and nudged */
+  free?: boolean;
   section: { kv: number; name: string } | null;
   rect: { x: number; y: number; w: number; h: number };
   style: { color: string; background: string; fontFamily: string; fontSize: number; fontWeight: string; textAlign: string };
@@ -405,4 +407,112 @@ export function moveFor(sections: { kv: number | null }[], from: number, to: num
   }
   const ref = sections[to - 1]?.kv;
   return typeof ref === "number" ? { after: ref } : null;
+}
+
+// ---------------------------------------------------------------- stage 3a: Tambah, Bingkai, Rapikan untuk HP
+
+/** Free parts (placed with a click, dragged later) and their default size (px; same as the agent's FREE_SIZE) */
+export const FREE_PARTS = [
+  { kind: "text", w: 320, h: 54 },
+  { kind: "heading", w: 520, h: 56 },
+  { kind: "button", w: 150, h: 48 },
+  { kind: "image", w: 360, h: 240 },
+  { kind: "box", w: 240, h: 160 },
+  { kind: "circle", w: 160, h: 160 },
+  { kind: "card", w: 300, h: 300 },
+] as const;
+/** Ready-made sections (put above / below the section that is clicked) */
+export const BLOCK_PARTS = ["navbar", "gallery", "form", "testimonials", "footer"] as const;
+export type FreePartKind = (typeof FREE_PARTS)[number]["kind"];
+export type BlockPartKind = (typeof BLOCK_PARTS)[number];
+
+export function addLabel(kind: string): string {
+  switch (kind) {
+    case "text":
+      return t("Teks");
+    case "heading":
+      return t("Judul");
+    case "button":
+      return t("Tombol");
+    case "image":
+      return t("Gambar");
+    case "upload":
+      return t("Unggah gambar…");
+    case "box":
+      return t("Kotak");
+    case "circle":
+      return t("Lingkaran");
+    case "card":
+      return t("Kartu");
+    case "navbar":
+      return t("Navbar");
+    case "gallery":
+      return t("Galeri");
+    case "form":
+      return t("Formulir");
+    case "testimonials":
+      return t("Testimoni");
+    case "footer":
+      return t("Footer");
+    default:
+      return kind;
+  }
+}
+
+export const isFreePart = (k: string): k is FreePartKind => FREE_PARTS.some((p) => p.kind === k);
+export const isBlockPart = (k: string): k is BlockPartKind => (BLOCK_PARTS as readonly string[]).includes(k);
+
+/** Theme values from a board's drop message (strings only, short) */
+export function dropTheme(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const k of ["font", "headFont", "fg", "bg", "accent", "accentFg", "radius"]) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === "string" && v.length <= 200) out[k] = v;
+  }
+  return out;
+}
+
+/** Frame sizes for websites / apps (the width follows the screen switch; the height is the empty space) */
+export const FRAME_HEIGHTS = [
+  { id: "screen", h: 900 },
+  { id: "tall", h: 1800 },
+  { id: "short", h: 480 },
+] as const;
+
+/** A box drawn on the canvas (world px) → frame size: small drags count as a click (null) */
+export function drawnSize(a: { x: number; y: number }, b: { x: number; y: number }, z: number): { w: number; h: number } | null {
+  const w = Math.abs(b.x - a.x);
+  const h = Math.abs(b.y - a.y);
+  if (w * z < 12 || h * z < 12) return null;
+  return { w: Math.round(Math.min(8000, Math.max(16, w))), h: Math.round(Math.min(8000, Math.max(16, h))) };
+}
+
+/** A drawn size close to a preset (within 4%) snaps to it, so "about 1080×1080" becomes an Instagram post */
+export function snapToPreset(size: { w: number; h: number }): { w: number; h: number; id: string } {
+  const near = (a: number, b: number) => Math.abs(a - b) <= b * 0.04;
+  const p = GRAPHIC_PRESETS.find((g) => near(size.w, g.w) && near(size.h, g.h));
+  return p ? { w: p.w, h: p.h, id: p.id } : { ...size, id: "free" };
+}
+
+/** Direction folders of a page's boards ("" = project root) */
+export function directionsOf(project: KanvasProject): string[] {
+  const dirs = new Set<string>();
+  for (const pg of project.pages) for (const b of pg.boards) dirs.add(b.title);
+  return [...dirs].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+}
+
+/** File name of a board path (desain/x/arah-a/harga.html → harga.html) */
+export const boardFile = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** Where a board path is: page index in the project (or -1) */
+export function pageOf(project: KanvasProject, path: string): number {
+  return project.pages.findIndex((pg) => pg.boards.some((b) => b.path === path));
+}
+
+/** "Rapikan untuk HP": the chat text that asks the AI to make one board fit phones and tablets */
+export function tidyPrompt(mention: string): string {
+  return `${mention} ${t(
+    "rapikan papan ini supaya pas di HP (390 px) dan tablet (834 px). Tampilan PC jangan diubah. Pakai CSS responsif (media query): susun ulang kolom, ukuran huruf dan jarak; elemen yang ditaruh manual (data-kv-free) dipindah supaya tidak terpotong, tidak menutupi teks, dan halaman tidak bisa digeser ke samping. Cek hasilnya di lebar HP."
+  )}`;
 }

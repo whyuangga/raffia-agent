@@ -128,6 +128,11 @@ Di Kanvas:
   - Bagian yang dibuat oleh skrip (misalnya isi React) diubah lewat AI.
 - **Tarik tepi bawah papan** ke bawah untuk menambah ruang kosong. Ruang ini muncul bergaris dengan tombol **Isi dengan AI**.
 - Alat **Area** (A): tandai kotak di papan, lalu **Minta AI isi area ini**. Posisi dan ukurannya ikut dikirim ke AI.
+- **Tambah** (＋ di bar atas, mode Edit) menaruh bagian baru di papan. Warna dan huruf mengikuti desainnya:
+  - **Elemen bebas**: teks, judul, tombol, gambar, unggah gambar, kotak, lingkaran, kartu. Pilih, lalu klik di papan. Elemen bebas bisa **diseret** dan diubah ukurannya lewat sudut kanan bawah. **Garis bantu** muncul dan elemen menempel ke tengah atau tepi papan, section, dan elemen lain (tahan **Alt** untuk lepas). Tombol panah menggeser 1 px (Shift = 10 px).
+  - **Section siap pakai**: Navbar, Galeri, Formulir, Testimoni, Footer. Garis menunjukkan tempat section akan masuk.
+- Alat **Bingkai** (F): gambar kotak di Kanvas untuk membuat papan kosong baru, lalu pilih tempatnya: **halaman baru** atau **arah baru** di halaman ini (bisa juga proyek baru). Lebarnya menempel ke ukuran PC, tablet, atau HP. Papan baru siap diisi lewat Tambah atau lewat chat.
+- **Rapikan untuk HP** (bar atas, saat lebar Tablet atau HP): menyiapkan permintaan di kotak chat supaya AI membuat papan terpilih pas di HP dan tablet tanpa mengubah tampilan PC.
 - **＋ Section** di bawah papan menyiapkan permintaan "tambah section baru" di kotak chat.
 - **▶ Lihat** membuka papan sebagai halaman sungguhan yang bisa diklik.
 - **Unduh PNG**: seluruh papan atau satu section. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.

@@ -6,15 +6,40 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { KanvasBoard, KanvasProject } from "@raffia/shared";
-import { KanvasEditError, downloadKanvasPng, editKanvasBoard, listKanvasProjects, workspacePreviewUrl, type KanvasEdit } from "../api";
+import {
+  KanvasEditError,
+  createKanvasFrame,
+  downloadKanvasPng,
+  editKanvasBoard,
+  listKanvasProjects,
+  uploadKanvasAsset,
+  workspacePreviewUrl,
+  type KanvasEdit,
+  type KanvasFrameRequest,
+} from "../api";
 import { t } from "../i18n";
 import { useBackLayer } from "../back";
 import { mentionToken } from "../commands";
 import {
+  BLOCK_PARTS,
   DEVICES,
   DEVICE_SIZE,
+  FREE_PARTS,
+  GRAPHIC_PRESETS,
   MAX_BOARD_HEIGHT,
+  addLabel,
+  boardFile,
   boardLabel,
+  clampSide,
+  directionsOf,
+  drawnSize,
+  dropTheme,
+  isBlockPart,
+  isFreePart,
+  pageOf,
+  presetLabel,
+  snapToPreset,
+  tidyPrompt,
   cssColorHex,
   dropIndex,
   firstFont,
@@ -43,14 +68,21 @@ import {
   IconAlignRight,
   IconArea,
   IconAtSign,
+  IconButton,
+  IconCard,
   IconChevronDown,
   IconChevronUp,
   IconCopy,
   IconDownload,
+  IconCircle,
   IconFit,
+  IconFrame,
   IconGrip,
   IconHand,
+  IconHeading,
   IconHeight,
+  IconImage,
+  IconLayout,
   IconMaximize,
   IconMinimize,
   IconMinus,
@@ -64,9 +96,12 @@ import {
   IconPointer,
   IconRefresh,
   IconSparkles,
+  IconSquare,
   IconTablet,
   IconTrash,
+  IconType,
   IconUndo,
+  IconUpload,
   IconX,
 } from "./icons";
 
@@ -87,7 +122,32 @@ interface Props {
   onToast: (text: string) => void;
 }
 
-type Tool = "select" | "hand" | "area";
+type Tool = "select" | "hand" | "area" | "frame";
+
+/** Tambah: a part waiting for the click that places it (an uploaded picture is sent with the click) */
+interface Placing {
+  kind: string;
+  file?: File;
+}
+
+/** Bingkai form: the size drawn on the canvas (or the defaults after a click), or a new project */
+interface FrameForm {
+  w: number;
+  h: number;
+  drawn: boolean;
+  newProject: boolean;
+}
+
+const PART_ICON: Record<string, typeof IconType> = {
+  text: IconType,
+  heading: IconHeading,
+  button: IconButton,
+  image: IconImage,
+  upload: IconUpload,
+  box: IconSquare,
+  circle: IconCircle,
+  card: IconCard,
+};
 
 interface Section {
   name: string;
@@ -146,6 +206,17 @@ export default function Kanvas(p: Props) {
   const [secMenu, setSecMenu] = useState<{ path: string; index: number; up: boolean } | null>(null);
   const [undoLeft, setUndoLeft] = useState<Record<string, number>>({});
   const [fixedPx, setFixedPx] = useState("");
+  // Stage 3a: a frame being drawn (world px), the Bingkai form, the Tambah menu and the part being placed
+  const [frameDraw, setFrameDraw] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
+  const [frameForm, setFrameForm] = useState<FrameForm | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const placingRef = useRef(placing);
+  placingRef.current = placing;
+  const uploadRef = useRef<HTMLInputElement>(null);
+  // A board just made with Bingkai: shown (page + focus) once the project list has it
+  const pendingFocus = useRef<string | null>(null);
+  const focusAfter = useRef<string | null>(null);
   const lastEdited = useRef<string | null>(null);
   const editQueue = useRef<Promise<void>>(Promise.resolve());
   // Part to select again after a board reloads (null = nothing)
@@ -298,6 +369,7 @@ export default function Kanvas(p: Props) {
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const areaStart = useRef<{ path: string; x: number; y: number; left: number; top: number } | null>(null);
+  const frameStart = useRef<{ left: number; top: number } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean; board: string | null; pinch?: number } | null>(null);
 
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
@@ -307,6 +379,16 @@ export default function Kanvas(p: Props) {
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const boardEl = (e.target as HTMLElement).closest<HTMLElement>("[data-board]");
+    // Bingkai: draw the size of a new empty board anywhere on the canvas
+    if (tool === "frame" && !space && pointers.current.size === 1 && e.button === 0) {
+      const r = e.currentTarget.getBoundingClientRect();
+      const at = { x: (e.clientX - r.left - cam.x) / cam.z, y: (e.clientY - r.top - cam.y) / cam.z };
+      frameStart.current = { left: r.left, top: r.top };
+      drag.current = { x: e.clientX, y: e.clientY, moved: false, board: null };
+      setFrameDraw({ a: at, b: at });
+      setMenu(null);
+      return;
+    }
     // Area tool: draw a box on a board, then ask the AI to fill it
     if (tool === "area" && !space && boardEl && pointers.current.size === 1 && e.button === 0) {
       const r = boardEl.getBoundingClientRect();
@@ -331,6 +413,12 @@ export default function Kanvas(p: Props) {
     if (!pointers.current.has(e.pointerId) || !drag.current) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const d = drag.current;
+    const f0 = frameStart.current;
+    if (f0) {
+      const b = { x: (e.clientX - f0.left - cam.x) / cam.z, y: (e.clientY - f0.top - cam.y) / cam.z };
+      setFrameDraw((fd) => (fd ? { ...fd, b } : fd));
+      return;
+    }
     const a0 = areaStart.current;
     if (a0) {
       const x = (e.clientX - a0.left) / cam.z;
@@ -365,6 +453,15 @@ export default function Kanvas(p: Props) {
   const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
     pointers.current.delete(e.pointerId);
     const d = drag.current;
+    if (frameStart.current) {
+      frameStart.current = null;
+      drag.current = null;
+      pointers.current.clear();
+      const fd = frameDraw;
+      setFrameDraw(null);
+      openFrameForm(fd ? drawnSize(fd.a, fd.b, cam.z) : null);
+      return;
+    }
     if (areaStart.current) {
       areaStart.current = null;
       drag.current = null;
@@ -404,6 +501,8 @@ export default function Kanvas(p: Props) {
     userMoved.current = true;
     fit({ x: b.x, y: 0, w: b.w, h: Math.min(b.h, b.viewH * 1.4) });
   };
+  const focusBoardRef = useRef(focusBoard);
+  focusBoardRef.current = focusBoard;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest("input, textarea, select")) return;
@@ -423,6 +522,7 @@ export default function Kanvas(p: Props) {
     else if (e.key === "v" || e.key === "V") setTool("select");
     else if (e.key === "h" || e.key === "H") setTool("hand");
     else if (e.key === "a" || e.key === "A") setTool("area");
+    else if (e.key === "f" || e.key === "F") setTool("frame");
     else if (e.key === "+" || e.key === "=") zoomBy(1);
     else if (e.key === "-") zoomBy(-1);
     else if (e.key === "0") zoomTo(1);
@@ -431,7 +531,11 @@ export default function Kanvas(p: Props) {
       fit();
     }
     else if (e.key === "Escape") {
-      if (menu || secMenu) (setMenu(null), setSecMenu(null));
+      if (placing) setPlacing(null);
+      else if (addOpen) setAddOpen(false);
+      else if (frameForm) setFrameForm(null);
+      else if (tool === "frame") setTool("select");
+      else if (menu || secMenu) (setMenu(null), setSecMenu(null));
       else if (area) setArea(null);
       else if (picked) pickPart(null);
       else setSelected(null);
@@ -473,16 +577,36 @@ export default function Kanvas(p: Props) {
   /** Tell a board whether Edit view is on, and which of its parts is picked */
   const tellBoard = useCallback(
     (path: string, sel: number | null) => {
-      frames.current.get(path)?.contentWindow?.postMessage({ kanvas: 1, type: "edit", on: edit, sel, color: accent }, "*");
+      frames.current.get(path)?.contentWindow?.postMessage({ kanvas: 1, type: "edit", on: edit, sel, color: accent, z: camZ.current }, "*");
     },
     [edit, accent]
   );
+  const camZ = useRef(cam.z);
+  camZ.current = cam.z;
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   useEffect(() => {
     for (const path of frames.current.keys()) tellBoard(path, pickedRef.current?.path === path ? pickedRef.current.kv : null);
-    if (!edit) (setPicked(null), setSecMenu(null));
+    if (!edit) (setPicked(null), setSecMenu(null), setPlacing(null));
   }, [edit, tellBoard]);
+
+  /** Tambah: tell the boards which part the next click places (or that placing ended) */
+  const tellPlacing = useCallback((path?: string) => {
+    const pl = placingRef.current;
+    const free = pl ? FREE_PARTS.find((f) => f.kind === pl.kind) : undefined;
+    const msg = { kanvas: 1, type: "place", on: !!pl, kind: pl?.kind, block: !!pl && isBlockPart(pl.kind), w: free?.w, h: free?.h };
+    for (const [p2, frame] of frames.current) if (!path || p2 === path) frame.contentWindow?.postMessage(msg, "*");
+  }, []);
+  useEffect(() => tellPlacing(), [placing, edit, tellPlacing]);
+
+  // Zoom → the boards keep guide snapping and the resize handle the same size on screen
+  useEffect(() => {
+    if (!edit) return;
+    const id = setTimeout(() => {
+      for (const frame of frames.current.values()) frame.contentWindow?.postMessage({ kanvas: 1, type: "zoom", z: cam.z }, "*");
+    }, 120);
+    return () => clearTimeout(id);
+  }, [cam.z, edit]);
 
   const pickPart = (part: PickedPart | null) => {
     const prev = pickedRef.current;
@@ -495,6 +619,7 @@ export default function Kanvas(p: Props) {
     const again = reselect.current[path];
     delete reselect.current[path];
     tellBoard(path, again !== undefined ? again : pickedRef.current?.path === path ? pickedRef.current.kv : null);
+    if (placingRef.current) tellPlacing(path);
   };
 
   const touchBoard = (path: string, updatedAt: number) => {
@@ -589,6 +714,7 @@ export default function Kanvas(p: Props) {
           cls: String(d.cls ?? "").slice(0, 80),
           text: String(d.text ?? "").slice(0, 120),
           textOnly: d.textOnly === true,
+          free: d.free === true,
           section: sec && typeof sec.kv === "number" ? { kv: sec.kv, name: String(sec.name ?? "").slice(0, 40) } : null,
           rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) },
           style: {
@@ -615,7 +741,10 @@ export default function Kanvas(p: Props) {
         if (d.ctrl && /^z$/i.test(key)) void undo();
         else if (d.ctrl && /^d$/i.test(key) && part) void runEdit(part.path, { op: "duplicate", id: part.kv, tag: part.tag });
         else if ((key === "Delete" || key === "Backspace") && part) void runEdit(part.path, { op: "delete", id: part.kv, tag: part.tag });
-        else if (key === "Escape") pickPart(null);
+        else if (key === "Escape") {
+          if (placingRef.current) setPlacing(null);
+          else pickPart(null);
+        }
         return;
       }
       case "wheel": {
@@ -630,7 +759,131 @@ export default function Kanvas(p: Props) {
       case "hint":
         p.onToast(t("Teks ini bercampur dengan bagian lain. Klik bagian yang lebih kecil, atau minta AI mengubahnya."));
         return;
+      case "drop":
+        void onDrop(path, d);
+        return;
+      case "moved": {
+        if (!edit || typeof d.kv !== "number" || typeof d.tag !== "string" || typeof d.x !== "number" || typeof d.y !== "number") return;
+        const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+        const w = n(d.w);
+        const h = n(d.h);
+        void runEdit(path, { op: "place", id: d.kv, tag: d.tag, x: Math.round(d.x), y: Math.round(d.y), ...(w ? { w: Math.round(w) } : {}), ...(h ? { h: Math.round(h) } : {}) });
+        return;
+      }
     }
+  };
+
+  /** A click in Place mode: the part lands there, in the look of that spot */
+  const onDrop = async (path: string, d: Record<string, unknown>) => {
+    const pl = placingRef.current;
+    if (!pl || !edit) return;
+    setPlacing(null);
+    const theme = dropTheme(d.theme);
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : undefined);
+    if (isBlockPart(pl.kind)) {
+      const before = num(d.before);
+      const after = num(d.after);
+      await runEdit(path, { op: "block", kind: pl.kind, theme, ...(before !== undefined ? { before } : after !== undefined ? { after } : {}) });
+      return;
+    }
+    if (!isFreePart(pl.kind)) return;
+    const into = num(d.into);
+    const x = num(d.x);
+    const y = num(d.y);
+    if (into === undefined || x === undefined || y === undefined) return;
+    const size = FREE_PARTS.find((f) => f.kind === pl.kind)!;
+    let src: string | undefined;
+    let h: number = size.h;
+    if (pl.file) {
+      p.onToast(t("Mengunggah gambar…"));
+      try {
+        src = await uploadKanvasAsset(path, pl.file);
+        // Keep the picture's own shape
+        const bmp = await createImageBitmap(pl.file).catch(() => null);
+        if (bmp && bmp.width > 0) h = Math.round((size.w * bmp.height) / bmp.width);
+        bmp?.close();
+      } catch (e) {
+        p.onToast((e as Error)?.message || t("Gagal mengunggah gambar"));
+        return;
+      }
+    }
+    await runEdit(path, {
+      op: "insert",
+      kind: pl.kind,
+      into,
+      ...(typeof d.intoTag === "string" && d.intoTag ? { intoTag: d.intoTag } : {}),
+      x,
+      y,
+      w: size.w,
+      h,
+      relative: d.relative === true,
+      theme,
+      ...(src ? { src } : {}),
+    });
+  };
+
+  /** Tambah menu: pick a part, then click on a board to place it */
+  const startPlacing = (kind: string) => {
+    setAddOpen(false);
+    if (kind === "upload") {
+      uploadRef.current?.click();
+      return;
+    }
+    setEdit(true);
+    setTool("select");
+    pickPart(null);
+    setPlacing({ kind });
+  };
+
+  // ---------------------------------------------------------------- Bingkai (new empty board)
+  const openFrameForm = (size: { w: number; h: number } | null, newProject = false) => {
+    const first = boards[0];
+    const w = size?.w ?? (graphic && first?.w ? first.w : 1080);
+    const h = size?.h ?? (graphic && first?.h ? first.h : graphic ? 1080 : DEVICE_SIZE[device].h);
+    setFrameForm({ w, h, drawn: !!size, newProject });
+  };
+  const makeFrame = async (req: KanvasFrameRequest) => {
+    try {
+      const out = await createKanvasFrame(req);
+      setFrameForm(null);
+      setTool("select");
+      pendingFocus.current = out.path;
+      if (req.newProject) setSlug(out.slug);
+      p.onToast(t("Bingkai dibuat"));
+      load();
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal membuat bingkai"));
+    }
+  };
+  // The new board's page is shown and the canvas moves to it
+  useEffect(() => {
+    const want = pendingFocus.current;
+    if (!want || !projects) return;
+    for (const pr of projects) {
+      const i = pageOf(pr, want);
+      if (i < 0) continue;
+      pendingFocus.current = null;
+      focusAfter.current = want;
+      setSlug(pr.slug);
+      setPageIdx(i);
+      setSelected(want);
+      if (pr.kind !== "graphic") setEdit(true);
+      return;
+    }
+  }, [projects]);
+  useEffect(() => {
+    const want = focusAfter.current;
+    if (!want || !boxes.some((b) => b.board.path === want)) return;
+    focusAfter.current = null;
+    const id = requestAnimationFrame(() => focusBoardRef.current(want));
+    return () => cancelAnimationFrame(id);
+  }, [boxes]);
+
+  /** Rapikan untuk HP: the AI makes one board fit phones and tablets (the canvas switches to HP to watch it) */
+  const tidyForPhone = (b: KanvasBoard) => {
+    setMenu(null);
+    p.onCompose(tidyPrompt(mentionToken(b.path)));
+    setDevice("hp");
   };
 
   /** "Minta AI": the chat box gets the board + exactly which part to change */
@@ -699,13 +952,15 @@ export default function Kanvas(p: Props) {
 
   useBackLayer(viewing !== null, () => setViewing(null));
   useBackLayer(menu !== null, () => setMenu(null));
+  useBackLayer(frameForm !== null, () => setFrameForm(null));
+  useBackLayer(addOpen, () => setAddOpen(false));
 
   // ---------------------------------------------------------------- render
   const grid = Math.max(8, 24 * cam.z);
   const stageStyle: CSSProperties = {
     backgroundSize: `${grid}px ${grid}px`,
     backgroundPosition: `${cam.x}px ${cam.y}px`,
-    cursor: tool === "hand" || space ? (drag.current?.moved ? "grabbing" : "grab") : tool === "area" ? "crosshair" : "default",
+    cursor: tool === "hand" || space ? (drag.current?.moved ? "grabbing" : "grab") : tool === "area" || tool === "frame" ? "crosshair" : "default",
   };
   const inv = 1 / cam.z;
 
@@ -748,11 +1003,62 @@ export default function Kanvas(p: Props) {
               <button type="button" role="radio" aria-checked={tool === "area"} className={`kv-desk-only ${tool === "area" ? "on" : ""}`} onClick={() => setTool("area")} title={t("Area (A): tandai tempat, lalu minta AI mengisinya")} aria-label={t("Area (A): tandai tempat, lalu minta AI mengisinya")}>
                 <IconArea size={15} />
               </button>
+              <button type="button" role="radio" aria-checked={tool === "frame"} className={`kv-desk-only ${tool === "frame" ? "on" : ""}`} onClick={() => setTool("frame")} title={t("Bingkai (F): gambar papan kosong baru")} aria-label={t("Bingkai (F): gambar papan kosong baru")}>
+                <IconFrame size={15} />
+              </button>
             </div>
             <button type="button" className={`kv-btn kv-desk-only ${edit ? "on" : ""}`} aria-pressed={edit} onClick={() => setEdit((v) => !v)} title={t("Edit: pilih bagian papan untuk diubah langsung")}>
               <IconPencil size={14} />
               <span className="kv-btn-text">{t("Edit")}</span>
             </button>
+            <div className="kv-add-wrap kv-desk-only">
+              <button type="button" className={`kv-btn ${addOpen || placing ? "on" : ""}`} aria-expanded={addOpen} aria-haspopup="menu" onClick={() => setAddOpen((v) => !v)} title={t("Tambah elemen atau section ke papan")} aria-label={t("Tambah")} disabled={!boards.length}>
+                <IconPlus size={14} />
+                <span className="kv-btn-text">{t("Tambah")}</span>
+              </button>
+              {addOpen && (
+                <div className="menu-pop kv-menu kv-add-menu" role="menu">
+                  <div className="menu-label">{t("Elemen")}</div>
+                  {[...FREE_PARTS.map((f) => f.kind as string).slice(0, 4), "upload", ...FREE_PARTS.map((f) => f.kind as string).slice(4)].map((k) => {
+                    const Icon = PART_ICON[k] ?? IconSquare;
+                    return (
+                      <button key={k} type="button" role="menuitem" className="menu-item" onClick={() => startPlacing(k)}>
+                        <span>{addLabel(k)}</span>
+                        <Icon size={14} />
+                      </button>
+                    );
+                  })}
+                  {!graphic && (
+                    <>
+                      <div className="menu-sep" />
+                      <div className="menu-label">{t("Section siap pakai")}</div>
+                      {BLOCK_PARTS.map((k) => (
+                        <button key={k} type="button" role="menuitem" className="menu-item" onClick={() => startPlacing(k)}>
+                          <span>{addLabel(k)}</span>
+                          <IconLayout size={14} />
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  <div className="menu-foot">{t("Pilih, lalu klik di papan. Warna dan huruf mengikuti desainnya.")}</div>
+                </div>
+              )}
+              <input
+                ref={uploadRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setEdit(true);
+                  setTool("select");
+                  pickPart(null);
+                  setPlacing({ kind: "image", file });
+                }}
+              />
+            </div>
             {edit && (
               <button
                 type="button"
@@ -776,6 +1082,18 @@ export default function Kanvas(p: Props) {
                   );
                 })}
               </div>
+            )}
+            {!graphic && device !== "pc" && boards.length > 0 && (
+              <button
+                type="button"
+                className="kv-btn kv-desk-only"
+                onClick={() => tidyForPhone(boards.find((b) => b.path === selected) ?? boards[0]!)}
+                title={t("Minta AI merapikan papan terpilih untuk HP dan tablet (tampilan PC tetap)")}
+                aria-label={t("Rapikan untuk HP")}
+              >
+                <IconSparkles size={13} />
+                <span className="kv-btn-text">{t("Rapikan untuk HP")}</span>
+              </button>
             )}
           </div>
         )}
@@ -827,11 +1145,16 @@ export default function Kanvas(p: Props) {
           <button type="button" className="btn-primary" onClick={p.onDesignMode}>
             {t("Pakai mode Desain")}
           </button>
+          <button type="button" className="kv-btn" onClick={() => openFrameForm(null, true)}>
+            <IconFrame size={14} />
+            {t("Atau buat bingkai kosong sendiri")}
+          </button>
+          {frameForm && <FrameDialog form={frameForm} project={null} page={null} onCancel={() => setFrameForm(null)} onCreate={(r) => void makeFrame(r)} />}
         </div>
       ) : (
         <div
           ref={stageRef}
-          className={`kv-stage ${edit ? "editing" : ""} ${edit && tool === "select" && !space ? "pick" : ""} ${tool === "area" && !space ? "area-tool" : ""}`}
+          className={`kv-stage ${edit ? "editing" : ""} ${edit && tool === "select" && !space ? "pick" : ""} ${tool === "area" && !space ? "area-tool" : ""} ${placing ? "placing" : ""}`}
           style={stageStyle}
           tabIndex={0}
           onPointerDown={onPointerDown}
@@ -898,6 +1221,12 @@ export default function Kanvas(p: Props) {
                               <span>{t("Sebut di chat")}</span>
                               <IconAtSign size={14} />
                             </button>
+                            {!graphic && (
+                              <button type="button" className="menu-item" onClick={() => tidyForPhone(b)}>
+                                <span>{t("Rapikan untuk HP")}</span>
+                                <IconPhone size={14} />
+                              </button>
+                            )}
                             <button type="button" className="menu-item" onClick={() => (setMenu(null), setReloadSeq((r) => ({ ...r, [b.path]: (r[b.path] ?? 0) + 1 })))}>
                               <span>{t("Muat ulang")}</span>
                               <IconRefresh size={14} />
@@ -1109,15 +1438,220 @@ export default function Kanvas(p: Props) {
                 </div>
               );
             })}
+            {frameDraw &&
+              (() => {
+                const x = Math.min(frameDraw.a.x, frameDraw.b.x);
+                const y = Math.min(frameDraw.a.y, frameDraw.b.y);
+                const w = Math.abs(frameDraw.b.x - frameDraw.a.x);
+                const h = Math.abs(frameDraw.b.y - frameDraw.a.y);
+                return (
+                  <div className="kv-frame-draw" style={{ left: x, top: y, width: w, height: h, borderWidth: 1.5 * inv }}>
+                    {w * cam.z >= 12 && h * cam.z >= 12 && (
+                      <span style={{ transform: `translateX(-50%) scale(${inv})` }}>
+                        {Math.round(w)} × {Math.round(h)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
           </div>
           {!boards.length && <div className="kv-empty overlay">{t("Halaman ini belum punya papan.")}</div>}
-          {edit && !secMenu && <Inspector part={picked} onStyle={setStyle} onEdit={(c) => picked && void runEdit(picked.path, c)} onText={() => picked && frames.current.get(picked.path)?.contentWindow?.postMessage({ kanvas: 1, type: "text-edit", kv: picked.kv }, "*")} onAsk={() => picked && askAiPart(picked)} onClose={() => pickPart(null)} />}
+          {tool === "frame" && !frameDraw && !frameForm && <div className="kv-inspect hint">{t("Bingkai: tarik kotak di kanvas untuk ukuran papan baru, atau klik sekali untuk ukuran biasa · Esc untuk batal")}</div>}
+          {frameForm && <FrameDialog form={frameForm} project={project} page={page} onCancel={() => setFrameForm(null)} onCreate={(r) => void makeFrame(r)} />}
+          {placing ? (
+            <div className="kv-inspect hint kv-place-hint" onPointerDown={(e) => e.stopPropagation()}>
+              <span>
+                {isBlockPart(placing.kind)
+                  ? t("Klik di papan: {name} ditaruh di atas atau di bawah section yang diklik (lihat garisnya)", { name: addLabel(placing.kind) })
+                  : t("Klik di papan untuk menaruh {name} · garis bantu menempel otomatis (tahan Alt untuk lepas)", { name: placing.file ? placing.file.name : addLabel(placing.kind) })}
+              </span>
+              <button type="button" className="kv-btn" onClick={() => setPlacing(null)}>
+                {t("Batal")}
+              </button>
+            </div>
+          ) : (
+            edit && !secMenu && <Inspector part={picked} onStyle={setStyle} onEdit={(c) => picked && void runEdit(picked.path, c)} onText={() => picked && frames.current.get(picked.path)?.contentWindow?.postMessage({ kanvas: 1, type: "text-edit", kv: picked.kv }, "*")} onAsk={() => picked && askAiPart(picked)} onClose={() => pickPart(null)} />
+          )}
         </div>
       )}
 
       {/* Over the whole app (the Kanvas card is its own stacking layer) */}
       {viewing && createPortal(<Viewer board={viewing} graphic={graphic} device={device} onDevice={setDevice} onClose={() => setViewing(null)} />, document.body)}
     </section>
+  );
+}
+
+/**
+ * Bingkai: a new empty board. In a project: a new page in one of its directions, or a new direction of the page that
+ * is shown. Without a project: a whole new project (name + type). Graphics get a size (presets or the drawn size);
+ * websites and apps follow the screen width, so only the height of the empty space is asked.
+ */
+function FrameDialog({
+  form,
+  project,
+  page,
+  onCancel,
+  onCreate,
+}: {
+  form: FrameForm;
+  project: KanvasProject | null;
+  page: KanvasProject["pages"][number] | null;
+  onCancel: () => void;
+  onCreate: (req: KanvasFrameRequest) => void;
+}) {
+  const dirs = useMemo(() => (project ? directionsOf(project) : []), [project]);
+  const [pname, setPname] = useState("");
+  const [kind, setKind] = useState<"web" | "app" | "graphic">("web");
+  const graphic = project ? project.kind === "graphic" : kind === "graphic";
+  const [target, setTarget] = useState<"page" | "direction">("page");
+  const [dir, setDir] = useState(dirs[0] ?? "");
+  const nextNo = (project?.pages.length ?? 0) + 1;
+  const [name, setName] = useState("");
+  const snapped = snapToPreset({ w: form.w, h: form.h });
+  const [preset, setPreset] = useState(snapped.id);
+  const [w, setW] = useState(String(snapped.w));
+  const [h, setH] = useState(String(graphic ? snapped.h : form.drawn ? form.h : 900));
+  const [busy, setBusy] = useState(false);
+  const namePh = graphic ? `Slide ${project ? nextNo : 1}` : project ? t("Halaman {n}", { n: nextNo }) : t("Beranda");
+  const sizeAsked = !(project && target === "direction");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const W = clampSide(Number(w));
+    const H = clampSide(Number(h));
+    setBusy(true);
+    const base = { name: name.trim() || namePh, w: W, h: H };
+    if (!project) onCreate({ ...base, newProject: { name: pname.trim() || t("Desain baru"), kind }, target: "page" });
+    else if (target === "direction" && page?.boards[0]) onCreate({ ...base, project: project.slug, target, page: boardFile(page.boards[0].path) });
+    else onCreate({ ...base, project: project.slug, target: "page", dir });
+    window.setTimeout(() => setBusy(false), 1500);
+  };
+  return (
+    <div className="kv-dialog-back" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <form className="kv-dialog" role="dialog" aria-modal="true" aria-label={t("Bingkai baru")} onSubmit={submit}>
+        <strong className="kv-dialog-title">
+          <IconFrame size={15} />
+          {project ? t("Bingkai baru") : t("Proyek baru dengan bingkai kosong")}
+        </strong>
+        {!project && (
+          <>
+            <label className="kv-field">
+              <span>{t("Nama proyek")}</span>
+              <input autoFocus value={pname} onChange={(e) => setPname(e.target.value)} placeholder={t("Desain baru")} maxLength={80} />
+            </label>
+            <div className="kv-field">
+              <span>{t("Jenis")}</span>
+              <div className="dbar-seg" role="radiogroup" aria-label={t("Jenis")}>
+                {(
+                  [
+                    ["web", t("Website")],
+                    ["app", t("Aplikasi")],
+                    ["graphic", t("Grafis")],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={kind === k}
+                    className={kind === k ? "on" : ""}
+                    onClick={() => {
+                      setKind(k);
+                      if (k === "graphic") {
+                        setPreset("ig-square");
+                        setW("1080");
+                        setH("1080");
+                      } else setH("900");
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+        {project && (
+          <div className="kv-field">
+            <span>{t("Taruh di")}</span>
+            <div className="dbar-seg" role="radiogroup" aria-label={t("Taruh di")}>
+              <button type="button" role="radio" aria-checked={target === "page"} className={target === "page" ? "on" : ""} onClick={() => setTarget("page")}>
+                {t("Halaman baru")}
+              </button>
+              <button type="button" role="radio" aria-checked={target === "direction"} className={target === "direction" ? "on" : ""} disabled={!page?.boards.length} onClick={() => setTarget("direction")}>
+                {t("Arah baru halaman ini")}
+              </button>
+            </div>
+          </div>
+        )}
+        {project && target === "page" && dirs.length > 1 && (
+          <label className="kv-field">
+            <span>{t("Di arah")}</span>
+            <select className="kv-select" value={dir} onChange={(e) => setDir(e.target.value)}>
+              {dirs.map((d) => (
+                <option key={d} value={d}>
+                  {boardLabel(d)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!(project && target === "direction") && (
+          <label className="kv-field">
+            <span>{graphic ? t("Nama slide") : t("Nama halaman")}</span>
+            <input autoFocus={!!project} value={name} onChange={(e) => setName(e.target.value)} placeholder={namePh} maxLength={60} />
+          </label>
+        )}
+        {sizeAsked && graphic && (
+          <div className="kv-field">
+            <span>{t("Ukuran")}</span>
+            <div className="kv-size-row">
+              <select
+                className="kv-select"
+                value={preset}
+                aria-label={t("Ukuran")}
+                onChange={(e) => {
+                  setPreset(e.target.value);
+                  const p = GRAPHIC_PRESETS.find((g) => g.id === e.target.value);
+                  if (p) (setW(String(p.w)), setH(String(p.h)));
+                }}
+              >
+                {GRAPHIC_PRESETS.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {presetLabel(g.id)} · {g.w}×{g.h}
+                  </option>
+                ))}
+                <option value="free">{form.drawn && snapped.id === "free" ? t("Seperti yang digambar") : t("Ukuran bebas")}</option>
+              </select>
+              <input type="number" min={16} max={8000} value={w} onChange={(e) => (setW(e.target.value), setPreset("free"))} aria-label={t("Lebar (px)")} />
+              <span>×</span>
+              <input type="number" min={16} max={8000} value={h} onChange={(e) => (setH(e.target.value), setPreset("free"))} aria-label={t("Tinggi (px)")} />
+            </div>
+          </div>
+        )}
+        {sizeAsked && !graphic && (
+          <label className="kv-field">
+            <span>{t("Tinggi ruang kosong (px)")}</span>
+            <input type="number" min={120} max={4000} value={h} onChange={(e) => setH(e.target.value)} />
+          </label>
+        )}
+        <p className="kv-dialog-note">
+          {project && target === "direction"
+            ? t("Papan kosong baru di sebelah papan halaman ini, untuk mencoba arah lain.")
+            : graphic
+              ? t("Papan kosong seukuran ini. Isi lewat Tambah, atau minta AI di chat.")
+              : t("Lebar mengikuti tombol layar (PC 1440 px, tablet 834, HP 390). Isi lewat Tambah, atau minta AI di chat.")}
+        </p>
+        <div className="kv-dialog-actions">
+          <button type="button" className="kv-btn" onClick={onCancel}>
+            {t("Batal")}
+          </button>
+          <button type="submit" className="kv-btn primary" disabled={busy}>
+            {t("Buat bingkai")}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -1137,7 +1671,7 @@ function Inspector(p: {
   if (!p.part) {
     return (
       <div className="kv-inspect hint" onPointerDown={(e) => e.stopPropagation()}>
-        {t("Klik bagian papan untuk memilih · klik dua kali pada teks untuk mengetik · tarik tepi bawah papan untuk menambah ruang")}
+        {t("Klik bagian papan untuk memilih · klik dua kali pada teks untuk mengetik · seret elemen bebas untuk memindah · tarik tepi bawah papan untuk menambah ruang")}
       </div>
     );
   }

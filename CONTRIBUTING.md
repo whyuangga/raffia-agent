@@ -47,7 +47,7 @@ scripts/                 launch-chrome.* (browser dengan remote debugging), bran
 
 ## Rilis
 
-Setiap merge ke `main` yang mengubah `packages/**` atau `package*.json` membangun installer Windows (`.exe`), Linux (`.AppImage`, `.deb`), dan APK Android, lalu menerbitkan GitHub Release baru. Versinya `<major>.<minor>` dari `package.json` ditambah nomor run CI. PR yang mengubah aplikasi hanya membangun artifact untuk dicek, tanpa rilis. PR yang hanya mengubah dokumen melewati build (pengecekan `windows` / `linux` / `android` tetap dianggap lolos).
+Setiap merge ke `main` yang mengubah `packages/**` atau `package*.json` membangun installer Windows (`.exe`), Linux (`.AppImage`, `.deb`), dan APK Android, lalu menerbitkan GitHub Release baru. Hanya 5 rilis terbaru yang disimpan: rilis (dan tag) yang lebih lama dihapus otomatis. Versinya `<major>.<minor>` dari `package.json` ditambah nomor run CI. PR yang mengubah aplikasi hanya membangun artifact untuk dicek, tanpa rilis. PR yang hanya mengubah dokumen melewati build (pengecekan `windows` / `linux` / `android` tetap dianggap lolos).
 
 ## Melaporkan bug
 

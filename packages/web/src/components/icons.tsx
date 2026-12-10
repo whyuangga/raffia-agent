@@ -724,3 +724,64 @@ export const IconHeight = (p: IconProps) => (
     <path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
   </Icon>
 );
+
+/** Bingkai tool (a frame: lines crossing at the corners) */
+export const IconFrame = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 3v18M16 3v18M3 8h18M3 16h18" />
+  </Icon>
+);
+
+/** Text part */
+export const IconType = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 6V5h14v1M12 5v14M9 19h6" />
+  </Icon>
+);
+
+/** Heading part */
+export const IconHeading = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 4v16M18 4v16M6 12h12" />
+  </Icon>
+);
+
+/** Picture part */
+export const IconImage = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="2" />
+    <path d="m21 17-5-5-9 8" />
+  </Icon>
+);
+
+/** Box part */
+export const IconSquare = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+  </Icon>
+);
+
+/** Button part */
+export const IconButton = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="8" width="18" height="8" rx="4" />
+    <path d="M9 12h6" />
+  </Icon>
+);
+
+/** Card part */
+export const IconCard = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <path d="M5 11h14M8 14h8M8 17h5" />
+  </Icon>
+);
+
+/** Ready-made section */
+export const IconLayout = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9h18M9 9v11" />
+  </Icon>
+);

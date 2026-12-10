@@ -128,6 +128,11 @@ On the Kanvas:
   - Parts made by scripts (e.g. React content) are changed through the AI.
 - **Drag a board's bottom edge** down to add empty space. It shows striped, with a **Fill with AI** button.
 - The **Area** tool (A): draw a box on a board, then **Ask the AI to fill this area**. Its position and size go along to the AI.
+- **Add** (＋ in the top bar, Edit mode) puts new parts on a board. Colours and fonts follow the design:
+  - **Free elements**: text, heading, button, image, image upload, box, circle, card. Pick one, then click on the board. Free elements can be **dragged** and resized by their bottom-right corner. **Guide lines** appear and elements snap to the centre or edges of the board, sections and other elements (hold **Alt** to turn it off). Arrow keys nudge 1 px (Shift = 10 px).
+  - **Ready-made sections**: Navbar, Gallery, Form, Testimonials, Footer. A line shows where the section will go.
+- The **Frame** tool (F): draw a box on the Kanvas to make a new empty board, then choose where it goes: a **new page** or a **new direction** on this page (or a new project). Its width snaps to the PC, tablet or phone size. Fill the new board with Add or through the chat.
+- **Tidy for phones** (top bar, at Tablet or Phone width): prepares a request in the chat box so the AI makes the selected board fit phones and tablets without changing the PC look.
 - **＋ Section** under a board prepares an "add a new section" request in the chat box.
 - **▶ View** opens a board as a real, clickable page.
 - **Download PNG**: the whole board or one section. The picture is made by Chrome, Edge or Brave on your PC.
