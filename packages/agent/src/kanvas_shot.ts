@@ -111,7 +111,8 @@ const SECTIONS_JS = `(() => { let l = [...document.querySelectorAll("[data-secti
 export async function shootBoard(o: ShotOptions): Promise<Shot> {
   if (!isBoardPath(o.rel)) throw new Error("not a board");
   const b = await browser();
-  const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale ?? 1 });
+  // Reduced motion: entrance animations (Kanvas presets and most libraries) show their end state in the picture
+  const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale ?? 1, reducedMotion: "reduce" });
   const errors: string[] = [];
   try {
     await ctx.route("**/*", async (route) => {

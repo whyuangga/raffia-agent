@@ -79,6 +79,7 @@ import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
 import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
 import { KANVAS_EDITOR } from "./kanvas_editor.js";
 import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
+import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 
 function isDirectory(p: string): boolean {
@@ -1285,12 +1286,12 @@ export function createServer(deps: ServerDeps = {}) {
     try {
       const cur = await readFileAsync(abs, "utf8");
       if (req.body?.undo === true) {
-        const prev = boardUndo.pop(abs, cur);
-        if (prev === undefined || prev === "changed") {
+        const step = boardUndo.popStep(abs, cur);
+        if (step === undefined || step === "changed") {
           res.status(409).json({
             code: "noundo",
             error:
-              prev === "changed"
+              step === "changed"
                 ? pick(
                     lang,
                     "Papan ini sudah diubah lagi (misalnya oleh AI), jadi Batalkan tidak dipakai supaya perubahan itu tidak hilang. Untuk mundur, pakai tombol Kembalikan di chat.",
@@ -1300,8 +1301,13 @@ export function createServer(deps: ServerDeps = {}) {
           });
           return;
         }
-        await writeFileAsync(abs, prev, "utf8");
-        res.json({ ok: true, select: null, undo: boardUndo.size(abs, prev), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+        // Other files of that edit (the board's own stylesheets of a recolour), only when nobody changed them since
+        for (const f of step.also) {
+          const now = await readFileAsync(f.file, "utf8").catch(() => null);
+          if (now === f.next) await writeFileAsync(f.file, f.prev, "utf8");
+        }
+        await writeFileAsync(abs, step.prev, "utf8");
+        res.json({ ok: true, select: null, undo: boardUndo.size(abs, step.prev), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
         return;
       }
       const edit = sanitizeBoardEdit(req.body?.edit);
@@ -1310,11 +1316,27 @@ export function createServer(deps: ServerDeps = {}) {
         return;
       }
       const out = applyBoardEdit(cur, edit, lang);
-      if (out.html !== cur) {
-        await writeFileAsync(abs, out.html, "utf8");
-        boardUndo.push(abs, cur, out.html);
+      // Tweaks recolour: the board's own stylesheets (next to it in the same project) change along with it
+      const also: { file: string; prev: string; next: string }[] = [];
+      if (edit.op === "recolor") {
+        const from = parseColor(edit.from)!;
+        const to = parseColor(edit.to)!;
+        for (const href of localStylesheets(cur)) {
+          const relCss = path.posix.normalize(path.posix.join(path.posix.dirname(rel), href));
+          if (relCss.split("/")[1] !== rel.split("/")[1] || !(await designWritable(config.workspaceDir, relCss))) continue;
+          const file = path.join(config.workspaceDir, relCss);
+          const prev = await readFileAsync(file, "utf8").catch(() => null);
+          if (prev === null || prev.length > 2 * 1024 * 1024) continue;
+          const r = recolorCss(prev, from, to);
+          if (r.n) also.push({ file, prev, next: r.text });
+        }
+        for (const f of also) await writeFileAsync(f.file, f.next, "utf8");
       }
-      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs, out.html), updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
+      if (out.html !== cur || also.length) {
+        await writeFileAsync(abs, out.html, "utf8");
+        boardUndo.push(abs, cur, out.html, also);
+      }
+      res.json({ ok: true, select: out.select, undo: boardUndo.size(abs, out.html), changed: out.html !== cur || also.length > 0, updatedAt: Math.round((await statAsync(abs)).mtimeMs) });
     } catch (e) {
       if (e instanceof BoardEditError) {
         const msg =

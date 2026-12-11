@@ -133,6 +133,10 @@ Di Kanvas:
   - **Section siap pakai**: Navbar, Galeri, Formulir, Testimoni, Footer. Garis menunjukkan tempat section akan masuk.
 - Alat **Bingkai** (F): gambar kotak di Kanvas untuk membuat papan kosong baru, lalu pilih tempatnya: **halaman baru** atau **arah baru** di halaman ini (bisa juga proyek baru). Lebarnya menempel ke ukuran PC, tablet, atau HP. Papan baru siap diisi lewat Tambah atau lewat chat.
 - **Rapikan untuk HP** (bar atas, saat lebar Tablet atau HP): menyiapkan permintaan di kotak chat supaya AI membuat papan terpilih pas di HP dan tablet tanpa mengubah tampilan PC.
+- **Efek gerak** (di bar ubah, saat sebuah bagian dipilih): pilih animasi siap pakai, misalnya Muncul pelan, Naik dari bawah, Masuk dari kiri/kanan, Membesar, Membesar saat disentuh kursor, Melayang, atau Paralaks saat digulir. **Efek gulir** (menu ⋯ di section): Tetap di tempat (section berikutnya menimpa), Paralaks, Warna latar halaman berganti, atau Muncul pelan. Efek gulir terasa penuh lewat **Lihat**, karena di Kanvas seluruh halaman tampil sekaligus.
+- **Jeda gerakan** (tombol di judul papan): menghentikan animasi, video, dan 3D di papan itu, supaya enak saat mengedit dan ringan di PC. Klik lagi untuk menjalankan.
+- **Lewat tepi**: elemen bebas yang diseret melewati tepi section-nya otomatis boleh tampil di atas section lain. Bisa dimatikan lagi lewat tombol Lewat tepi di bar ubah.
+- **Tweaks** (bar atas): pilih salah satu warna desain, lalu warna barunya. Semua tempat yang memakai warna itu ikut berganti, termasuk file CSS papan itu. **Latar menyambung** memberi satu latar (satu warna atau gradasi) untuk seluruh halaman, jadi tampilannya menyambung tanpa garis antar-section. Semuanya bisa dibatalkan (Ctrl+Z).
 - **＋ Section** di bawah papan menyiapkan permintaan "tambah section baru" di kotak chat.
 - **▶ Lihat** membuka papan sebagai halaman sungguhan yang bisa diklik.
 - **Unduh PNG**: seluruh papan atau satu section. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.

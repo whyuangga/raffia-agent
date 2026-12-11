@@ -133,6 +133,10 @@ On the Kanvas:
   - **Ready-made sections**: Navbar, Gallery, Form, Testimonials, Footer. A line shows where the section will go.
 - The **Frame** tool (F): draw a box on the Kanvas to make a new empty board, then choose where it goes: a **new page** or a **new direction** on this page (or a new project). Its width snaps to the PC, tablet or phone size. Fill the new board with Add or through the chat.
 - **Tidy for phones** (top bar, at Tablet or Phone width): prepares a request in the chat box so the AI makes the selected board fit phones and tablets without changing the PC look.
+- **Motion effect** (in the edit bar, when a part is selected): pick a ready-made animation such as Fade in, Rise from below, Slide in from the left/right, Zoom in, Grow on hover, Float or Parallax on scroll. **Scroll effect** (the ⋯ menu of a section): Pinned (the next section slides over it), Parallax, Page background changes colour, or Fade in on scroll. Scroll effects show fully in **View**, because the Kanvas shows the whole page at once.
+- **Pause motion** (button in a board's title): stops animations, videos and 3D on that board, which makes editing calmer and lighter on the PC. Click again to play.
+- **Over the edge**: a free element dragged past the edge of its section may show over the other sections from then on. Turn it off again with the Over the edge button in the edit bar.
+- **Tweaks** (top bar): pick one of the design's colours, then its new colour. Every place that uses it changes, the board's CSS file included. **Continuous background** gives the whole page one background (one colour or a gradient), so it flows on without seams between sections. Everything can be undone (Ctrl+Z).
 - **＋ Section** under a board prepares an "add a new section" request in the chat box.
 - **▶ View** opens a board as a real, clickable page.
 - **Download PNG**: the whole board or one section. The picture is made by Chrome, Edge or Brave on your PC.

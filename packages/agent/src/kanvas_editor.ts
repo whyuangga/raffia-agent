@@ -54,6 +54,114 @@ function kanvasEditor(this: void) {
   } | null = null;
   let nudgeTimer = 0;
   const GUIDE = "#f2487b";
+  // Per-board play/pause (app → {type:"motion", paused}): CSS animations and transitions, videos, and every
+  // requestAnimationFrame loop (three.js, GSAP, Lenis, canvas…) wait while paused. Installed before the page's scripts.
+  let paused = false;
+  let pausedAnims: any[] = [];
+  let pausedVideos: any[] = [];
+  const rafQueue: { id: number; cb: any }[] = [];
+  let rafSeq = 0;
+  const rawRaf = typeof w.requestAnimationFrame === "function" ? w.requestAnimationFrame.bind(w) : null;
+  const rawCancel = typeof w.cancelAnimationFrame === "function" ? w.cancelAnimationFrame.bind(w) : null;
+  if (rawRaf && rawCancel) {
+    w.requestAnimationFrame = (cb: any) => {
+      if (!paused) return rawRaf(cb);
+      rafSeq++;
+      rafQueue.push({ id: -rafSeq, cb });
+      return -rafSeq;
+    };
+    w.cancelAnimationFrame = (id: number) => {
+      if (id < 0) {
+        const i = rafQueue.findIndex((q) => q.id === id);
+        if (i >= 0) rafQueue.splice(i, 1);
+      } else rawCancel(id);
+    };
+  }
+  const setPaused = (want: boolean) => {
+    if (want === paused) return;
+    paused = want;
+    const old = document.getElementById("kv-pause");
+    if (want) {
+      const st = document.createElement("style");
+      st.id = "kv-pause";
+      // Running transitions jump to their end (entrance presets show their final look); keyframe animations stop
+      st.textContent = "*,*::before,*::after{animation-play-state:paused!important;transition:none!important}";
+      (document.head || document.documentElement).appendChild(st);
+      try {
+        pausedAnims = document.getAnimations().filter((a: any) => a.playState === "running");
+        pausedAnims.forEach((a: any) => a.pause());
+      } catch (e) {}
+      pausedVideos = Array.from(document.querySelectorAll("video") as ArrayLike<any>).filter((v: any) => !v.paused);
+      pausedVideos.forEach((v: any) => v.pause());
+    } else {
+      if (old) old.remove();
+      pausedAnims.forEach((a: any) => {
+        try {
+          a.play();
+        } catch (e) {}
+      });
+      pausedVideos.forEach((v: any) => {
+        try {
+          const r = v.play();
+          if (r && r.catch) r.catch(() => {});
+        } catch (e) {}
+      });
+      pausedAnims = [];
+      pausedVideos = [];
+      if (rawRaf) rafQueue.splice(0).forEach((q) => rawRaf(q.cb));
+    }
+  };
+  /** Tweaks: the colours the page shows (not grey, black or white), most used first, and the sections' backgrounds */
+  const look = () => {
+    const count: Record<string, number> = {};
+    const hex = (c: string): string | null => {
+      const m = /^rgba?\(([^)]+)\)$/.exec(c || "");
+      if (!m) return null;
+      const p = m[1]!.split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+      if (p.length < 3 || (p.length > 3 && p[3]! < 0.5)) return null;
+      return "#" + p.slice(0, 3).map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+    };
+    const add = (c: string, n: number) => {
+      const h = hex(c);
+      if (!h || n <= 0) return;
+      const r = parseInt(h.slice(1, 3), 16);
+      const g = parseInt(h.slice(3, 5), 16);
+      const b = parseInt(h.slice(5, 7), 16);
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      const l = (mx + mn) / 510;
+      const sat = mx === mn ? 0 : (mx - mn) / (255 - Math.abs(mx + mn - 255));
+      if (sat < 0.18 || l < 0.08 || l > 0.95) return;
+      count[h] = (count[h] || 0) + n;
+    };
+    Array.from(document.querySelectorAll("body *") as ArrayLike<HTMLElement>).forEach((el) => {
+      if (el.closest("[data-kv-ui]") || /^(SCRIPT|STYLE|TEMPLATE)$/.test(el.tagName)) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const cs = getComputedStyle(el);
+      add(cs.backgroundColor, 1 + Math.min(30, Math.sqrt(r.width * r.height) / 40));
+      let text = false;
+      for (const n of Array.from(el.childNodes as ArrayLike<any>)) if (n.nodeType === 3 && n.textContent.trim()) text = true;
+      if (text) add(cs.color, 1);
+      if (parseFloat(cs.borderTopWidth) > 0) add(cs.borderTopColor, 1);
+      if (el.tagName === "path" || el.tagName === "circle" || el.tagName === "rect" || el.tagName === "svg") {
+        add(cs.fill, 1);
+        add(cs.stroke, 1);
+      }
+    });
+    const colors = Object.keys(count)
+      .sort((a, b) => count[b]! - count[a]!)
+      .slice(0, 6);
+    const secs = Array.from(document.querySelectorAll("[data-section]") as ArrayLike<HTMLElement>).map((el) => hex(getComputedStyle(el).backgroundColor));
+    const flow = document.querySelector("style[data-kv-flow]");
+    const flowCols = flow ? (flow.textContent || "").match(/#[0-9a-f]{6}\b/gi) || [] : [];
+    return {
+      colors,
+      sections: secs,
+      body: hex(getComputedStyle(document.body).backgroundColor),
+      flow: flow ? { mode: flow.getAttribute("data-kv-flow") === "gradient" ? "gradient" : "solid", a: flowCols[0] || null, b: flowCols[1] || null } : null,
+    };
+  };
   const post = (m: Record<string, unknown>) => parent.postMessage(Object.assign({ kanvas: 1 }, m), "*");
   const make = () => {
     if (ui) return;
@@ -378,6 +486,8 @@ function kanvasEditor(this: void) {
       text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120),
       textOnly: textOnly(el),
       free: isFree(el),
+      anim: (el.getAttribute("data-kv-anim") || "").slice(0, 20),
+      cross: el.hasAttribute("data-kv-cross"),
       section: s && s.hasAttribute("data-kv") ? { kv: +s.getAttribute("data-kv")!, name: (s.getAttribute("data-section") || s.id || s.tagName.toLowerCase()).slice(0, 40) } : null,
       rect: { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) },
       style: {
@@ -550,6 +660,13 @@ function kanvasEditor(this: void) {
       m.w = parseFloat(el.style.width) || d.w;
       if (d.keepH) m.h = parseFloat(el.style.height) || d.h;
     }
+    // Sticks out of its section (above or below): the app lets it show over the edge
+    const holder = el.offsetParent as HTMLElement | null;
+    if (holder && holder !== document.body && !el.hasAttribute("data-kv-cross")) {
+      const r = el.getBoundingClientRect();
+      const pr = holder.getBoundingClientRect();
+      if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) m.out = true;
+    }
     post(m);
     // The click after a drag selects the element: keep it picked
     if (selKv !== m.kv) select(el, true);
@@ -646,6 +763,10 @@ function kanvasEditor(this: void) {
         hideGuides();
         select(null, false);
       }
+    } else if (d.type === "motion") {
+      setPaused(!!d.paused);
+    } else if (d.type === "look") {
+      post(Object.assign({ type: "look" }, look()));
     } else if (d.type === "zoom") {
       if (typeof d.z === "number" && d.z > 0.01 && d.z < 20) z = d.z;
       placeHandle();

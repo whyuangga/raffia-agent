@@ -21,8 +21,16 @@ import { t } from "../i18n";
 import { useBackLayer } from "../back";
 import { mentionToken } from "../commands";
 import {
+  ACCENT_SWATCHES,
+  ANIM_PRESETS,
   BLOCK_PARTS,
   DEVICES,
+  SCROLL_PRESETS,
+  animLabel,
+  flowDefaults,
+  readLook,
+  scrollLabel,
+  type BoardLook,
   DEVICE_SIZE,
   FREE_PARTS,
   GRAPHIC_PRESETS,
@@ -36,6 +44,8 @@ import {
   dropTheme,
   isBlockPart,
   isFreePart,
+  isAnimPreset,
+  isScrollPreset,
   pageOf,
   presetLabel,
   snapToPreset,
@@ -72,9 +82,9 @@ import {
   IconCard,
   IconChevronDown,
   IconChevronUp,
+  IconCircle,
   IconCopy,
   IconDownload,
-  IconCircle,
   IconFit,
   IconFrame,
   IconGrip,
@@ -89,12 +99,14 @@ import {
   IconMonitor,
   IconMoreH,
   IconPalette,
+  IconPause,
   IconPencil,
   IconPhone,
   IconPlay,
   IconPlus,
   IconPointer,
   IconRefresh,
+  IconSliders,
   IconSparkles,
   IconSquare,
   IconTablet,
@@ -103,6 +115,7 @@ import {
   IconUndo,
   IconUpload,
   IconX,
+  IconZap,
 } from "./icons";
 
 interface Props {
@@ -159,6 +172,8 @@ interface Section {
   space: boolean;
   /** Element tag (header, section, …): edits check it against the file */
   tag: string;
+  /** Stage 3b: scroll effect preset of the section ("" = none) */
+  scroll: string;
 }
 
 interface BoardSize {
@@ -213,12 +228,20 @@ export default function Kanvas(p: Props) {
   const [placing, setPlacing] = useState<Placing | null>(null);
   const placingRef = useRef(placing);
   placingRef.current = placing;
+  // Stage 3b: boards whose motion is paused, the Tweaks panel and the colours each board reported
+  const [paused, setPaused] = useState<Record<string, boolean>>({});
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const [tweaksOpen, setTweaksOpen] = useState(false);
+  const tweaksRef = useRef(tweaksOpen);
+  tweaksRef.current = tweaksOpen;
+  const [looks, setLooks] = useState<Record<string, BoardLook>>({});
   const uploadRef = useRef<HTMLInputElement>(null);
   // A board just made with Bingkai: shown (page + focus) once the project list has it
   const pendingFocus = useRef<string | null>(null);
   const focusAfter = useRef<string | null>(null);
   const lastEdited = useRef<string | null>(null);
-  const editQueue = useRef<Promise<void>>(Promise.resolve());
+  const editQueue = useRef<Promise<unknown>>(Promise.resolve());
   // Part to select again after a board reloads (null = nothing)
   const reselect = useRef<Record<string, number | null>>({});
   const styleTimer = useRef(0);
@@ -533,6 +556,7 @@ export default function Kanvas(p: Props) {
     else if (e.key === "Escape") {
       if (placing) setPlacing(null);
       else if (addOpen) setAddOpen(false);
+      else if (tweaksOpen) setTweaksOpen(false);
       else if (frameForm) setFrameForm(null);
       else if (tool === "frame") setTool("select");
       else if (menu || secMenu) (setMenu(null), setSecMenu(null));
@@ -620,6 +644,16 @@ export default function Kanvas(p: Props) {
     delete reselect.current[path];
     tellBoard(path, again !== undefined ? again : pickedRef.current?.path === path ? pickedRef.current.kv : null);
     if (placingRef.current) tellPlacing(path);
+    const win = frames.current.get(path)?.contentWindow;
+    if (pausedRef.current[path]) win?.postMessage({ kanvas: 1, type: "motion", paused: true }, "*");
+    if (tweaksRef.current) win?.postMessage({ kanvas: 1, type: "look" }, "*");
+  };
+
+  /** Play / pause the motion of one board (CSS animations, videos, three.js / GSAP loops) */
+  const togglePause = (path: string) => {
+    const next = !pausedRef.current[path];
+    setPaused((m) => ({ ...m, [path]: next }));
+    frames.current.get(path)?.contentWindow?.postMessage({ kanvas: 1, type: "motion", paused: next }, "*");
   };
 
   const touchBoard = (path: string, updatedAt: number) => {
@@ -648,6 +682,7 @@ export default function Kanvas(p: Props) {
       reselect.current[path] = r.select;
       if (r.select === null && pickedRef.current?.path === path) setPicked(null);
       touchBoard(path, r.updatedAt);
+      return r;
     } catch (e) {
       p.onToast((e as Error)?.message || t("Gagal mengubah papan"));
       if (e instanceof KanvasEditError && e.code === "noundo") setUndoLeft((u) => ({ ...u, [path]: 0 }));
@@ -657,6 +692,7 @@ export default function Kanvas(p: Props) {
         setReloadSeq((r) => ({ ...r, [path]: (r[path] ?? 0) + 1 }));
         load();
       }
+      return null;
     }
   };
 
@@ -692,6 +728,7 @@ export default function Kanvas(p: Props) {
                 kv: typeof s.kv === "number" && Number.isInteger(s.kv) ? s.kv : null,
                 space: s.space === true,
                 tag: typeof s.tag === "string" && /^[a-z][a-z0-9-]*$/.test(s.tag) ? s.tag : "section",
+                scroll: isScrollPreset(s.scroll) ? s.scroll : "",
               }))
           : [];
         setSizes((prev) => ({ ...prev, [path]: { h: Math.min(MAX_BOARD_HEIGHT, Math.max(1, Math.round(d.h as number))), sections } }));
@@ -715,6 +752,8 @@ export default function Kanvas(p: Props) {
           text: String(d.text ?? "").slice(0, 120),
           textOnly: d.textOnly === true,
           free: d.free === true,
+          anim: isAnimPreset(d.anim) ? d.anim : "",
+          cross: d.cross === true,
           section: sec && typeof sec.kv === "number" ? { kv: sec.kv, name: String(sec.name ?? "").slice(0, 40) } : null,
           rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) },
           style: {
@@ -767,9 +806,15 @@ export default function Kanvas(p: Props) {
         const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
         const w = n(d.w);
         const h = n(d.h);
-        void runEdit(path, { op: "place", id: d.kv, tag: d.tag, x: Math.round(d.x), y: Math.round(d.y), ...(w ? { w: Math.round(w) } : {}), ...(h ? { h: Math.round(h) } : {}) });
+        // Dragged partly out of its section: it shows over the edge from now on (Inspector: "Lewat tepi")
+        const out = d.out === true;
+        if (out) p.onToast(t("Elemen ini sekarang boleh keluar dari section-nya dan tampil di atas section lain."));
+        void runEdit(path, { op: "place", id: d.kv, tag: d.tag, x: Math.round(d.x), y: Math.round(d.y), ...(w ? { w: Math.round(w) } : {}), ...(h ? { h: Math.round(h) } : {}), ...(out ? { cross: true } : {}) });
         return;
       }
+      case "look":
+        setLooks((m) => ({ ...m, [path]: readLook(d) }));
+        return;
     }
   };
 
@@ -954,6 +999,19 @@ export default function Kanvas(p: Props) {
   useBackLayer(menu !== null, () => setMenu(null));
   useBackLayer(frameForm !== null, () => setFrameForm(null));
   useBackLayer(addOpen, () => setAddOpen(false));
+  useBackLayer(tweaksOpen, () => setTweaksOpen(false));
+
+  // Tweaks: the board it works on (the selected one, else the first), asked for its colours when the panel opens
+  const tweakBoard = boards.find((b) => b.path === selected) ?? boards[0] ?? null;
+  useEffect(() => {
+    if (!tweaksOpen || !tweakBoard) return;
+    frames.current.get(tweakBoard.path)?.contentWindow?.postMessage({ kanvas: 1, type: "look" }, "*");
+  }, [tweaksOpen, tweakBoard?.path]);
+  const recolor = async (path: string, from: string, to: string) => {
+    const r = await runEdit(path, { op: "recolor", from, to });
+    if (r && !r.changed) p.onToast(t("Warna ini tidak ada di kode papan (mungkin dibuat oleh skrip). Minta AI mengubahnya."));
+    return !!r?.changed;
+  };
 
   // ---------------------------------------------------------------- render
   const grid = Math.max(8, 24 * cam.z);
@@ -1012,7 +1070,7 @@ export default function Kanvas(p: Props) {
               <span className="kv-btn-text">{t("Edit")}</span>
             </button>
             <div className="kv-add-wrap kv-desk-only">
-              <button type="button" className={`kv-btn ${addOpen || placing ? "on" : ""}`} aria-expanded={addOpen} aria-haspopup="menu" onClick={() => setAddOpen((v) => !v)} title={t("Tambah elemen atau section ke papan")} aria-label={t("Tambah")} disabled={!boards.length}>
+              <button type="button" className={`kv-btn ${addOpen || placing ? "on" : ""}`} aria-expanded={addOpen} aria-haspopup="menu" onClick={() => (setTweaksOpen(false), setAddOpen((v) => !v))} title={t("Tambah elemen atau section ke papan")} aria-label={t("Tambah")} disabled={!boards.length}>
                 <IconPlus size={14} />
                 <span className="kv-btn-text">{t("Tambah")}</span>
               </button>
@@ -1059,7 +1117,32 @@ export default function Kanvas(p: Props) {
                 }}
               />
             </div>
-            {edit && (
+            <div className="kv-add-wrap kv-desk-only">
+              <button
+                type="button"
+                className={`kv-btn ${tweaksOpen ? "on" : ""}`}
+                aria-expanded={tweaksOpen}
+                onClick={() => (setAddOpen(false), setTweaksOpen((v) => !v))}
+                title={t("Tweaks: ganti warna utama dan latar desain sekaligus")}
+                aria-label={t("Tweaks")}
+                disabled={!boards.length}
+              >
+                <IconSliders size={14} />
+                <span className="kv-btn-text">{t("Tweaks")}</span>
+              </button>
+              {tweaksOpen && tweakBoard && (
+                <TweaksPanel
+                  key={tweakBoard.path}
+                  name={boardLabel(tweakBoard.title)}
+                  look={looks[tweakBoard.path] ?? null}
+                  graphic={graphic}
+                  onRecolor={(from, to) => recolor(tweakBoard.path, from, to)}
+                  onFlow={(f) => void runEdit(tweakBoard.path, { op: "flow", ...f })}
+                  onClose={() => setTweaksOpen(false)}
+                />
+              )}
+            </div>
+            {(edit || tweaksOpen) && (
               <button
                 type="button"
                 className="ghost-icon kv-desk-only"
@@ -1183,6 +1266,16 @@ export default function Kanvas(p: Props) {
                       </small>
                     </span>
                     <span className="kv-board-tools" hidden={!roomy && !sel}>
+                      <button
+                        type="button"
+                        className={paused[b.path] ? "on" : ""}
+                        aria-pressed={!!paused[b.path]}
+                        onClick={() => togglePause(b.path)}
+                        title={paused[b.path] ? t("Jalankan gerakan di papan ini") : t("Jeda gerakan di papan ini")}
+                        aria-label={paused[b.path] ? t("Jalankan gerakan di papan ini") : t("Jeda gerakan di papan ini")}
+                      >
+                        {paused[b.path] ? <IconZap size={13} /> : <IconPause size={13} />}
+                      </button>
                       <button type="button" onClick={() => setViewing(b)} title={t("Lihat")} aria-label={t("Lihat")}>
                         <IconPlay size={13} />
                       </button>
@@ -1342,6 +1435,20 @@ export default function Kanvas(p: Props) {
                                       {t("Pakai")}
                                     </button>
                                   </form>
+                                  <label className="kv-sec-fixed kv-sec-effect">
+                                    <span>{t("Efek gulir")}</span>
+                                    <select
+                                      className="kv-select"
+                                      value={s.scroll}
+                                      onChange={(e) => (setSecMenu(null), void runEdit(b.path, { op: "scroll", id: s.kv!, tag: s.tag, value: e.target.value || null }))}
+                                    >
+                                      {["", ...SCROLL_PRESETS].map((v) => (
+                                        <option key={v} value={v}>
+                                          {scrollLabel(v)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
                                   <div className="menu-sep" />
                                   <button type="button" className="menu-item" disabled={i === 0 || secs[i - 1]?.kv == null} onClick={() => (setSecMenu(null), void runEdit(b.path, { op: "move", id: s.kv!, tag: s.tag, before: secs[i - 1]!.kv! }))}>
                                     <span>{t("Naikkan")}</span>
@@ -1685,6 +1792,7 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
   const [font, setFont] = useState(firstFont(part.style.fontFamily));
   const [align, setAlign] = useState(part.style.textAlign === "start" ? "left" : part.style.textAlign === "end" ? "right" : part.style.textAlign);
   const fonts = useMemo(() => fontChoices(part.fonts, part.style.fontFamily), [part.fonts, part.style.fontFamily]);
+  const [anim, setAnim] = useState(part.anim ?? "");
   const label = partLabel(part, 40);
   return (
     <div className="kv-inspect" role="toolbar" aria-label={t("Ubah bagian terpilih")} onPointerDown={(e) => e.stopPropagation()}>
@@ -1781,6 +1889,35 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
         ))}
       </div>
       <span className="kv-inspect-sep" />
+      <select
+        className="kv-select kv-anim"
+        value={anim}
+        aria-label={t("Efek gerak")}
+        title={t("Efek gerak")}
+        onChange={(e) => {
+          setAnim(e.target.value);
+          onEdit({ op: "anim", id: part.kv, tag: part.tag, value: e.target.value || null });
+        }}
+      >
+        {["", ...ANIM_PRESETS].map((v) => (
+          <option key={v} value={v}>
+            {v ? animLabel(v) : t("Efek: tidak ada")}
+          </option>
+        ))}
+      </select>
+      {part.free && (
+        <button
+          type="button"
+          className={`ghost-icon ${part.cross ? "on" : ""}`}
+          aria-pressed={!!part.cross}
+          onClick={() => onEdit({ op: "cross", id: part.kv, tag: part.tag, on: !part.cross })}
+          title={part.cross ? t("Lewat tepi: aktif (klik agar tetap di dalam section-nya)") : t("Lewat tepi: biarkan elemen ini tampil melewati tepi section")}
+          aria-label={t("Lewat tepi section")}
+        >
+          <IconLayout size={15} />
+        </button>
+      )}
+      <span className="kv-inspect-sep" />
       <button type="button" className="ghost-icon" onClick={() => onEdit({ op: "duplicate", id: part.kv, tag: part.tag })} title={t("Duplikat (Ctrl+D)")} aria-label={t("Duplikat (Ctrl+D)")}>
         <IconCopy size={15} />
       </button>
@@ -1794,6 +1931,128 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
       <button type="button" className="ghost-icon" onClick={onClose} title={t("Batal pilih (Esc)")} aria-label={t("Batal pilih (Esc)")}>
         <IconX size={15} />
       </button>
+    </div>
+  );
+}
+
+/** Tweaks (like the video's panel): swap one colour of the design everywhere, and one background for the whole page */
+function TweaksPanel({
+  name,
+  look,
+  graphic,
+  onRecolor,
+  onFlow,
+  onClose,
+}: {
+  name: string;
+  look: BoardLook | null;
+  graphic: boolean;
+  onRecolor: (from: string, to: string) => Promise<boolean>;
+  onFlow: (f: { mode: "off" | "solid" | "gradient"; a?: string; b?: string }) => void;
+  onClose: () => void;
+}) {
+  const [from, setFrom] = useState<string | null>(null);
+  const [custom, setCustom] = useState("#3a86ff");
+  const [flowMode, setFlowMode] = useState<"off" | "solid" | "gradient">("off");
+  const [fa, setFa] = useState("#ffffff");
+  const [fb, setFb] = useState("#ffffff");
+  const seeded = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // First look from the board: the most used colour is picked, the background fields start from the page
+  useEffect(() => {
+    if (!look || seeded.current) return;
+    seeded.current = true;
+    setFrom(look.colors[0] ?? null);
+    setFlowMode(look.flow?.mode ?? "off");
+    const d = flowDefaults(look);
+    setFa(d.a);
+    setFb(d.b);
+  }, [look]);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const swap = async (to: string) => {
+    if (!from || from === to) return;
+    if (await onRecolor(from, to)) setFrom(to);
+  };
+  const flow = (mode: "off" | "solid" | "gradient", a = fa, b = fb, wait = false) => {
+    setFlowMode(mode);
+    if (timer.current) clearTimeout(timer.current);
+    const go = () => onFlow(mode === "off" ? { mode } : mode === "solid" ? { mode, a } : { mode, a, b });
+    if (wait) timer.current = setTimeout(go, 450);
+    else go();
+  };
+  const colors = look?.colors ?? [];
+  return (
+    <div className="menu-pop kv-menu kv-add-menu kv-tweaks" role="dialog" aria-label={t("Tweaks")} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="kv-tweaks-head">
+        <strong>{t("Tweaks")}</strong>
+        <small title={name}>{name}</small>
+        <button type="button" className="ghost-icon" onClick={onClose} title={t("Tutup")} aria-label={t("Tutup")}>
+          <IconX size={14} />
+        </button>
+      </div>
+      <div className="menu-label">{t("Warna di desain ini")}</div>
+      {look === null ? (
+        <div className="menu-foot">{t("Membaca warna papan…")}</div>
+      ) : colors.length === 0 ? (
+        <div className="menu-foot">{t("Belum ada warna menonjol di papan ini (hanya hitam, putih, atau abu-abu).")}</div>
+      ) : (
+        <div className="kv-tweak-row" role="radiogroup" aria-label={t("Warna di desain ini")}>
+          {colors.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={from === c} className={`kv-dot ${from === c ? "on" : ""}`} style={{ background: c }} title={c} aria-label={c} onClick={() => setFrom(c)} />
+          ))}
+        </div>
+      )}
+      {colors.length > 0 && (
+        <>
+          <div className="menu-label">{t("Ganti jadi")}</div>
+          <div className="kv-tweak-row">
+            {ACCENT_SWATCHES.map((c) => (
+              <button key={c} type="button" className="kv-dot" style={{ background: c }} title={c} aria-label={t("Ganti jadi {color}", { color: c })} disabled={!from} onClick={() => void swap(c)} />
+            ))}
+            <label className="kv-dot kv-dot-custom" title={t("Warna lain…")}>
+              <IconPalette size={13} />
+              <input type="color" value={custom} aria-label={t("Warna lain…")} onChange={(e) => setCustom(e.target.value)} onBlur={() => void swap(custom)} />
+            </label>
+          </div>
+          <div className="menu-foot">{t("Pilih warna di atas, lalu warna barunya. Semua tempat yang memakai warna itu ikut berganti.")}</div>
+        </>
+      )}
+      {!graphic && (
+        <>
+          <div className="menu-sep" />
+          <div className="menu-label">{t("Latar menyambung")}</div>
+          <div className="kv-tweak-flow">
+            <div className="dbar-seg" role="radiogroup" aria-label={t("Latar menyambung")}>
+              {(
+                [
+                  ["off", t("Mati")],
+                  ["solid", t("Satu warna")],
+                  ["gradient", t("Gradasi")],
+                ] as const
+              ).map(([m, label]) => (
+                <button key={m} type="button" role="radio" aria-checked={flowMode === m} className={flowMode === m ? "on" : ""} onClick={() => flow(m)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {flowMode !== "off" && (
+              <div className="kv-tweak-row">
+                <label className="kv-swatch" title={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")}>
+                  <span className="kv-swatch-bg" style={{ background: fa }} />
+                  <input type="color" value={fa} aria-label={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")} onChange={(e) => (setFa(e.target.value), flow(flowMode, e.target.value, fb, true))} />
+                </label>
+                {flowMode === "gradient" && (
+                  <label className="kv-swatch" title={t("Warna bawah")}>
+                    <span className="kv-swatch-bg" style={{ background: fb }} />
+                    <input type="color" value={fb} aria-label={t("Warna bawah")} onChange={(e) => (setFb(e.target.value), flow(flowMode, fa, e.target.value, true))} />
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="menu-foot">{t("Satu latar untuk seluruh halaman: latar tiap section jadi transparan, jadi tampilannya menyambung tanpa garis.")}</div>
+        </>
+      )}
     </div>
   );
 }
