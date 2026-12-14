@@ -139,8 +139,15 @@ On the Kanvas:
 - **Tweaks** (top bar): pick one of the design's colours, then its new colour. Every place that uses it changes, the board's CSS file included. **Continuous background** gives the whole page one background (one colour or a gradient), so it flows on without seams between sections. Everything can be undone (Ctrl+Z).
 - **＋ Section** under a board prepares an "add a new section" request in the chat box.
 - **▶ View** opens a board as a real, clickable page.
-- **Download PNG**: the whole board or one section. The picture is made by Chrome, Edge or Brave on your PC.
-- The Kanvas button in the top bar opens and closes it, remembered per chat. Drag the divider to change the chat width; there is a full-screen button too. On a phone the Kanvas covers the chat.
+- **Download** (the ⬇ button above a board): pick the part (the whole board, the first screen only, one section, the selected part, or **every board on this page as a ZIP**), then the format:
+  - **PNG** (optionally see-through) and **JPG**, sharpness 1x/2x/3x;
+  - **PDF** for printing (the text stays sharp);
+  - **SVG** for simple logos/icons (scales up without blurring).
+  - **Frame**: the design inside a phone or laptop as a mockup (PNG/JPG).
+  - The PC/tablet/phone version follows the choice in the top bar. Your last choices are remembered. Pictures are made by Chrome, Edge or Brave on your PC.
+- A section's ⋯ menu: **Download PNG of this section**, **Download this section as…**, and **Copy code** (that section's HTML + CSS, ready to paste into another website).
+- The Kanvas button in the top bar opens and closes it, remembered per chat. Drag the divider to change the chat width; there is a full-screen button too.
+- **On a phone** the Kanvas is for viewing: pan/zoom with two fingers, try ▶ View, and ask for changes in the chat (the **Chat** button goes back to it). Designs open in their phone version. Editing and downloading are PC only.
 
 Safety rule: in Design mode Raffia may only write in the `desain/<project>/` folder. Shell commands and other files are blocked by the app. Libraries are kept in `desain/_lib/`, downloaded once and then usable without internet. If you change a design in Agent mode, the change still shows up on the Kanvas right away.
 

@@ -9126,11 +9126,19 @@ button.update-link .spinner {
 }
 
 /* Phones: the Kanvas is for viewing (and chatting) */
+.kv-phone-only {
+  display: none;
+}
+
 @media (max-width: 560px) {
   .kv-desk-only,
   .kv-inspect,
   .kv-grow {
     display: none;
+  }
+
+  .kv-btn.kv-phone-only {
+    display: inline-flex;
   }
 }
 
@@ -9225,4 +9233,73 @@ button.update-link .spinner {
 
 .kv-tweak-flow .kv-tweak-row {
   padding: 4px 0;
+}
+
+/* ---------------------------------------------------------------- Kanvas stage 4a: downloads */
+/* An open board menu sits above every board's drag handle and section lines */
+.kv-board-head {
+  z-index: 4;
+}
+
+.kv-board-head.open {
+  z-index: 6;
+}
+
+.kv-menu.kv-export {
+  width: 292px;
+  max-height: none;
+  padding: 4px 4px 8px;
+}
+
+.kv-export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 2px;
+}
+
+.kv-export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+.kv-export-row > span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.kv-export-row .kv-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 190px;
+}
+
+.kv-export-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.kv-export .menu-foot {
+  padding: 4px 8px 8px;
+}
+
+.kv-export-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: calc(100% - 16px);
+  margin: 0 8px;
+}
+
+.kv-board-tools button.on {
+  color: var(--accent);
 }

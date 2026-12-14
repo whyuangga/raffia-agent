@@ -139,8 +139,15 @@ Di Kanvas:
 - **Tweaks** (bar atas): pilih salah satu warna desain, lalu warna barunya. Semua tempat yang memakai warna itu ikut berganti, termasuk file CSS papan itu. **Latar menyambung** memberi satu latar (satu warna atau gradasi) untuk seluruh halaman, jadi tampilannya menyambung tanpa garis antar-section. Semuanya bisa dibatalkan (Ctrl+Z).
 - **＋ Section** di bawah papan menyiapkan permintaan "tambah section baru" di kotak chat.
 - **▶ Lihat** membuka papan sebagai halaman sungguhan yang bisa diklik.
-- **Unduh PNG**: seluruh papan atau satu section. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.
-- Tombol Kanvas di bar atas membuka dan menutup Kanvas. Keadaannya diingat per chat. Garis pemisah bisa diseret untuk mengubah lebar chat, dan ada tombol layar penuh. Di HP, Kanvas tampil menutupi chat.
+- **Unduh** (tombol ⬇ di atas papan): pilih bagian (seluruh papan, layar pertama saja, satu section, bagian yang dipilih, atau **semua papan di halaman ini sebagai ZIP**), lalu formatnya:
+  - **PNG** (bisa latar transparan) dan **JPG**, ketajaman 1x/2x/3x;
+  - **PDF** untuk dicetak (teksnya tetap tajam);
+  - **SVG** untuk logo/ikon sederhana (bisa diperbesar tanpa pecah).
+  - **Bingkai**: desain ditaruh di dalam HP atau laptop sebagai mockup (PNG/JPG).
+  - Versi PC/tablet/HP mengikuti pilihan di bar atas. Pilihan terakhir diingat. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.
+- Menu ⋯ section: **Unduh PNG section ini**, **Unduh section ini sebagai…**, dan **Salin kode** (HTML + CSS section itu, siap ditempel ke website lain).
+- Tombol Kanvas di bar atas membuka dan menutup Kanvas. Keadaannya diingat per chat. Garis pemisah bisa diseret untuk mengubah lebar chat, dan ada tombol layar penuh.
+- **Di HP** Kanvas untuk melihat saja: geser/perbesar dengan dua jari, coba ▶ Lihat, dan minta perubahan lewat chat (tombol **Chat** kembali ke chat). Desain langsung tampil versi HP. Mengedit langsung dan mengunduh hanya di PC.
 
 Aturan aman: di mode Desain, Raffia hanya boleh menulis di folder `desain/<proyek>/`. Perintah shell dan file lain diblokir oleh aplikasi. Library disimpan di `desain/_lib/` dan diunduh sekali saja, lalu bisa dipakai tanpa internet. Kalau desainnya perlu diubah di mode Agent, perubahannya tetap langsung tampil di Kanvas.
 

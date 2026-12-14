@@ -388,24 +388,27 @@ export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): 
   return { select: typeof body.select === "number" ? body.select : null, undo: Number(body.undo) || 0, updatedAt: Number(body.updatedAt) || Date.now(), changed: body.changed !== false };
 }
 
-/** PNG of a board (or one section) made by the server in a headless browser, as a file download */
-export async function downloadKanvasPng(
-  path: string,
-  opts: { device: "pc" | "tablet" | "hp"; section?: number; w?: number; h?: number },
-  fileName: string
-): Promise<void> {
-  const q = new URLSearchParams({ path, device: opts.device });
-  if (opts.section !== undefined) q.set("section", String(opts.section));
-  if (opts.w && opts.h) {
-    q.set("w", String(opts.w));
-    q.set("h", String(opts.h));
-  }
-  const res = await apiFetch(`/api/kanvas/png?${q}`);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
-  }
-  const url = URL.createObjectURL(await res.blob());
+export type KanvasExportFormat = "png" | "jpg" | "pdf" | "svg";
+export type KanvasFrame = "hp" | "laptop";
+
+/** What to download from a board (see GET /api/kanvas/export) */
+export interface KanvasExportOptions {
+  device: "pc" | "tablet" | "hp";
+  /** Graphic boards: their exact size */
+  w?: number;
+  h?: number;
+  part: "page" | "screen" | "section" | "part";
+  section?: number;
+  id?: number;
+  tag?: string;
+  format: KanvasExportFormat;
+  scale: 1 | 2 | 3;
+  transparent: boolean;
+  frame?: KanvasFrame;
+}
+
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = fileName;
@@ -413,6 +416,56 @@ export async function downloadKanvasPng(
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+async function failOf(res: Response): Promise<Error> {
+  const body = await res.json().catch(() => ({}));
+  return new Error(body?.error ?? `${res.status} ${res.statusText}`);
+}
+
+/** A board (or its first screen / a section / a picked part) made by the server in a headless browser, saved as a file. Returns the sharpness used. */
+export async function downloadKanvas(path: string, o: KanvasExportOptions, fileName: string): Promise<number> {
+  const q = new URLSearchParams({ path, device: o.device, part: o.part, format: o.format, scale: String(o.scale) });
+  if (o.w && o.h) {
+    q.set("w", String(o.w));
+    q.set("h", String(o.h));
+  }
+  if (o.part === "section" && o.section !== undefined) q.set("section", String(o.section));
+  if (o.part === "part" && o.id !== undefined) {
+    q.set("id", String(o.id));
+    q.set("tag", o.tag ?? "");
+  }
+  if (o.transparent) q.set("transparent", "1");
+  if (o.frame) q.set("frame", o.frame);
+  const res = await apiFetch(`/api/kanvas/export?${q}`);
+  if (!res.ok) throw await failOf(res);
+  saveBlob(await res.blob(), fileName);
+  return Number(res.headers.get("X-Kanvas-Scale")) || o.scale;
+}
+
+/** Several boards in one ZIP. Returns the sharpness used (the lowest of the boards). */
+export async function downloadKanvasZip(
+  boards: { path: string; name: string; w?: number; h?: number }[],
+  o: Omit<KanvasExportOptions, "part" | "section" | "id" | "tag" | "w" | "h"> & { part: "page" | "screen" },
+  fileName: string
+): Promise<number> {
+  const res = await apiFetch("/api/kanvas/export-zip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ boards, ...o }),
+  });
+  if (!res.ok) throw await failOf(res);
+  saveBlob(await res.blob(), fileName);
+  return Number(res.headers.get("X-Kanvas-Scale")) || o.scale;
+}
+
+/** Salin kode: a section's HTML with the CSS that styles it, ready to paste */
+export async function kanvasSectionCode(path: string, id: number, tag: string): Promise<string> {
+  const q = new URLSearchParams({ path, id: String(id), tag });
+  const res = await apiFetch(`/api/kanvas/code?${q}`);
+  if (!res.ok) throw await failOf(res);
+  const body = (await res.json()) as { text?: string };
+  return String(body.text ?? "");
 }
 
 /** The server restarted (new preview key): ask again next time */

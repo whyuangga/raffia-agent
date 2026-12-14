@@ -9,7 +9,8 @@ import type { KanvasBoard, KanvasProject } from "@raffia/shared";
 import {
   KanvasEditError,
   createKanvasFrame,
-  downloadKanvasPng,
+  downloadKanvas,
+  kanvasSectionCode,
   editKanvasBoard,
   listKanvasProjects,
   uploadKanvasAsset,
@@ -64,6 +65,7 @@ import {
   partLabel,
   pickProject,
   pngName,
+  loadExportPrefs,
   saveKanvasState,
   sectionAt,
   zoomAt,
@@ -72,8 +74,10 @@ import {
   type Device,
   type PickedPart,
 } from "../kanvas";
+import KanvasExport from "./KanvasExport";
 import {
   IconAlignCenter,
+  IconCode,
   IconAlignLeft,
   IconAlignRight,
   IconArea,
@@ -94,6 +98,7 @@ import {
   IconImage,
   IconLayout,
   IconMaximize,
+  IconMessage,
   IconMinimize,
   IconMinus,
   IconMonitor,
@@ -193,6 +198,11 @@ interface AreaBox {
 
 const DEVICE_ICON: Record<Device, typeof IconMonitor> = { pc: IconMonitor, tablet: IconTablet, hp: IconPhone };
 
+/** Width shown when a chat has none saved yet: phones start with the HP version of the design */
+function firstDevice(): Device {
+  return typeof window !== "undefined" && window.matchMedia?.("(max-width: 560px)").matches ? "hp" : "pc";
+}
+
 function deviceName(d: Device): string {
   return d === "pc" ? t("PC") : d === "tablet" ? t("Tablet") : t("HP");
 }
@@ -202,7 +212,7 @@ export default function Kanvas(p: Props) {
   const [projects, setProjects] = useState<KanvasProject[] | null>(null);
   const [slug, setSlug] = useState<string | undefined>(saved.project);
   const [pageIdx, setPageIdx] = useState(saved.page ?? 0);
-  const [device, setDevice] = useState<Device>(saved.device ?? "pc");
+  const [device, setDevice] = useState<Device>(saved.device ?? firstDevice());
   const [tool, setTool] = useState<Tool>("select");
   const [edit, setEdit] = useState(false);
   const [cam, setCam] = useState<Camera>({ x: 60, y: 80, z: 0.3 });
@@ -210,7 +220,7 @@ export default function Kanvas(p: Props) {
   const [sizes, setSizes] = useState<Record<string, BoardSize>>({});
   const [base, setBase] = useState<string | null>(null);
   const [viewing, setViewing] = useState<KanvasBoard | null>(null);
-  const [menu, setMenu] = useState<{ path: string; kind: "more" | "download" } | null>(null);
+  const [menu, setMenu] = useState<{ path: string; kind: "more" | "download"; initial?: string } | null>(null);
   const [reloadSeq, setReloadSeq] = useState<Record<string, number>>({});
   const [space, setSpace] = useState(false);
   // Edit view: the picked part, a box drawn with Area, the bottom edge being dragged, a section being moved
@@ -255,7 +265,7 @@ export default function Kanvas(p: Props) {
   useEffect(() => {
     setSlug(saved.project);
     setPageIdx(saved.page ?? 0);
-    setDevice(saved.device ?? "pc");
+    setDevice(saved.device ?? firstDevice());
   }, [saved]);
 
   const project = useMemo(() => (projects ? pickProject(projects, slug) : null), [projects, slug]);
@@ -573,18 +583,34 @@ export default function Kanvas(p: Props) {
     return `${base}${rel}?kh=${viewH}&v=${b.updatedAt ?? 0}.${reloadSeq[b.path] ?? 0}`;
   };
 
-  const download = async (b: KanvasBoard, section?: { index: number; name: string }) => {
+  /** Quick PNG of a section (its ⋯ menu), with the last chosen sharpness */
+  const download = async (b: KanvasBoard, section: { index: number; name: string }) => {
     setMenu(null);
     p.onToast(t("Membuat gambar…"));
     try {
-      await downloadKanvasPng(
+      const prefs = loadExportPrefs();
+      await downloadKanvas(
         b.path,
-        { device, ...(section ? { section: section.index } : {}), ...(graphic && b.w && b.h ? { w: b.w, h: b.h } : {}) },
-        pngName(b.path, section?.name)
+        { device, part: "section", section: section.index, format: "png", scale: prefs.scale, transparent: false, ...(graphic && b.w && b.h ? { w: b.w, h: b.h } : {}) },
+        pngName(b.path, section.name)
       );
       p.onToast(t("Gambar diunduh"));
     } catch (e) {
       p.onToast((e as Error)?.message || t("Gagal membuat gambar"));
+    }
+  };
+
+  /** Salin kode: the section's HTML with the CSS that styles it, on the clipboard */
+  const copyCode = async (b: KanvasBoard, s: { kv: number | null; tag: string }) => {
+    setSecMenu(null);
+    if (s.kv === null) return;
+    p.onToast(t("Menyiapkan kode…"));
+    try {
+      const text = await kanvasSectionCode(b.path, s.kv, s.tag);
+      await navigator.clipboard.writeText(text);
+      p.onToast(t("Kode section disalin"));
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal menyalin kode"));
     }
   };
 
@@ -1051,7 +1077,7 @@ export default function Kanvas(p: Props) {
         </div>
         {project && (
           <div className="kv-bar-mid">
-            <div className="kv-group" role="radiogroup" aria-label={t("Alat")}>
+            <div className="kv-group kv-desk-only" role="radiogroup" aria-label={t("Alat")}>
               <button type="button" role="radio" aria-checked={tool === "select"} className={tool === "select" ? "on" : ""} onClick={() => setTool("select")} title={t("Pilih (V)")} aria-label={t("Pilih (V)")}>
                 <IconPointer size={15} />
               </button>
@@ -1209,11 +1235,16 @@ export default function Kanvas(p: Props) {
               </button>
             </>
           )}
-          <button type="button" className="ghost-icon" onClick={p.onToggleFullscreen} title={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")} aria-label={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")}>
+          <button type="button" className="ghost-icon kv-desk-only" onClick={p.onToggleFullscreen} title={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")} aria-label={p.fullscreen ? t("Keluar layar penuh") : t("Layar penuh")}>
             {p.fullscreen ? <IconMinimize size={16} /> : <IconMaximize size={16} />}
           </button>
-          <button type="button" className="ghost-icon" onClick={p.onClose} title={t("Tutup Kanvas")} aria-label={t("Tutup Kanvas")}>
+          <button type="button" className="ghost-icon kv-desk-only" onClick={p.onClose} title={t("Tutup Kanvas")} aria-label={t("Tutup Kanvas")}>
             <IconX size={16} />
+          </button>
+          {/* Phones: the Kanvas covers the chat; one tap goes back to it (the Kanvas button brings this back) */}
+          <button type="button" className="kv-btn kv-phone-only" onClick={p.onClose} title={t("Kembali ke chat (Kanvas tetap tersimpan)")}>
+            <IconMessage size={14} />
+            {t("Chat")}
           </button>
         </div>
       </header>
@@ -1258,7 +1289,7 @@ export default function Kanvas(p: Props) {
               const roomy = screenW >= 190;
               return (
                 <div key={b.path} className={`kv-board ${sel ? "selected" : ""}`} data-board={b.path} style={{ left: x, top: 0, width: w, height: h, outlineWidth: (sel ? 2 : 1) * inv }}>
-                  <div className="kv-board-head" style={{ width: w * cam.z, transform: `scale(${inv})` }}>
+                  <div className={menu?.path === b.path ? "kv-board-head open" : "kv-board-head"} style={{ width: w * cam.z, transform: `scale(${inv})` }}>
                     <span className="kv-board-name" title={b.path}>
                       {boardLabel(b.title)}
                       <small>
@@ -1284,9 +1315,10 @@ export default function Kanvas(p: Props) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => (graphic || !secs.length ? void download(b) : setMenu((m) => (m?.path === b.path && m.kind === "download" ? null : { path: b.path, kind: "download" })))}
-                        title={graphic ? t("Unduh PNG") : t("Unduh PNG")}
-                        aria-label={t("Unduh PNG")}
+                        className={menu?.path === b.path && menu.kind === "download" ? "on" : ""}
+                        onClick={() => setMenu((m) => (m?.path === b.path && m.kind === "download" ? null : { path: b.path, kind: "download" }))}
+                        title={t("Unduh")}
+                        aria-label={t("Unduh")}
                       >
                         <IconDownload size={14} />
                       </button>
@@ -1294,22 +1326,22 @@ export default function Kanvas(p: Props) {
                         <IconMoreH size={14} />
                       </button>
                     </span>
-                    {menu?.path === b.path && (
+                    {menu?.path === b.path && menu.kind === "download" && (
+                      <KanvasExport
+                        key={`${b.path}:${menu.initial ?? ""}`}
+                        board={b}
+                        pageBoards={page?.boards ?? [b]}
+                        graphic={graphic}
+                        device={device}
+                        sections={secs}
+                        picked={picked?.path === b.path ? { kv: picked.kv, tag: picked.tag } : null}
+                        initial={menu.initial}
+                        onClose={() => setMenu(null)}
+                        onToast={p.onToast}
+                      />
+                    )}
+                    {menu?.path === b.path && menu.kind === "more" && (
                       <div className="menu-pop kv-menu" role="menu">
-                        {menu.kind === "download" ? (
-                          <>
-                            <div className="menu-label">{t("Unduh PNG")}</div>
-                            <button type="button" className="menu-item" onClick={() => void download(b)}>
-                              {t("Seluruh papan")}
-                            </button>
-                            {secs.map((s, i) => (
-                              <button key={i} type="button" className="menu-item" onClick={() => void download(b, { index: i, name: s.name })}>
-                                {t("Section: {name}", { name: s.name || String(i + 1) })}
-                              </button>
-                            ))}
-                          </>
-                        ) : (
-                          <>
                             <button type="button" className="menu-item" onClick={() => (setMenu(null), p.onCompose(`${mentionToken(b.path)} `))}>
                               <span>{t("Sebut di chat")}</span>
                               <IconAtSign size={14} />
@@ -1324,8 +1356,6 @@ export default function Kanvas(p: Props) {
                               <span>{t("Muat ulang")}</span>
                               <IconRefresh size={14} />
                             </button>
-                          </>
-                        )}
                       </div>
                     )}
                   </div>
@@ -1482,6 +1512,16 @@ export default function Kanvas(p: Props) {
                                 <span>{t("Unduh PNG section ini")}</span>
                                 <IconDownload size={14} />
                               </button>
+                              <button type="button" className="menu-item" onClick={() => (setSecMenu(null), setMenu({ path: b.path, kind: "download", initial: `s:${i}` }))}>
+                                <span>{t("Unduh section ini sebagai…")}</span>
+                                <IconMoreH size={14} />
+                              </button>
+                              {!graphic && (
+                                <button type="button" className="menu-item" disabled={s.kv === null} onClick={() => void copyCode(b, s)}>
+                                  <span>{t("Salin kode")}</span>
+                                  <IconCode size={14} />
+                                </button>
+                              )}
                               {edit && s.kv === null && <div className="menu-foot">{t("Section ini dibuat oleh skrip, jadi diubah lewat AI.")}</div>}
                             </div>
                           )}
