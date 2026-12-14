@@ -307,6 +307,9 @@ export interface PickedPart {
   textOnly: boolean;
   /** Placed by hand (data-kv-free): can be dragged, resized and nudged */
   free?: boolean;
+  /** Stage 3b: animation preset (data-kv-anim, "" = none) and whether a free element may show over its section edge */
+  anim?: string;
+  cross?: boolean;
   section: { kv: number; name: string } | null;
   rect: { x: number; y: number; w: number; h: number };
   style: { color: string; background: string; fontFamily: string; fontSize: number; fontWeight: string; textAlign: string };
@@ -515,4 +518,91 @@ export function tidyPrompt(mention: string): string {
   return `${mention} ${t(
     "rapikan papan ini supaya pas di HP (390 px) dan tablet (834 px). Tampilan PC jangan diubah. Pakai CSS responsif (media query): susun ulang kolom, ukuran huruf dan jarak; elemen yang ditaruh manual (data-kv-free) dipindah supaya tidak terpotong, tidak menutupi teks, dan halaman tidak bisa digeser ke samping. Cek hasilnya di lebar HP."
   )}`;
+}
+
+// ---------------------------------------------------------------- stage 3b: motion, Tweaks
+
+/** Animation presets for one element (data-kv-anim; the board's runtime plays them) */
+export const ANIM_PRESETS = ["fade", "rise", "left", "right", "zoom", "hover", "float", "parallax"] as const;
+export type AnimPreset = (typeof ANIM_PRESETS)[number];
+/** Scroll effects for a whole section (data-kv-scroll) */
+export const SCROLL_PRESETS = ["pin", "parallax", "color", "reveal"] as const;
+export type ScrollPreset = (typeof SCROLL_PRESETS)[number];
+export const isAnimPreset = (v: unknown): v is AnimPreset => typeof v === "string" && (ANIM_PRESETS as readonly string[]).includes(v);
+export const isScrollPreset = (v: unknown): v is ScrollPreset => typeof v === "string" && (SCROLL_PRESETS as readonly string[]).includes(v);
+
+export function animLabel(v: string): string {
+  switch (v) {
+    case "fade":
+      return t("Muncul pelan");
+    case "rise":
+      return t("Naik dari bawah");
+    case "left":
+      return t("Masuk dari kiri");
+    case "right":
+      return t("Masuk dari kanan");
+    case "zoom":
+      return t("Membesar");
+    case "hover":
+      return t("Membesar saat disentuh kursor");
+    case "float":
+      return t("Melayang");
+    case "parallax":
+      return t("Paralaks saat digulir");
+    default:
+      return t("Tanpa efek");
+  }
+}
+
+export function scrollLabel(v: string): string {
+  switch (v) {
+    case "pin":
+      return t("Tetap di tempat (section berikutnya menimpa)");
+    case "parallax":
+      return t("Paralaks (isi bergeser pelan)");
+    case "color":
+      return t("Warna latar halaman berganti");
+    case "reveal":
+      return t("Muncul pelan saat digulir");
+    default:
+      return t("Tanpa efek");
+  }
+}
+
+/** Ready-made accent colours of the Tweaks panel */
+export const ACCENT_SWATCHES = ["#e4572e", "#f2a541", "#2a9d8f", "#3a86ff", "#7b5cff", "#ff4f8b", "#2f5d50", "#111111"] as const;
+
+/** What a board reports for Tweaks: its colours (most used first), the sections' backgrounds and the body's */
+export interface BoardLook {
+  colors: string[];
+  sections: (string | null)[];
+  body: string | null;
+  /** Latar menyambung now set on the board (null = off) */
+  flow: { mode: "solid" | "gradient"; a: string | null; b: string | null } | null;
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/;
+
+/** A board's look message, checked (#rrggbb only, a few at most) */
+export function readLook(d: Record<string, unknown>): BoardLook {
+  const hex = (v: unknown): string | null => (typeof v === "string" && HEX6.test(v.toLowerCase()) ? v.toLowerCase() : null);
+  const list = (v: unknown, max: number) => (Array.isArray(v) ? v.slice(0, max).map(hex) : []);
+  return {
+    colors: [...new Set(list(d.colors, 12).filter((c): c is string => c !== null))].slice(0, 6),
+    sections: list(d.sections, 80),
+    body: hex(d.body),
+    flow: d.flow && typeof d.flow === "object" ? flowOf(d.flow as Record<string, unknown>, hex) : null,
+  };
+}
+
+const flowOf = (f: Record<string, unknown>, hex: (v: unknown) => string | null): BoardLook["flow"] => ({ mode: f.mode === "gradient" ? "gradient" : "solid", a: hex(f.a), b: hex(f.b) });
+
+/** Starting colours for Latar menyambung: the first section background that is set (else the page's), and a different one for the bottom */
+export function flowDefaults(look: BoardLook | null): { a: string; b: string } {
+  if (look?.flow?.a) return { a: look.flow.a, b: look.flow.b ?? look.flow.a };
+  const set = (look?.sections ?? []).filter((c): c is string => c !== null);
+  const a = set[0] ?? look?.body ?? "#ffffff";
+  // The bottom colour: the last section background that differs from the top one (a gradient of one colour is flat)
+  const b = [...set].reverse().find((c) => c !== a) ?? look?.colors.find((c) => c !== a) ?? a;
+  return { a, b };
 }

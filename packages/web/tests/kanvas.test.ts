@@ -202,3 +202,32 @@ describe("stage 3a: Tambah, Bingkai, Rapikan untuk HP", () => {
     expect(text).toMatch(/data-kv-free/);
   });
 });
+
+describe("Kanvas stage 3b helpers", () => {
+  it("checks a board's look message", async () => {
+    const { readLook } = await import("../src/kanvas");
+    const look = readLook({ colors: ["#D08A4A", "#d08a4a", "red", "#2f5d50", 5], sections: ["#1f1611", null, "x"], body: "#ffffff", flow: { mode: "gradient", a: "#111111", b: "nope" } });
+    expect(look).toEqual({ colors: ["#d08a4a", "#2f5d50"], sections: ["#1f1611", null, null], body: "#ffffff", flow: { mode: "gradient", a: "#111111", b: null } });
+    expect(readLook({}).flow).toBeNull();
+  });
+
+  it("starts the continuous background from the board", async () => {
+    const { flowDefaults } = await import("../src/kanvas");
+    expect(flowDefaults(null)).toEqual({ a: "#ffffff", b: "#ffffff" });
+    expect(flowDefaults({ colors: ["#ff0000"], sections: [null, "#111111", null, "#222222"], body: "#ffffff", flow: null })).toEqual({ a: "#111111", b: "#222222" });
+    expect(flowDefaults({ colors: ["#ff0000"], sections: [null], body: "#fafafa", flow: null })).toEqual({ a: "#fafafa", b: "#ff0000" });
+    expect(flowDefaults({ colors: [], sections: [], body: null, flow: { mode: "solid", a: "#123456", b: null } })).toEqual({ a: "#123456", b: "#123456" });
+    expect(flowDefaults({ colors: [], sections: ["#1a120d", "#2a1c14", "#f5ebe0", "#1a120d"], body: null, flow: null })).toEqual({ a: "#1a120d", b: "#f5ebe0" });
+  });
+
+  it("names every preset and knows them", async () => {
+    const { ANIM_PRESETS, SCROLL_PRESETS, animLabel, scrollLabel, isAnimPreset, isScrollPreset } = await import("../src/kanvas");
+    const none = animLabel("");
+    for (const v of ANIM_PRESETS) expect(animLabel(v)).not.toBe(none);
+    for (const v of SCROLL_PRESETS) expect(scrollLabel(v)).not.toBe(scrollLabel(""));
+    expect(isAnimPreset("rise")).toBe(true);
+    expect(isAnimPreset("pin")).toBe(false);
+    expect(isScrollPreset("pin")).toBe(true);
+    expect(isScrollPreset("<x>")).toBe(false);
+  });
+});

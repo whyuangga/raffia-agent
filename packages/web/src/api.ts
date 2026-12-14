@@ -333,7 +333,12 @@ export type KanvasEdit =
   | { op: "space"; after?: number; px: number; name: string }
   | { op: "insert"; kind: string; into: number; intoTag?: string; x: number; y: number; w?: number; h?: number; relative?: boolean; theme: Record<string, string>; src?: string }
   | { op: "block"; kind: string; before?: number; after?: number; theme: Record<string, string> }
-  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number };
+  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number; cross?: boolean }
+  | { op: "anim"; id: number; tag: string; value: string | null }
+  | { op: "scroll"; id: number; tag: string; value: string | null }
+  | { op: "cross"; id: number; tag: string; on: boolean }
+  | { op: "flow"; mode: "off" | "solid" | "gradient"; a?: string; b?: string }
+  | { op: "recolor"; from: string; to: string };
 
 /** Bingkai: a new empty board (new page in a direction, new direction of a page, or a new project) */
 export interface KanvasFrameRequest {
@@ -372,7 +377,7 @@ export class KanvasEditError extends Error {
   }
 }
 
-export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): Promise<{ select: number | null; undo: number; updatedAt: number }> {
+export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): Promise<{ select: number | null; undo: number; updatedAt: number; changed: boolean }> {
   const res = await apiFetch("/api/kanvas/edit", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -380,7 +385,7 @@ export async function editKanvasBoard(path: string, edit: KanvasEdit | "undo"): 
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new KanvasEditError(body?.error ?? `${res.status} ${res.statusText}`, body?.code);
-  return { select: typeof body.select === "number" ? body.select : null, undo: Number(body.undo) || 0, updatedAt: Number(body.updatedAt) || Date.now() };
+  return { select: typeof body.select === "number" ? body.select : null, undo: Number(body.undo) || 0, updatedAt: Number(body.updatedAt) || Date.now(), changed: body.changed !== false };
 }
 
 /** PNG of a board (or one section) made by the server in a headless browser, as a file download */

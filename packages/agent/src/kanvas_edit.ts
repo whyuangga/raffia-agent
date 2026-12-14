@@ -8,6 +8,7 @@ import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import type { UiLang } from "@raffia/shared";
 import { blockHtml, freePartHtml, isBlockKind, isFreeKind, sanitizeTheme, type BlockKind, type FreeKind, type PartTheme } from "./kanvas_parts.js";
+import { isAnimPreset, isScrollPreset, parseColor, recolorHtml, toHex, withFlow, withMotionRuntime, type AnimPreset, type FlowMode, type ScrollPreset } from "./kanvas_motion.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
@@ -79,8 +80,18 @@ export type BoardEdit =
   | { op: "insert"; kind: FreeKind; into: number; intoTag?: string; x: number; y: number; w?: number; h?: number; relative?: boolean; theme: PartTheme; src?: string }
   /** A ready-made section before / after a section (neither = at the end of the page) */
   | { op: "block"; kind: BlockKind; before?: number; after?: number; theme: PartTheme }
-  /** Move / resize a free element (data-kv-free) */
-  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number };
+  /** Move / resize a free element (data-kv-free); cross = it now sticks out of its section, let it show over the edge */
+  | { op: "place"; id: number; tag: string; x: number; y: number; w?: number; h?: number; cross?: boolean }
+  /** Stage 3b: animation preset of an element (null = none) */
+  | { op: "anim"; id: number; tag: string; value: AnimPreset | null }
+  /** Stage 3b: scroll effect of a section (null = none) */
+  | { op: "scroll"; id: number; tag: string; value: ScrollPreset | null }
+  /** Stage 3b: a free element may show over the edge of its section (above the neighbouring sections) */
+  | { op: "cross"; id: number; tag: string; on: boolean }
+  /** Stage 3b: one background for the whole page (Latar menyambung); colours #hex */
+  | { op: "flow"; mode: FlowMode; a?: string; b?: string }
+  /** Stage 3b (Tweaks): one colour of the design becomes another everywhere in the page's CSS */
+  | { op: "recolor"; from: string; to: string };
 
 export class BoardEditError extends Error {
   constructor(
@@ -206,6 +217,39 @@ function withoutAttr(html: string, e: Located, name: string): string {
   return html.slice(0, loc.startOffset).replace(/\s+$/, "") + html.slice(loc.endOffset);
 }
 
+/** Set (or with null remove) one attribute on an element's start tag */
+function withAttr(html: string, e: Located, name: string, value: string | null): string {
+  const loc = e.el.sourceCodeLocation?.attrs?.[name];
+  if (value === null) return loc ? withoutAttr(html, e, name) : html;
+  const text = value === "" ? name : `${name}="${escAttr(value)}"`;
+  if (loc) return html.slice(0, loc.startOffset) + text + html.slice(loc.endOffset);
+  const at = e.start + 1 + e.el.tagName.length;
+  return html.slice(0, at) + ` ${text}` + html.slice(at);
+}
+
+const CROSS_ATTR = "data-kv-cross";
+const CROSS_PROPS = new Set(["z-index", "overflow", "position"]);
+
+/**
+ * A free element shows over the edge of its section (on) or stays inside it (off): the element is raised, and its
+ * section lets it out (overflow: visible) and paints above the neighbouring sections (z-index).
+ */
+function withCross(html: string, id: number, on: boolean): string {
+  let els = boardElements(html);
+  const e = els[id]!;
+  const parent = els.findIndex((x) => x.el === e.el.parentNode);
+  let next = html;
+  if (parent >= 0) {
+    const box = els[parent]!;
+    const st = styleOf(box);
+    const styles: Record<string, string | null> = on ? { overflow: "visible", "z-index": "2", ...(st.has("position") ? {} : { position: "relative" }) } : { "z-index": null };
+    next = withStyle(next, box, styles, CROSS_PROPS);
+    els = boardElements(next);
+  }
+  next = withStyle(next, els[id]!, { "z-index": on ? "30" : "5" }, CROSS_PROPS);
+  return withAttr(next, boardElements(next)[id]!, CROSS_ATTR, on ? "" : null);
+}
+
 /** Short random suffix for the scoped class of a ready-made section */
 const salt = () => Math.random().toString(36).slice(2, 6).padEnd(4, "0");
 
@@ -280,7 +324,30 @@ export function applyBoardEdit(html: string, edit: BoardEdit, lang?: UiLang): { 
       const styles: Record<string, string> = { left: `${clampPos(edit.x)}px`, top: `${clampPos(edit.y)}px` };
       if (edit.w !== undefined) styles.width = `${clampLen(edit.w)}px`;
       if (edit.h !== undefined) styles.height = `${clampLen(edit.h)}px`;
-      return { html: withStyle(html, e, styles, PLACE_PROPS), select: edit.id };
+      const placed = withStyle(html, e, styles, PLACE_PROPS);
+      if (edit.cross && !e.el.attrs.some((a) => a.name === CROSS_ATTR)) return { html: withCross(placed, edit.id, true), select: edit.id };
+      return { html: placed, select: edit.id };
+    }
+    case "anim":
+    case "scroll": {
+      const e = find(els, edit.id, edit.tag);
+      const name = edit.op === "anim" ? "data-kv-anim" : "data-kv-scroll";
+      if (edit.value !== null && !(edit.op === "anim" ? isAnimPreset(edit.value) : isScrollPreset(edit.value))) throw new BoardEditError("invalid");
+      // The runtime goes in <head>, so the numbers of <body> stay the same
+      return { html: withMotionRuntime(withAttr(html, e, name, edit.value)), select: edit.id };
+    }
+    case "cross": {
+      const e = find(els, edit.id, edit.tag);
+      if (!isFree(e)) throw new BoardEditError("invalid");
+      return { html: withCross(html, edit.id, edit.on), select: edit.id };
+    }
+    case "flow":
+      return { html: withFlow(html, { mode: edit.mode, a: edit.a, b: edit.b }), select: null };
+    case "recolor": {
+      const from = parseColor(edit.from);
+      const to = parseColor(edit.to);
+      if (!from || !to) throw new BoardEditError("invalid");
+      return { html: recolorHtml(html, from, to).text, select: null };
     }
     case "insert": {
       const part = freePartHtml({ kind: edit.kind, x: clampPos(edit.x), y: clampPos(edit.y), w: edit.w, h: edit.h, theme: edit.theme, lang, src: edit.src });
@@ -480,7 +547,28 @@ export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
       const len = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
       const w = len(o.w);
       const h = len(o.h);
-      return { op: "place", id, tag, x, y, ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}) };
+      return { op: "place", id, tag, x, y, ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}), ...(o.cross === true ? { cross: true } : {}) };
+    }
+    case "anim":
+      return hasEl && (o.value === null || isAnimPreset(o.value)) ? { op: "anim", id, tag, value: o.value } : null;
+    case "scroll":
+      return hasEl && (o.value === null || isScrollPreset(o.value)) ? { op: "scroll", id, tag, value: o.value } : null;
+    case "cross":
+      return hasEl && typeof o.on === "boolean" ? { op: "cross", id, tag, on: o.on } : null;
+    case "flow": {
+      if (o.mode !== "off" && o.mode !== "solid" && o.mode !== "gradient") return null;
+      if (o.mode === "off") return { op: "flow", mode: "off" };
+      const hex = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(v.trim()) ? toHex(parseColor(v)!) : undefined);
+      const a = hex(o.a);
+      const b = hex(o.b);
+      if (!a || (o.mode === "gradient" && !b)) return null;
+      return { op: "flow", mode: o.mode, a, ...(o.mode === "gradient" ? { b } : {}) };
+    }
+    case "recolor": {
+      const hex = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(v.trim()) ? toHex(parseColor(v)!) : undefined);
+      const from = hex(o.from);
+      const to = hex(o.to);
+      return from && to && from !== to ? { op: "recolor", from, to } : null;
     }
     case "space": {
       const px = Number(o.px);
@@ -492,23 +580,35 @@ export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
   return null;
 }
 
+export interface UndoFile {
+  file: string;
+  prev: string;
+  next: string;
+}
+
 /**
  * Earlier versions of edited boards, for "Batalkan" (newest last, per file, in memory). Each step remembers the file
  * before and after the hand edit: when the file was changed in between (by the AI, the user's editor, …) the history
  * no longer fits and is dropped, so undo never throws away changes made elsewhere.
  */
 export class BoardUndo {
-  private stacks = new Map<string, { prev: string; next: string }[]>();
+  private stacks = new Map<string, { prev: string; next: string; also?: UndoFile[] }[]>();
   constructor(private readonly max = 30) {}
-  push(file: string, prev: string, next: string) {
+  /** `also`: other files the same edit changed (a recolour of the board's own stylesheets), undone together */
+  push(file: string, prev: string, next: string, also?: UndoFile[]) {
     let s = this.stacks.get(file) ?? [];
     if (s.length && s[s.length - 1].next !== prev) s = [];
-    s.push({ prev, next });
+    s.push({ prev, next, ...(also?.length ? { also } : {}) });
     if (s.length > this.max) s.shift();
     this.stacks.set(file, s);
   }
   /** The version before the last hand edit, "changed" when the file was changed since, or undefined when empty */
   pop(file: string, current: string): string | "changed" | undefined {
+    const r = this.popStep(file, current);
+    return typeof r === "object" ? r.prev : r;
+  }
+  /** Like pop, with the other files of that edit (restore each only when it still is as the edit left it) */
+  popStep(file: string, current: string): { prev: string; also: UndoFile[] } | "changed" | undefined {
     const s = this.stacks.get(file);
     if (!s?.length) return undefined;
     if (s[s.length - 1].next !== current) {
@@ -517,7 +617,7 @@ export class BoardUndo {
     }
     const v = s.pop()!;
     if (!s.length) this.stacks.delete(file);
-    return v.prev;
+    return { prev: v.prev, also: v.also ?? [] };
   }
   size(file: string, current?: string): number {
     const s = this.stacks.get(file);
