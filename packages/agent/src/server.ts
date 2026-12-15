@@ -74,6 +74,7 @@ import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
 import type { McpServerInfo, McpTemplate, UiLang } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
+import { buildSite, kanvasBuildNote, normalizeSite, sanitizeBuild, SiteError, siteErrorText } from "./kanvas_build.js";
 import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
 import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
 import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
@@ -1359,6 +1360,17 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(status).json({ error });
     }
   });
+  /** Jadikan website: the chosen board of each page becomes a website folder (plain HTML or a Vite project) */
+  app.post("/api/kanvas/site", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    try {
+      const site = normalizeSite((req.body ?? {}) as Record<string, unknown>);
+      res.json(await buildSite(config.workspaceDir, site, lang));
+    } catch (e) {
+      const { status, error } = siteErrorText(lang, e);
+      res.status(status).json({ error, ...(e instanceof SiteError ? { code: e.code } : {}) });
+    }
+  });
   /** Salin kode: a section's HTML (as written in the file) with the CSS that styles it */
   app.get("/api/kanvas/code", async (req: Request, res: Response) => {
     const lang = reqLang(req);
@@ -2362,6 +2374,9 @@ export function createServer(deps: ServerDeps = {}) {
       const planMode = body.plan === true;
       // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
+      // Jadikan website / Jadikan aplikasi (Kanvas): what was made / chosen goes along as a note for the model
+      const build = sanitizeBuild(body.kanvasBuild);
+      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : ""].filter(Boolean).join("\n\n");
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       // Desain mode (Kanvas): the chosen libraries are made ready offline in desain/_lib first
       const designOpts = planMode || planTasks ? null : sanitizeDesign(body.design);
@@ -2391,7 +2406,7 @@ export function createServer(deps: ServerDeps = {}) {
               },
             }
           : {}),
-        ...(mentions?.note ? { systemNote: mentions.note } : {}),
+        ...(systemNote ? { systemNote } : {}),
         ...(isThinkingLevel(body.thinking) && body.thinking !== "auto" ? { thinking: body.thinking } : {}),
         messages: history,
         model: effectiveModel,

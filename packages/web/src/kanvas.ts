@@ -247,6 +247,31 @@ export function saveExportPrefs(p: ExportPrefs): void {
   }
 }
 
+// ---------------------------------------------------------------- Jadikan website / aplikasi (stage 4b)
+
+/**
+ * The board used for each page when making the website / app: the page's ⭐ Utama board (a file in the project
+ * folder itself), else the board of the same direction as the one picked on the canvas, else the first one.
+ */
+export function buildBoards(project: KanvasProject, selected: string | null): string[] {
+  const dirOf = (path: string) => path.split("/").slice(2, -1).join("/");
+  const want = selected ? dirOf(selected) : null;
+  return project.pages.map((page) => (page.boards.find((b) => b.title === "") ?? (want !== null ? page.boards.find((b) => dirOf(b.path) === want) : undefined) ?? page.boards[0])?.path ?? "").filter(Boolean);
+}
+
+/** Output folder suggested for a project: website/<slug> or aplikasi/<slug> */
+export function buildDir(slug: string, kind: "site" | "app"): string {
+  return `${kind === "app" ? "aplikasi" : "website"}/${slug}`;
+}
+
+/** A folder name the server accepts (inside the work folder, not desain/, no dot folders, at most 4 levels) */
+export function validBuildDir(dir: string): boolean {
+  const parts = dir.replace(/\\/g, "/").trim().replace(/^\.\/+/, "").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (!parts.length || parts.length > 4) return false;
+  if (parts.some((s) => s === ".." || s.startsWith(".") || s.length > 60 || !/^[\p{L}\p{N} ._()-]+$/u.test(s))) return false;
+  return parts[0]!.toLowerCase() !== KANVAS_DIR && parts[0] !== "node_modules";
+}
+
 // ---------------------------------------------------------------- camera
 
 /** screen = world × z + (x, y) */

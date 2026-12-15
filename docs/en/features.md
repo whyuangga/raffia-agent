@@ -146,8 +146,11 @@ On the Kanvas:
   - **Frame**: the design inside a phone or laptop as a mockup (PNG/JPG).
   - The PC/tablet/phone version follows the choice in the top bar. Your last choices are remembered. Pictures are made by Chrome, Edge or Brave on your PC.
 - A section's ⋯ menu: **Download PNG of this section**, **Download this section as…**, and **Copy code** (that section's HTML + CSS, ready to paste into another website).
+- **Make it a website** (top bar, website projects): pick the board for each page (⭐ Main first), **Plain HTML** or **React (Vite)**, and the folder (e.g. `website/kopi`). Raffia copies the design into that folder (pictures, CSS, libraries, and the menu links between pages are connected). With **Ask the AI to tidy the result** on, the chat switches to **Agent** mode and the AI tidies the folder: fits phones and tablets, page titles, alt texts. The design in the Kanvas stays as it is. If the folder already has files, Raffia asks before replacing them. A Vite project needs Node.js on your PC (`npm install`, then `npm run dev`).
+- **Make it an app** (top bar, app projects): pick the screens, the **database** (Supabase recommended, SQLite, or none), **login** (email, Google, both, or none), **Stripe payments**, and **put it online on Vercel**. The chat switches to **Plan** mode and the AI writes a build plan. After you click **Run**, **Agent** mode builds it (React + Vite).
+- Graphic projects have a **Download** button in the top bar for the selected board.
 - The Kanvas button in the top bar opens and closes it, remembered per chat. Drag the divider to change the chat width; there is a full-screen button too.
-- **On a phone** the Kanvas is for viewing: pan/zoom with two fingers, try ▶ View, and ask for changes in the chat (the **Chat** button goes back to it). Designs open in their phone version. Editing and downloading are PC only.
+- **On a phone** the Kanvas is for viewing: pan/zoom with two fingers, try ▶ View, and ask for changes in the chat (the **Chat** button goes back to it). Designs open in their phone version. Editing, downloading, and Make it a website/app are PC only.
 
 Safety rule: in Design mode Raffia may only write in the `desain/<project>/` folder. Shell commands and other files are blocked by the app. Libraries are kept in `desain/_lib/`, downloaded once and then usable without internet. If you change a design in Agent mode, the change still shows up on the Kanvas right away.
 

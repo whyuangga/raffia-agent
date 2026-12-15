@@ -67,7 +67,9 @@ import type {
   CompactResponse,
   WorkspacePreview,
   KanvasProject,
+  KanvasSiteResult,
   DesignOptions,
+  KanvasBuild,
   ThinkingLevel,
 } from "@raffia/shared";
 import { DEVICE_ONLY_UI_KEYS } from "@raffia/shared";
@@ -468,6 +470,26 @@ export async function kanvasSectionCode(path: string, id: number, tag: string): 
   return String(body.text ?? "");
 }
 
+/** Jadikan website failed: `code` "exists" = the folder already has files (send again with overwrite) */
+export class SiteBuildError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string
+  ) {
+    super(message);
+  }
+}
+
+/** Jadikan website: the server copies the chosen board of each page into a website folder */
+export async function buildKanvasSite(body: { project: string; pages: string[]; target: "html" | "vite"; dir: string; overwrite?: boolean }): Promise<KanvasSiteResult> {
+  const res = await apiFetch("/api/kanvas/site", jsonBody("POST", body));
+  if (!res.ok) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new SiteBuildError(b.error ?? `${res.status} ${res.statusText}`, b.code);
+  }
+  return (await res.json()) as KanvasSiteResult;
+}
+
 /** The server restarted (new preview key): ask again next time */
 export function forgetPreviewBase(): void {
   previewBase = null;
@@ -626,6 +648,8 @@ export interface ChatOptions {
   planTasks?: string[];
   /** Desain mode (Kanvas) */
   design?: DesignOptions;
+  /** Kanvas Jadikan website / aplikasi: a note for the model */
+  kanvasBuild?: KanvasBuild;
   /** How hard a reasoning model thinks; absent = the provider's default */
   thinking?: ThinkingLevel;
   signal?: AbortSignal;

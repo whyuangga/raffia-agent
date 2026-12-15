@@ -8168,6 +8168,8 @@ button.update-link .spinner {
 }
 
 .kanvas {
+  /* Named container: the top bar wraps when the panel is narrow */
+  container: kanvas / inline-size;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -8190,7 +8192,7 @@ button.update-link .spinner {
 
 .kv-bar {
   /* Container (narrow panel → icon buttons); its own layer keeps its menus above the canvas */
-  container-type: inline-size;
+  container: kvbar / inline-size;
   position: relative;
   z-index: 20;
   display: flex;
@@ -8821,14 +8823,61 @@ button.update-link .spinner {
 }
 
 /* A narrow Kanvas panel: the bar's buttons become icons (their names stay in the tooltips) */
-@container (max-width: 1040px) {
+@container kvbar (max-width: 1040px) {
   .kv-btn-text {
     display: none;
   }
 }
 
-@container (max-width: 860px) {
+@container kvbar (max-width: 860px) {
   .kv-title {
+    display: none;
+  }
+}
+
+/* Narrow panel: the project / page pickers shrink instead of running under the tools; zoom keeps only its % */
+.kv-bar-left .kv-select {
+  flex: 0 1 auto;
+  min-width: 56px;
+  text-overflow: ellipsis;
+}
+
+.kv-bar-right {
+  flex-shrink: 0;
+}
+
+@container kvbar (max-width: 780px) {
+  .kv-group .kv-zoom-step {
+    display: none;
+  }
+}
+
+/* Narrow Kanvas panel: the tools move to a second row under the pickers and the zoom */
+@container kanvas (max-width: 640px) {
+  .kv-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .kv-bar-mid {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+}
+
+/* Phone: pickers on the first row, screen size + zoom + Lihat + Chat on the second; no Jadikan website/aplikasi */
+@media (max-width: 560px) {
+  .kv-bar-left {
+    flex: 1 0 100%;
+  }
+
+  .kv-bar-mid {
+    order: 0;
+    flex: 0 0 auto;
+  }
+
+  .kv-build-anchor.kv-desk-only {
     display: none;
   }
 }
@@ -9302,4 +9351,78 @@ button.update-link .spinner {
 
 .kv-board-tools button.on {
   color: var(--accent);
+}
+
+/* ---------------------------------------------------------------- Kanvas stage 4b: Jadikan website / aplikasi */
+.kv-build-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.kv-btn.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.kv-menu.kv-build {
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: min(70vh, 560px);
+  margin-top: 6px;
+}
+
+.kv-build-pages {
+  margin: 2px 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.kv-build-sub {
+  padding: 4px 8px 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.kv-build-pages .kv-export-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 110px;
+  color: var(--text-2);
+}
+
+.kv-build-dir {
+  flex: 1;
+  min-width: 0;
+  max-width: 190px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.kv-build-dir.bad {
+  border-color: var(--red);
+}
+
+.kv-export .menu-foot.kv-build-warn {
+  color: var(--red);
+}
+
+.kv-build-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.kv-build-done svg {
+  color: var(--accent);
+  flex: none;
 }

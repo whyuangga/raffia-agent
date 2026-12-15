@@ -146,8 +146,11 @@ Di Kanvas:
   - **Bingkai**: desain ditaruh di dalam HP atau laptop sebagai mockup (PNG/JPG).
   - Versi PC/tablet/HP mengikuti pilihan di bar atas. Pilihan terakhir diingat. Gambar dibuat oleh Chrome, Edge, atau Brave di PC.
 - Menu ⋯ section: **Unduh PNG section ini**, **Unduh section ini sebagai…**, dan **Salin kode** (HTML + CSS section itu, siap ditempel ke website lain).
+- **Jadikan website** (bar atas, proyek website): pilih papan untuk tiap halaman (⭐ Utama dipilih duluan), bentuknya **HTML biasa** atau **React (Vite)**, dan foldernya (misalnya `website/kopi`). Raffia menyalin desain ke folder itu (gambar, CSS, library, tautan menu antar halaman ikut disambungkan). Kalau **Minta AI merapikan hasilnya** dicentang, chat pindah ke mode **Agent** dan AI merapikan foldernya: pas di HP dan tablet, judul halaman, teks alt. Desain di Kanvas tidak berubah. Kalau foldernya sudah berisi file, Raffia bertanya dulu sebelum menimpa. Proyek Vite perlu Node.js di PC (`npm install`, lalu `npm run dev`).
+- **Jadikan aplikasi** (bar atas, proyek aplikasi): pilih layar, **database** (Supabase disarankan, SQLite, atau tanpa), **login** (email, Google, keduanya, atau tanpa), **pembayaran Stripe**, dan **online-kan ke Vercel**. Chat pindah ke mode **Rencana** dan AI menyusun rencana pembangunan. Setelah kamu klik **Jalankan**, mode **Agent** membangunnya (React + Vite).
+- Proyek grafis punya tombol **Unduh** di bar atas untuk papan yang dipilih.
 - Tombol Kanvas di bar atas membuka dan menutup Kanvas. Keadaannya diingat per chat. Garis pemisah bisa diseret untuk mengubah lebar chat, dan ada tombol layar penuh.
-- **Di HP** Kanvas untuk melihat saja: geser/perbesar dengan dua jari, coba ▶ Lihat, dan minta perubahan lewat chat (tombol **Chat** kembali ke chat). Desain langsung tampil versi HP. Mengedit langsung dan mengunduh hanya di PC.
+- **Di HP** Kanvas untuk melihat saja: geser/perbesar dengan dua jari, coba ▶ Lihat, dan minta perubahan lewat chat (tombol **Chat** kembali ke chat). Desain langsung tampil versi HP. Mengedit langsung, mengunduh, dan Jadikan website/aplikasi hanya di PC.
 
 Aturan aman: di mode Desain, Raffia hanya boleh menulis di folder `desain/<proyek>/`. Perintah shell dan file lain diblokir oleh aplikasi. Library disimpan di `desain/_lib/` dan diunduh sekali saja, lalu bisa dipakai tanpa internet. Kalau desainnya perlu diubah di mode Agent, perubahannya tetap langsung tampil di Kanvas.
 
