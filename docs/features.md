@@ -140,6 +140,13 @@ Di Kanvas:
   - **Warna** (klik kotaknya untuk mengganti warna), **Label** teks, dan **Catatan tempel**. Semua bisa diseret dan diubah ukurannya. Pena juga bisa dipakai.
   - **Desain dari moodboard** memindah chat ke mode **Desain** dan menyiapkan pesannya. AI melihat moodboard itu dulu: gambar (untuk model yang bisa melihat gambar), warna, label, dan catatannya.
   - Nama moodboard bisa diganti dengan klik namanya. Tombol tempat sampah menghapus moodboard (klik dua kali).
+- **Buka proyek yang sudah ada** (ikon folder di sebelah judul Kanvas, atau **Atau buka website yang sudah ada**): pilih website di folder kerja (React + Vite, Next.js, atau HTML biasa). Butuh **Node.js**.
+  - Raffia menjalankan `npm run dev` di belakang layar, dan papan menampilkannya. Perubahan file langsung terlihat (hot reload). HTML biasa tampil tanpa server.
+  - Pertama kali, `npm install` **ditanya dulu** (bisa beberapa menit dan butuh internet), kecuali di mode Akses penuh. Di mode Baca saja, menjalankan proyek juga ditanya, dan file tidak bisa diubah.
+  - **Pilih bagian**, lalu klik bagian halaman: Raffia menunjukkan file dan barisnya (proyek Vite), dari pengaturan sementara di folder `.raffia` proyek. File proyek sendiri tidak diubah.
+  - **Teks**, **Warna teks**, **Latar**, dan **Ukuran huruf** langsung ditulis ke kodenya (JSX; kelas Tailwind kalau proyek memakai Tailwind, selain itu `style`). Tombol ↶ membatalkan perubahan terakhir. Bagian yang diisi oleh kode (misalnya daftar dari data) diubah lewat **Minta AI**.
+  - Proyek yang butuh `.env`, server lain (backend), atau login bisa error. Raffia menjelaskannya dengan bahasa biasa, dan **Minta AI memperbaiki** menyiapkan pesannya beserta catatan error.
+  - Server proyek tetap menyala saat kembali ke desain, berhenti lewat **Hentikan**, setelah 10 menit tidak dipakai, atau saat Raffia ditutup. Paling banyak dua proyek menyala sekaligus.
 - **Rapikan untuk HP** (bar atas, saat lebar Tablet atau HP): menyiapkan permintaan di kotak chat supaya AI membuat papan terpilih pas di HP dan tablet tanpa mengubah tampilan PC.
 - **Efek gerak** (di bar ubah, saat sebuah bagian dipilih): pilih animasi siap pakai, misalnya Muncul pelan, Naik dari bawah, Masuk dari kiri/kanan, Membesar, Membesar saat disentuh kursor, Melayang, atau Paralaks saat digulir. **Efek gulir** (menu ⋯ di section): Tetap di tempat (section berikutnya menimpa), Paralaks, Warna latar halaman berganti, atau Muncul pelan. Efek gulir terasa penuh lewat **Lihat**, karena di Kanvas seluruh halaman tampil sekaligus.
 - **Jeda gerakan** (tombol di judul papan): menghentikan animasi, video, dan 3D di papan itu, supaya enak saat mengedit dan ringan di PC. Klik lagi untuk menjalankan.

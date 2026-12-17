@@ -66,6 +66,8 @@ import type {
   AskResponse,
   CompactResponse,
   WorkspacePreview,
+  KanvasDevProject,
+  KanvasDevStatus,
   KanvasNotes,
   KanvasProject,
   KanvasSiteResult,
@@ -509,6 +511,69 @@ export async function recordKanvas(
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+/** Kanvas stage 6b: existing projects of the work folder (Vite / Next.js / HTML) */
+export async function listDevProjects(): Promise<KanvasDevProject[]> {
+  const res = await apiFetch("/api/kanvas/dev/projects");
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as KanvasDevProject[];
+}
+
+export type DevState = { project: KanvasDevProject; status: KanvasDevStatus | null };
+
+export async function devStatus(dir: string): Promise<DevState> {
+  const res = await apiFetch(`/api/kanvas/dev/status?dir=${encodeURIComponent(dir)}`);
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as DevState;
+}
+
+/** Thrown when the server wants a yes first (npm install, or Baca saja mode) */
+export class DevApproval extends Error {
+  constructor(
+    message: string,
+    public install: boolean,
+    public outside: boolean
+  ) {
+    super(message);
+  }
+}
+
+export async function startDev(dir: string, mode: AccessMode, approved = false): Promise<DevState> {
+  const res = await apiFetch("/api/kanvas/dev/start", jsonBody("POST", { dir, mode, approved }));
+  if (res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string; install?: boolean; outside?: boolean };
+    throw new DevApproval(b.error ?? "", !!b.install, !!b.outside);
+  }
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as DevState;
+}
+
+export async function stopDev(dir: string): Promise<void> {
+  const res = await apiFetch("/api/kanvas/dev/stop", jsonBody("POST", { dir }));
+  if (!res.ok) throw await failOf(res);
+}
+
+export interface DevEdit {
+  dir: string;
+  src: string;
+  tag: string;
+  op: "text" | "color" | "background" | "fontSize";
+  value: string;
+  old?: string;
+  mode: AccessMode;
+}
+
+export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number }> {
+  const res = await apiFetch("/api/kanvas/dev/edit", jsonBody("POST", e));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { changed: boolean; file: string; undo: number };
+}
+
+export async function devUndo(dir: string): Promise<{ undone: boolean; undo: number }> {
+  const res = await apiFetch("/api/kanvas/dev/undo", jsonBody("POST", { dir }));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { undone: boolean; undo: number };
 }
 
 /** Sticky notes, Pen strokes and moodboards of a project (stage 6a) */

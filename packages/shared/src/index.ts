@@ -1698,6 +1698,35 @@ export interface KanvasNotes {
 }
 
 /** A project in desain/<slug>/ (from its kanvas.json, else found from its files) */
+/** Kanvas stage 6b: an existing project of the work folder that the Kanvas can open */
+export interface KanvasDevProject {
+  /** Folder, relative to the work folder ("." = the work folder itself) */
+  dir: string;
+  name: string;
+  kind: "vite" | "next" | "static";
+  /** "React + Vite", "Next.js", "HTML", … */
+  label: string;
+  /** node_modules is missing: npm install first */
+  needsInstall: boolean;
+  tailwind: boolean;
+  /** npm script that starts it ("dev" / "start"; null for plain HTML) */
+  script: "dev" | "start" | null;
+}
+
+export interface KanvasDevStatus {
+  dir: string;
+  state: "installing" | "starting" | "running" | "error" | "stopped";
+  /** Preview address (Raffia's local proxy); null for plain HTML (shown through the workspace preview) */
+  url: string | null;
+  devPort?: number;
+  /** Clicks lead to file:line (Vite projects with the .raffia config) */
+  markers: boolean;
+  kind: KanvasDevProject["kind"];
+  problem?: "node" | "install" | "deps" | "env" | "port" | "timeout" | "crash";
+  /** Last lines of the output */
+  log?: string;
+}
+
 export interface KanvasProject {
   /** Folder name under desain/ */
   slug: string;

@@ -140,6 +140,13 @@ On the Kanvas:
   - **Colour** swatches (click one to change its colour), text **Labels** and **Sticky notes**. Everything can be dragged and resized. The Pen works there too.
   - **Design from moodboard** switches the chat to **Design** mode and prepares the message. The AI looks at the moodboard first: the pictures (for models that can see images), colours, labels and notes.
   - Click the moodboard name to rename it. The bin button deletes the moodboard (click twice).
+- **Open an existing project** (folder icon next to the Kanvas title, or **Or open an existing website**): pick a website in the work folder (React + Vite, Next.js, or plain HTML). Needs **Node.js**.
+  - Raffia runs `npm run dev` in the background, and the board shows it. File changes show up right away (hot reload). Plain HTML is shown without a server.
+  - The first time, `npm install` is **asked first** (it can take a few minutes and needs the internet), except in Full access mode. In Read-only mode, running the project is asked too, and files cannot be changed.
+  - **Pick a part**, then click part of the page: Raffia shows its file and line (Vite projects), from temporary settings in the project's `.raffia` folder. The project's own files are not changed.
+  - **Text**, **Text colour**, **Background** and **Font size** are written straight into the code (JSX; Tailwind classes when the project uses Tailwind, otherwise `style`). The ↶ button undoes the last change. Parts filled by code (such as a list from data) are changed with **Ask AI**.
+  - Projects that need `.env`, another server (backend) or a login may show errors. Raffia explains them in plain words, and **Ask AI to fix it** prepares the message with the error log.
+  - The project's server keeps running when you go back to the designs, and stops with **Stop**, after 10 idle minutes, or when Raffia closes. At most two projects run at once.
 - **Tidy for phones** (top bar, at Tablet or Phone width): prepares a request in the chat box so the AI makes the selected board fit phones and tablets without changing the PC look.
 - **Motion effect** (in the edit bar, when a part is selected): pick a ready-made animation such as Fade in, Rise from below, Slide in from the left/right, Zoom in, Grow on hover, Float or Parallax on scroll. **Scroll effect** (the ⋯ menu of a section): Pinned (the next section slides over it), Parallax, Page background changes colour, or Fade in on scroll. Scroll effects show fully in **View**, because the Kanvas shows the whole page at once.
 - **Pause motion** (button in a board's title): stops animations, videos and 3D on that board, which makes editing calmer and lighter on the PC. Click again to play.

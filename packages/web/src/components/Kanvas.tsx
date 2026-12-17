@@ -3,9 +3,9 @@
  * sandboxed iframe); the same file across directions (arah-a, arah-b, …) is one page. Infinite canvas: drag or
  * scroll to move, Ctrl+scroll / pinch to zoom. Boards grow with their page; Edit shows the section lines.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import type { KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasMoodItem, KanvasNote, KanvasProject, KanvasSheet } from "@raffia/shared";
+import type { AccessMode, KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasMoodItem, KanvasNote, KanvasProject, KanvasSheet } from "@raffia/shared";
 import {
   KanvasEditError,
   createKanvasFrame,
@@ -109,6 +109,7 @@ import {
   IconCopy,
   IconDownload,
   IconFit,
+  IconFolderOpen,
   IconFrame,
   IconGrip,
   IconHand,
@@ -142,7 +143,12 @@ import {
   IconZap,
 } from "./icons";
 
+/** Stage 6b: existing projects (loaded only when opened) */
+const KanvasDev = lazy(() => import("./KanvasDev"));
+
 interface Props {
+  /** Access mode of the chat: running an existing project (npm) and editing its files follow it */
+  accessMode: AccessMode;
   /** Chat the Kanvas state is saved for ("" = new chat) */
   chatKey: string;
   fullscreen: boolean;
@@ -240,6 +246,8 @@ export default function Kanvas(p: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Record<string, BoardSize>>({});
   const [base, setBase] = useState<string | null>(null);
+  /** Stage 6b: the existing-project view is open (its dev server keeps running when it closes) */
+  const [devOpen, setDevOpen] = useState(false);
   const [viewing, setViewing] = useState<KanvasBoard | null>(null);
   /** Jadikan website / Jadikan aplikasi panel */
   const [building, setBuilding] = useState(false);
@@ -1297,6 +1305,9 @@ export default function Kanvas(p: Props) {
             <IconPalette size={15} />
             Kanvas
           </span>
+          <button type="button" className="ghost-icon kv-desk-only" onClick={() => setDevOpen(true)} title={t("Buka proyek yang sudah ada (React, Vite, Next.js, HTML)")} aria-label={t("Buka proyek yang sudah ada (React, Vite, Next.js, HTML)")}>
+            <IconFolderOpen size={15} />
+          </button>
           {projects && projects.length > 0 && (
             <select className="kv-select" value={project?.slug ?? ""} onChange={(e) => (setSlug(e.target.value), setPageIdx(0), setMood(null))} aria-label={t("Proyek")}>
               {projects.map((pr) => (
@@ -1577,6 +1588,10 @@ export default function Kanvas(p: Props) {
           <button type="button" className="kv-btn kv-desk-only" onClick={() => void newMoodboard()}>
             <IconMoodboard size={14} />
             {t("Atau mulai dari moodboard")}
+          </button>
+          <button type="button" className="kv-btn kv-desk-only" onClick={() => setDevOpen(true)}>
+            <IconFolderOpen size={14} />
+            {t("Atau buka website yang sudah ada")}
           </button>
           {frameForm && <FrameDialog form={frameForm} project={null} page={null} onCancel={() => setFrameForm(null)} onCreate={(r) => void makeFrame(r)} />}
         </div>
@@ -2026,6 +2041,11 @@ export default function Kanvas(p: Props) {
       )}
 
       {/* Over the whole app (the Kanvas card is its own stacking layer) */}
+      {devOpen && (
+        <Suspense fallback={<div className="kv-dev" />}>
+          <KanvasDev accessMode={p.accessMode} onClose={() => setDevOpen(false)} onCompose={p.onCompose} onToast={p.onToast} />
+        </Suspense>
+      )}
       {viewing && createPortal(<Viewer board={viewing} graphic={graphic} device={device} onDevice={setDevice} onClose={() => setViewing(null)} />, document.body)}
     </section>
   );

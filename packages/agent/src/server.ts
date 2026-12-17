@@ -3,6 +3,7 @@ import cors from "cors";
 import { existsSync, statSync } from "node:fs";
 import { mkdir as mkdirAsync, readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
+import fs from "node:fs";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
@@ -38,7 +39,7 @@ import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
-import { normalizeAccessMode } from "./access.js";
+import { checkShellCommand, normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { turnFileChanges } from "./turn_changes.js";
 import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
@@ -84,6 +85,8 @@ import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
 import { addMoodboard, NotesError, readNotes, saveMoodImage, writeNotes } from "./kanvas_notes.js";
+import { DevError, DevServers, devDir, findDevProjects, inspectDevProject } from "./kanvas_dev.js";
+import { DevEditError, applyDevEdit, type DevEditOp } from "./kanvas_dev_edit.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 
@@ -1666,6 +1669,131 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       const { status, error } = notesError(reqLang(req), e);
       res.status(status).json({ error });
+    }
+  });
+
+  // ---------- Kanvas stage 6b: existing projects (dev server + preview proxy + direct edits to the source) ----------
+  const devServers = new DevServers(config.workspaceDir);
+  const devUndo = new Map<string, { file: string; before: string }[]>();
+  const devProject = async (dir: unknown) => {
+    const abs = await devDir(config.workspaceDir, String(dir ?? ""));
+    const p = await inspectDevProject(config.workspaceDir, abs);
+    if (!p) throw new DevError("project");
+    return p;
+  };
+  const devFail = (res: Response, lang: UiLang | undefined, e: unknown) => {
+    if (e instanceof DevError) {
+      if (e.code === "node")
+        return res.status(424).json({
+          error: pick(lang, "Node.js belum terpasang di PC ini. Pasang dulu dari nodejs.org (versi LTS), lalu buka ulang Raffia.", "Node.js is not installed on this PC. Install it from nodejs.org (the LTS version), then reopen Raffia."),
+          problem: "node",
+        });
+      return res.status(404).json({ error: pick(lang, "Proyek tidak ditemukan, atau bukan proyek Vite / Next.js / HTML.", "Project not found, or not a Vite / Next.js / HTML project.") });
+    }
+    if (e instanceof DevEditError) {
+      const msg = {
+        notfound: pick(lang, "Bagian ini tidak ketemu di file (mungkin filenya baru berubah). Pilih lagi.", "This part was not found in the file (it may have just changed). Pick it again."),
+        dynamic: pick(lang, "Bagian ini diisi oleh kode, bukan teks atau kelas biasa. Ubah lewat chat: tekan Minta AI.", "This part comes from code, not plain text or classes. Change it through the chat: press Ask AI."),
+        value: pick(lang, "Nilainya tidak valid.", "That value is not valid."),
+        selfclosing: pick(lang, "Elemen ini tidak punya teks.", "This element has no text."),
+      }[e.code];
+      return res.status(422).json({ error: msg, code: e.code });
+    }
+    return res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  app.get("/api/kanvas/dev/projects", async (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await findDevProjects(config.workspaceDir));
+  });
+  app.get("/api/kanvas/dev/status", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject(req.query.dir);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ project: p, status: devServers.status(p.dir) });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
+    }
+  });
+  app.post("/api/kanvas/dev/start", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      const p = await devProject(b.dir);
+      const mode = normalizeAccessMode(b.mode);
+      if (p.kind !== "static" && b.approved !== true) {
+        // The first npm install is asked (minutes, internet), except in Full access; Baca saja asks for any command
+        const policy = checkShellCommand(p.needsInstall ? "npm install" : "npm run dev", mode, config.workspaceDir);
+        if ((p.needsInstall && mode !== "danger-full-access") || !policy.ok) {
+          res.status(409).json({
+            need: "approve",
+            install: p.needsInstall,
+            outside: !policy.ok,
+            error: p.needsInstall
+              ? pick(lang, "Proyek ini perlu npm install dulu (sekali saja). Bisa beberapa menit dan butuh internet.", "This project needs npm install first (once). It can take a few minutes and needs the internet.")
+              : pick(lang, "Mode Baca saja: menjalankan proyek perlu izin sekali.", "Read-only mode: running the project needs a one-time permission."),
+          });
+          return;
+        }
+      }
+      res.json({ project: p, status: await devServers.start(p, { install: true }) });
+    } catch (e) {
+      devFail(res, lang, e);
+    }
+  });
+  app.post("/api/kanvas/dev/stop", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject((req.body as Record<string, unknown> | undefined)?.dir);
+      res.json({ ok: devServers.stop(p.dir) });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
+    }
+  });
+  app.post("/api/kanvas/dev/edit", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      if (normalizeAccessMode(b.mode) === "read-only") {
+        res.status(403).json({ error: pick(lang, "Mode Baca saja tidak mengubah file. Ganti mode akses ke Workspace dulu.", "Read-only mode does not change files. Switch the access mode to Workspace first.") });
+        return;
+      }
+      const p = await devProject(b.dir);
+      const projAbs = path.resolve(config.workspaceDir, p.dir);
+      const m = /^(.+):(\d+):(\d+)$/.exec(String(b.src ?? ""));
+      const op = String(b.op) as DevEditOp;
+      if (!m || !["text", "color", "background", "fontSize"].includes(op)) throw new DevEditError("value");
+      const file = path.isAbsolute(m[1]!) ? path.resolve(m[1]!) : path.resolve(projAbs, m[1]!);
+      const real = await fs.promises.realpath(file).catch(() => null);
+      const realProj = await fs.promises.realpath(projAbs);
+      if (!real || !real.startsWith(realProj + path.sep) || /[\\/]node_modules[\\/]/.test(real) || !/\.(jsx|tsx|js|ts)$/.test(real)) throw new DevEditError("notfound");
+      const before = await fs.promises.readFile(real, "utf8");
+      const after = applyDevEdit(before, {
+        line: Number(m[2]),
+        col: Number(m[3]),
+        tag: String(b.tag ?? ""),
+        op,
+        value: String(b.value ?? ""),
+        old: typeof b.old === "string" ? b.old : "",
+        tailwind: p.tailwind,
+      });
+      if (after !== before) {
+        await fs.promises.writeFile(real, after, "utf8");
+        const stack = devUndo.get(p.dir) ?? [];
+        stack.push({ file: real, before });
+        devUndo.set(p.dir, stack.slice(-20));
+      }
+      res.json({ changed: after !== before, file: path.relative(config.workspaceDir, real).split(path.sep).join("/"), undo: devUndo.get(p.dir)?.length ?? 0 });
+    } catch (e) {
+      devFail(res, lang, e);
+    }
+  });
+  app.post("/api/kanvas/dev/undo", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject((req.body as Record<string, unknown> | undefined)?.dir);
+      const last = devUndo.get(p.dir)?.pop();
+      if (last) await fs.promises.writeFile(last.file, last.before, "utf8");
+      res.json({ undone: !!last, undo: devUndo.get(p.dir)?.length ?? 0 });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
     }
   });
 

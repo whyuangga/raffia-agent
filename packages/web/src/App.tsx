@@ -2235,6 +2235,7 @@ export default function App() {
           )}
           <Suspense fallback={null}>
             <Kanvas
+              accessMode={accessMode}
               chatKey={kanvasKey}
               fullscreen={kanvasFull}
               onToggleFullscreen={() => setKanvasFull((v) => !v)}
