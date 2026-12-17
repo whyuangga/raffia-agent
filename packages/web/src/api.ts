@@ -461,6 +461,55 @@ export async function downloadKanvasZip(
   return Number(res.headers.get("X-Kanvas-Scale")) || o.scale;
 }
 
+export interface KanvasRecordOptions {
+  device: "pc" | "tablet" | "hp";
+  /** Graphic boards: their exact size */
+  w?: number;
+  h?: number;
+  format: "gif" | "mp4";
+  seconds: number;
+  speed: number;
+  size: "s" | "m" | "l";
+  scroll: boolean;
+}
+
+/**
+ * GIF / MP4 of a board: the server records it in the background, `onProgress` gets the frames done, and the file is
+ * saved when it is ready. Aborting the signal stops the recording. Returns the video codec (MP4) when known.
+ */
+export async function recordKanvas(
+  path: string,
+  o: KanvasRecordOptions,
+  fileName: string,
+  onProgress: (done: number, total: number) => void,
+  signal: AbortSignal
+): Promise<string | null> {
+  const start = await apiFetch("/api/kanvas/record", jsonBody("POST", { path, ...o }));
+  if (!start.ok) throw await failOf(start);
+  const { id, total } = (await start.json()) as { id: string; total: number };
+  const cancel = () => void apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => undefined);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    onProgress(0, total);
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 600));
+      if (signal.aborted) throw new DOMException("aborted", "AbortError");
+      const res = await apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}`);
+      if (!res.ok) throw await failOf(res);
+      const st = (await res.json()) as { state: string; done: number; total: number; error?: string };
+      onProgress(st.done, st.total);
+      if (st.state === "error") throw new Error(st.error ?? "error");
+      if (st.state === "done") break;
+    }
+    const file = await apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}/file`);
+    if (!file.ok) throw await failOf(file);
+    saveBlob(await file.blob(), fileName);
+    return file.headers.get("X-Kanvas-Codec");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 /** Salin kode: a section's HTML with the CSS that styles it, ready to paste */
 export async function kanvasSectionCode(path: string, id: number, tag: string): Promise<string> {
   const q = new URLSearchParams({ path, id: String(id), tag });

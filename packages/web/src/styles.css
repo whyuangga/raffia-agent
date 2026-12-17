@@ -9295,7 +9295,7 @@ button.update-link .spinner {
 }
 
 .kv-menu.kv-export {
-  width: 292px;
+  width: 304px;
   max-height: none;
   padding: 4px 4px 8px;
 }
@@ -9338,6 +9338,21 @@ button.update-link .spinner {
 
 .kv-export .menu-foot {
   padding: 4px 8px 8px;
+}
+
+/* Recording progress (GIF / MP4): the bar jumps with each poll, no animation */
+.kv-export-progress {
+  height: 4px;
+  margin: 0 8px 8px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.kv-export-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 
 .kv-export-go {

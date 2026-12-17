@@ -82,6 +82,7 @@ import { KANVAS_EDITOR } from "./kanvas_editor.js";
 import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
+import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 
@@ -1359,6 +1360,70 @@ export function createServer(deps: ServerDeps = {}) {
       const { status, error } = exportError(lang, e);
       res.status(status).json({ error });
     }
+  });
+  /** GIF / MP4 of a board: started in the background, the Kanvas asks for the progress, then fetches the file */
+  const recordJobs = new RecordJobs();
+  const recordError = (lang: UiLang | undefined, e: unknown): { status: number; error: string } => {
+    if (e instanceof RecordError) {
+      if (e.code === "busy") return { status: 409, error: pick(lang, "Masih ada rekaman lain yang berjalan. Tunggu sampai selesai.", "Another recording is still running. Wait until it is done.") };
+      if (e.code === "codec")
+        return { status: 503, error: pick(lang, "Browser di PC ini tidak bisa membuat video MP4. Coba GIF, atau perbarui Chrome / Edge.", "The browser on this PC cannot make MP4 videos. Try GIF, or update Chrome / Edge.") };
+      return { status: 400, error: pick(lang, "Rekaman dibatalkan.", "Recording cancelled.") };
+    }
+    return exportError(lang, e);
+  };
+  app.post("/api/kanvas/record", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const q = (req.body ?? {}) as Record<string, unknown>;
+    const rel = String(q.path ?? "");
+    if (!isBoardPath(rel)) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const w = Math.round(Number(q.w));
+    const h = Math.round(Number(q.h));
+    const fixed = w >= 16 && h >= 16 && w <= 8000 && h <= 8000 ? { w, h } : undefined;
+    try {
+      const job = recordJobs.start({
+        root: config.workspaceDir,
+        rel,
+        device: isDevice(q.device) ? q.device : "pc",
+        ...(fixed ? { fixed } : {}),
+        format: isRecordFormat(q.format) ? q.format : "gif",
+        seconds: Number(q.seconds),
+        speed: Number(q.speed),
+        size: isRecordSize(q.size) ? q.size : "m",
+        scroll: q.scroll === true,
+      });
+      res.json({ id: job.id, total: job.total });
+    } catch (e) {
+      const { status, error } = recordError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  app.get("/api/kanvas/record/:id", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const job = recordJobs.get(String(req.params.id));
+    if (!job) {
+      res.status(404).json({ error: pick(lang, "Rekaman tidak ditemukan.", "Recording not found.") });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ state: job.state, done: job.done, total: job.total, ...(job.state === "error" ? { error: recordError(lang, job.error).error } : {}) });
+  });
+  app.get("/api/kanvas/record/:id/file", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const r = recordJobs.take(String(req.params.id));
+    if (!r) {
+      res.status(404).json({ error: pick(lang, "Rekaman belum selesai atau sudah diambil.", "The recording is not finished or was already fetched.") });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    if (r.codec) res.setHeader("X-Kanvas-Codec", r.codec);
+    res.type(r.mimeType).send(r.data);
+  });
+  app.delete("/api/kanvas/record/:id", (req: Request, res: Response) => {
+    res.json({ ok: recordJobs.cancel(String(req.params.id)) });
   });
   /** Jadikan website: the chosen board of each page becomes a website folder (plain HTML or a Vite project) */
   app.post("/api/kanvas/site", async (req: Request, res: Response) => {

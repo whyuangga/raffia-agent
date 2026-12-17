@@ -204,17 +204,33 @@ export function pngName(boardPath: string, section?: string): string {
 
 // ---------------------------------------------------------------- downloads (stage 4a)
 
-export type ExportFormat = "png" | "jpg" | "pdf" | "svg";
+export type ExportFormat = "png" | "jpg" | "pdf" | "svg" | "gif" | "mp4";
 export type ExportFrame = "none" | "hp" | "laptop";
+/** Recording choices (GIF / MP4, stage 5) */
+export type RecordSeconds = 3 | 5 | 10;
+export type RecordSpeed = 0.5 | 1 | 2;
+export type RecordSize = "s" | "m" | "l";
 
 export interface ExportPrefs {
   format: ExportFormat;
   scale: 1 | 2 | 3;
   transparent: boolean;
   frame: ExportFrame;
+  seconds: RecordSeconds;
+  speed: RecordSpeed;
+  size: RecordSize;
+  /** Scroll slowly down the page while recording */
+  scroll: boolean;
 }
 
-export const EXPORT_DEFAULTS: ExportPrefs = { format: "png", scale: 2, transparent: false, frame: "none" };
+export const EXPORT_DEFAULTS: ExportPrefs = { format: "png", scale: 2, transparent: false, frame: "none", seconds: 5, speed: 1, size: "m", scroll: false };
+
+/** GIF and MP4 are recordings (moving pictures), the others still pictures */
+export const isMotionFormat = (f: ExportFormat): f is "gif" | "mp4" => f === "gif" || f === "mp4";
+/** Width of the result per size (the server uses the same numbers) */
+export const RECORD_WIDTH: Record<RecordSize, number> = { s: 480, m: 720, l: 1080 };
+/** Frames per second: GIF 15, MP4 30 */
+export const recordFps = (f: "gif" | "mp4") => (f === "gif" ? 15 : 30);
 const EXPORT_KEY = "raffia.kanvas.export";
 
 /** What each format can do: sharper pictures (PNG/JPG), a see-through background (PNG/SVG), device frames (PNG/JPG) */
@@ -229,10 +245,14 @@ export function loadExportPrefs(): ExportPrefs {
     const v = JSON.parse(localStorage.getItem(EXPORT_KEY) ?? "null") as Partial<ExportPrefs> | null;
     if (!v || typeof v !== "object") return { ...EXPORT_DEFAULTS };
     return {
-      format: v.format === "jpg" || v.format === "pdf" || v.format === "svg" ? v.format : "png",
+      format: v.format === "jpg" || v.format === "pdf" || v.format === "svg" || v.format === "gif" || v.format === "mp4" ? v.format : "png",
       scale: v.scale === 1 || v.scale === 3 ? v.scale : 2,
       transparent: v.transparent === true,
       frame: v.frame === "hp" || v.frame === "laptop" ? v.frame : "none",
+      seconds: v.seconds === 3 || v.seconds === 10 ? v.seconds : 5,
+      speed: v.speed === 0.5 || v.speed === 2 ? v.speed : 1,
+      size: v.size === "s" || v.size === "l" ? v.size : "m",
+      scroll: v.scroll === true,
     };
   } catch {
     return { ...EXPORT_DEFAULTS };
