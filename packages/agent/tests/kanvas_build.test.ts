@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -119,6 +119,28 @@ describe("Jadikan website: plain HTML", () => {
     await buildSite(root, normalizeSite({ ...req, overwrite: true }));
     expect(await read("website/kopi/catatan.txt")).toBe("punyaku");
     expect(await read("website/kopi/index.html")).toContain("<header");
+  });
+
+  it.skipIf(process.platform === "win32")("never copies or writes through links that lead outside", async () => {
+    const outside = await mkdtemp(path.join(tmpdir(), "kv-outside-"));
+    try {
+      await writeFile(path.join(outside, "rahasia.txt"), "kunci");
+      // a design file that is a link to a file outside the work folder
+      await rm(path.join(root, "desain/kopi/arah-a/img/logo.svg"));
+      await symlink(path.join(outside, "rahasia.txt"), path.join(root, "desain/kopi/arah-a/img/logo.svg"));
+      const r = await buildSite(root, normalizeSite({ project: "kopi", pages: ["desain/kopi/arah-a/index.html"], dir: "website/kopi" }));
+      expect(r.files).not.toContain("img/logo.svg");
+      await expect(stat(path.join(root, "website/kopi/img/logo.svg"))).rejects.toThrow();
+      // an existing output folder holding a link to elsewhere
+      await mkdir(path.join(root, "web2"), { recursive: true });
+      await symlink(outside, path.join(root, "web2/img"));
+      await expect(
+        buildSite(root, normalizeSite({ project: "kopi", pages: ["desain/kopi/arah-a/index.html"], dir: "web2", overwrite: true }))
+      ).rejects.toMatchObject({ code: "dir" });
+      await expect(stat(path.join(outside, "bg.png"))).rejects.toThrow();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it("makes the first page index.html when there is none", async () => {

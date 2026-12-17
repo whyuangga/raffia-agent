@@ -290,6 +290,11 @@ export async function buildSite(root: string, req: SiteRequest, lang?: UiLang): 
     const r = path.relative(dir, abs);
     return !!r && !r.startsWith("..") && !path.isAbsolute(r);
   };
+  /** The file's real place (links followed) is still in the project or desain/_lib: a link to elsewhere is skipped */
+  const readable = async (abs: string) => {
+    const real = await realpath(abs).catch(() => null);
+    return !!real && (inside(real, projectDir) || inside(real, libRoot));
+  };
 
   // Pages: their file names, the first one is index.html
   const boards = await Promise.all(
@@ -399,7 +404,7 @@ export async function buildSite(root: string, req: SiteRequest, lang?: UiLang): 
       const entry = `src/${out.replace(/\.html?$/i, "")}.jsx`;
       const r = await reactToVite(html, entry, async (ref) => {
         const abs = path.resolve(path.dirname(b.abs), splitRef(ref)[0]);
-        return inside(abs, projectDir) ? readFile(abs, "utf8").catch(() => null) : null;
+        return inside(abs, projectDir) && (await readable(abs)) ? readFile(abs, "utf8").catch(() => null) : null;
       });
       html = r.html;
       if (r.jsx) {
@@ -415,7 +420,7 @@ export async function buildSite(root: string, req: SiteRequest, lang?: UiLang): 
   // Files the pages refer to (and the files those refer to)
   while (queue.length) {
     const job = queue.shift()!;
-    if (!(await isFile(job.src))) continue;
+    if (!(await isFile(job.src)) || !(await readable(job.src))) continue;
     const out = job.module ? job.out : `${assetRoot}${job.out}`;
     const kind = kindOf(job.src);
     if (kind === "css" || kind === "js") {
@@ -432,7 +437,9 @@ export async function buildSite(root: string, req: SiteRequest, lang?: UiLang): 
   for (const lib of libs) {
     if (vite && (lib === "react" || lib === "three")) continue;
     const dir = path.join(libRoot, lib);
-    for (const f of await listFiles(dir)) push(`${assetRoot}lib/${lib}/${f}`, await readFile(path.join(dir, f)));
+    for (const f of await listFiles(dir)) {
+      if (await readable(path.join(dir, f))) push(`${assetRoot}lib/${lib}/${f}`, await readFile(path.join(dir, f)));
+    }
   }
 
   // Project files
@@ -461,10 +468,18 @@ export async function buildSite(root: string, req: SiteRequest, lang?: UiLang): 
   }
   push("README.md", readme(req, names, lang));
 
-  // Write (folders first)
+  // Write (folders first). A link inside an existing output folder must not lead the writing elsewhere.
+  await mkdir(outRoot, { recursive: true });
+  const realOut = await realpath(outRoot);
+  // The folder itself (links followed) stays in the work folder and out of desain/
+  if (!inside(realOut, realRoot) || realOut === path.join(realRoot, KANVAS_DIR) || inside(realOut, path.join(realRoot, KANVAS_DIR))) throw new SiteError("dir");
   for (const f of files) {
     const abs = path.join(outRoot, ...f.out.split("/"));
     await mkdir(path.dirname(abs), { recursive: true });
+    const realDir = await realpath(path.dirname(abs));
+    if (realDir !== realOut && !inside(realDir, realOut)) throw new SiteError("dir");
+    const old = await realpath(abs).catch(() => null);
+    if (old && !inside(old, realOut)) throw new SiteError("dir");
     if (typeof f.data === "string") await writeFile(abs, f.data, "utf8");
     else await writeFile(abs, f.data);
   }
