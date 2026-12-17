@@ -189,12 +189,87 @@ export function projectOfPath(p: string): string | null {
   return slug.startsWith("_") || slug.startsWith(".") ? null : slug;
 }
 
-/** Download name for a board / section picture */
-export function pngName(boardPath: string, section?: string): string {
+/** Download name for a board / section file (`ext` without the dot) */
+export function exportFileName(boardPath: string, ext: string, extra?: string): string {
   const parts = boardPath.split("/").slice(1);
   const file = (parts.pop() ?? "papan").replace(/\.html?$/i, "");
   const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return [...parts, file, ...(section ? [section] : [])].map(clean).filter(Boolean).join("-") + ".png";
+  return [...parts, file, ...(extra ? [extra] : [])].map(clean).filter(Boolean).join("-") + "." + ext;
+}
+
+/** Download name for a board / section picture */
+export function pngName(boardPath: string, section?: string): string {
+  return exportFileName(boardPath, "png", section);
+}
+
+// ---------------------------------------------------------------- downloads (stage 4a)
+
+export type ExportFormat = "png" | "jpg" | "pdf" | "svg";
+export type ExportFrame = "none" | "hp" | "laptop";
+
+export interface ExportPrefs {
+  format: ExportFormat;
+  scale: 1 | 2 | 3;
+  transparent: boolean;
+  frame: ExportFrame;
+}
+
+export const EXPORT_DEFAULTS: ExportPrefs = { format: "png", scale: 2, transparent: false, frame: "none" };
+const EXPORT_KEY = "raffia.kanvas.export";
+
+/** What each format can do: sharper pictures (PNG/JPG), a see-through background (PNG/SVG), device frames (PNG/JPG) */
+export function exportAllows(format: ExportFormat): { scale: boolean; transparent: boolean; frame: boolean } {
+  const raster = format === "png" || format === "jpg";
+  return { scale: raster, transparent: format === "png" || format === "svg", frame: raster };
+}
+
+/** The last download choices (kept for the next download) */
+export function loadExportPrefs(): ExportPrefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(EXPORT_KEY) ?? "null") as Partial<ExportPrefs> | null;
+    if (!v || typeof v !== "object") return { ...EXPORT_DEFAULTS };
+    return {
+      format: v.format === "jpg" || v.format === "pdf" || v.format === "svg" ? v.format : "png",
+      scale: v.scale === 1 || v.scale === 3 ? v.scale : 2,
+      transparent: v.transparent === true,
+      frame: v.frame === "hp" || v.frame === "laptop" ? v.frame : "none",
+    };
+  } catch {
+    return { ...EXPORT_DEFAULTS };
+  }
+}
+
+export function saveExportPrefs(p: ExportPrefs): void {
+  try {
+    localStorage.setItem(EXPORT_KEY, JSON.stringify(p));
+  } catch {
+    // storage blocked: the choices are simply not remembered
+  }
+}
+
+// ---------------------------------------------------------------- Jadikan website / aplikasi (stage 4b)
+
+/**
+ * The board used for each page when making the website / app: the page's ⭐ Utama board (a file in the project
+ * folder itself), else the board of the same direction as the one picked on the canvas, else the first one.
+ */
+export function buildBoards(project: KanvasProject, selected: string | null): string[] {
+  const dirOf = (path: string) => path.split("/").slice(2, -1).join("/");
+  const want = selected ? dirOf(selected) : null;
+  return project.pages.map((page) => (page.boards.find((b) => b.title === "") ?? (want !== null ? page.boards.find((b) => dirOf(b.path) === want) : undefined) ?? page.boards[0])?.path ?? "").filter(Boolean);
+}
+
+/** Output folder suggested for a project: website/<slug> or aplikasi/<slug> */
+export function buildDir(slug: string, kind: "site" | "app"): string {
+  return `${kind === "app" ? "aplikasi" : "website"}/${slug}`;
+}
+
+/** A folder name the server accepts (inside the work folder, not desain/, no dot folders, at most 4 levels) */
+export function validBuildDir(dir: string): boolean {
+  const parts = dir.replace(/\\/g, "/").trim().replace(/^\.\/+/, "").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (!parts.length || parts.length > 4) return false;
+  if (parts.some((s) => s === ".." || s.startsWith(".") || s.length > 60 || !/^[\p{L}\p{N} ._()-]+$/u.test(s))) return false;
+  return parts[0]!.toLowerCase() !== KANVAS_DIR && parts[0] !== "node_modules";
 }
 
 // ---------------------------------------------------------------- camera

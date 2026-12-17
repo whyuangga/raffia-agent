@@ -7,12 +7,13 @@
  * page may still load fonts from the internet, but never anything on this PC or the local network.
  */
 import { readFile } from "node:fs/promises";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { findBrowser } from "@raffia/dsh-browser";
 import type { ToolResult, UiLang } from "@raffia/shared";
 import { pick } from "./i18n.js";
 import { mimeOf, servableFile } from "./workspace.js";
-import { isBoardPath } from "./kanvas.js";
+import { isBoardPath, KANVAS_SHIM, rewriteHtmlVh, rewriteVh } from "./kanvas.js";
+import { tagBoardIds } from "./kanvas_edit.js";
 
 export type Device = "pc" | "tablet" | "hp";
 export const DEVICE_SIZE: Record<Device, { w: number; h: number }> = {
@@ -23,7 +24,7 @@ export const DEVICE_SIZE: Record<Device, { w: number; h: number }> = {
 export const isDevice = (v: unknown): v is Device => v === "pc" || v === "tablet" || v === "hp";
 
 const HOST = "raffia-kanvas.localhost";
-const MAX_SHOT_HEIGHT = 16_000;
+export const MAX_SHOT_HEIGHT = 16_000;
 const IDLE_CLOSE_MS = 90_000;
 
 export class NoBrowserError extends Error {}
@@ -106,13 +107,52 @@ export interface Shot {
   errors: string[];
 }
 
-const SECTIONS_JS = `(() => { let l = [...document.querySelectorAll("[data-section]")]; if (!l.length && document.body) l = [...document.body.children].filter((e) => /^(SECTION|HEADER|FOOTER|NAV|MAIN)$/.test(e.tagName)); return l; })()`;
+export const SECTIONS_JS = `(() => { let l = [...document.querySelectorAll("[data-section]")]; if (!l.length && document.body) l = [...document.body.children].filter((e) => /^(SECTION|HEADER|FOOTER|NAV|MAIN)$/.test(e.tagName)); return l; })()`;
 
-export async function shootBoard(o: ShotOptions): Promise<Shot> {
+export interface BoardPageOptions {
+  root: string;
+  rel: string;
+  width: number;
+  height: number;
+  scale?: number;
+  /** Let entrance animations run (default: reduced motion, so pictures show their end state) */
+  motion?: boolean;
+  /** Serve the board the way the Kanvas shows it: vh pinned to `height` (print layouts keep their screen heights) */
+  pinVh?: boolean;
+  /** Serve the board with its data-kv numbers (the ids the Kanvas uses for its parts) */
+  tagged?: boolean;
+}
+
+export interface BoardPage {
+  page: Page;
+  /** Page height (CSS px) and section names */
+  info: { h: number; s: string[] };
+  errors: string[];
+}
+
+/** URL of a workspace file inside the headless page */
+export const boardUrl = (rel: string) => `http://${HOST}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Workspace path of a URL served to the headless page (null for any other URL) */
+export function boardFileOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.host === HOST ? decodeURIComponent(u.pathname.slice(1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens a board in the headless browser, runs `fn`, closes it again. */
+export async function withBoard<T>(o: BoardPageOptions, fn: (b: BoardPage) => Promise<T>): Promise<T> {
   if (!isBoardPath(o.rel)) throw new Error("not a board");
   const b = await browser();
   // Reduced motion: entrance animations (Kanvas presets and most libraries) show their end state in the picture
-  const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale ?? 1, reducedMotion: "reduce" });
+  const ctx = await b.newContext({
+    viewport: { width: o.width, height: o.height },
+    deviceScaleFactor: o.scale ?? 1,
+    reducedMotion: o.motion ? "no-preference" : "reduce",
+  });
   const errors: string[] = [];
   try {
     await ctx.route("**/*", async (route) => {
@@ -123,11 +163,20 @@ export async function shootBoard(o: ShotOptions): Promise<Shot> {
         return route.abort();
       }
       if (url.host === HOST) {
+        const rel = decodeURIComponent(url.pathname.slice(1));
         try {
-          const abs = await servableFile(o.root, decodeURIComponent(url.pathname.slice(1)));
-          return route.fulfill({ status: 200, contentType: mimeOf(abs), body: await readFile(abs) });
+          const abs = await servableFile(o.root, rel);
+          const type = mimeOf(abs);
+          if ((o.pinVh || o.tagged) && rel === o.rel) {
+            let html = await readFile(abs, "utf8");
+            if (o.tagged) html = tagBoardIds(html);
+            if (o.pinVh) html = withHeadScript(rewriteHtmlVh(html), KANVAS_SHIM);
+            return route.fulfill({ status: 200, contentType: type, body: html });
+          }
+          if (o.pinVh && /^text\/css/.test(type)) return route.fulfill({ status: 200, contentType: type, body: rewriteVh(await readFile(abs, "utf8")) });
+          return route.fulfill({ status: 200, contentType: type, body: await readFile(abs) });
         } catch {
-          errors.push(`404 ${decodeURIComponent(url.pathname.slice(1))}`);
+          errors.push(`404 ${rel}`);
           return route.fulfill({ status: 404, contentType: "text/plain", body: "" });
         }
       }
@@ -140,14 +189,43 @@ export async function shootBoard(o: ShotOptions): Promise<Shot> {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text().slice(0, 300));
     });
-    const url = `http://${HOST}/${o.rel.split("/").map(encodeURIComponent).join("/")}`;
-    await page.goto(url, { waitUntil: "load", timeout: 25_000 });
+    await page.goto(`${boardUrl(o.rel)}${o.pinVh ? `?kh=${o.height}` : ""}`, { waitUntil: "load", timeout: 25_000 });
     // Fonts, Babel (React designs) and entrance animations settle
     await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
     await page.waitForTimeout(800);
     const info = (await page.evaluate(
       `(() => { const l = ${SECTIONS_JS}; return { h: Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)), s: l.map((e) => (e.getAttribute("data-section") || e.id || e.tagName.toLowerCase()).slice(0, 40)) }; })()`
     )) as { h: number; s: string[] };
+    return await fn({ page, info, errors });
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+}
+
+/** A blank headless page (device frames are drawn in one) */
+export async function withBlankPage<T>(width: number, height: number, scale: number, fn: (page: Page) => Promise<T>): Promise<T> {
+  const b = await browser();
+  const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: scale, javaScriptEnabled: false });
+  try {
+    // Only the picture inside the page (a data: URL) may load
+    await ctx.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
+    return await fn(await ctx.newPage());
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+}
+
+/** `script` placed right after <head> (or at the start of the page) */
+export function withHeadScript(html: string, script: string): string {
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + script + html.slice(head.index + head[0].length);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  const at = doctype ? doctype[0].length : 0;
+  return html.slice(0, at) + script + html.slice(at);
+}
+
+export async function shootBoard(o: ShotOptions): Promise<Shot> {
+  return withBoard(o, async ({ page, info, errors }) => {
     let data: Buffer;
     if (o.section !== undefined) {
       if (o.section < 0 || o.section >= info.s.length) throw new RangeError("section");
@@ -166,9 +244,7 @@ export async function shootBoard(o: ShotOptions): Promise<Shot> {
       });
     }
     return { data, mimeType: o.format === "png" ? "image/png" : "image/jpeg", pageHeight: info.h, sections: info.s, errors: [...new Set(errors)].slice(0, 12) };
-  } finally {
-    await ctx.close().catch(() => undefined);
-  }
+  });
 }
 
 /** The agent's design_check tool. */

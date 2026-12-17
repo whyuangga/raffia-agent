@@ -122,7 +122,7 @@ import { autoDownloadUpdate, cancelDownload, downloadAndInstall, installDownload
 import { autoOpenEnabled, pickResultFile } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { designRequest, loadDesign, loadKanvasState, projectOfPath, saveDesign, saveKanvasState, type ChatMode } from "./kanvas";
-import type { DesignOptions } from "@raffia/shared";
+import type { DesignOptions, KanvasBuild } from "@raffia/shared";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
 
 // Settings (all tabs, the QR code library, plugin/skill forms) is only loaded when it is first opened:
@@ -746,7 +746,16 @@ export default function App() {
   /** Sends the composer's text, or `override` (e.g. the "Continue" button) without touching the composer. */
   const send = useCallback(async (
     override?: string,
-    extra?: { planTasks?: string[]; attachments?: Attachment[]; /** "Edit" on a sent message: it replaces that turn */ edit?: { turnId: number; restoreFiles: boolean } }
+    extra?: {
+      planTasks?: string[];
+      attachments?: Attachment[];
+      /** "Edit" on a sent message: it replaces that turn */
+      edit?: { turnId: number; restoreFiles: boolean };
+      /** Send in this mode (the chat box's mode was just switched and is not in this closure yet) */
+      mode?: ChatMode;
+      /** Kanvas Jadikan website / aplikasi: a note for the model */
+      kanvasBuild?: KanvasBuild;
+    }
   ) => {
     const fromComposer = override === undefined;
     const text = (fromComposer ? input : override).trim();
@@ -801,11 +810,12 @@ export default function App() {
         // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
         ...(extra?.planTasks?.length
           ? { planTasks: extra.planTasks }
-          : chatMode === "plan"
+          : (extra?.mode ?? chatMode) === "plan"
             ? { plan: true }
-            : chatMode === "design"
+            : (extra?.mode ?? chatMode) === "design"
               ? { design: designRequest(design) }
               : {}),
+        ...(extra?.kanvasBuild ? { kanvasBuild: extra.kanvasBuild } : {}),
         ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
         ...(edit ? { edit } : {}),
         signal: controller.signal,
@@ -1566,6 +1576,31 @@ export default function App() {
       ta.setSelectionRange(ta.value.length, ta.value.length);
     });
   }, []);
+  /**
+   * Jadikan website (Agent tidies the made folder) / Jadikan aplikasi (Rencana plans the build): the chat box
+   * switches to that mode and the message goes out right away. Not while a reply is running.
+   */
+  const buildFromKanvas = useCallback(
+    (text: string, mode: "agent" | "plan", build: KanvasBuild): boolean => {
+      if (streaming) {
+        setToast(t("Tunggu balasan yang sedang berjalan selesai dulu."));
+        return false;
+      }
+      if (!model.trim()) {
+        setToast(t("Belum terkirim: pilih model dulu."));
+        return false;
+      }
+      setChatMode(mode);
+      // Narrow screens: back to the chat to follow the reply
+      if (window.innerWidth <= 1100) {
+        setKanvasOpen(false);
+        setKanvasFull(false);
+      } else setKanvasFull(false);
+      void send(text, { mode, kanvasBuild: build });
+      return true;
+    },
+    [streaming, model, send]
+  );
   const setChatWidth = useCallback((w: number) => {
     setKanvasChatW(Math.round(w));
     localStorage.setItem("raffia.kanvasChatW", String(Math.round(w)));
@@ -2208,6 +2243,7 @@ export default function App() {
               focusProject={kanvasFocus}
               onCompose={composeFromKanvas}
               onDesignMode={() => changeMode("design")}
+              onBuildChat={buildFromKanvas}
               onToast={setToast}
             />
           </Suspense>

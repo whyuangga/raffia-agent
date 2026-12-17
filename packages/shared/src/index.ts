@@ -576,6 +576,8 @@ export interface ChatRequest {
   planTasks?: string[];
   /** Design mode (Kanvas): the agent designs in desain/<project>/ only; ignored together with plan/planTasks */
   design?: DesignOptions;
+  /** Kanvas Jadikan website / Jadikan aplikasi: what was made / chosen, sent to the model as a note for this turn */
+  kanvasBuild?: KanvasBuild;
   /** How hard a reasoning model thinks; absent/"auto" = the provider's default (nothing is sent) */
   thinking?: ThinkingLevel;
   /**
@@ -1607,6 +1609,31 @@ export interface KanvasBoard {
 export interface KanvasPage {
   name: string;
   boards: KanvasBoard[];
+}
+
+/** Jadikan website: the website folder Raffia just made; Jadikan aplikasi: the app to plan (Rencana) and build */
+export type KanvasBuild =
+  | { kind: "site"; dir: string; target: "html" | "vite"; /** Page files */ pages: string[]; /** Their boards */ boards: string[] }
+  | {
+      kind: "app";
+      project: string;
+      dir: string;
+      /** Boards of the app screens, in order */
+      screens: string[];
+      db: "supabase" | "sqlite" | "none";
+      auth: "email" | "google" | "both" | "none";
+      pay: "stripe" | "none";
+      /** Put it online on Vercel */
+      deploy: boolean;
+    };
+
+/** POST /api/kanvas/site: the website folder made from the boards */
+export interface KanvasSiteResult {
+  dir: string;
+  target: "html" | "vite";
+  pages: { file: string; from: string }[];
+  files: string[];
+  libs: string[];
 }
 
 /** A project in desain/<slug>/ (from its kanvas.json, else found from its files) */

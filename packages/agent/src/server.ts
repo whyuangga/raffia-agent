@@ -72,8 +72,9 @@ import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBack
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
-import type { McpServerInfo, McpTemplate } from "@raffia/shared";
+import type { McpServerInfo, McpTemplate, UiLang } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
+import { buildSite, kanvasBuildNote, normalizeSite, sanitizeBuild, SiteError, siteErrorText } from "./kanvas_build.js";
 import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
 import { ensureKanvasLibs, type KanvasLib } from "./kanvas_lib.js";
 import { BoardEditError, BoardUndo, applyBoardEdit, sanitizeBoardEdit, tagBoardIds } from "./kanvas_edit.js";
@@ -81,6 +82,8 @@ import { KANVAS_EDITOR } from "./kanvas_editor.js";
 import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
+import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
+import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 
 function isDirectory(p: string): boolean {
   try {
@@ -1271,6 +1274,123 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
+  /** Error text of a failed Kanvas download / copy */
+  const exportError = (lang: UiLang | undefined, e: unknown): { status: number; error: string } => {
+    if (e instanceof NoBrowserError) return { status: 503, error: pick(lang, "Butuh Chrome, Edge, atau Brave di PC ini untuk membuat file unduhan.", "Chrome, Edge or Brave is needed on this PC to make the download.") };
+    if (e instanceof RangeError) return { status: 400, error: pick(lang, "Bagian itu tidak ada lagi. Muat ulang papannya lalu coba lagi.", "That part no longer exists. Reload the board and try again.") };
+    if (e instanceof ExportError)
+      return {
+        status: 400,
+        error:
+          e.code === "frame"
+            ? pick(lang, "Bingkai perangkat hanya untuk PNG atau JPG dari seluruh papan.", "Device frames are only for PNG or JPG of the whole board.")
+            : pick(lang, "Pilihan unduhan tidak valid.", "Invalid download options."),
+      };
+    return { status: 400, error: pick(lang, `Gagal membuat file: ${(e as Error)?.message ?? e}`, `Could not make the file: ${(e as Error)?.message ?? e}`) };
+  };
+  /** Download options from a query string / JSON body (null = not a board) */
+  const exportOptions = (q: Record<string, unknown>, rel: string): ExportOptions => {
+    const device = isDevice(q.device) ? q.device : "pc";
+    const w = Math.round(Number(q.w));
+    const h = Math.round(Number(q.h));
+    const fixed = w >= 16 && h >= 16 && w <= 8000 && h <= 8000 ? { w, h } : undefined;
+    const part = q.part === "screen" || q.part === "section" || q.part === "part" ? q.part : "page";
+    const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+    return {
+      root: config.workspaceDir,
+      rel,
+      device,
+      ...(fixed ? { fixed } : {}),
+      part,
+      ...(part === "section" ? { section: num(q.section) } : {}),
+      ...(part === "part" ? { id: num(q.id), tag: String(q.tag ?? "") } : {}),
+      format: isExportFormat(q.format) ? q.format : "png",
+      scale: Number(q.scale) || 1,
+      transparent: q.transparent === true || q.transparent === "1" || q.transparent === "true",
+      ...(isDeviceFrame(q.frame) ? { frame: q.frame } : {}),
+    };
+  };
+  /** One download of a board: PNG / JPG / PDF / SVG, 1x–3x, see-through, device frame, page / screen / section / part */
+  app.get("/api/kanvas/export", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.query.path ?? "");
+    if (!isBoardPath(rel)) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    try {
+      const r = await exportBoard(exportOptions(req.query as Record<string, unknown>, rel));
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Kanvas-Scale", String(r.scale));
+      res.type(r.mimeType).send(r.data);
+    } catch (e) {
+      const { status, error } = exportError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  /** Several boards in one ZIP (the same options for each; at most 24 boards) */
+  app.post("/api/kanvas/export-zip", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const boards = (Array.isArray(body.boards) ? body.boards : [])
+      .map((b) => (b && typeof b === "object" ? (b as Record<string, unknown>) : {}))
+      .filter((b) => typeof b.path === "string" && isBoardPath(b.path))
+      .slice(0, 24);
+    if (!boards.length) {
+      res.status(400).json({ error: pick(lang, "Tidak ada papan untuk diunduh.", "No boards to download.") });
+      return;
+    }
+    try {
+      const files: ZipEntry[] = [];
+      let scale = Infinity;
+      for (const b of boards) {
+        const o = exportOptions({ ...body, w: b.w, h: b.h, part: body.part === "screen" ? "screen" : "page" }, String(b.path));
+        const r = await exportBoard(o);
+        scale = Math.min(scale, r.scale);
+        const ext = o.format;
+        const label = typeof b.name === "string" ? b.name : "";
+        files.push({ name: label ? exportName(`x/${label}`, ext) : exportName(String(b.path), ext), data: r.data });
+      }
+      const names = uniqueNames(files.map((f) => f.name));
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Kanvas-Scale", String(scale));
+      res.type("application/zip").send(makeZip(files.map((f, i) => ({ name: names[i]!, data: f.data }))));
+    } catch (e) {
+      const { status, error } = exportError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  /** Jadikan website: the chosen board of each page becomes a website folder (plain HTML or a Vite project) */
+  app.post("/api/kanvas/site", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    try {
+      const site = normalizeSite((req.body ?? {}) as Record<string, unknown>);
+      res.json(await buildSite(config.workspaceDir, site, lang));
+    } catch (e) {
+      const { status, error } = siteErrorText(lang, e);
+      res.status(status).json({ error, ...(e instanceof SiteError ? { code: e.code } : {}) });
+    }
+  });
+  /** Salin kode: a section's HTML (as written in the file) with the CSS that styles it */
+  app.get("/api/kanvas/code", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const rel = String(req.query.path ?? "");
+    const id = Number(req.query.id);
+    const tag = String(req.query.tag ?? "");
+    if (!isBoardPath(rel) || !Number.isInteger(id) || id < 0 || !/^[a-z][a-z0-9-]*$/i.test(tag)) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    try {
+      const code = await sectionCode(config.workspaceDir, rel, id, tag);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...code, text: codeText(code) });
+    } catch (e) {
+      const { status, error } = exportError(lang, e);
+      res.status(e instanceof RangeError ? 409 : status).json({ error });
+    }
+  });
+
   /**
    * Direct edit of a board (text, colour, font, size, alignment, delete, duplicate, section order / height, empty
    * space) or "undo" of the last one. Only board files inside desain/<project>/ are changed.
@@ -2254,6 +2374,9 @@ export function createServer(deps: ServerDeps = {}) {
       const planMode = body.plan === true;
       // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
+      // Jadikan website / Jadikan aplikasi (Kanvas): what was made / chosen goes along as a note for the model
+      const build = sanitizeBuild(body.kanvasBuild);
+      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : ""].filter(Boolean).join("\n\n");
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       // Desain mode (Kanvas): the chosen libraries are made ready offline in desain/_lib first
       const designOpts = planMode || planTasks ? null : sanitizeDesign(body.design);
@@ -2283,7 +2406,7 @@ export function createServer(deps: ServerDeps = {}) {
               },
             }
           : {}),
-        ...(mentions?.note ? { systemNote: mentions.note } : {}),
+        ...(systemNote ? { systemNote } : {}),
         ...(isThinkingLevel(body.thinking) && body.thinking !== "auto" ? { thinking: body.thinking } : {}),
         messages: history,
         model: effectiveModel,
