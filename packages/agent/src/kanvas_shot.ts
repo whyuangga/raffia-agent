@@ -31,6 +31,14 @@ export class NoBrowserError extends Error {}
 
 let shared: Promise<Browser> | null = null;
 let idle: ReturnType<typeof setTimeout> | undefined;
+/** Pages open right now (a long recording keeps the browser from closing as idle) */
+let inUse = 0;
+
+function armIdle(): void {
+  clearTimeout(idle);
+  idle = setTimeout(() => (inUse > 0 ? armIdle() : void closeKanvasBrowser()), IDLE_CLOSE_MS);
+  idle.unref?.();
+}
 
 async function browser(): Promise<Browser> {
   if (!shared) {
@@ -53,10 +61,20 @@ async function browser(): Promise<Browser> {
       () => shared === launch && (shared = null)
     );
   }
-  clearTimeout(idle);
-  idle = setTimeout(() => void closeKanvasBrowser(), IDLE_CLOSE_MS);
-  idle.unref?.();
+  armIdle();
   return shared;
+}
+
+/** Runs `fn` with the browser counted as busy */
+async function using<T>(fn: (b: Browser) => Promise<T>): Promise<T> {
+  const b = await browser();
+  inUse++;
+  try {
+    return await fn(b);
+  } finally {
+    inUse--;
+    armIdle();
+  }
 }
 
 /** Closes the headless browser (idle timer, server shutdown, tests). */
@@ -121,6 +139,8 @@ export interface BoardPageOptions {
   pinVh?: boolean;
   /** Serve the board with its data-kv numbers (the ids the Kanvas uses for its parts) */
   tagged?: boolean;
+  /** Runs on the new page before the board loads (the GIF / MP4 recorder installs its own clock here) */
+  prepare?: (page: Page) => Promise<void>;
 }
 
 export interface BoardPage {
@@ -146,7 +166,10 @@ export function boardFileOf(url: string): string | null {
 /** Opens a board in the headless browser, runs `fn`, closes it again. */
 export async function withBoard<T>(o: BoardPageOptions, fn: (b: BoardPage) => Promise<T>): Promise<T> {
   if (!isBoardPath(o.rel)) throw new Error("not a board");
-  const b = await browser();
+  return using((b) => openBoard(b, o, fn));
+}
+
+async function openBoard<T>(b: Browser, o: BoardPageOptions, fn: (b: BoardPage) => Promise<T>): Promise<T> {
   // Reduced motion: entrance animations (Kanvas presets and most libraries) show their end state in the picture
   const ctx = await b.newContext({
     viewport: { width: o.width, height: o.height },
@@ -189,6 +212,7 @@ export async function withBoard<T>(o: BoardPageOptions, fn: (b: BoardPage) => Pr
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text().slice(0, 300));
     });
+    if (o.prepare) await o.prepare(page);
     await page.goto(`${boardUrl(o.rel)}${o.pinVh ? `?kh=${o.height}` : ""}`, { waitUntil: "load", timeout: 25_000 });
     // Fonts, Babel (React designs) and entrance animations settle
     await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
@@ -204,15 +228,37 @@ export async function withBoard<T>(o: BoardPageOptions, fn: (b: BoardPage) => Pr
 
 /** A blank headless page (device frames are drawn in one) */
 export async function withBlankPage<T>(width: number, height: number, scale: number, fn: (page: Page) => Promise<T>): Promise<T> {
-  const b = await browser();
-  const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: scale, javaScriptEnabled: false });
-  try {
-    // Only the picture inside the page (a data: URL) may load
-    await ctx.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
-    return await fn(await ctx.newPage());
-  } finally {
-    await ctx.close().catch(() => undefined);
-  }
+  return using(async (b) => {
+    const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: scale, javaScriptEnabled: false });
+    try {
+      // Only the picture inside the page (a data: URL) may load
+      await ctx.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
+      return await fn(await ctx.newPage());
+    } finally {
+      await ctx.close().catch(() => undefined);
+    }
+  });
+}
+
+/**
+ * An empty page with JavaScript for the MP4 recorder: the browser's own video encoder (WebCodecs) needs a secure
+ * page, which the private *.localhost address is. Nothing else loads.
+ */
+export async function withRecorderPage<T>(fn: (page: Page) => Promise<T>): Promise<T> {
+  return using(async (b) => {
+    const ctx = await b.newContext({ viewport: { width: 64, height: 64 } });
+    try {
+      const home = `http://${HOST}/`;
+      await ctx.route("**/*", (route) =>
+        route.request().url() === home ? route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>rec</title>" }) : route.abort()
+      );
+      const page = await ctx.newPage();
+      await page.goto(home);
+      return await fn(page);
+    } finally {
+      await ctx.close().catch(() => undefined);
+    }
+  });
 }
 
 /** `script` placed right after <head> (or at the start of the page) */

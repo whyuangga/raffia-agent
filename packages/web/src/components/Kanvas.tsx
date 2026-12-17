@@ -3,13 +3,15 @@
  * sandboxed iframe); the same file across directions (arah-a, arah-b, …) is one page. Infinite canvas: drag or
  * scroll to move, Ctrl+scroll / pinch to zoom. Boards grow with their page; Edit shows the section lines.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import type { KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasProject } from "@raffia/shared";
+import type { AccessMode, KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasMoodItem, KanvasNote, KanvasProject, KanvasSheet } from "@raffia/shared";
 import {
   KanvasEditError,
   createKanvasFrame,
+  createKanvasMoodboard,
   downloadKanvas,
+  uploadMoodImage,
   kanvasSectionCode,
   editKanvasBoard,
   listKanvasProjects,
@@ -70,13 +72,27 @@ import {
   sectionAt,
   zoomAt,
   zoomStep,
+  PEN_COLOR,
+  boardUnder,
+  emptySheet,
+  fitPicture,
+  sheetBounds,
+  sheetId,
+  sheetKey,
+  simplifyStroke,
+  strokeBox,
   type Camera,
   type Device,
   type PickedPart,
 } from "../kanvas";
 import KanvasExport from "./KanvasExport";
 import KanvasBuild from "./KanvasBuild";
+import KanvasSheetLayer, { KanvasMoodBar } from "./KanvasSheetLayer";
+import { useKanvasNotes } from "../useKanvasNotes";
 import {
+  IconMoodboard,
+  IconPen,
+  IconSticky,
   IconAlignCenter,
   IconAppWindow,
   IconGlobe,
@@ -93,6 +109,7 @@ import {
   IconCopy,
   IconDownload,
   IconFit,
+  IconFolderOpen,
   IconFrame,
   IconGrip,
   IconHand,
@@ -126,7 +143,12 @@ import {
   IconZap,
 } from "./icons";
 
+/** Stage 6b: existing projects (loaded only when opened) */
+const KanvasDev = lazy(() => import("./KanvasDev"));
+
 interface Props {
+  /** Access mode of the chat: running an existing project (npm) and editing its files follow it */
+  accessMode: AccessMode;
   /** Chat the Kanvas state is saved for ("" = new chat) */
   chatKey: string;
   fullscreen: boolean;
@@ -145,7 +167,7 @@ interface Props {
   onToast: (text: string) => void;
 }
 
-type Tool = "select" | "hand" | "area" | "frame";
+type Tool = "select" | "hand" | "area" | "frame" | "note" | "pen";
 
 /** Tambah: a part waiting for the click that places it (an uploaded picture is sent with the click) */
 interface Placing {
@@ -224,6 +246,8 @@ export default function Kanvas(p: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Record<string, BoardSize>>({});
   const [base, setBase] = useState<string | null>(null);
+  /** Stage 6b: the existing-project view is open (its dev server keeps running when it closes) */
+  const [devOpen, setDevOpen] = useState(false);
   const [viewing, setViewing] = useState<KanvasBoard | null>(null);
   /** Jadikan website / Jadikan aplikasi panel */
   const [building, setBuilding] = useState(false);
@@ -267,17 +291,44 @@ export default function Kanvas(p: Props) {
   const fittedFor = useRef("");
   // The camera follows the panel size until the user moves or zooms it
   const userMoved = useRef(false);
+  // Stage 6a: the open moodboard, the picked note / stroke / moodboard item, the Pen line being drawn
+  const [mood, setMood] = useState<string | null>(saved.mood ?? null);
+  const [sheetSel, setSheetSel] = useState<string | null>(null);
+  const [ink, setInk] = useState<number[] | null>(null);
+  const inkRef = useRef<{ pts: number[]; left: number; top: number } | null>(null);
+  const [penAsk, setPenAsk] = useState<string | null>(null);
+  const [moodBusy, setMoodBusy] = useState(false);
 
   // Per-chat state follows the chat
   useEffect(() => {
     setSlug(saved.project);
     setPageIdx(saved.page ?? 0);
     setDevice(saved.device ?? firstDevice());
+    setMood(saved.mood ?? null);
   }, [saved]);
 
   const project = useMemo(() => (projects ? pickProject(projects, slug) : null), [projects, slug]);
   const page = project?.pages[Math.min(pageIdx, project.pages.length - 1)] ?? null;
   const graphic = project?.kind === "graphic";
+
+  // Sticky notes and Pen lines of the page shown, or the moodboard shown (a project of only moodboards opens the first)
+  const sheetStore = useKanvasNotes(project?.slug ?? null, p.onToast);
+  const moodList = sheetStore.notes?.moodboards ?? project?.moodboards ?? [];
+  const moodId = project ? (mood && moodList.some((m) => m.id === mood) ? mood : !project.pages.length ? moodList[0]?.id ?? null : null) : null;
+  const moodboard = moodId ? sheetStore.notes?.moodboards.find((m) => m.id === moodId) ?? null : null;
+  const pageKey = moodId ? null : sheetKey(page);
+  const sheet: KanvasSheet = useMemo(
+    () => (moodId ? moodboard?.sheet ?? emptySheet(true) : (pageKey && sheetStore.notes?.pages[pageKey]) || emptySheet()),
+    [moodId, moodboard, pageKey, sheetStore.notes]
+  );
+  const setSheet = (next: KanvasSheet) => {
+    if (moodId) sheetStore.setMoodSheet(moodId, next);
+    else if (pageKey) sheetStore.setPageSheet(pageKey, next);
+  };
+  useEffect(() => {
+    setSheetSel(null);
+    setPenAsk(null);
+  }, [moodId, pageKey]);
 
   // Projects: on open, after the agent changes files (debounced), and on request
   const load = useCallback(() => {
@@ -310,8 +361,8 @@ export default function Kanvas(p: Props) {
   // Remember what is shown for this chat
   useEffect(() => {
     if (!project) return;
-    saveKanvasState(p.chatKey, { project: project.slug, page: pageIdx, device });
-  }, [p.chatKey, project, pageIdx, device]);
+    saveKanvasState(p.chatKey, { project: project.slug, page: pageIdx, device, mood: moodId ?? "" });
+  }, [p.chatKey, project, pageIdx, device, moodId]);
 
   // Messages from the boards: heights / sections, and in Edit view the picked part, typed text, keys, wheel
   const onFrameMsg = useRef<(path: string, d: Record<string, unknown>) => void>(() => {});
@@ -331,7 +382,7 @@ export default function Kanvas(p: Props) {
   useEffect(() => setSizes({}), [device]);
 
   const dev = DEVICE_SIZE[device];
-  const boards = page?.boards ?? [];
+  const boards = moodId ? [] : page?.boards ?? [];
   const boxes = useMemo(() => {
     const widths = boards.map((b) => (graphic && b.w ? b.w : dev.w));
     const xs = layoutRow(widths);
@@ -343,11 +394,12 @@ export default function Kanvas(p: Props) {
   }, [boards, graphic, dev, sizes]);
 
   const worldRect = useMemo(() => {
+    if (moodId) return sheetBounds(sheet);
     if (!boxes.length) return { x: 0, y: 0, w: 1, h: 1 };
     const right = Math.max(...boxes.map((b) => b.x + b.w));
     const bottom = Math.max(...boxes.map((b) => b.h));
     return { x: 0, y: 0, w: right, h: Math.min(bottom, dev.h * 1.6) };
-  }, [boxes, dev.h]);
+  }, [boxes, dev.h, moodId, sheet]);
 
   const fit = useCallback(
     (r = worldRect) => {
@@ -361,13 +413,13 @@ export default function Kanvas(p: Props) {
   fitRef.current = fit;
 
   // Fit when the page / device / project changes (not on every height report)
-  const fitKey = `${project?.slug ?? ""}|${pageIdx}|${device}|${boxes.length}`;
+  const fitKey = `${project?.slug ?? ""}|${pageIdx}|${device}|${boxes.length}|${moodId ?? ""}${moodId && sheetStore.notes ? "+" : ""}`;
   useLayoutEffect(() => {
-    if (!boxes.length || fittedFor.current === fitKey) return;
+    if ((!boxes.length && !moodId) || fittedFor.current === fitKey) return;
     fittedFor.current = fitKey;
     userMoved.current = false;
     fit();
-  }, [fitKey, boxes.length, fit]);
+  }, [fitKey, boxes.length, moodId, fit]);
   // Panel resized (divider, full screen, window) or the first page heights came in: fit again if untouched
   useEffect(() => {
     const el = stageRef.current;
@@ -416,8 +468,11 @@ export default function Kanvas(p: Props) {
     if ((e.target as HTMLElement).closest("button, a, input, .kv-menu")) return;
     if (e.button !== 0 && e.button !== 1) return;
     stageRef.current?.focus({ preventScroll: true });
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    setSheetSel(null);
+    if (tool !== "note" || space) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
     const boardEl = (e.target as HTMLElement).closest<HTMLElement>("[data-board]");
     // Bingkai: draw the size of a new empty board anywhere on the canvas
     if (tool === "frame" && !space && pointers.current.size === 1 && e.button === 0) {
@@ -426,6 +481,25 @@ export default function Kanvas(p: Props) {
       frameStart.current = { left: r.left, top: r.top };
       drag.current = { x: e.clientX, y: e.clientY, moved: false, board: null };
       setFrameDraw({ a: at, b: at });
+      setMenu(null);
+      return;
+    }
+    // Catatan tempel: a click puts a new note there
+    if (tool === "note" && !space && pointers.current.size === 0 && e.button === 0) {
+      const r = e.currentTarget.getBoundingClientRect();
+      drag.current = null;
+      addNote((e.clientX - r.left - cam.x) / cam.z, (e.clientY - r.top - cam.y) / cam.z);
+      return;
+    }
+    // Pena: draw a line (circle a part of a board, then ask the AI to change it)
+    if (tool === "pen" && !space && pointers.current.size === 1 && e.button === 0) {
+      const r = e.currentTarget.getBoundingClientRect();
+      const x = (e.clientX - r.left - cam.x) / cam.z;
+      const y = (e.clientY - r.top - cam.y) / cam.z;
+      inkRef.current = { pts: [x, y], left: r.left, top: r.top };
+      drag.current = { x: e.clientX, y: e.clientY, moved: false, board: null };
+      setInk([x, y]);
+      setPenAsk(null);
       setMenu(null);
       return;
     }
@@ -457,6 +531,12 @@ export default function Kanvas(p: Props) {
     if (f0) {
       const b = { x: (e.clientX - f0.left - cam.x) / cam.z, y: (e.clientY - f0.top - cam.y) / cam.z };
       setFrameDraw((fd) => (fd ? { ...fd, b } : fd));
+      return;
+    }
+    const k0 = inkRef.current;
+    if (k0) {
+      if (k0.pts.length < 8000) k0.pts.push((e.clientX - k0.left - cam.x) / cam.z, (e.clientY - k0.top - cam.y) / cam.z);
+      setInk([...k0.pts]);
       return;
     }
     const a0 = areaStart.current;
@@ -500,6 +580,15 @@ export default function Kanvas(p: Props) {
       const fd = frameDraw;
       setFrameDraw(null);
       openFrameForm(fd ? drawnSize(fd.a, fd.b, cam.z) : null);
+      return;
+    }
+    if (inkRef.current) {
+      const pts = simplifyStroke(inkRef.current.pts, 2 / cam.z);
+      inkRef.current = null;
+      drag.current = null;
+      pointers.current.clear();
+      setInk(null);
+      finishStroke(pts);
       return;
     }
     if (areaStart.current) {
@@ -555,14 +644,19 @@ export default function Kanvas(p: Props) {
     } else if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "D")) {
       e.preventDefault();
       if (picked) void runEdit(picked.path, { op: "duplicate", id: picked.kv, tag: picked.tag });
+    } else if ((e.key === "Delete" || e.key === "Backspace") && sheetSel) {
+      e.preventDefault();
+      removeSheetThing(sheetSel);
     } else if ((e.key === "Delete" || e.key === "Backspace") && picked && edit) {
       e.preventDefault();
       void runEdit(picked.path, { op: "delete", id: picked.kv, tag: picked.tag });
     } else if (e.ctrlKey || e.metaKey || e.altKey) return;
     else if (e.key === "v" || e.key === "V") setTool("select");
     else if (e.key === "h" || e.key === "H") setTool("hand");
-    else if (e.key === "a" || e.key === "A") setTool("area");
-    else if (e.key === "f" || e.key === "F") setTool("frame");
+    else if ((e.key === "a" || e.key === "A") && !moodId) setTool("area");
+    else if ((e.key === "f" || e.key === "F") && !moodId) setTool("frame");
+    else if (e.key === "n" || e.key === "N") setTool("note");
+    else if (e.key === "p" || e.key === "P") setTool("pen");
     else if (e.key === "+" || e.key === "=") zoomBy(1);
     else if (e.key === "-") zoomBy(-1);
     else if (e.key === "0") zoomTo(1);
@@ -571,11 +665,15 @@ export default function Kanvas(p: Props) {
       fit();
     }
     else if (e.key === "Escape") {
+      // A button that disappears with what Esc closes (a note's colour dot) must not take the keys with it
+      stageRef.current?.focus({ preventScroll: true });
       if (placing) setPlacing(null);
       else if (addOpen) setAddOpen(false);
       else if (tweaksOpen) setTweaksOpen(false);
       else if (frameForm) setFrameForm(null);
-      else if (tool === "frame") setTool("select");
+      else if (penAsk) setPenAsk(null);
+      else if (tool === "frame" || tool === "note" || tool === "pen") setTool("select");
+      else if (sheetSel) setSheetSel(null);
       else if (menu || secMenu) (setMenu(null), setSecMenu(null));
       else if (area) setArea(null);
       else if (picked) pickPart(null);
@@ -984,6 +1082,147 @@ export default function Kanvas(p: Props) {
     setArea(null);
   };
 
+  // ---------------------------------------------------------------- sticky notes, Pen, moodboards (stage 6a)
+  /** Middle of what the canvas shows (canvas px) */
+  const viewCenter = () => {
+    const el = stageRef.current;
+    return { x: ((el?.clientWidth ?? 800) / 2 - cam.x) / cam.z, y: ((el?.clientHeight ?? 600) / 2 - cam.y) / cam.z };
+  };
+  const addNote = (x: number, y: number) => {
+    // About 210 px wide on screen, whatever the zoom
+    const w = Math.round(Math.min(2000, Math.max(120, 210 / cam.z)));
+    const n: KanvasNote = { id: sheetId(), x: Math.round(x), y: Math.round(y), w, h: Math.round(w * 0.72), text: "", color: "yellow" };
+    setSheet({ ...sheet, notes: [...sheet.notes, n].slice(-300) });
+    setSheetSel(n.id);
+    setTool("select");
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-note="${n.id}"] textarea`)?.focus({ preventScroll: true }));
+  };
+  const addMoodItem = (item: Omit<KanvasMoodItem, "id">) => {
+    const it: KanvasMoodItem = { ...item, id: sheetId() };
+    setSheet({ ...sheet, items: [...(sheet.items ?? []), it].slice(-200) });
+    setSheetSel(it.id);
+    setTool("select");
+  };
+  const removeSheetThing = (id: string) => {
+    setSheet({ ...sheet, notes: sheet.notes.filter((n) => n.id !== id), strokes: sheet.strokes.filter((x) => x.id !== id), ...(sheet.items ? { items: sheet.items.filter((i) => i.id !== id) } : {}) });
+    setSheetSel(null);
+    if (penAsk === id) setPenAsk(null);
+  };
+  const finishStroke = (pts: number[]) => {
+    if (pts.length < 4) return;
+    const stroke = { id: sheetId(), points: pts.slice(0, 4000), color: PEN_COLOR, width: Math.round(Math.min(40, Math.max(1, 3 / cam.z)) * 10) / 10 };
+    setSheet({ ...sheet, strokes: [...sheet.strokes, stroke].slice(-300) });
+    const r = strokeBox(pts);
+    if (!moodId && r.w * cam.z >= 10 && r.h * cam.z >= 10 && boardUnder(boxes, r) >= 0) setPenAsk(stroke.id);
+  };
+  /** Pena: the chat box gets the board + the spot the user circled */
+  const askAiPen = (id: string) => {
+    setPenAsk(null);
+    const st = sheet.strokes.find((x) => x.id === id);
+    if (!st) return;
+    const r = strokeBox(st.points);
+    const b = boxes[boardUnder(boxes, r)];
+    if (!b) return;
+    const x0 = Math.max(0, r.x - b.x);
+    const y0 = Math.max(0, r.y);
+    const x1 = Math.min(b.w, r.x + r.w - b.x);
+    const y1 = Math.min(b.h, r.y + r.h);
+    const secs = sizes[b.board.path]?.sections ?? [];
+    const i = sectionAt(secs, (y0 + y1) / 2);
+    const where = i >= 0 ? ` ${t("(di section \"{name}\")", { name: secs[i]!.name || String(i + 1) })}` : "";
+    const box = { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0), dw: Math.round(b.w) };
+    p.onCompose(`${mentionToken(b.board.path)} ${t("ubah bagian yang saya lingkari dengan pena: x {x}, y {y}, lebar {w} px, tinggi {h} px (layar {dw} px)", box)}${where}. ${t("Ubah jadi:")} `);
+  };
+  /** A sticky note's text goes to the chat box (with the board it sits on, or the moodboard) */
+  const askAiNote = (n: KanvasNote) => {
+    const text = n.text.trim().replace(/\s+/g, " ");
+    if (!text) return;
+    if (moodboard && project) {
+      p.onCompose(`${t("Catatan dari moodboard \"{name}\" (proyek {slug}):", { name: moodboard.name, slug: project.slug })} "${text}" `);
+      return;
+    }
+    const b = boxes[boardUnder(boxes, n)] ?? boxes.find((x) => x.board.path === selected) ?? boxes[0];
+    p.onCompose(`${b ? `${mentionToken(b.board.path)} ` : ""}${t("ikuti catatan ini:")} "${text}" `);
+  };
+  const newMoodboard = async () => {
+    const name = t("Moodboard {n}", { n: moodList.length + 1 });
+    if (!project) {
+      try {
+        const r = await createKanvasMoodboard({ projectName: t("Moodboard"), name });
+        setSlug(r.slug);
+        setMood(r.id);
+        load();
+      } catch (e) {
+        p.onToast((e as Error)?.message || t("Gagal membuat moodboard"));
+      }
+      return;
+    }
+    if (!sheetStore.notes) return;
+    if (moodList.length >= 20) {
+      p.onToast(t("Paling banyak 20 moodboard per proyek."));
+      return;
+    }
+    const id = sheetId();
+    sheetStore.update((n) => ({ ...n, moodboards: [...n.moodboards, { id, name, sheet: emptySheet(true) }] }), true);
+    setMood(id);
+    setTool("select");
+    setEdit(false);
+    setTimeout(load, 400);
+  };
+  const deleteMoodboard = () => {
+    if (!moodId) return;
+    const id = moodId;
+    sheetStore.update((n) => ({ ...n, moodboards: n.moodboards.filter((m) => m.id !== id) }), true);
+    setMood(null);
+    setTimeout(load, 400);
+  };
+  const addPictures = async (files: File[]) => {
+    if (!project || !moodId) return;
+    const pics = files.filter((f) => /^image\/(png|jpeg|webp|gif|avif)$/.test(f.type)).slice(0, 12);
+    if (!pics.length) {
+      p.onToast(t("Pilih gambar PNG, JPG, WebP, GIF, atau AVIF."));
+      return;
+    }
+    const mid = moodId;
+    const slugNow = project.slug;
+    const c = viewCenter();
+    const max = Math.round(Math.min(4000, 260 / cam.z));
+    const gap = Math.round(24 / cam.z);
+    const items: KanvasMoodItem[] = [];
+    let x = c.x - max / 2;
+    setMoodBusy(true);
+    p.onToast(t("Mengunggah gambar…"));
+    try {
+      for (const f of pics) {
+        const src = await uploadMoodImage(slugNow, f, f.name || "gambar");
+        const size = await createImageBitmap(f)
+          .then((b) => {
+            const r = { w: b.width, h: b.height };
+            b.close();
+            return r;
+          })
+          .catch(() => ({ w: 0, h: 0 }));
+        const fit = fitPicture(size.w, size.h, max);
+        items.push({ id: sheetId(), kind: "image", x: Math.round(x), y: Math.round(c.y - fit.h / 2), w: fit.w, h: fit.h, src });
+        x += fit.w + gap;
+      }
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal mengunggah gambar"));
+    } finally {
+      setMoodBusy(false);
+    }
+    if (!items.length) return;
+    sheetStore.update((n) => ({ ...n, moodboards: n.moodboards.map((m) => (m.id === mid ? { ...m, sheet: { ...m.sheet, items: [...(m.sheet.items ?? []), ...items].slice(-200) } } : m)) }));
+    p.onToast(items.length === 1 ? t("Gambar ditambahkan") : t("{n} gambar ditambahkan", { n: items.length }));
+  };
+  /** Desain dari moodboard: Desain mode + a message that points the AI at the moodboard */
+  const askMood = () => {
+    if (!project || !moodboard) return;
+    void sheetStore.flush();
+    p.onDesignMode();
+    p.onCompose(`${t("Buat desain dari moodboard \"{name}\" di proyek {slug} (lihat dulu moodboard-nya).", { name: moodboard.name, slug: project.slug })} `);
+  };
+
   // Bottom edge of a board: drag down to add empty space (one "Ruang kosong" section at the end)
   const onGrowDown = (e: RPointerEvent<HTMLDivElement>, path: string) => {
     e.stopPropagation();
@@ -1054,7 +1293,7 @@ export default function Kanvas(p: Props) {
   const stageStyle: CSSProperties = {
     backgroundSize: `${grid}px ${grid}px`,
     backgroundPosition: `${cam.x}px ${cam.y}px`,
-    cursor: tool === "hand" || space ? (drag.current?.moved ? "grabbing" : "grab") : tool === "area" || tool === "frame" ? "crosshair" : "default",
+    cursor: tool === "hand" || space ? (drag.current?.moved ? "grabbing" : "grab") : tool === "area" || tool === "frame" || tool === "pen" ? "crosshair" : tool === "note" ? "copy" : "default",
   };
   const inv = 1 / cam.z;
 
@@ -1066,8 +1305,11 @@ export default function Kanvas(p: Props) {
             <IconPalette size={15} />
             Kanvas
           </span>
+          <button type="button" className="ghost-icon kv-desk-only" onClick={() => setDevOpen(true)} title={t("Buka proyek yang sudah ada (React, Vite, Next.js, HTML)")} aria-label={t("Buka proyek yang sudah ada (React, Vite, Next.js, HTML)")}>
+            <IconFolderOpen size={15} />
+          </button>
           {projects && projects.length > 0 && (
-            <select className="kv-select" value={project?.slug ?? ""} onChange={(e) => (setSlug(e.target.value), setPageIdx(0))} aria-label={t("Proyek")}>
+            <select className="kv-select" value={project?.slug ?? ""} onChange={(e) => (setSlug(e.target.value), setPageIdx(0), setMood(null))} aria-label={t("Proyek")}>
               {projects.map((pr) => (
                 <option key={pr.slug} value={pr.slug}>
                   {pr.name}
@@ -1075,13 +1317,33 @@ export default function Kanvas(p: Props) {
               ))}
             </select>
           )}
-          {project && project.pages.length > 1 && (
-            <select className="kv-select" value={Math.min(pageIdx, project.pages.length - 1)} onChange={(e) => setPageIdx(Number(e.target.value))} aria-label={t("Halaman")}>
+          {project && (
+            <select
+              className="kv-select"
+              value={moodId ? `m:${moodId}` : `p:${Math.min(pageIdx, project.pages.length - 1)}`}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "new") void newMoodboard();
+                else if (v.startsWith("m:")) (setMood(v.slice(2)), setEdit(false), setTool("select"));
+                else (setMood(null), setPageIdx(Number(v.slice(2))));
+              }}
+              aria-label={t("Halaman")}
+            >
               {project.pages.map((pg, i) => (
-                <option key={pg.name + i} value={i}>
+                <option key={pg.name + i} value={`p:${i}`}>
                   {pageLabel(pg.name)}
                 </option>
               ))}
+              {moodList.length > 0 && (
+                <optgroup label={t("Moodboard")}>
+                  {moodList.map((m) => (
+                    <option key={m.id} value={`m:${m.id}`}>
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="new">{t("+ Moodboard baru")}</option>
             </select>
           )}
         </div>
@@ -1094,18 +1356,24 @@ export default function Kanvas(p: Props) {
               <button type="button" role="radio" aria-checked={tool === "hand"} className={tool === "hand" ? "on" : ""} onClick={() => setTool("hand")} title={t("Geser (H, atau tahan Spasi)")} aria-label={t("Geser (H, atau tahan Spasi)")}>
                 <IconHand size={15} />
               </button>
-              <button type="button" role="radio" aria-checked={tool === "area"} className={`kv-desk-only ${tool === "area" ? "on" : ""}`} onClick={() => setTool("area")} title={t("Area (A): tandai tempat, lalu minta AI mengisinya")} aria-label={t("Area (A): tandai tempat, lalu minta AI mengisinya")}>
+              <button type="button" role="radio" aria-checked={tool === "area"} hidden={!!moodId} className={`kv-desk-only ${tool === "area" ? "on" : ""}`} onClick={() => setTool("area")} title={t("Area (A): tandai tempat, lalu minta AI mengisinya")} aria-label={t("Area (A): tandai tempat, lalu minta AI mengisinya")}>
                 <IconArea size={15} />
               </button>
-              <button type="button" role="radio" aria-checked={tool === "frame"} className={`kv-desk-only ${tool === "frame" ? "on" : ""}`} onClick={() => setTool("frame")} title={t("Bingkai (F): gambar papan kosong baru")} aria-label={t("Bingkai (F): gambar papan kosong baru")}>
+              <button type="button" role="radio" aria-checked={tool === "frame"} hidden={!!moodId} className={`kv-desk-only ${tool === "frame" ? "on" : ""}`} onClick={() => setTool("frame")} title={t("Bingkai (F): gambar papan kosong baru")} aria-label={t("Bingkai (F): gambar papan kosong baru")}>
                 <IconFrame size={15} />
               </button>
+              <button type="button" role="radio" aria-checked={tool === "note"} className={tool === "note" ? "on" : ""} onClick={() => setTool("note")} title={t("Catatan tempel (N): klik di kanvas untuk menaruh catatan")} aria-label={t("Catatan tempel (N): klik di kanvas untuk menaruh catatan")}>
+                <IconSticky size={15} />
+              </button>
+              <button type="button" role="radio" aria-checked={tool === "pen"} className={tool === "pen" ? "on" : ""} onClick={() => setTool("pen")} title={t("Pena (P): lingkari bagian papan, lalu minta AI mengubahnya")} aria-label={t("Pena (P): lingkari bagian papan, lalu minta AI mengubahnya")}>
+                <IconPen size={15} />
+              </button>
             </div>
-            <button type="button" className={`kv-btn kv-desk-only ${edit ? "on" : ""}`} aria-pressed={edit} onClick={() => setEdit((v) => !v)} title={t("Edit: pilih bagian papan untuk diubah langsung")}>
+            <button type="button" hidden={!!moodId} className={`kv-btn kv-desk-only ${edit ? "on" : ""}`} aria-pressed={edit} onClick={() => setEdit((v) => !v)} title={t("Edit: pilih bagian papan untuk diubah langsung")}>
               <IconPencil size={14} />
               <span className="kv-btn-text">{t("Edit")}</span>
             </button>
-            <div className="kv-add-wrap kv-desk-only">
+            <div className="kv-add-wrap kv-desk-only" hidden={!!moodId}>
               <button type="button" className={`kv-btn ${addOpen || placing ? "on" : ""}`} aria-expanded={addOpen} aria-haspopup="menu" onClick={() => (setTweaksOpen(false), setAddOpen((v) => !v))} title={t("Tambah elemen atau section ke papan")} aria-label={t("Tambah")} disabled={!boards.length}>
                 <IconPlus size={14} />
                 <span className="kv-btn-text">{t("Tambah")}</span>
@@ -1153,7 +1421,7 @@ export default function Kanvas(p: Props) {
                 }}
               />
             </div>
-            <div className="kv-add-wrap kv-desk-only">
+            <div className="kv-add-wrap kv-desk-only" hidden={!!moodId}>
               <button
                 type="button"
                 className={`kv-btn ${tweaksOpen ? "on" : ""}`}
@@ -1190,7 +1458,7 @@ export default function Kanvas(p: Props) {
                 <IconUndo size={15} />
               </button>
             )}
-            {!graphic && (
+            {!graphic && !moodId && (
               <div className="kv-group" role="radiogroup" aria-label={t("Ukuran layar")}>
                 {DEVICES.map((d) => {
                   const Icon = DEVICE_ICON[d];
@@ -1317,14 +1585,37 @@ export default function Kanvas(p: Props) {
             <IconFrame size={14} />
             {t("Atau buat bingkai kosong sendiri")}
           </button>
+          <button type="button" className="kv-btn kv-desk-only" onClick={() => void newMoodboard()}>
+            <IconMoodboard size={14} />
+            {t("Atau mulai dari moodboard")}
+          </button>
+          <button type="button" className="kv-btn kv-desk-only" onClick={() => setDevOpen(true)}>
+            <IconFolderOpen size={14} />
+            {t("Atau buka website yang sudah ada")}
+          </button>
           {frameForm && <FrameDialog form={frameForm} project={null} page={null} onCancel={() => setFrameForm(null)} onCreate={(r) => void makeFrame(r)} />}
         </div>
       ) : (
         <div
           ref={stageRef}
-          className={`kv-stage ${edit ? "editing" : ""} ${edit && tool === "select" && !space ? "pick" : ""} ${tool === "area" && !space ? "area-tool" : ""} ${placing ? "placing" : ""}`}
+          className={`kv-stage ${edit ? "editing" : ""} ${edit && tool === "select" && !space ? "pick" : ""} ${tool === "area" && !space ? "area-tool" : ""} ${placing ? "placing" : ""} ${moodId ? "mood" : ""}`}
           style={stageStyle}
           tabIndex={0}
+          onDragOver={(e) => {
+            if (moodId && e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!moodId || !e.dataTransfer.files.length) return;
+            e.preventDefault();
+            void addPictures([...e.dataTransfer.files]);
+          }}
+          onPaste={(e) => {
+            if (!moodId || (e.target as HTMLElement).closest("input, textarea")) return;
+            const files = [...e.clipboardData.files];
+            if (!files.length) return;
+            e.preventDefault();
+            void addPictures(files);
+          }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -1655,8 +1946,81 @@ export default function Kanvas(p: Props) {
                   </div>
                 );
               })()}
+            <KanvasSheetLayer
+              sheet={sheet}
+              z={cam.z}
+              interactive={tool === "select" && !space && !placing}
+              base={base}
+              selected={sheetSel}
+              onSelect={(id) => (setSheetSel(id), id && (setSelected(null), setPenAsk(null)))}
+              onChange={setSheet}
+              drawing={ink}
+              drawingWidth={Math.min(40, Math.max(1, 3 / cam.z))}
+              onAskNote={askAiNote}
+            />
+            {penAsk &&
+              (() => {
+                const st = sheet.strokes.find((x) => x.id === penAsk);
+                if (!st) return null;
+                const r = strokeBox(st.points);
+                return (
+                  <div className="kv-area-pop kv-pen-pop" style={{ left: r.x, top: r.y + r.h + 8 * inv, transform: `scale(${inv})` }} onPointerDown={(e) => e.stopPropagation()}>
+                    <button type="button" className="kv-btn primary" onClick={() => askAiPen(st.id)}>
+                      <IconSparkles size={13} />
+                      {t("Minta AI ubah bagian ini")}
+                    </button>
+                    <button type="button" className="ghost-icon" onClick={() => removeSheetThing(st.id)} title={t("Hapus coretan")} aria-label={t("Hapus coretan")}>
+                      <IconTrash size={14} />
+                    </button>
+                    <button type="button" className="ghost-icon" onClick={() => setPenAsk(null)} title={t("Tutup")} aria-label={t("Tutup")}>
+                      <IconX size={14} />
+                    </button>
+                  </div>
+                );
+              })()}
           </div>
-          {!boards.length && <div className="kv-empty overlay">{t("Halaman ini belum punya papan.")}</div>}
+          {!boards.length && !moodId && <div className="kv-empty overlay">{t("Halaman ini belum punya papan.")}</div>}
+          {moodId && sheetStore.notes && !sheet.notes.length && !sheet.strokes.length && !sheet.items?.length && (
+            <div className="kv-empty overlay">
+              <IconMoodboard size={26} />
+              <strong>{t("Moodboard masih kosong")}</strong>
+              <p>{t("Kumpulkan gambar acuan, warna, dan catatan di sini. Seret atau tempel gambar ke kanvas, atau pakai tombol di bawah. Lalu tekan Desain dari moodboard.")}</p>
+            </div>
+          )}
+          {(tool === "note" || tool === "pen") && !edit && !ink && (
+            <div className="kv-inspect hint kv-sheet-hint">
+              {tool === "note"
+                ? t("Catatan tempel: klik di kanvas untuk menaruh catatan · Esc untuk batal")
+                : moodId
+                  ? t("Pena: coret atau lingkari di moodboard · Esc untuk selesai")
+                  : t("Pena: lingkari bagian papan, lalu minta AI mengubahnya · Esc untuk selesai")}
+            </div>
+          )}
+          {moodId && moodboard && tool !== "note" && tool !== "pen" && (
+            <KanvasMoodBar
+              key={moodboard.id}
+              name={moodboard.name}
+              busy={moodBusy}
+              onPictures={(f) => void addPictures(f)}
+              onColor={() => {
+                const c = viewCenter();
+                const w = Math.round(Math.min(4000, 150 / cam.z));
+                addMoodItem({ kind: "color", x: Math.round(c.x - w / 2), y: Math.round(c.y - w * 0.6), w, h: Math.round(w * 1.2), color: "#b4692e" });
+              }}
+              onLabel={() => {
+                const c = viewCenter();
+                const w = Math.round(Math.min(4000, 300 / cam.z));
+                addMoodItem({ kind: "text", x: Math.round(c.x - w / 2), y: Math.round(c.y), w, h: Math.round(Math.max(24, 52 / cam.z)), text: "" });
+              }}
+              onNote={() => {
+                const c = viewCenter();
+                addNote(c.x - 105 / cam.z, c.y - 75 / cam.z);
+              }}
+              onRename={(name) => sheetStore.update((n) => ({ ...n, moodboards: n.moodboards.map((m) => (m.id === moodboard.id ? { ...m, name } : m)) }), true)}
+              onDelete={deleteMoodboard}
+              onAsk={askMood}
+            />
+          )}
           {tool === "frame" && !frameDraw && !frameForm && <div className="kv-inspect hint">{t("Bingkai: tarik kotak di kanvas untuk ukuran papan baru, atau klik sekali untuk ukuran biasa · Esc untuk batal")}</div>}
           {frameForm && <FrameDialog form={frameForm} project={project} page={page} onCancel={() => setFrameForm(null)} onCreate={(r) => void makeFrame(r)} />}
           {placing ? (
@@ -1677,6 +2041,11 @@ export default function Kanvas(p: Props) {
       )}
 
       {/* Over the whole app (the Kanvas card is its own stacking layer) */}
+      {devOpen && (
+        <Suspense fallback={<div className="kv-dev" />}>
+          <KanvasDev accessMode={p.accessMode} onClose={() => setDevOpen(false)} onCompose={p.onCompose} onToast={p.onToast} />
+        </Suspense>
+      )}
       {viewing && createPortal(<Viewer board={viewing} graphic={graphic} device={device} onDevice={setDevice} onClose={() => setViewing(null)} />, document.body)}
     </section>
   );

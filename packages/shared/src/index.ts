@@ -1636,7 +1636,97 @@ export interface KanvasSiteResult {
   libs: string[];
 }
 
+// ---------- Kanvas stage 6a: sticky notes, Pen strokes, moodboards ----------
+
+export type KanvasNoteColor = "yellow" | "pink" | "green" | "blue" | "purple";
+export const KANVAS_NOTE_COLORS: readonly KanvasNoteColor[] = ["yellow", "pink", "green", "blue", "purple"];
+
+/** A sticky note (Catatan tempel) on a page or moodboard (canvas px) */
+export interface KanvasNote {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  color: KanvasNoteColor;
+}
+
+/** A Pen stroke (canvas px, flat x,y list) */
+export interface KanvasStroke {
+  id: string;
+  points: number[];
+  color: string;
+  width: number;
+}
+
+/** Something on a moodboard: a picture (workspace path), a colour swatch or a text label */
+export interface KanvasMoodItem {
+  id: string;
+  kind: "image" | "color" | "text";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** image: workspace path (desain/<project>/moodboard/…) */
+  src?: string;
+  /** color: #rrggbb */
+  color?: string;
+  /** text / caption */
+  text?: string;
+}
+
+/** What is drawn over one page (or on one moodboard) */
+export interface KanvasSheet {
+  notes: KanvasNote[];
+  strokes: KanvasStroke[];
+  /** Moodboards only */
+  items?: KanvasMoodItem[];
+}
+
+export interface KanvasMoodboard {
+  id: string;
+  name: string;
+  sheet: KanvasSheet;
+}
+
+/** desain/<project>/.kanvas/catatan.json (GET / PUT /api/kanvas/notes) */
+export interface KanvasNotes {
+  /** Per page (its file name, e.g. index.html) */
+  pages: Record<string, KanvasSheet>;
+  moodboards: KanvasMoodboard[];
+}
+
 /** A project in desain/<slug>/ (from its kanvas.json, else found from its files) */
+/** Kanvas stage 6b: an existing project of the work folder that the Kanvas can open */
+export interface KanvasDevProject {
+  /** Folder, relative to the work folder ("." = the work folder itself) */
+  dir: string;
+  name: string;
+  kind: "vite" | "next" | "static";
+  /** "React + Vite", "Next.js", "HTML", … */
+  label: string;
+  /** node_modules is missing: npm install first */
+  needsInstall: boolean;
+  tailwind: boolean;
+  /** npm script that starts it ("dev" / "start"; null for plain HTML) */
+  script: "dev" | "start" | null;
+}
+
+export interface KanvasDevStatus {
+  dir: string;
+  state: "installing" | "starting" | "running" | "error" | "stopped";
+  /** Preview address (Raffia's local proxy); null for plain HTML (shown through the workspace preview) */
+  url: string | null;
+  devPort?: number;
+  /** Clicks lead to file:line (Vite projects with the .raffia config) */
+  markers: boolean;
+  kind: KanvasDevProject["kind"];
+  problem?: "node" | "install" | "deps" | "env" | "port" | "timeout" | "crash";
+  /** Last lines of the output */
+  log?: string;
+}
+
 export interface KanvasProject {
   /** Folder name under desain/ */
   slug: string;
@@ -1646,4 +1736,6 @@ export interface KanvasProject {
   pages: KanvasPage[];
   /** Newest file change in the project (ms), for sorting and reloading */
   updatedAt: number;
+  /** Stage 6a: the project's moodboards (id + name) */
+  moodboards?: { id: string; name: string }[];
 }

@@ -8170,6 +8170,8 @@ button.update-link .spinner {
 .kanvas {
   /* Named container: the top bar wraps when the panel is narrow */
   container: kanvas / inline-size;
+  /* The existing-project view (6b) covers the panel */
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -8361,6 +8363,8 @@ button.update-link .spinner {
   position: relative;
   flex: 1;
   overflow: hidden;
+  /* Typing in a sticky note near the edge must not scroll the canvas (clip = never scrolls, unlike hidden) */
+  overflow: clip;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -8852,8 +8856,9 @@ button.update-link .spinner {
   }
 }
 
-/* Narrow Kanvas panel: the tools move to a second row under the pickers and the zoom */
-@container kanvas (max-width: 640px) {
+/* Narrow Kanvas panel: the tools move to a second row under the pickers and the zoom (stage 6a added Catatan
+   tempel + Pena, so this starts at the usual side-panel width) */
+@container kanvas (max-width: 780px) {
   .kv-bar {
     flex-wrap: wrap;
     row-gap: 6px;
@@ -9295,7 +9300,7 @@ button.update-link .spinner {
 }
 
 .kv-menu.kv-export {
-  width: 292px;
+  width: 304px;
   max-height: none;
   padding: 4px 4px 8px;
 }
@@ -9338,6 +9343,21 @@ button.update-link .spinner {
 
 .kv-export .menu-foot {
   padding: 4px 8px 8px;
+}
+
+/* Recording progress (GIF / MP4): the bar jumps with each poll, no animation */
+.kv-export-progress {
+  height: 4px;
+  margin: 0 8px 8px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.kv-export-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 
 .kv-export-go {
@@ -9425,4 +9445,561 @@ button.update-link .spinner {
 .kv-build-done svg {
   color: var(--accent);
   flex: none;
+}
+
+/* ---------- Kanvas stage 6a: sticky notes, Pen lines, moodboards (canvas px; tools keep their screen size) ---------- */
+.kv-ink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.kv-ink path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kv-ink path.kv-ink-hit {
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.kv-ink-sel {
+  fill: none;
+  stroke: var(--accent);
+}
+
+.kv-note {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(17, 17, 26, 0.16), 0 1px 3px rgba(17, 17, 26, 0.1);
+  outline: 0 solid var(--accent);
+  outline-offset: 2px;
+  color: #1f1d1a;
+}
+
+.kv-note.on,
+.kv-mood-item.on {
+  z-index: 3;
+}
+
+.kv-note-bar {
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.kv-note-text,
+.kv-mood-text {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 0.35em 0.6em 0.6em;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+}
+
+.kv-note-text::placeholder,
+.kv-mood-text::placeholder {
+  color: rgba(31, 29, 26, 0.45);
+}
+
+.kv-sheet-tools {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgba(17, 17, 26, 0.14);
+  transform-origin: 0 0;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.kv-note-tools {
+  transform-origin: 0 100%;
+}
+
+.kv-sheet-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--line);
+}
+
+.kv-note-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+.kv-note-dot.on {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent);
+}
+
+.kv-sheet-size {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--card);
+  border: 1.5px solid var(--accent);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.kv-mood-item {
+  position: absolute;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+  outline: 0 solid var(--accent);
+  outline-offset: 2px;
+}
+
+.kv-mood-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(17, 17, 26, 0.14);
+  pointer-events: none;
+  user-select: none;
+}
+
+.kv-mood-item.color {
+  display: flex;
+  flex-direction: column;
+  padding: 6%;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(17, 17, 26, 0.14);
+}
+
+.kv-swatch {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border-radius: 4px;
+}
+
+.kv-swatch-label {
+  padding-top: 0.4em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #3a3631;
+  text-transform: uppercase;
+}
+
+.kv-swatch-pick {
+  position: absolute;
+  inset: 6%;
+  width: 88%;
+  height: 70%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.kv-mood-item.text {
+  display: flex;
+  color: var(--text);
+}
+
+.kv-mood-text {
+  padding: 0 0.1em;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.kv-stage.mood .kv-mood-text,
+.kv-stage.mood .kv-mood-text::placeholder {
+  color: var(--text);
+}
+
+.kv-pen-pop {
+  top: auto;
+  margin-top: 0;
+  z-index: 6;
+}
+
+.kv-mood-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 10px 34px rgba(17, 17, 26, 0.14), 0 2px 6px rgba(17, 17, 26, 0.05);
+}
+
+.kv-mood-bar > * {
+  flex-shrink: 0;
+}
+
+.kv-mood-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-mood-name:hover {
+  background: var(--hover);
+}
+
+.kv-mood-name svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.kv-mood-rename {
+  display: flex;
+  gap: 6px;
+}
+
+.kv-mood-rename input {
+  width: 160px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.kv-mood-bar .ghost-icon.danger {
+  color: var(--danger, #d4483b);
+}
+
+/* Moodboard: Area, Bingkai, Edit, Tambah, Tweaks are not used there (their buttons set display, so [hidden] needs help) */
+.kanvas .kv-bar [hidden] {
+  display: none !important;
+}
+
+@container kanvas (max-width: 780px) {
+  .kv-mood-bar .kv-btn:not(.primary) .kv-btn-text {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .kv-mood-bar {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- Kanvas 6b: existing projects */
+
+.kv-dev {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+
+.kv-dev-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.kv-dev-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-dev-chip {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.kv-dev-pick,
+.kv-dev-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-2);
+  overflow: auto;
+}
+
+.kv-dev-pick > svg {
+  color: var(--accent);
+}
+
+.kv-dev-pick p,
+.kv-dev-card p {
+  max-width: 460px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.kv-dev-muted {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.kv-dev-error {
+  color: var(--red);
+}
+
+.kv-dev-list {
+  width: min(460px, 100%);
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kv-dev-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kv-dev-list button:hover {
+  background: var(--hover);
+}
+
+.kv-dev-list button > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.kv-dev-list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kv-dev-list-main span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-dev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.kv-dev-log {
+  width: min(560px, 100%);
+  max-height: 220px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kv-dev-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kv-dev-issues {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) 14%, var(--card));
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.kv-dev-issues p {
+  flex: 1;
+  margin: 0;
+}
+
+.kv-dev-issues p + p {
+  margin-top: 2px;
+}
+
+.kv-dev-hint {
+  margin: 8px 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kv-dev-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+  background: var(--hover);
+}
+
+.kv-dev-device {
+  flex: none;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+
+.kv-dev-device iframe {
+  display: block;
+  border: 0;
+  transform-origin: top left;
+  background: #fff;
+}
+
+.kv-dev-edit {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 260px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  font-size: 12.5px;
+}
+
+.kv-dev-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kv-dev-edit-head code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11.5px;
+  direction: rtl;
+  text-align: left;
+}
+
+.kv-dev-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.kv-dev-edit textarea,
+.kv-dev-edit input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--field-border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.kv-dev-edit label > .kv-btn {
+  align-self: flex-end;
+}
+
+.kv-dev-edit-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 8px;
+}
+
+.kv-dev-edit input[type="color"] {
+  width: 100%;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--field-border);
+  border-radius: 7px;
+  background: var(--card);
 }

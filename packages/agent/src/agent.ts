@@ -29,6 +29,7 @@ import { DESIGN_CHECK_TOOL, KANVAS_DIR } from "@raffia/shared";
 import { DESIGN_ALLOWED, DESIGN_CHECK_SCHEMA, KANVAS_AGENT_HINT, blockedInDesign, designModePrompt, libsReferenced, type DesignRun } from "./kanvas.js";
 import type { KanvasLib } from "./kanvas_lib.js";
 import { designCheckTool } from "./kanvas_shot.js";
+import { MOODBOARD_SCHEMA, MOODBOARD_TOOL, moodboardTool } from "./kanvas_notes.js";
 
 export interface StepRecord {
   /** "user": a steering message read between two steps ("Arahkan sekarang") */
@@ -224,7 +225,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     opts.plan
       ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
       : design
-        ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA]
+        ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA, MOODBOARD_SCHEMA]
         : planTasks
           ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
           : getToolSchemas();
@@ -268,6 +269,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     // Desain mode: only looking + writing inside desain/<project>/ (checked before any tool runs)
     if (design) {
       if (call.name === DESIGN_CHECK_TOOL) return designCheckTool(call.args, root, opts.lang);
+      if (call.name === MOODBOARD_TOOL) return moodboardTool(call.args, root, vision, opts.lang);
       const refused = await blockedInDesign(call.name, call.args, root, opts.lang);
       if (refused) return { output: refused };
       // A design file that uses a library not fetched yet ("auto" libraries): fetch it first, so the board works

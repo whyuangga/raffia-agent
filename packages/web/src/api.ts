@@ -66,6 +66,9 @@ import type {
   AskResponse,
   CompactResponse,
   WorkspacePreview,
+  KanvasDevProject,
+  KanvasDevStatus,
+  KanvasNotes,
   KanvasProject,
   KanvasSiteResult,
   DesignOptions,
@@ -459,6 +462,145 @@ export async function downloadKanvasZip(
   if (!res.ok) throw await failOf(res);
   saveBlob(await res.blob(), fileName);
   return Number(res.headers.get("X-Kanvas-Scale")) || o.scale;
+}
+
+export interface KanvasRecordOptions {
+  device: "pc" | "tablet" | "hp";
+  /** Graphic boards: their exact size */
+  w?: number;
+  h?: number;
+  format: "gif" | "mp4";
+  seconds: number;
+  speed: number;
+  size: "s" | "m" | "l";
+  scroll: boolean;
+}
+
+/**
+ * GIF / MP4 of a board: the server records it in the background, `onProgress` gets the frames done, and the file is
+ * saved when it is ready. Aborting the signal stops the recording. Returns the video codec (MP4) when known.
+ */
+export async function recordKanvas(
+  path: string,
+  o: KanvasRecordOptions,
+  fileName: string,
+  onProgress: (done: number, total: number) => void,
+  signal: AbortSignal
+): Promise<string | null> {
+  const start = await apiFetch("/api/kanvas/record", jsonBody("POST", { path, ...o }));
+  if (!start.ok) throw await failOf(start);
+  const { id, total } = (await start.json()) as { id: string; total: number };
+  const cancel = () => void apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => undefined);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    onProgress(0, total);
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 600));
+      if (signal.aborted) throw new DOMException("aborted", "AbortError");
+      const res = await apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}`);
+      if (!res.ok) throw await failOf(res);
+      const st = (await res.json()) as { state: string; done: number; total: number; error?: string };
+      onProgress(st.done, st.total);
+      if (st.state === "error") throw new Error(st.error ?? "error");
+      if (st.state === "done") break;
+    }
+    const file = await apiFetch(`/api/kanvas/record/${encodeURIComponent(id)}/file`);
+    if (!file.ok) throw await failOf(file);
+    saveBlob(await file.blob(), fileName);
+    return file.headers.get("X-Kanvas-Codec");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+/** Kanvas stage 6b: existing projects of the work folder (Vite / Next.js / HTML) */
+export async function listDevProjects(): Promise<KanvasDevProject[]> {
+  const res = await apiFetch("/api/kanvas/dev/projects");
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as KanvasDevProject[];
+}
+
+export type DevState = { project: KanvasDevProject; status: KanvasDevStatus | null };
+
+export async function devStatus(dir: string): Promise<DevState> {
+  const res = await apiFetch(`/api/kanvas/dev/status?dir=${encodeURIComponent(dir)}`);
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as DevState;
+}
+
+/** Thrown when the server wants a yes first (npm install, or Baca saja mode) */
+export class DevApproval extends Error {
+  constructor(
+    message: string,
+    public install: boolean,
+    public outside: boolean
+  ) {
+    super(message);
+  }
+}
+
+export async function startDev(dir: string, mode: AccessMode, approved = false): Promise<DevState> {
+  const res = await apiFetch("/api/kanvas/dev/start", jsonBody("POST", { dir, mode, approved }));
+  if (res.status === 409) {
+    const b = (await res.json().catch(() => ({}))) as { error?: string; install?: boolean; outside?: boolean };
+    throw new DevApproval(b.error ?? "", !!b.install, !!b.outside);
+  }
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as DevState;
+}
+
+export async function stopDev(dir: string): Promise<void> {
+  const res = await apiFetch("/api/kanvas/dev/stop", jsonBody("POST", { dir }));
+  if (!res.ok) throw await failOf(res);
+}
+
+export interface DevEdit {
+  dir: string;
+  src: string;
+  tag: string;
+  op: "text" | "color" | "background" | "fontSize";
+  value: string;
+  old?: string;
+  mode: AccessMode;
+}
+
+export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number }> {
+  const res = await apiFetch("/api/kanvas/dev/edit", jsonBody("POST", e));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { changed: boolean; file: string; undo: number };
+}
+
+export async function devUndo(dir: string): Promise<{ undone: boolean; undo: number }> {
+  const res = await apiFetch("/api/kanvas/dev/undo", jsonBody("POST", { dir }));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { undone: boolean; undo: number };
+}
+
+/** Sticky notes, Pen strokes and moodboards of a project (stage 6a) */
+export async function getKanvasNotes(project: string): Promise<KanvasNotes> {
+  const res = await apiFetch(`/api/kanvas/notes?project=${encodeURIComponent(project)}`);
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as KanvasNotes;
+}
+
+export async function saveKanvasNotes(project: string, notes: KanvasNotes): Promise<void> {
+  const res = await apiFetch(`/api/kanvas/notes?project=${encodeURIComponent(project)}`, jsonBody("PUT", notes));
+  if (!res.ok) throw await failOf(res);
+}
+
+/** A new moodboard in a project, or in a new project (`projectName`) */
+export async function createKanvasMoodboard(body: { project?: string; projectName?: string; name: string }): Promise<{ slug: string; id: string }> {
+  const res = await apiFetch("/api/kanvas/moodboard", jsonBody("POST", body));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { slug: string; id: string };
+}
+
+/** A picture for a moodboard: saved in desain/<project>/moodboard/, returns its workspace path */
+export async function uploadMoodImage(project: string, file: Blob, name: string): Promise<string> {
+  const q = new URLSearchParams({ project, name });
+  const res = await apiFetch(`/api/kanvas/moodboard/image?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  if (!res.ok) throw await failOf(res);
+  return String(((await res.json()) as { src?: string }).src ?? "");
 }
 
 /** Salin kode: a section's HTML with the CSS that styles it, ready to paste */

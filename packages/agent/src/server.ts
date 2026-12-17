@@ -3,6 +3,7 @@ import cors from "cors";
 import { existsSync, statSync } from "node:fs";
 import { mkdir as mkdirAsync, readFile as readFileAsync, stat as statAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import path from "node:path";
+import fs from "node:fs";
 import os from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type {
@@ -38,7 +39,7 @@ import { lightDiff } from "./edit_tools.js";
 import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
-import { normalizeAccessMode } from "./access.js";
+import { checkShellCommand, normalizeAccessMode } from "./access.js";
 import { clearShellCache, shellsInfo, testShell } from "./shells.js";
 import { turnFileChanges } from "./turn_changes.js";
 import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
@@ -82,6 +83,10 @@ import { KANVAS_EDITOR } from "./kanvas_editor.js";
 import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
+import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
+import { addMoodboard, NotesError, readNotes, saveMoodImage, writeNotes } from "./kanvas_notes.js";
+import { DevError, DevServers, devDir, findDevProjects, inspectDevProject } from "./kanvas_dev.js";
+import { DevEditError, applyDevEdit, type DevEditOp } from "./kanvas_dev_edit.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 
@@ -1360,6 +1365,70 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(status).json({ error });
     }
   });
+  /** GIF / MP4 of a board: started in the background, the Kanvas asks for the progress, then fetches the file */
+  const recordJobs = new RecordJobs();
+  const recordError = (lang: UiLang | undefined, e: unknown): { status: number; error: string } => {
+    if (e instanceof RecordError) {
+      if (e.code === "busy") return { status: 409, error: pick(lang, "Masih ada rekaman lain yang berjalan. Tunggu sampai selesai.", "Another recording is still running. Wait until it is done.") };
+      if (e.code === "codec")
+        return { status: 503, error: pick(lang, "Browser di PC ini tidak bisa membuat video MP4. Coba GIF, atau perbarui Chrome / Edge.", "The browser on this PC cannot make MP4 videos. Try GIF, or update Chrome / Edge.") };
+      return { status: 400, error: pick(lang, "Rekaman dibatalkan.", "Recording cancelled.") };
+    }
+    return exportError(lang, e);
+  };
+  app.post("/api/kanvas/record", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const q = (req.body ?? {}) as Record<string, unknown>;
+    const rel = String(q.path ?? "");
+    if (!isBoardPath(rel)) {
+      res.status(400).json({ error: pick(lang, "Bukan papan Kanvas.", "Not a Kanvas board.") });
+      return;
+    }
+    const w = Math.round(Number(q.w));
+    const h = Math.round(Number(q.h));
+    const fixed = w >= 16 && h >= 16 && w <= 8000 && h <= 8000 ? { w, h } : undefined;
+    try {
+      const job = recordJobs.start({
+        root: config.workspaceDir,
+        rel,
+        device: isDevice(q.device) ? q.device : "pc",
+        ...(fixed ? { fixed } : {}),
+        format: isRecordFormat(q.format) ? q.format : "gif",
+        seconds: Number(q.seconds),
+        speed: Number(q.speed),
+        size: isRecordSize(q.size) ? q.size : "m",
+        scroll: q.scroll === true,
+      });
+      res.json({ id: job.id, total: job.total });
+    } catch (e) {
+      const { status, error } = recordError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  app.get("/api/kanvas/record/:id", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const job = recordJobs.get(String(req.params.id));
+    if (!job) {
+      res.status(404).json({ error: pick(lang, "Rekaman tidak ditemukan.", "Recording not found.") });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ state: job.state, done: job.done, total: job.total, ...(job.state === "error" ? { error: recordError(lang, job.error).error } : {}) });
+  });
+  app.get("/api/kanvas/record/:id/file", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const r = recordJobs.take(String(req.params.id));
+    if (!r) {
+      res.status(404).json({ error: pick(lang, "Rekaman belum selesai atau sudah diambil.", "The recording is not finished or was already fetched.") });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    if (r.codec) res.setHeader("X-Kanvas-Codec", r.codec);
+    res.type(r.mimeType).send(r.data);
+  });
+  app.delete("/api/kanvas/record/:id", (req: Request, res: Response) => {
+    res.json({ ok: recordJobs.cancel(String(req.params.id)) });
+  });
   /** Jadikan website: the chosen board of each page becomes a website folder (plain HTML or a Vite project) */
   app.post("/api/kanvas/site", async (req: Request, res: Response) => {
     const lang = reqLang(req);
@@ -1546,6 +1615,199 @@ export function createServer(deps: ServerDeps = {}) {
       res.json({ ok: true, src: `img/${name}` });
     } catch (e) {
       res.status(500).json({ error: pick(lang, `Gagal menyimpan gambar: ${(e as Error)?.message ?? e}`, `Could not save the picture: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
+  // ---------- Kanvas stage 6a: sticky notes, Pen strokes, moodboards ----------
+  const notesError = (lang: UiLang | undefined, e: unknown): { status: number; error: string } => {
+    if (e instanceof NotesError) {
+      if (e.code === "project") return { status: 404, error: pick(lang, "Proyek Kanvas tidak ditemukan.", "Kanvas project not found.") };
+      if (e.code === "image") return { status: 400, error: pick(lang, "Pilih gambar PNG, JPG, WebP, GIF, atau AVIF.", "Pick a PNG, JPG, WebP, GIF or AVIF picture.") };
+      if (e.code === "moodboard") return { status: 400, error: pick(lang, "Paling banyak 20 moodboard per proyek.", "At most 20 moodboards per project.") };
+      return { status: 413, error: pick(lang, "Catatan dan coretan terlalu banyak. Hapus sebagian dulu.", "Too many notes and strokes. Delete some first.") };
+    }
+    return { status: 500, error: pick(lang, `Gagal menyimpan: ${(e as Error)?.message ?? e}`, `Could not save: ${(e as Error)?.message ?? e}`) };
+  };
+  app.get("/api/kanvas/notes", async (req: Request, res: Response) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await readNotes(config.workspaceDir, String(req.query.project ?? "")));
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.put("/api/kanvas/notes", async (req: Request, res: Response) => {
+    try {
+      res.json(await writeNotes(config.workspaceDir, String(req.query.project ?? ""), req.body));
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/moodboard", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      res.json(
+        await addMoodboard(config.workspaceDir, {
+          ...(typeof b.project === "string" ? { project: b.project } : {}),
+          ...(typeof b.projectName === "string" ? { projectName: b.projectName } : {}),
+          name: typeof b.name === "string" ? b.name : "",
+          lang,
+        })
+      );
+    } catch (e) {
+      const { status, error } = notesError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/moodboard/image", rawAsset, async (req: Request, res: Response) => {
+    try {
+      const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      res.json({ src: await saveMoodImage(config.workspaceDir, String(req.query.project ?? ""), data, String(req.query.name ?? "")) });
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+
+  // ---------- Kanvas stage 6b: existing projects (dev server + preview proxy + direct edits to the source) ----------
+  const devServers = new DevServers(config.workspaceDir);
+  const devUndo = new Map<string, { file: string; before: string; after: string }[]>();
+  const devProject = async (dir: unknown) => {
+    const abs = await devDir(config.workspaceDir, String(dir ?? ""));
+    const p = await inspectDevProject(config.workspaceDir, abs);
+    if (!p) throw new DevError("project");
+    return p;
+  };
+  const devFail = (res: Response, lang: UiLang | undefined, e: unknown) => {
+    if (e instanceof DevError) {
+      if (e.code === "node")
+        return res.status(424).json({
+          error: pick(lang, "Node.js belum terpasang di PC ini. Pasang dulu dari nodejs.org (versi LTS), lalu buka ulang Raffia.", "Node.js is not installed on this PC. Install it from nodejs.org (the LTS version), then reopen Raffia."),
+          problem: "node",
+        });
+      return res.status(404).json({ error: pick(lang, "Proyek tidak ditemukan, atau bukan proyek Vite / Next.js / HTML.", "Project not found, or not a Vite / Next.js / HTML project.") });
+    }
+    if (e instanceof DevEditError) {
+      const msg = {
+        notfound: pick(lang, "Bagian ini tidak ketemu di file (mungkin filenya baru berubah). Pilih lagi.", "This part was not found in the file (it may have just changed). Pick it again."),
+        dynamic: pick(lang, "Bagian ini diisi oleh kode, bukan teks atau kelas biasa. Ubah lewat chat: tekan Minta AI.", "This part comes from code, not plain text or classes. Change it through the chat: press Ask AI."),
+        value: pick(lang, "Nilainya tidak valid.", "That value is not valid."),
+        selfclosing: pick(lang, "Elemen ini tidak punya teks.", "This element has no text."),
+      }[e.code];
+      return res.status(422).json({ error: msg, code: e.code });
+    }
+    return res.status(500).json({ error: (e as Error)?.message ?? String(e) });
+  };
+  app.get("/api/kanvas/dev/projects", async (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await findDevProjects(config.workspaceDir));
+  });
+  app.get("/api/kanvas/dev/status", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject(req.query.dir);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ project: p, status: devServers.status(p.dir) });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
+    }
+  });
+  app.post("/api/kanvas/dev/start", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      const p = await devProject(b.dir);
+      const mode = normalizeAccessMode(b.mode);
+      if (p.kind !== "static" && b.approved !== true) {
+        // The first npm install is asked (minutes, internet), except in Full access; Baca saja asks for any command
+        const policy = checkShellCommand(p.needsInstall ? "npm install" : "npm run dev", mode, config.workspaceDir);
+        if ((p.needsInstall && mode !== "danger-full-access") || !policy.ok) {
+          res.status(409).json({
+            need: "approve",
+            install: p.needsInstall,
+            outside: !policy.ok,
+            error: p.needsInstall
+              ? pick(lang, "Proyek ini perlu npm install dulu (sekali saja). Bisa beberapa menit dan butuh internet.", "This project needs npm install first (once). It can take a few minutes and needs the internet.")
+              : pick(lang, "Mode Baca saja: menjalankan proyek perlu izin sekali.", "Read-only mode: running the project needs a one-time permission."),
+          });
+          return;
+        }
+      }
+      res.json({ project: p, status: await devServers.start(p, { install: true }) });
+    } catch (e) {
+      devFail(res, lang, e);
+    }
+  });
+  app.post("/api/kanvas/dev/stop", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject((req.body as Record<string, unknown> | undefined)?.dir);
+      res.json({ ok: devServers.stop(p.dir) });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
+    }
+  });
+  app.post("/api/kanvas/dev/edit", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      if (normalizeAccessMode(b.mode) === "read-only") {
+        res.status(403).json({ error: pick(lang, "Mode Baca saja tidak mengubah file. Ganti mode akses ke Workspace dulu.", "Read-only mode does not change files. Switch the access mode to Workspace first.") });
+        return;
+      }
+      const p = await devProject(b.dir);
+      const projAbs = path.resolve(config.workspaceDir, p.dir);
+      const m = /^(.+):(\d+):(\d+)$/.exec(String(b.src ?? ""));
+      const op = String(b.op) as DevEditOp;
+      if (!m || !["text", "color", "background", "fontSize"].includes(op)) throw new DevEditError("value");
+      const file = path.isAbsolute(m[1]!) ? path.resolve(m[1]!) : path.resolve(projAbs, m[1]!);
+      const real = await fs.promises.realpath(file).catch(() => null);
+      const realProj = await fs.promises.realpath(projAbs);
+      if (!real || !real.startsWith(realProj + path.sep) || /[\\/]node_modules[\\/]/.test(real) || !/\.(jsx|tsx|js|ts)$/.test(real)) throw new DevEditError("notfound");
+      const before = await fs.promises.readFile(real, "utf8");
+      const after = applyDevEdit(before, {
+        line: Number(m[2]),
+        col: Number(m[3]),
+        tag: String(b.tag ?? ""),
+        op,
+        value: String(b.value ?? ""),
+        old: typeof b.old === "string" ? b.old : "",
+        tailwind: p.tailwind,
+      });
+      if (after !== before) {
+        await fs.promises.writeFile(real, after, "utf8");
+        const stack = devUndo.get(p.dir) ?? [];
+        stack.push({ file: real, before, after });
+        devUndo.set(p.dir, stack.slice(-20));
+      }
+      res.json({ changed: after !== before, file: path.relative(config.workspaceDir, real).split(path.sep).join("/"), undo: devUndo.get(p.dir)?.length ?? 0 });
+    } catch (e) {
+      devFail(res, lang, e);
+    }
+  });
+  app.post("/api/kanvas/dev/undo", async (req: Request, res: Response) => {
+    try {
+      const p = await devProject((req.body as Record<string, unknown> | undefined)?.dir);
+      const stack = devUndo.get(p.dir) ?? [];
+      const last = stack[stack.length - 1];
+      if (last) {
+        // Only when the file is still exactly as the edit left it (the AI or an editor may have changed it since)
+        const now = await fs.promises.readFile(last.file, "utf8").catch(() => null);
+        if (now !== last.after) {
+          devUndo.delete(p.dir);
+          res.status(409).json({
+            error: pick(reqLang(req), "File sudah berubah lagi setelah itu (mungkin oleh AI atau editor), jadi tidak dibatalkan. Minta AI kalau perlu dikembalikan.", "The file changed again after that (maybe by the AI or an editor), so nothing was undone. Ask the AI if it needs to go back."),
+            undo: 0,
+          });
+          return;
+        }
+        stack.pop();
+        await fs.promises.writeFile(last.file, last.before, "utf8");
+      }
+      res.json({ undone: !!last, undo: stack.length });
+    } catch (e) {
+      devFail(res, reqLang(req), e);
     }
   });
 

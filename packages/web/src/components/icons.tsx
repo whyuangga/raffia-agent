@@ -785,3 +785,29 @@ export const IconLayout = (p: IconProps) => (
     <path d="M3 9h18M9 9v11" />
   </Icon>
 );
+
+/** Sticky note (Kanvas Catatan tempel) */
+export const IconSticky = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
+    <path d="M15 3v4a2 2 0 0 0 2 2h4" />
+  </Icon>
+);
+
+/** Pen (Kanvas Pena: circle a part) */
+export const IconPen = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 20h9" />
+    <path d="M16.38 3.62a2.12 2.12 0 1 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84.84-2.87a2 2 0 0 1 .5-.86Z" />
+  </Icon>
+);
+
+/** Moodboard (pictures pinned on a board) */
+export const IconMoodboard = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="7" height="9" rx="1" />
+    <rect x="14" y="3" width="7" height="5" rx="1" />
+    <rect x="14" y="12" width="7" height="9" rx="1" />
+    <rect x="3" y="16" width="7" height="5" rx="1" />
+  </Icon>
+);

@@ -2,12 +2,32 @@
  * Kanvas "Unduh" panel (stage 4a): what to download (the whole board, the first screen, one section, the picked
  * part, or every board of the page as a ZIP), the format (PNG, JPG, PDF, SVG), the sharpness (1x/2x/3x), a
  * see-through background and an HP / laptop frame. The choices are remembered for the next download.
+ *
+ * Stage 5: GIF and MP4 record the first screen (or the whole graphic) with its animations, for 3, 5 or 10 seconds,
+ * small / medium / large, at 0.5x, 1x or 2x speed, optionally scrolling slowly down. The panel shows the progress
+ * and can cancel.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KanvasBoard } from "@raffia/shared";
-import { downloadKanvas, downloadKanvasZip, type KanvasExportOptions } from "../api";
+import { downloadKanvas, downloadKanvasZip, recordKanvas, type KanvasExportOptions } from "../api";
 import { t } from "../i18n";
-import { boardLabel, exportAllows, exportFileName, loadExportPrefs, partKind, saveExportPrefs, type ExportFormat, type ExportFrame, type ExportPrefs } from "../kanvas";
+import {
+  boardLabel,
+  exportAllows,
+  exportFileName,
+  isMotionFormat,
+  loadExportPrefs,
+  partKind,
+  RECORD_WIDTH,
+  recordFps,
+  saveExportPrefs,
+  type ExportFormat,
+  type ExportFrame,
+  type ExportPrefs,
+  type RecordSeconds,
+  type RecordSize,
+  type RecordSpeed,
+} from "../kanvas";
 import { IconDownload, IconX } from "./icons";
 
 type Device = "pc" | "tablet" | "hp";
@@ -31,12 +51,20 @@ interface Props {
   onToast: (text: string) => void;
 }
 
-const FORMATS: ExportFormat[] = ["png", "jpg", "pdf", "svg"];
+const FORMATS: ExportFormat[] = ["png", "jpg", "pdf", "svg", "gif", "mp4"];
+const SECONDS: RecordSeconds[] = [3, 5, 10];
+const SPEEDS: RecordSpeed[] = [0.5, 1, 2];
+const SIZES: RecordSize[] = ["s", "m", "l"];
 
 export default function KanvasExport(p: Props) {
   const [prefs, setPrefs] = useState<ExportPrefs>(loadExportPrefs);
   const [what, setWhat] = useState(p.initial ?? "page");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const stop = useRef<AbortController | null>(null);
+  // Closing the panel stops a recording that is still running
+  useEffect(() => () => stop.current?.abort(), []);
+  const motion = isMotionFormat(prefs.format);
   const allows = exportAllows(prefs.format);
   const zip = what === "zip";
   const whole = what === "page" || what === "screen" || zip;
@@ -48,7 +76,45 @@ export default function KanvasExport(p: Props) {
       return next;
     });
 
+  const record = async (format: "gif" | "mp4") => {
+    const ctl = new AbortController();
+    stop.current = ctl;
+    setBusy(true);
+    setProgress({ done: 0, total: prefs.seconds * recordFps(format) });
+    try {
+      const codec = await recordKanvas(
+        p.board.path,
+        {
+          device: p.device,
+          ...(p.graphic && p.board.w && p.board.h ? { w: p.board.w, h: p.board.h } : {}),
+          format,
+          seconds: prefs.seconds,
+          speed: prefs.speed,
+          size: prefs.size,
+          scroll: !p.graphic && prefs.scroll,
+        },
+        exportFileName(p.board.path, format, prefs.speed !== 1 ? `${String(prefs.speed).replace(".", "-")}x` : ""),
+        (done, total) => setProgress({ done, total }),
+        ctl.signal
+      );
+      p.onToast(codec === "vp09" ? t("Video dibuat dengan format VP9. Kalau tidak bisa diputar, buka dengan Chrome atau VLC.") : t("File diunduh"));
+      p.onClose();
+    } catch (e) {
+      if (!ctl.signal.aborted) p.onToast((e as Error)?.message || t("Gagal membuat file"));
+    } finally {
+      if (stop.current === ctl) stop.current = null;
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  const cancel = () => {
+    stop.current?.abort();
+    p.onToast(t("Rekaman dibatalkan."));
+  };
+
   const run = async () => {
+    if (isMotionFormat(prefs.format)) return record(prefs.format);
     setBusy(true);
     p.onToast(t("Membuat file…"));
     const base: Omit<KanvasExportOptions, "part"> = {
@@ -92,6 +158,7 @@ export default function KanvasExport(p: Props) {
           <IconX size={13} />
         </button>
       </div>
+      {!motion && (
       <label className="kv-export-row">
         <span>{t("Bagian")}</span>
         <select className="kv-select" value={what} onChange={(e) => setWhat(e.target.value)}>
@@ -106,16 +173,66 @@ export default function KanvasExport(p: Props) {
           {p.pageBoards.length > 1 && <option value="zip">{t("Semua papan di halaman ini (ZIP)")}</option>}
         </select>
       </label>
+      )}
       <div className="kv-export-row">
         <span>{t("Format")}</span>
         <div className="kv-group" role="radiogroup" aria-label={t("Format")}>
           {FORMATS.map((f) => (
-            <button key={f} type="button" role="radio" aria-checked={prefs.format === f} className={prefs.format === f ? "on" : ""} onClick={() => set({ format: f })}>
+            <button key={f} type="button" role="radio" aria-checked={prefs.format === f} className={prefs.format === f ? "on" : ""} disabled={busy} onClick={() => set({ format: f })}>
               {f.toUpperCase()}
             </button>
           ))}
         </div>
       </div>
+      {motion && (
+        <>
+          <div className="kv-export-row">
+            <span>{t("Durasi")}</span>
+            <div className="kv-group" role="radiogroup" aria-label={t("Durasi")}>
+              {SECONDS.map((s) => (
+                <button key={s} type="button" role="radio" aria-checked={prefs.seconds === s} className={prefs.seconds === s ? "on" : ""} disabled={busy} onClick={() => set({ seconds: s })}>
+                  {t("{n} dtk", { n: String(s) })}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="kv-export-row">
+            <span>{t("Ukuran")}</span>
+            <div className="kv-group" role="radiogroup" aria-label={t("Ukuran")}>
+              {SIZES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.size === s}
+                  className={prefs.size === s ? "on" : ""}
+                  disabled={busy}
+                  title={t("Lebar {n} px", { n: String(RECORD_WIDTH[s]) })}
+                  onClick={() => set({ size: s })}
+                >
+                  {s === "s" ? t("Kecil") : s === "m" ? t("Menengah") : t("Besar")}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="kv-export-row">
+            <span>{t("Kecepatan")}</span>
+            <div className="kv-group" role="radiogroup" aria-label={t("Kecepatan")}>
+              {SPEEDS.map((s) => (
+                <button key={s} type="button" role="radio" aria-checked={prefs.speed === s} className={prefs.speed === s ? "on" : ""} disabled={busy} onClick={() => set({ speed: s })}>
+                  {s === 0.5 ? t("0,5x") : `${s}x`}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!p.graphic && (
+            <label className="kv-export-check">
+              <input type="checkbox" checked={prefs.scroll} disabled={busy} onChange={(e) => set({ scroll: e.target.checked })} />
+              <span>{t("Gulir pelan ke bawah")}</span>
+            </label>
+          )}
+        </>
+      )}
       {allows.scale && (
         <div className="kv-export-row">
           <span>{t("Ketajaman")}</span>
@@ -147,7 +264,13 @@ export default function KanvasExport(p: Props) {
         </label>
       )}
       <div className="menu-foot">
-        {frame !== "none"
+        {motion
+          ? progress
+            ? t("Merekam {done} dari {total} gambar… Animasi tetap mulus walau PC lambat.", { done: String(progress.done), total: String(progress.total) })
+            : (p.graphic ? t("Merekam seluruh grafis beserta animasi dan efek 3D-nya.") : prefs.scroll ? t("Merekam dari atas sampai bawah halaman, beserta animasi dan efek 3D-nya.") : t("Merekam layar pertama papan beserta animasi dan efek 3D-nya.")) +
+              " " +
+              (prefs.format === "gif" ? t("GIF cocok untuk chat dan media sosial, tapi warnanya terbatas.") : t("MP4 lebih tajam dan kecil, cocok untuk video promosi."))
+          : frame !== "none"
           ? p.graphic
             ? t("Desain dipasang di layar bingkai, cocok untuk portofolio dan promosi.")
             : frame === "hp"
@@ -163,10 +286,22 @@ export default function KanvasExport(p: Props) {
                   ? t("Ukuran asli desain.")
                   : t("Lebar mengikuti pilihan PC, Tablet, atau HP di atas.")}
       </div>
-      <button type="button" className="btn-primary kv-export-go" disabled={busy} onClick={() => void run()}>
-        <IconDownload size={14} />
-        {busy ? t("Membuat file…") : t("Unduh")}
-      </button>
+      {progress && (
+        <div className="kv-export-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
+          <span style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
+        </div>
+      )}
+      {progress ? (
+        <button type="button" className="btn-secondary kv-export-go" onClick={cancel}>
+          <IconX size={14} />
+          {t("Batal")}
+        </button>
+      ) : (
+        <button type="button" className="btn-primary kv-export-go" disabled={busy} onClick={() => void run()}>
+          <IconDownload size={14} />
+          {busy ? t("Membuat file…") : motion ? t("Rekam dan unduh") : t("Unduh")}
+        </button>
+      )}
     </div>
   );
 }

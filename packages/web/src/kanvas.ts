@@ -2,7 +2,7 @@
  * Kanvas helpers (pure, tested in tests/kanvas.test.ts): chat-box modes, Desain settings, size presets,
  * the canvas camera (pan / zoom / fit), board layout and per-chat Kanvas state.
  */
-import { DESIGN_LIBS, KANVAS_DIR, type DesignLib, type DesignOptions, type KanvasProject } from "@raffia/shared";
+import { DESIGN_LIBS, KANVAS_DIR, type DesignLib, type DesignOptions, type KanvasNoteColor, type KanvasProject, type KanvasSheet } from "@raffia/shared";
 import { t } from "./i18n";
 
 // ---------------------------------------------------------------- chat-box mode
@@ -204,17 +204,33 @@ export function pngName(boardPath: string, section?: string): string {
 
 // ---------------------------------------------------------------- downloads (stage 4a)
 
-export type ExportFormat = "png" | "jpg" | "pdf" | "svg";
+export type ExportFormat = "png" | "jpg" | "pdf" | "svg" | "gif" | "mp4";
 export type ExportFrame = "none" | "hp" | "laptop";
+/** Recording choices (GIF / MP4, stage 5) */
+export type RecordSeconds = 3 | 5 | 10;
+export type RecordSpeed = 0.5 | 1 | 2;
+export type RecordSize = "s" | "m" | "l";
 
 export interface ExportPrefs {
   format: ExportFormat;
   scale: 1 | 2 | 3;
   transparent: boolean;
   frame: ExportFrame;
+  seconds: RecordSeconds;
+  speed: RecordSpeed;
+  size: RecordSize;
+  /** Scroll slowly down the page while recording */
+  scroll: boolean;
 }
 
-export const EXPORT_DEFAULTS: ExportPrefs = { format: "png", scale: 2, transparent: false, frame: "none" };
+export const EXPORT_DEFAULTS: ExportPrefs = { format: "png", scale: 2, transparent: false, frame: "none", seconds: 5, speed: 1, size: "m", scroll: false };
+
+/** GIF and MP4 are recordings (moving pictures), the others still pictures */
+export const isMotionFormat = (f: ExportFormat): f is "gif" | "mp4" => f === "gif" || f === "mp4";
+/** Width of the result per size (the server uses the same numbers) */
+export const RECORD_WIDTH: Record<RecordSize, number> = { s: 480, m: 720, l: 1080 };
+/** Frames per second: GIF 15, MP4 30 */
+export const recordFps = (f: "gif" | "mp4") => (f === "gif" ? 15 : 30);
 const EXPORT_KEY = "raffia.kanvas.export";
 
 /** What each format can do: sharper pictures (PNG/JPG), a see-through background (PNG/SVG), device frames (PNG/JPG) */
@@ -229,10 +245,14 @@ export function loadExportPrefs(): ExportPrefs {
     const v = JSON.parse(localStorage.getItem(EXPORT_KEY) ?? "null") as Partial<ExportPrefs> | null;
     if (!v || typeof v !== "object") return { ...EXPORT_DEFAULTS };
     return {
-      format: v.format === "jpg" || v.format === "pdf" || v.format === "svg" ? v.format : "png",
+      format: v.format === "jpg" || v.format === "pdf" || v.format === "svg" || v.format === "gif" || v.format === "mp4" ? v.format : "png",
       scale: v.scale === 1 || v.scale === 3 ? v.scale : 2,
       transparent: v.transparent === true,
       frame: v.frame === "hp" || v.frame === "laptop" ? v.frame : "none",
+      seconds: v.seconds === 3 || v.seconds === 10 ? v.seconds : 5,
+      speed: v.speed === 0.5 || v.speed === 2 ? v.speed : 1,
+      size: v.size === "s" || v.size === "l" ? v.size : "m",
+      scroll: v.scroll === true,
     };
   } catch {
     return { ...EXPORT_DEFAULTS };
@@ -315,6 +335,8 @@ export interface KanvasChatState {
   project?: string;
   page?: number;
   device?: Device;
+  /** Open moodboard (its id) instead of a page */
+  mood?: string;
 }
 
 function readStore(key: string): string | null {
@@ -351,6 +373,7 @@ export function loadKanvasState(chat: string): KanvasChatState {
     ...(typeof s.project === "string" ? { project: s.project } : {}),
     ...(Number.isInteger(s.page) && (s.page as number) >= 0 ? { page: s.page } : {}),
     ...(s.device === "pc" || s.device === "tablet" || s.device === "hp" ? { device: s.device } : {}),
+    ...(typeof s.mood === "string" && s.mood ? { mood: s.mood } : {}),
   };
 }
 
@@ -680,4 +703,94 @@ export function flowDefaults(look: BoardLook | null): { a: string; b: string } {
   // The bottom colour: the last section background that differs from the top one (a gradient of one colour is flat)
   const b = [...set].reverse().find((c) => c !== a) ?? look?.colors.find((c) => c !== a) ?? a;
   return { a, b };
+}
+
+// ---------------------------------------------------------------- sticky notes, Pen, moodboards (stage 6a)
+
+/** Background of each sticky note colour */
+export const NOTE_BG: Record<KanvasNoteColor, string> = { yellow: "#fde68a", pink: "#fbcfe8", green: "#bbf7d0", blue: "#bfdbfe", purple: "#ddd6fe" };
+export const PEN_COLOR = "#e5484d";
+
+/** Short random id for a note, stroke or moodboard item */
+export const sheetId = () => Math.random().toString(36).slice(2, 12);
+
+export const emptySheet = (mood = false): KanvasSheet => ({ notes: [], strokes: [], ...(mood ? { items: [] } : {}) });
+
+/** Key of a page's notes: the file name of its boards (index.html) */
+export function sheetKey(page: { boards: { path: string }[] } | null): string | null {
+  const p = page?.boards[0]?.path;
+  return p ? p.split("/").pop() ?? null : null;
+}
+
+/** Drops points closer than `min` to the last kept one (a hand-drawn circle keeps its shape with far fewer points) */
+export function simplifyStroke(points: number[], min: number): number[] {
+  if (points.length <= 4) return points.map((n) => Math.round(n * 10) / 10);
+  const out = [points[0]!, points[1]!];
+  for (let i = 2; i < points.length - 2; i += 2) {
+    const dx = points[i]! - out[out.length - 2]!;
+    const dy = points[i + 1]! - out[out.length - 1]!;
+    if (dx * dx + dy * dy >= min * min) out.push(points[i]!, points[i + 1]!);
+  }
+  out.push(points[points.length - 2]!, points[points.length - 1]!);
+  return out.map((n) => Math.round(n * 10) / 10);
+}
+
+export function strokeBox(points: number[]): { x: number; y: number; w: number; h: number } {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    x0 = Math.min(x0, points[i]!);
+    x1 = Math.max(x1, points[i]!);
+    y0 = Math.min(y0, points[i + 1]!);
+    y1 = Math.max(y1, points[i + 1]!);
+  }
+  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/** SVG path of a stroke (smoothed with midpoints) */
+export function strokePath(points: number[]): string {
+  if (points.length < 4) return points.length === 2 ? `M${points[0]} ${points[1]}h0.1` : "";
+  let d = `M${points[0]} ${points[1]}`;
+  for (let i = 2; i + 3 < points.length; i += 2) {
+    const mx = (points[i]! + points[i + 2]!) / 2;
+    const my = (points[i + 1]! + points[i + 3]!) / 2;
+    d += `Q${points[i]} ${points[i + 1]} ${Math.round(mx * 10) / 10} ${Math.round(my * 10) / 10}`;
+  }
+  return `${d}L${points[points.length - 2]} ${points[points.length - 1]}`;
+}
+
+/** The board (index into `boxes`) a canvas rectangle overlaps most, or -1 */
+export function boardUnder(boxes: { x: number; w: number; h: number }[], r: { x: number; y: number; w: number; h: number }): number {
+  let best = -1;
+  let area = 0;
+  boxes.forEach((b, i) => {
+    const w = Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x);
+    const h = Math.min(r.y + r.h, b.h) - Math.max(r.y, 0);
+    const a = Math.max(0, w) * Math.max(0, h);
+    if (a > area) {
+      area = a;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Size of a picture placed on a moodboard: its own shape, at most `max` px on the long side */
+export function fitPicture(w: number, h: number, max = 320): { w: number; h: number } {
+  if (!(w > 0 && h > 0)) return { w: max, h: max };
+  const k = Math.min(1, max / Math.max(w, h));
+  return { w: Math.max(24, Math.round(w * k)), h: Math.max(24, Math.round(h * k)) };
+}
+
+/** What a moodboard holds (canvas px) for "fit"; an empty one shows a 1200×800 area */
+export function sheetBounds(sheet: KanvasSheet): { x: number; y: number; w: number; h: number } {
+  const all: { x: number; y: number; w: number; h: number }[] = [...sheet.notes, ...(sheet.items ?? []), ...sheet.strokes.map((s) => strokeBox(s.points))];
+  if (!all.length) return { x: 0, y: 0, w: 1200, h: 800 };
+  const x = Math.min(...all.map((b) => b.x));
+  const y = Math.min(...all.map((b) => b.y));
+  const w = Math.max(...all.map((b) => b.x + b.w)) - x;
+  const h = Math.max(...all.map((b) => b.y + b.h)) - y;
+  return { x, y, w: Math.max(400, w), h: Math.max(300, h) };
 }
