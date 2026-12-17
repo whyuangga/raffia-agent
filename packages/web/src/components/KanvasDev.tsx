@@ -221,7 +221,7 @@ export default function KanvasDev(p: Props) {
 
   const undo = async () => {
     if (!project) return;
-    const r = await devUndo(project.dir).catch((e: Error) => (p.onToast(e.message), null));
+    const r = await devUndo(project.dir).catch((e: Error) => (p.onToast(e.message), setUndoLeft(0), null));
     if (!r) return;
     setUndoLeft(r.undo);
     if (r.undone) {

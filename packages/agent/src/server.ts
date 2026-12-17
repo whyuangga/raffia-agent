@@ -1674,7 +1674,7 @@ export function createServer(deps: ServerDeps = {}) {
 
   // ---------- Kanvas stage 6b: existing projects (dev server + preview proxy + direct edits to the source) ----------
   const devServers = new DevServers(config.workspaceDir);
-  const devUndo = new Map<string, { file: string; before: string }[]>();
+  const devUndo = new Map<string, { file: string; before: string; after: string }[]>();
   const devProject = async (dir: unknown) => {
     const abs = await devDir(config.workspaceDir, String(dir ?? ""));
     const p = await inspectDevProject(config.workspaceDir, abs);
@@ -1778,7 +1778,7 @@ export function createServer(deps: ServerDeps = {}) {
       if (after !== before) {
         await fs.promises.writeFile(real, after, "utf8");
         const stack = devUndo.get(p.dir) ?? [];
-        stack.push({ file: real, before });
+        stack.push({ file: real, before, after });
         devUndo.set(p.dir, stack.slice(-20));
       }
       res.json({ changed: after !== before, file: path.relative(config.workspaceDir, real).split(path.sep).join("/"), undo: devUndo.get(p.dir)?.length ?? 0 });
@@ -1789,9 +1789,23 @@ export function createServer(deps: ServerDeps = {}) {
   app.post("/api/kanvas/dev/undo", async (req: Request, res: Response) => {
     try {
       const p = await devProject((req.body as Record<string, unknown> | undefined)?.dir);
-      const last = devUndo.get(p.dir)?.pop();
-      if (last) await fs.promises.writeFile(last.file, last.before, "utf8");
-      res.json({ undone: !!last, undo: devUndo.get(p.dir)?.length ?? 0 });
+      const stack = devUndo.get(p.dir) ?? [];
+      const last = stack[stack.length - 1];
+      if (last) {
+        // Only when the file is still exactly as the edit left it (the AI or an editor may have changed it since)
+        const now = await fs.promises.readFile(last.file, "utf8").catch(() => null);
+        if (now !== last.after) {
+          devUndo.delete(p.dir);
+          res.status(409).json({
+            error: pick(reqLang(req), "File sudah berubah lagi setelah itu (mungkin oleh AI atau editor), jadi tidak dibatalkan. Minta AI kalau perlu dikembalikan.", "The file changed again after that (maybe by the AI or an editor), so nothing was undone. Ask the AI if it needs to go back."),
+            undo: 0,
+          });
+          return;
+        }
+        stack.pop();
+        await fs.promises.writeFile(last.file, last.before, "utf8");
+      }
+      res.json({ undone: !!last, undo: stack.length });
     } catch (e) {
       devFail(res, reqLang(req), e);
     }
