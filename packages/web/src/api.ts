@@ -66,6 +66,7 @@ import type {
   AskResponse,
   CompactResponse,
   WorkspacePreview,
+  KanvasNotes,
   KanvasProject,
   KanvasSiteResult,
   DesignOptions,
@@ -508,6 +509,33 @@ export async function recordKanvas(
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+/** Sticky notes, Pen strokes and moodboards of a project (stage 6a) */
+export async function getKanvasNotes(project: string): Promise<KanvasNotes> {
+  const res = await apiFetch(`/api/kanvas/notes?project=${encodeURIComponent(project)}`);
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as KanvasNotes;
+}
+
+export async function saveKanvasNotes(project: string, notes: KanvasNotes): Promise<void> {
+  const res = await apiFetch(`/api/kanvas/notes?project=${encodeURIComponent(project)}`, jsonBody("PUT", notes));
+  if (!res.ok) throw await failOf(res);
+}
+
+/** A new moodboard in a project, or in a new project (`projectName`) */
+export async function createKanvasMoodboard(body: { project?: string; projectName?: string; name: string }): Promise<{ slug: string; id: string }> {
+  const res = await apiFetch("/api/kanvas/moodboard", jsonBody("POST", body));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { slug: string; id: string };
+}
+
+/** A picture for a moodboard: saved in desain/<project>/moodboard/, returns its workspace path */
+export async function uploadMoodImage(project: string, file: Blob, name: string): Promise<string> {
+  const q = new URLSearchParams({ project, name });
+  const res = await apiFetch(`/api/kanvas/moodboard/image?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  if (!res.ok) throw await failOf(res);
+  return String(((await res.json()) as { src?: string }).src ?? "");
 }
 
 /** Salin kode: a section's HTML with the CSS that styles it, ready to paste */

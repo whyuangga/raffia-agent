@@ -83,6 +83,7 @@ import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
+import { addMoodboard, NotesError, readNotes, saveMoodImage, writeNotes } from "./kanvas_notes.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 
@@ -1611,6 +1612,60 @@ export function createServer(deps: ServerDeps = {}) {
       res.json({ ok: true, src: `img/${name}` });
     } catch (e) {
       res.status(500).json({ error: pick(lang, `Gagal menyimpan gambar: ${(e as Error)?.message ?? e}`, `Could not save the picture: ${(e as Error)?.message ?? e}`) });
+    }
+  });
+
+  // ---------- Kanvas stage 6a: sticky notes, Pen strokes, moodboards ----------
+  const notesError = (lang: UiLang | undefined, e: unknown): { status: number; error: string } => {
+    if (e instanceof NotesError) {
+      if (e.code === "project") return { status: 404, error: pick(lang, "Proyek Kanvas tidak ditemukan.", "Kanvas project not found.") };
+      if (e.code === "image") return { status: 400, error: pick(lang, "Pilih gambar PNG, JPG, WebP, GIF, atau AVIF.", "Pick a PNG, JPG, WebP, GIF or AVIF picture.") };
+      if (e.code === "moodboard") return { status: 400, error: pick(lang, "Paling banyak 20 moodboard per proyek.", "At most 20 moodboards per project.") };
+      return { status: 413, error: pick(lang, "Catatan dan coretan terlalu banyak. Hapus sebagian dulu.", "Too many notes and strokes. Delete some first.") };
+    }
+    return { status: 500, error: pick(lang, `Gagal menyimpan: ${(e as Error)?.message ?? e}`, `Could not save: ${(e as Error)?.message ?? e}`) };
+  };
+  app.get("/api/kanvas/notes", async (req: Request, res: Response) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await readNotes(config.workspaceDir, String(req.query.project ?? "")));
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.put("/api/kanvas/notes", async (req: Request, res: Response) => {
+    try {
+      res.json(await writeNotes(config.workspaceDir, String(req.query.project ?? ""), req.body));
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/moodboard", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      res.json(
+        await addMoodboard(config.workspaceDir, {
+          ...(typeof b.project === "string" ? { project: b.project } : {}),
+          ...(typeof b.projectName === "string" ? { projectName: b.projectName } : {}),
+          name: typeof b.name === "string" ? b.name : "",
+          lang,
+        })
+      );
+    } catch (e) {
+      const { status, error } = notesError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/moodboard/image", rawAsset, async (req: Request, res: Response) => {
+    try {
+      const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      res.json({ src: await saveMoodImage(config.workspaceDir, String(req.query.project ?? ""), data, String(req.query.name ?? "")) });
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
     }
   });
 

@@ -26,6 +26,7 @@ import {
 import { pick } from "./i18n.js";
 import { resolveTarget } from "./edit_tools.js";
 import { LIB_DIR, type KanvasLib } from "./kanvas_lib.js";
+import { moodboardNames, MOODBOARD_TOOL } from "./kanvas_notes.js";
 
 /** Tools allowed in Desain mode (write tools only inside desain/<project>/, see blockedInDesign) */
 export const DESIGN_ALLOWED = new Set([
@@ -199,6 +200,8 @@ export function designModePrompt(run: DesignRun): string {
       ? `LIBRARIES (${autoLibs ? "AUTO: use only what the design needs; each is fetched and kept offline the first time a file refers to it" : "chosen by the user, ready offline"}; paths are relative to a direction folder):\n${usable.map((l) => `- ${LIB_TEXT[l]}`).join("\n")}`
       : "LIBRARIES: none chosen — plain CSS/JS.",
     missing.length ? `NOT AVAILABLE (download failed / offline): ${missing.join(", ")} — design without it and tell the user.` : "",
+    `- MOODBOARDS: the user can collect references on a moodboard (pictures, colours, labels, sticky notes). When a message refers to one, look at it first with ${MOODBOARD_TOOL} and follow its mood, colours and notes.`,
+    "- PEN MARKS: a message may point at a spot the user circled with the Pen (x/y/width/height px at a screen width, like an area). Change what is inside that spot.",
     "WORK:",
     run.vision
       ? `- After writing a board, check it with ${DESIGN_CHECK_TOOL} (screenshot) and fix what looks wrong before you answer.`
@@ -289,7 +292,9 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
   }
   const found = { html: [] as Found[], newest: new Map<string, number>(), count: 0 };
   await walk(dir, 1, found, "");
-  if (!found.html.length) return null;
+  // Stage 6a: a project may hold only moodboards (no boards yet)
+  const moodboards = await moodboardNames(dir, slug);
+  if (!found.html.length && !moodboards.length) return null;
   const w = Math.round(Number(manifest.size?.w));
   const h = Math.round(Number(manifest.size?.h));
   const size = w >= 16 && h >= 16 && w <= MAX_SIDE && h <= MAX_SIDE ? { w, h } : null;
@@ -338,6 +343,7 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
     tech,
     pages,
     updatedAt: Math.round(Math.max(0, ...found.newest.values())),
+    ...(moodboards.length ? { moodboards } : {}),
   };
 }
 
