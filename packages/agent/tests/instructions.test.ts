@@ -51,6 +51,26 @@ describe("project instructions (AGENTS.md, CLAUDE.md, …)", () => {
   });
 });
 
+describe("project skills (.claude/skills, .agents/skills)", () => {
+  it("lists name + description with the SKILL.md path; files without a description are skipped", () => {
+    const d = dir();
+    const skill = (base: string, name: string, body: string) => {
+      fs.mkdirSync(path.join(d, base, name), { recursive: true });
+      fs.writeFileSync(path.join(d, base, name, "SKILL.md"), body);
+    };
+    skill(".claude/skills", "release", "---\nname: release\ndescription: Cut a release\n  and push tags\n---\nSteps…");
+    skill(".claude/skills", "broken", "no frontmatter");
+    skill(".agents/skills", "release", "---\nname: release\ndescription: duplicate\n---\n");
+    skill(".agents/skills", "db", "---\nname: db-migrate\ndescription: Write a migration\n---\n");
+    const r = loadProjectInstructions(d);
+    expect(r.files).toEqual([".claude/skills (1)", ".agents/skills (1)"]);
+    expect(r.prompt).toContain("- release: Cut a release and push tags (.claude/skills/release/SKILL.md)");
+    expect(r.prompt).toContain("- db-migrate: Write a migration (.agents/skills/db/SKILL.md)");
+    expect(r.prompt).not.toContain("duplicate");
+    expect(r.prompt).not.toMatch(/^Project instructions/);
+  });
+});
+
 describe("project instructions in a reply", () => {
   it("reach the model's system prompt and the chat is told which files were followed", async () => {
     const { runAgent } = await import("../src/agent.js");

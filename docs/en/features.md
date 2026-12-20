@@ -247,6 +247,7 @@ Put an **`AGENTS.md`** file in the work folder (the same format Codex, OpenCode 
 - The first time it is used in a chat, a small note says **Following the project instructions: AGENTS.md**.
 - Very long files are cut so they don't fill the context (about 12,000 characters per file, 20,000 in total). Raffia is told where the cut is and can read the rest itself.
 - What you ask directly in the chat still comes first.
+- **Project skills** in `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` (the same as Claude Code and Codex) are recognised too. Raffia only sees their name and description, and reads the full instructions when a task matches.
 
 ## Notifications
 

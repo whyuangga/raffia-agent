@@ -247,6 +247,7 @@ Taruh file **`AGENTS.md`** di folder kerja (format yang sama dengan Codex, OpenC
 - Saat pertama dipakai di sebuah chat, muncul tulisan kecil **Mengikuti petunjuk proyek: AGENTS.md**.
 - File yang sangat panjang dipotong supaya tidak memenuhi konteks (sekitar 12.000 huruf per file, 20.000 total). Raffia diberi tahu bagian mana yang terpotong dan bisa membaca sisanya sendiri.
 - Permintaanmu langsung di chat tetap didahulukan daripada isi file.
+- **Skill proyek** di folder `.claude/skills/<nama>/SKILL.md` atau `.agents/skills/<nama>/SKILL.md` (sama dengan Claude Code dan Codex) juga dikenali. Raffia hanya melihat nama dan deskripsinya, lalu membaca isi lengkapnya saat tugasnya cocok.
 
 ## Notifikasi
 

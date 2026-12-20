@@ -33,6 +33,7 @@ A skill is a folder with a `SKILL.md`: instructions in the [agentskills.io](http
 
 - **Install**: a GitHub address (`https://github.com/anthropics/skills/tree/main/skills/frontend-design`, `owner/repo`) or a local folder. **Preview** first, tick, then install. Scripts inside a skill are never run on install.
 - **Create skill**: write your own playbook.
+- **Project skills**: skills in the work folder, `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md`, are used right away without installing (see [Project instructions](features.md#project-instructions-agentsmd)).
 - **From the chat**: *"Pick skills that fit this project from heilcheng/awesome-agent-skills"*. The agent reads your project and suggests 3–5 skills with reasons.
 
 Skills cannot bypass the access mode or permission cards. Installing from GitHub needs `git` on the PC.
