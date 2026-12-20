@@ -86,6 +86,7 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     maxImages: 2,
     autoCompact: true,
     compactAt: 80,
+    compactDropOnFail: true,
     contextWindow: null,
     testCheck: false,
   },
@@ -241,6 +242,7 @@ export function normalizeAgent(
     maxImages: int(x.maxImages, base.maxImages, 1, 10),
     autoCompact: bool(x.autoCompact, base.autoCompact),
     compactAt: int(x.compactAt, base.compactAt, 50, 95),
+    compactDropOnFail: bool(x.compactDropOnFail, base.compactDropOnFail),
     contextWindow: nullableNum(x.contextWindow, base.contextWindow, 4_000, 10_000_000, true),
     testCheck: bool(x.testCheck, base.testCheck),
   };

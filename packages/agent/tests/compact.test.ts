@@ -5,6 +5,7 @@ import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
 import { resetSettings, setSettingsForTests, getSettings } from "../src/settings.js";
+import { runAgent } from "../src/agent.js";
 import { buildTranscript, compactBudget, compactConversation, shouldCompact, SUMMARY_PROMPT, trimBudget, trimToolOutput } from "../src/compact.js";
 
 /** A chat of `turns` user/assistant pairs (each user message ~`size` chars) */
@@ -16,6 +17,9 @@ function fillChat(store: RaffiaStore, convId: string, turns: number, size = 400,
   }
   return ids;
 }
+
+/** Stored id of the first message the model still gets word for word */
+const firstSent = (store: RaffiaStore, convId: string) => store.getMessageRows(convId).find((r) => r.id > (store.getSummary(convId)?.uptoId ?? 0))?.id;
 
 const summarizer = (text = "RINGKASAN: user membuat laporan.xlsx"): { fn: StreamChatFn; calls: { system: string; input: string; tools: number }[] } => {
   const calls: { system: string; input: string; tools: number }[] = [];
@@ -91,7 +95,7 @@ describe("compacting", () => {
 
   it("settings: on by default at 80 %, values are clamped", () => {
     const a = getSettings().agent;
-    expect(a).toMatchObject({ autoCompact: true, compactAt: 80, contextWindow: null });
+    expect(a).toMatchObject({ autoCompact: true, compactAt: 80, compactDropOnFail: true, contextWindow: null });
     setSettingsForTests({ agent: { compactAt: 10, contextWindow: 50 } });
     expect(getSettings().agent).toMatchObject({ compactAt: 50, contextWindow: 4000 });
     expect(compactBudget({ contextWindow: 10_000, compactAt: 80 })).toBe(8000);
@@ -137,16 +141,144 @@ describe("compacting", () => {
     const settings = getSettings().agent;
     expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer().fn, force: true })).toBeNull();
     fillChat(store, convId, 3);
-    expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("  ").fn, force: true })).toBeNull();
-    expect(await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("<think>hmm</think>").fn, force: true })).toBeNull();
+    await expect(compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("  ").fn, force: true, retryDelayMs: 0 })).rejects.toThrow(/kosong/);
+    await expect(compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("<think>hmm</think>").fn, force: true, retryDelayMs: 0, lang: "en" })).rejects.toThrow(/empty summary/);
     const broken: StreamChatFn = async function* () {
       throw new Error("model down");
     };
-    await expect(compactConversation({ store, convId, model: "m", settings, streamFn: broken, force: true })).rejects.toThrow("model down");
+    await expect(compactConversation({ store, convId, model: "m", settings, streamFn: broken, force: true, retryDelayMs: 0 })).rejects.toThrow("model down");
     expect(store.getSummary(convId)).toBeUndefined();
     // a reasoning model's thinking is not part of the summary
     await compactConversation({ store, convId, model: "m", settings, streamFn: summarizer("<think>\nhitung dulu\n</think>\n- poin penting").fn, force: true });
     expect(store.getSummary(convId)?.content).toBe("- poin penting");
+  });
+
+  it("a big older part goes in pieces, oldest first; each piece merges the summary so far and is saved at once", async () => {
+    // window 100K: pieces of ≤ 50K tokens (~200K chars ≈ 33 turns of ~6K chars); the newest ~30K tokens stay
+    setSettingsForTests({ agent: { contextWindow: 100_000 } });
+    const ids = fillChat(store, convId, 100, 6000);
+    const inputs: string[] = [];
+    const saved: (number | undefined)[] = [];
+    let n = 0;
+    const fn: StreamChatFn = async function* (messages) {
+      inputs.push((messages as { content: string }[])[1].content);
+      saved.push(store.getSummary(convId)?.uptoId);
+      const text = `RINGKASAN ${++n}`;
+      yield { type: "text", text };
+      yield { type: "done", text };
+    };
+    const progress: string[] = [];
+    const r = await compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: fn, onProgress: (p) => progress.push(`${p.done}/${p.total}`) });
+    expect(r!.parts).toBeGreaterThanOrEqual(3);
+    expect(inputs).toHaveLength(r!.parts);
+    expect(progress.at(-1)).toBe(`${r!.parts}/${r!.parts}`);
+    expect(inputs.every((i) => i.length < 50_000 * 4 + 1000)).toBe(true);
+    expect(inputs[0]).toContain("User: pesan 0 ");
+    expect(inputs[0]).not.toMatch(/^Previous summary/);
+    expect(inputs[1]).toMatch(/^Previous summary:\nRINGKASAN 1\n/);
+    expect(inputs[1]).not.toContain("User: pesan 0 ");
+    // the second request starts after what the first one saved
+    expect(saved[0]).toBeUndefined();
+    expect(saved[1]).toBeGreaterThan(ids[0]);
+    expect(store.getSummary(convId)?.content).toBe(`RINGKASAN ${r!.parts}`);
+    expect(firstSent(store, convId)).toBe(r!.fromTurnId);
+    expect(r!.fromTurnId).toBeGreaterThan(ids[70]);
+  });
+
+  it("a piece the provider rejects is retried smaller; what was done stays when the rest keeps failing", async () => {
+    setSettingsForTests({ agent: { contextWindow: 100_000 } });
+    fillChat(store, convId, 100, 6000);
+    // rejects anything over ~100K chars: the first ~200K-char piece is split in two, then goes through
+    let calls = 0;
+    const picky: StreamChatFn = async function* (messages) {
+      calls++;
+      const input = (messages as { content: string }[])[1].content;
+      if (input.length > 120_000) throw new Error("429 request too large: tokens per minute");
+      yield { type: "text", text: `ok ${calls}` };
+      yield { type: "done", text: "" };
+    };
+    const r = await compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: picky, retryDelayMs: 0 });
+    expect(r!.error).toBeUndefined();
+    expect(r!.parts).toBeGreaterThanOrEqual(4);
+    expect(firstSent(store, convId)).toBe(r!.fromTurnId);
+
+    // a second chat: the first piece works, then the model goes down for good → the finished piece is kept
+    const conv2 = store.createConversation(null, "t2").id;
+    fillChat(store, conv2, 100, 6000);
+    let k = 0;
+    const flaky: StreamChatFn = async function* () {
+      if (++k > 1) throw new Error("503 overloaded");
+      yield { type: "text", text: "BAGIAN 1" };
+      yield { type: "done", text: "" };
+    };
+    setSettingsForTests({ agent: { compactDropOnFail: false } });
+    const r2 = await compactConversation({ store, convId: conv2, model: "m", settings: getSettings().agent, streamFn: flaky, retryDelayMs: 0 });
+    expect(r2).toMatchObject({ parts: 1, error: "503 overloaded" });
+    expect(r2!.dropped).toBeUndefined();
+    const s2 = store.getSummary(conv2)!;
+    expect(s2.content).toBe("BAGIAN 1");
+    expect(firstSent(store, conv2)).toBe(r2!.fromTurnId);
+  });
+
+  it("summarizing fails completely: older messages are let go with a visible marker (or the error comes back)", async () => {
+    setSettingsForTests({ agent: { contextWindow: 4000 } });
+    const ids = fillChat(store, convId, 10, 1000);
+    const down: StreamChatFn = async function* () {
+      throw new Error("401 invalid api key");
+    };
+    const settings = getSettings().agent;
+    // "Summarize now" never lets anything go
+    await expect(compactConversation({ store, convId, model: "m", settings, streamFn: down, force: true, retryDelayMs: 0 })).rejects.toThrow("401 invalid api key");
+    expect(store.getSummary(convId)).toBeUndefined();
+    const r = await compactConversation({ store, convId, model: "m", settings, streamFn: down, retryDelayMs: 0 });
+    expect(r).toMatchObject({ parts: 0, fromTurnId: ids[6], dropped: 12, error: "401 invalid api key" });
+    expect(store.getSummary(convId)?.content).toMatch(/^\[Older messages were left out .*12 message/);
+    expect(store.getAgentMessages(convId)[0].content).toMatch(/^pesan 6/);
+    const marked = store.getDisplayMessages(convId).filter((m) => m.compactedBefore !== undefined);
+    expect(marked).toEqual([expect.objectContaining({ turnId: ids[6], compactDropped: true })]);
+    // turned off: the error comes back and nothing changes
+    store.clearSummary(convId);
+    setSettingsForTests({ agent: { compactDropOnFail: false } });
+    await expect(compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: down, retryDelayMs: 0 })).rejects.toThrow("401");
+    expect(store.getSummary(convId)).toBeUndefined();
+  });
+
+  it("a summary request that goes quiet fails instead of hanging", async () => {
+    const ids = fillChat(store, convId, 3);
+    const quiet: StreamChatFn = async function* (_m, _t, _model, signal) {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+      yield { type: "done", text: "" };
+    };
+    await expect(compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: quiet, force: true, retryDelayMs: 0, idleTimeoutMs: 20 })).rejects.toThrow(/tidak menjawab/);
+    expect(ids).toHaveLength(3);
+  });
+
+  it("the provider's real token counts make the summary start earlier", () => {
+    setSettingsForTests({ agent: { contextWindow: 4000 } });
+    fillChat(store, convId, 10, 1000); // ≈ 2500 estimated tokens, below 3200
+    const base = { store, convId, model: "m", settings: getSettings().agent };
+    expect(shouldCompact(base)).toBe(false);
+    expect(shouldCompact({ ...base, tokenRatio: 1.4 })).toBe(true);
+    expect(shouldCompact({ ...base, tokenRatio: 0.0001 })).toBe(false); // nonsense ratios are clamped
+  });
+
+  it("the agent loop learns real tokens per estimated token from the provider's counts", async () => {
+    const ratios: number[] = [];
+    const big = "kata ".repeat(8000); // ≈ 10K estimated tokens
+    const fn: StreamChatFn = async function* () {
+      yield { type: "text", text: "Oke" };
+      yield { type: "usage", usage: { input: 1_000_000, output: 2 } }; // way more than the estimate → clamped
+      yield { type: "done", text: "Oke" };
+    };
+    await runAgent({ messages: [{ role: "user", content: big }], model: "m", trusted: true, streamFn: fn, settings: getSettings().agent, onEvent: () => {}, onTokenRatio: (r) => ratios.push(r) });
+    expect(ratios).toEqual([2.5]);
+    const est: StreamChatFn = async function* () {
+      yield { type: "text", text: "Oke" };
+      yield { type: "usage", usage: { input: 1_000_000, output: 2, estimated: true } }; // only a guess: ignored
+      yield { type: "done", text: "Oke" };
+    };
+    await runAgent({ messages: [{ role: "user", content: big }], model: "m", trusted: true, streamFn: est, settings: getSettings().agent, onEvent: () => {}, onTokenRatio: (r) => ratios.push(r) });
+    expect(ratios).toEqual([2.5]);
   });
 
   it("long tool output is clipped for the summarizer and trimmed inside a long turn", () => {
@@ -222,6 +354,31 @@ describe("compacting over HTTP", () => {
       const shown = store.getDisplayMessages(convId);
       expect(shown.filter((m) => m.role === "user")).toHaveLength(15);
       expect(shown.filter((m) => m.compactedBefore !== undefined)).toHaveLength(1);
+    });
+  });
+
+  it("summarizing fails before an answer: the reason is sent, older messages are let go with a marker, the answer still comes", async () => {
+    const seen: number[] = [];
+    const stream: StreamChatFn = async function* (messages, tools) {
+      if (!tools.length) throw new Error("401 invalid api key");
+      seen.push(messages.length);
+      yield { type: "text", text: "Oke" };
+      yield { type: "done", text: "Oke" };
+    };
+    await withServer(stream, async (base, store) => {
+      setSettingsForTests({ agent: { contextWindow: 8000 } });
+      const convId = store.createConversation(null, "panjang").id;
+      fillChat(store, convId, 14, 2000);
+      const res = await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "lanjut", model: "m", conversationId: convId }),
+      });
+      const sse = await res.text();
+      expect(sse).toMatch(/"type":"compact","status":"done","fromTurnId":\d+,"summaryChars":\d+,"dropped":\d+,"message":"401 invalid api key"/);
+      expect(sse).toContain("Oke");
+      expect(seen[0]).toBeLessThan(1 + 29);
+      expect(store.getDisplayMessages(convId).filter((m) => m.compactDropped)).toHaveLength(1);
     });
   });
 

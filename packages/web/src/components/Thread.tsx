@@ -25,6 +25,8 @@ interface Props {
   loadSeq: number;
   /** Older messages are being summarized right now (near the context limit) */
   compacting?: boolean;
+  /** Summarizing in pieces: pieces done / in total */
+  compactProgress?: { done: number; total: number } | null;
   /** "Continue" under the last reply when it stopped at the tool-step limit */
   onContinue?: () => void;
   /** "Jalankan" under the latest plan card: carry out these tasks */
@@ -56,6 +58,7 @@ export default function Thread({
   onRestore,
   loadSeq,
   compacting,
+  compactProgress,
   onContinue,
   onRunPlan,
   onOpenFile,
@@ -177,7 +180,7 @@ export default function Thread({
             const isEditing = editable !== undefined && editingTurn === editable;
             return (
               <Fragment key={idx}>
-                {m.compactedBefore !== undefined && <CompactMarker />}
+                {m.compactedBefore !== undefined && <CompactMarker dropped={m.compactDropped} />}
                 <Message
                   message={m}
                   streaming={isLive}
@@ -229,7 +232,15 @@ export default function Thread({
 
           {askPrompt && onAsk && <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />}
 
-          {streaming && !askPrompt && <WorkingIndicator {...(compacting ? { label: t("Meringkas percakapan sebelumnya…") } : {})} />}
+          {streaming && !askPrompt && <WorkingIndicator
+              {...(compacting
+                ? {
+                    label: compactProgress
+                      ? t("Meringkas percakapan sebelumnya… (bagian {done} dari {total})", { done: String(compactProgress.done + 1 > compactProgress.total ? compactProgress.total : compactProgress.done + 1), total: String(compactProgress.total) })
+                      : t("Meringkas percakapan sebelumnya…"),
+                  }
+                : {})}
+            />}
           <div className="thread-end" />
         </div>
       </div>
@@ -247,7 +258,13 @@ export default function Thread({
 }
 
 /** Divider above the first message the model still sees word for word; everything above it is summarized. */
-export function CompactMarker() {
+export function CompactMarker({ dropped }: { dropped?: boolean }) {
+  if (dropped)
+    return (
+      <div className="compact-marker" role="note" title={t("Sebagian pesan di atas gagal diringkas, jadi dilepas dari ingatan model supaya percakapan tetap muat. Semuanya tetap tersimpan dan terlihat di sini.")}>
+        <span>✂️ {t("Sebagian pesan lama dilepas dari ingatan model")}</span>
+      </div>
+    );
   return (
     <div className="compact-marker" role="note" title={t("Pesan di atas diringkas supaya muat di context model. Semuanya tetap tersimpan dan terlihat di sini.")}>
       <span>📝 {t("Percakapan sebelumnya diringkas")}</span>

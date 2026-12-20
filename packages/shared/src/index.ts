@@ -29,6 +29,8 @@ export interface ChatMessage {
   turnId?: number;
   /** The messages before this one were summarized (length of the summary in characters); the model sees the summary instead */
   compactedBefore?: number;
+  /** compactedBefore: summarizing failed, so some older messages were left out of the model's memory */
+  compactDropped?: boolean;
   /** role === "assistant": the reply ended because the tool-step limit was reached (shows the "Continue" button) */
   stoppedAtLimit?: boolean;
   /** stoppedAtLimit: the model said the whole request was finished anyway (a quiet "Continue" link instead of the button) */
@@ -335,6 +337,8 @@ export interface CompactResponse {
   compacted: boolean;
   fromTurnId?: number;
   summaryChars?: number;
+  /** Only part of the older messages could be summarized: why the rest failed */
+  error?: string;
   /** The session's token totals including the summary call */
   usage?: ConversationUsage;
 }
@@ -390,10 +394,16 @@ export type ChatEvent =
   /** Older messages are being summarized (near the context limit) / were summarized */
   | {
       type: "compact";
-      status: "start" | "done" | "skipped" | "failed";
+      status: "start" | "progress" | "done" | "skipped" | "failed";
       /** done: stored id of the first user message still sent word for word */
       fromTurnId?: number;
       summaryChars?: number;
+      /** progress: pieces summarized so far / in total */
+      done?: number;
+      total?: number;
+      /** done: older messages left out because summarizing them failed */
+      dropped?: number;
+      /** failed, or done with `dropped` / only partly: why summarizing failed */
       message?: string;
     }
   /** The agent asks the user (ask_user): answered with POST /api/ask/:id */
@@ -968,6 +978,8 @@ export interface AgentLoopSettings {
   autoCompact: boolean;
   /** Context use (% of the window) that triggers the summary / trimming of old tool output */
   compactAt: number;
+  /** Summarizing failed: leave the rest of the older messages out of the model's memory (with a marker) */
+  compactDropOnFail: boolean;
   /** Context window of the models in tokens; null = LLM_CONTEXT_WINDOW (.env, default 128 000) */
   contextWindow: number | null;
   /** "Cek sekarang" under a reply that changed files: runs the project's tests; a failure goes back to the agent */

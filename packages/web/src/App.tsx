@@ -371,6 +371,8 @@ export default function App() {
   const [streaming, setStreaming] = useState(false);
   // Older messages are being summarized (near the context limit, or "Summarize now")
   const [compacting, setCompacting] = useState(false);
+  /** Summarizing in pieces: how far it is (shown in the working line) */
+  const [compactProgress, setCompactProgress] = useState<{ done: number; total: number } | null>(null);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -922,18 +924,26 @@ export default function App() {
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
         } else if (ev.type === "compact") {
-          setCompacting(ev.status === "start");
+          setCompacting(ev.status === "start" || ev.status === "progress");
+          setCompactProgress(ev.status === "progress" && ev.total && ev.total > 1 ? { done: ev.done ?? 0, total: ev.total } : null);
           if (ev.status === "done" && ev.fromTurnId !== undefined) {
             // The marker moves to the first message the model still sees word for word
             const from = ev.fromTurnId;
             const chars = ev.summaryChars ?? 0;
+            const dropped = !!ev.dropped;
             setMessages((prev) =>
               prev.map((m) =>
-                m.turnId === from ? { ...m, compactedBefore: chars } : m.compactedBefore !== undefined ? { ...m, compactedBefore: undefined } : m
+                m.turnId === from
+                  ? { ...m, compactedBefore: chars, compactDropped: dropped || undefined }
+                  : m.compactedBefore !== undefined
+                    ? { ...m, compactedBefore: undefined, compactDropped: undefined }
+                    : m
               )
             );
+            if (ev.dropped) setToast(t("Sebagian pesan lama gagal diringkas dan dilepas dari ingatan model: {reason}", { reason: ev.message ?? "?" }));
+            else if (ev.message) setToast(t("Sebagian pesan lama belum bisa diringkas: {reason}", { reason: ev.message }));
           } else if (ev.status === "failed") {
-            setToast(t("Gagal meringkas percakapan, lanjut tanpa ringkasan"));
+            setToast(t("Gagal meringkas percakapan, lanjut tanpa ringkasan: {reason}", { reason: ev.message ?? "?" }));
           }
         } else if (ev.type === "limit") {
           // The reply stopped at the tool-step limit: offer "Continue" under it
@@ -1071,6 +1081,7 @@ export default function App() {
       setAutoApproved(null);
       setAskPrompt(null);
       setCompacting(false);
+      setCompactProgress(null);
       if (convId && activeIdRef.current === convId) markSeen(convId);
       setRefreshToken((t) => t + 1);
       refresh();
@@ -1239,7 +1250,7 @@ export default function App() {
           setMessages(await getConversationMessages(convId));
           setLoadSeq((n) => n + 1);
         }
-        setToast(t("Percakapan sebelumnya diringkas"));
+        setToast(r.error ? t("Sebagian pesan lama belum bisa diringkas: {reason}", { reason: r.error }) : t("Percakapan sebelumnya diringkas"));
       } else {
         setToast(t("Belum ada pesan lama yang bisa diringkas"));
       }
@@ -2144,6 +2155,7 @@ export default function App() {
                 onRestore={handleRestore}
                 loadSeq={loadSeq}
                 compacting={compacting}
+                compactProgress={compactProgress}
                 onContinue={continueTask}
                 onRunPlan={runPlan}
                 onOpenFile={openInPanel}
