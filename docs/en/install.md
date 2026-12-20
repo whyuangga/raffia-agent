@@ -34,7 +34,7 @@ Raffia has no built-in model. Many providers have free plans (Gemini, Groq, Open
 
 | | |
 |---|---|
-| Server | starts in the background when Raffia opens, and stops on **Quit** |
+| Server | starts in the background when Raffia opens, and stops on **Quit**. If Raffia is closed by force (a crash, or ended from the Task Manager), the server stops too, along with the commands it was running, so nothing is left behind |
 | Closing the window | Raffia keeps running in the **tray**. Right-click the icon → **Quit** to really close it. Turn off **Closing the window keeps it in the tray** in the tray menu to change this |
 | Work folder | `Documents/Raffia` by default: the shell's working folder and the Workspace-mode boundary. Change it via the tray → **Work folder → Change folder…** |
 | Start automatically | tray → **Start automatically with Windows** / **at login** (starts hidden in the tray) |

@@ -106,7 +106,8 @@ describe("agent loop & HTTP+SSE server", () => {
       const healthRes = await fetch(`${base}/api/health`);
       expect(healthRes.status).toBe(200);
       const health = await healthRes.json();
-      expect(health).toEqual({ ok: true, authRequired: true, version: "0.1.0" });
+      // the process id only for this PC (the desktop app finds a leftover agent of a crashed run by it)
+      expect(health).toEqual({ ok: true, authRequired: true, version: "0.1.0", pid: process.pid });
 
       // /api/config without token -> 401
       const unauthRes = await fetch(`${base}/api/config`);

@@ -40,7 +40,7 @@ import { ASK_TIMEOUT_MS, normalizeAnswers } from "./ask.js";
 import { checkpointTurns, MAX_CHECKPOINT_BYTES, previewRestore, recordCheckpoint, restoreFrom, restoreUndoInfo, undoRestore } from "./checkpoints.js";
 import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { checkShellCommand, normalizeAccessMode } from "./access.js";
-import { clearShellCache, shellsInfo, testShell } from "./shells.js";
+import { clearShellCache, resolveShell as resolveUserShell, shellsInfo, testShell } from "./shells.js";
 import { turnFileChanges } from "./turn_changes.js";
 import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
 import type { StreamChatFn } from "./llm.js";
@@ -69,6 +69,8 @@ import { compactConversation, contextWindow, shouldCompact, tokensOf, type Compa
 import { askBtw } from "./btw.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
+import { commitAll, createPr, getReview, pushBranch, revertChange } from "./review.js";
+import { loadPty, setTerminals, TerminalManager } from "./terminals.js";
 import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBackups } from "./backup.js";
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
@@ -114,6 +116,8 @@ export interface ServerDeps {
   backup?: null;
   /** Local backup folder (tests); omitted = config.backupDir */
   backupDir?: string;
+  /** Built-in terminals; omitted = saved next to the database (real server) or none (tests that pass a store) */
+  terminals?: TerminalManager | null;
 }
 
 /** Default titles of a fresh chat (the web UI creates it in the user's language) — retitled on the first message. */
@@ -186,6 +190,18 @@ export function createServer(deps: ServerDeps = {}) {
         ? new McpManager({ store, workspaceDir: config.workspaceDir, defaultRedirectBase: `http://localhost:${config.port}` })
         : null;
   setMcp(mcp);
+  const terminals =
+    deps.terminals !== undefined
+      ? deps.terminals
+      : deps.store
+        ? null
+        : new TerminalManager({
+            stateFile: config.terminalsFile,
+            workspaceDir: () => config.workspaceDir,
+            shell: () => resolveUserShell(getSettings().shell),
+            port: config.port,
+          });
+  setTerminals(terminals);
   const app = express();
   catchAsyncErrors(app);
   /** Key in the website preview URLs (new on every start) */
@@ -256,11 +272,14 @@ export function createServer(deps: ServerDeps = {}) {
   }
 
   // ---------- Health Check (always public for mobile/PWA reachability check) ----------
-  app.get("/api/health", (_req: Request, res: Response) => {
+  app.get("/api/health", (req: Request, res: Response) => {
+    const local = /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress ?? "");
     const status: HealthStatus = {
       ok: true,
       authRequired: Boolean(config.authToken),
       version: "0.1.0",
+      // The desktop app recognises a leftover agent of an earlier run by this (and stops it); only asked on this PC
+      ...(local ? { pid: process.pid } : {}),
     };
     res.json(status);
   });
@@ -2762,6 +2781,101 @@ export function createServer(deps: ServerDeps = {}) {
       res.sendFile(indexHtml);
     });
   }
+
+  // ---------- Review panel (right panel → File → Berubah) ----------
+  app.get("/api/review", async (_req: Request, res: Response) => {
+    res.json(await getReview(config.workspaceDir));
+  });
+  app.post("/api/review/revert", async (req: Request, res: Response) => {
+    const b = (req.body ?? {}) as { path?: unknown; hunk?: unknown; lines?: unknown };
+    const hunk = typeof b.hunk === "number" && Number.isInteger(b.hunk) && b.hunk >= 0 ? b.hunk : undefined;
+    const lines = Array.isArray(b.lines) ? b.lines.map(String) : undefined;
+    res.json(await revertChange(config.workspaceDir, { path: String(b.path ?? ""), hunk, lines }, reqLang(req)));
+  });
+  app.post("/api/review/commit", async (req: Request, res: Response) => {
+    res.json(await commitAll(config.workspaceDir, String(req.body?.message ?? "").slice(0, 5000), reqLang(req)));
+  });
+  app.post("/api/review/push", async (req: Request, res: Response) => {
+    res.json(await pushBranch(config.workspaceDir, reqLang(req)));
+  });
+  app.post("/api/review/pr", async (req: Request, res: Response) => {
+    res.json(await createPr(config.workspaceDir, reqLang(req)));
+  });
+
+  // ---------- Built-in terminal (right panel → Terminal) ----------
+  const termGuard = (req: Request, res: Response): TerminalManager | null => {
+    if (!terminals) {
+      res.status(404).json({ error: pick(reqLang(req), "Terminal bawaan tidak tersedia.", "The built-in terminal is not available."), code: "terminal_unavailable" });
+      return null;
+    }
+    return terminals;
+  };
+  const termMissing = (req: Request, res: Response) =>
+    res.status(404).json({ error: pick(reqLang(req), "Terminal ini sudah ditutup.", "This terminal was closed."), code: "terminal_missing" });
+  app.get("/api/terminals", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (m) res.json({ terminals: m.list(), pty: Boolean(loadPty()) });
+  });
+  app.post("/api/terminals", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    try {
+      res.json(m.create({ cols: Number(req.body?.cols) || undefined, rows: Number(req.body?.rows) || undefined }));
+    } catch {
+      res.status(409).json({ error: pick(reqLang(req), "Terminal sudah terlalu banyak. Tutup salah satu dulu.", "Too many terminals. Close one first.") });
+    }
+  });
+  app.post("/api/terminals/:id/input", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    const data = String(req.body?.data ?? "").slice(0, 100_000);
+    if (!m.write(String(req.params.id), data)) termMissing(req, res);
+    else res.json({ ok: true });
+  });
+  app.post("/api/terminals/:id/resize", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    m.resize(String(req.params.id), Number(req.body?.cols), Number(req.body?.rows));
+    res.json({ ok: true });
+  });
+  app.post("/api/terminals/:id/restart", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    const info = m.restart(String(req.params.id));
+    if (!info) termMissing(req, res);
+    else res.json(info);
+  });
+  app.delete("/api/terminals/:id", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    m.close(String(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get("/api/terminals/:id/stream", (req: Request, res: Response) => {
+    const m = termGuard(req, res);
+    if (!m) return;
+    const id = String(req.params.id);
+    if (!m.ensureRunning(id)) {
+      termMissing(req, res);
+      return;
+    }
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    const off = m.subscribe(id, (e) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      if (e.type === "closed") res.end();
+    });
+    const ping = setInterval(() => {
+      if (!res.writableEnded) res.write(": ping\n\n");
+    }, 25_000);
+    res.on("close", () => {
+      clearInterval(ping);
+      off?.();
+    });
+  });
 
   // Unknown API routes and failures answer JSON (the UI shows `error`), never Express's HTML page.
   app.use("/api", (_req: Request, res: Response) => {

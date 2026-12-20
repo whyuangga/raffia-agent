@@ -33,6 +33,7 @@ Skill adalah folder berisi `SKILL.md`: instruksi dalam format [agentskills.io](h
 
 - **Pasang**: alamat GitHub (`https://github.com/anthropics/skills/tree/main/skills/frontend-design`, `owner/repo`) atau folder lokal. **Pratinjau** dulu, centang, lalu pasang. Script di dalam skill tidak pernah dijalankan saat dipasang.
 - **Buat skill**: tulis playbook sendiri.
+- **Skill proyek**: skill di folder kerja, `.claude/skills/<nama>/SKILL.md` atau `.agents/skills/<nama>/SKILL.md`, langsung dipakai tanpa dipasang (lihat [Petunjuk proyek](features.md#petunjuk-proyek-agentsmd)).
 - **Lewat chat**: *"Pilihkan skill yang cocok untuk proyek ini dari heilcheng/awesome-agent-skills"*. Agent membaca proyekmu, lalu menyarankan 3–5 skill beserta alasannya.
 
 Skill tidak bisa melewati mode akses atau kartu izin. Memasang dari GitHub butuh `git` di PC.

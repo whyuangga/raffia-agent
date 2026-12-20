@@ -34,7 +34,7 @@ Raffia tidak punya model bawaan. Banyak provider punya paket gratis (Gemini, Gro
 
 | | |
 |---|---|
-| Server | jalan otomatis di belakang saat Raffia dibuka, dan berhenti saat **Keluar** |
+| Server | jalan otomatis di belakang saat Raffia dibuka, dan berhenti saat **Keluar**. Kalau Raffia tertutup paksa (crash, atau dimatikan dari Task Manager), server ikut berhenti beserta perintah yang sedang jalan, jadi tidak ada proses yang tertinggal |
 | Tutup jendela | Raffia tetap jalan di **tray**. Klik kanan ikonnya → **Keluar** untuk benar-benar menutup. Matikan **Tutup jendela = tetap jalan di tray** di menu tray untuk mengubahnya |
 | Folder kerja | default `Documents/Raffia`: folder kerja shell dan batas mode Workspace. Ganti lewat tray → **Folder kerja → Ganti folder…** |
 | Jalan otomatis | tray → **Jalan otomatis saat Windows nyala** / **saat login** (mulai tersembunyi di tray) |

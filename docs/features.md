@@ -52,6 +52,29 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
 - Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
 
+## Tinjau perubahan (panel File → Berubah)
+
+Untuk folder kerja yang memakai git. Buka panel kanan → **File** → **Berubah**.
+
+- Semua perubahan sejak commit terakhir tampil per file, baris merah/hijau. Di atasnya terlihat branch dan jumlah baris yang ditambah/dihapus.
+- **Oke** menandai satu bagian sudah kamu periksa. Bagian itu dilipat sampai isinya berubah lagi.
+- **Kembalikan** di satu bagian atau di satu file mengembalikannya ke commit terakhir. Klik dua kali untuk memastikan.
+- Klik nomor baris untuk menulis komentar. **Kirim ke Raffia** mengirim semua komentar sebagai satu pesan. Kalau Raffia sedang bekerja, pesannya masuk ke kotak chat dulu.
+- **Commit semua** menyimpan semua perubahan (pesan commit boleh kosong, dibuat otomatis). **Push** dan **Buat PR** muncul kalau repo punya remote. Tanpa GitHub CLI (`gh`), **Buat PR** meminta Raffia membuatkannya lewat chat.
+- Kalau ada langkah yang gagal, tombol **Minta Raffia membantu** mengirim pesan errornya ke chat.
+
+## Terminal bawaan
+
+Panel kanan → **Terminal**. Terminal sungguhan dengan shell pilihanmu (Settings → Plugins → Shell), bisa beberapa tab sekaligus (maksimal 8).
+
+- Raffia bisa membaca dan mengetik di terminal ini, misalnya menjalankan server dev atau membaca error build yang kamu jalankan sendiri. Setiap perintah dari Raffia mengikuti mode akses, sama seperti perintah shell biasa. Saat Raffia mengetik, panel Terminal terbuka sendiri.
+- Login yang butuh jawaban (misalnya `gh auth login`) bisa dijalankan di sini. Kata sandi dan kode OTP selalu kamu ketik sendiri.
+- **Kirim keluaran ke kotak chat** menyalin 60 baris terakhir ke kotak chat (belum terkirim, jadi kamu bisa menambah pertanyaan).
+- Isi terminal tetap ada setelah Raffia dibuka lagi. Shell-nya mulai baru saat terminal itu dibuka. Kalau shell berhenti (misalnya setelah `exit`), klik **Mulai lagi**.
+- **Perintah agent** (tombol di atas) menampilkan perintah latar yang dijalankan Raffia lewat tool shell.
+- Di HP muncul baris tombol Esc, Tab, Ctrl, dan panah.
+- Kalau komponen terminal tidak bisa dimuat di PC itu, terminal jalan di **mode sederhana**: perintah biasa tetap bisa, tapi program layar penuh dan input tersembunyi (kata sandi) belum.
+
 ## File hasil & pratinjau website
 
 - Setelah Raffia membuat atau mengubah file, file utamanya langsung tampil di panel kanan, dan semua file hasilnya muncul sebagai tombol kecil di bawah jawaban. Klik untuk membukanya lagi.
@@ -239,13 +262,29 @@ Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak ch
 
 Memakai **Groq Whisper** (cloud, paket gratis ±8 jam audio per hari). Isi Groq API key sekali di **Settings → Plugins → Input suara**, dari [console.groq.com/keys](https://console.groq.com/keys). Bahasa Indonesia dan Inggris terdeteksi otomatis. **Kamus istilah** membantu ejaan nama dan istilah teknis. Tanpa key, Raffia memakai pengenal suara bawaan browser (hanya Chrome/Edge).
 
+## Petunjuk proyek (AGENTS.md)
+
+Taruh file **`AGENTS.md`** di folder kerja (format yang sama dengan Codex, OpenCode, dan Cursor) berisi aturan proyekmu: cara build dan tes, gaya kode, hal yang tidak boleh diubah. Raffia membacanya di setiap pesan dan mengikutinya tanpa perlu diulang di tiap chat. `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md`, dan `RAFFIA.md` juga dibaca; file yang isinya sama, atau cuma menunjuk ke `AGENTS.md`, dipakai sekali saja.
+
+- Perubahan di file itu langsung berlaku di pesan berikutnya.
+- Saat pertama dipakai di sebuah chat, muncul tulisan kecil **Mengikuti petunjuk proyek: AGENTS.md**.
+- File yang sangat panjang dipotong supaya tidak memenuhi konteks (sekitar 12.000 huruf per file, 20.000 total). Raffia diberi tahu bagian mana yang terpotong dan bisa membaca sisanya sendiri.
+- Permintaanmu langsung di chat tetap didahulukan daripada isi file.
+- **Skill proyek** di folder `.claude/skills/<nama>/SKILL.md` atau `.agents/skills/<nama>/SKILL.md` (sama dengan Claude Code dan Codex) juga dikenali. Raffia hanya melihat nama dan deskripsinya, lalu membaca isi lengkapnya saat tugasnya cocok.
+
+## Notifikasi
+
+Saat kamu sedang tidak melihat Raffia (aplikasi lain di depan, jendela di tray, atau aplikasi HP di latar belakang), Raffia memberi notifikasi ketika **selesai menjawab**, **butuh persetujuan**, atau **bertanya**. Klik notifikasinya untuk langsung membuka chat itu. Tidak ada notifikasi saat kamu menekan Stop sendiri, atau saat pesan berikutnya di antrean langsung dikirim.
+
+Izin notifikasi diminta sekali, saat kamu mengirim pesan pertama. Matikan atau izinkan lagi di **Settings → General → Notifikasi** (disimpan per perangkat).
+
 ## Memori
 
 Raffia mengingat fakta dan preferensi penting (misalnya "aku pakai Windows", "jawab singkat") dan menyertakannya di chat berikutnya. Kamu bisa melihat, mengubah, menghapus, atau mematikannya di **Settings → Memori**. Teks yang mirip password, token, atau API key ditolak otomatis.
 
 ## Tugas terjadwal
 
-Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi.
+Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi (lihat [Notifikasi](#notifikasi)).
 
 - Hanya jalan saat Raffia hidup. Run yang terlewat kurang dari 12 jam dijalankan sekali saat Raffia dibuka.
 - Tidak ada yang menjawab kartu izin, jadi kartu izin ditolak otomatis. Pilih mode akses yang cukup untuk tugasnya.

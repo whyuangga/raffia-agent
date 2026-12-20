@@ -84,21 +84,28 @@ class Capture {
   }
 }
 
-export async function runShell(command: string, ctx: ToolContext): Promise<ToolResult> {
+export type GateResult = { ok: true; sh: ReturnType<typeof resolveShell>; cwd: string } | { ok: false; output: string };
+
+/**
+ * The checks every command the AI runs goes through (the shell tool, and commands typed into the built-in
+ * terminal): the destructive-command guard, the user's blocked patterns, the access mode (outside it = a
+ * one-time approval), and "ask before each command" (Settings → Shell).
+ */
+export async function gateCommand(command: string, ctx: ToolContext, opts: { tool?: string; cwd?: string } = {}): Promise<GateResult> {
   const s = getSettings().shell;
   const mode = contextMode(ctx);
   const L = (id: string, en: string) => pick(ctx.lang, id, en);
   if (!command.trim()) {
-    return { output: L("Perintah shell kosong.", "Empty shell command.") };
+    return { ok: false, output: L("Perintah shell kosong.", "Empty shell command.") };
   }
   if (DESTRUCTIVE.test(command)) {
-    return { output: L(`Perintah berisiko ditolak oleh guard keamanan: ${command}`, `Risky command refused by the safety guard: ${command}`) };
+    return { ok: false, output: L(`Perintah berisiko ditolak oleh guard keamanan: ${command}`, `Risky command refused by the safety guard: ${command}`) };
   }
   const extra = matchesExtraBlock(command, s.blockedPatterns);
   if (extra) {
-    return { output: L(`Perintah ditolak: cocok dengan pola terblokir "${extra}" (Settings → Plugins → Shell).`, `Command refused: it matches the blocked pattern "${extra}" (Settings → Plugins → Shell).`) };
+    return { ok: false, output: L(`Perintah ditolak: cocok dengan pola terblokir "${extra}" (Settings → Plugins → Shell).`, `Command refused: it matches the blocked pattern "${extra}" (Settings → Plugins → Shell).`) };
   }
-  const cwd = ctx.workspaceDir ?? config.workspaceDir;
+  const cwd = opts.cwd ?? ctx.workspaceDir ?? config.workspaceDir;
 
   // Access mode policy (Raffia's own rules, no OS sandbox): outside the mode → one-time approval.
   const sh = resolveShell(s);
@@ -109,6 +116,7 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
     const reasonText = localize(policy.reason ?? "", ctx.lang ?? "id");
     if (!ctx.confirm) {
       return {
+        ok: false,
         output:
           L(`Perintah ditolak oleh mode ${label}: ${policy.reason}. `, `Command refused by ${label} mode: ${reasonText}. `) +
           (mode === "read-only"
@@ -120,18 +128,28 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
       };
     }
     const ok = await ctx.confirm(
-      "shell",
+      opts.tool ?? "shell",
       "run",
       { command, mode },
       `Mode ${label}: ${policy.reason}. Izinkan sekali untuk perintah ini?\n${command.slice(0, 300)}`
     );
-    if (!ok) return { output: L(`Perintah ditolak pengguna (di luar mode ${label}: ${policy.reason}): ${command}`, `Command refused by the user (outside ${label} mode: ${reasonText}): ${command}`) };
+    if (!ok) return { ok: false, output: L(`Perintah ditolak pengguna (di luar mode ${label}: ${policy.reason}): ${command}`, `Command refused by the user (outside ${label} mode: ${reasonText}): ${command}`) };
     approved = true;
   }
   if (s.confirmEach && ctx.confirm && !approved) {
-    const ok = await ctx.confirm("shell", "run", { command }, `Izinkan agent menjalankan perintah: ${command.slice(0, 300)}`);
-    if (!ok) return { output: L(`Perintah shell ditolak oleh pengguna: ${command}`, `Shell command refused by the user: ${command}`) };
+    const ok = await ctx.confirm(opts.tool ?? "shell", "run", { command }, `Izinkan agent menjalankan perintah: ${command.slice(0, 300)}`);
+    if (!ok) return { ok: false, output: L(`Perintah shell ditolak oleh pengguna: ${command}`, `Shell command refused by the user: ${command}`) };
   }
+
+  return { ok: true, sh, cwd };
+}
+
+export async function runShell(command: string, ctx: ToolContext): Promise<ToolResult> {
+  const s = getSettings().shell;
+  const L = (id: string, en: string) => pick(ctx.lang, id, en);
+  const gate = await gateCommand(command, ctx);
+  if (!gate.ok) return { output: gate.output };
+  const { sh, cwd } = gate;
 
   const cap = Math.max(s.maxOutputChars * 2, 20_000);
   const out = new Capture(cap, ctx.lang);

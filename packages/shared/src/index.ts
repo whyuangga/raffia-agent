@@ -4,6 +4,7 @@ import type { ThinkingLevel } from "./thinking.js";
 
 export * from "./diff.js";
 export * from "./thinking.js";
+export * from "./term_screen.js";
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -70,6 +71,81 @@ export interface WorkspaceChanges {
   repo: boolean;
   files: ChangedFile[];
 }
+
+// ---------- Review panel (right panel → File → Berubah): git changes, revert, commit, push, PR ----------
+
+/** One changed file of the work folder, against the last commit (GET /api/review) */
+export interface ReviewFile extends FileDiff {
+  /** git status code: "M", "A", "D", "R", "??" (new, not tracked yet) */
+  status: string;
+  /** Binary or too big: no line view (can still be reverted as a whole) */
+  binary?: boolean;
+}
+
+/** GET /api/review */
+export interface ReviewState {
+  /** false = not a git repo (or git missing) */
+  repo: boolean;
+  /** git is not installed */
+  noGit?: boolean;
+  /** Current branch ("" = detached / no commit yet) */
+  branch: string;
+  /** The branch has no commit yet */
+  noCommit?: boolean;
+  /** Has a remote called origin (push / PR possible) */
+  remote: boolean;
+  /** Commits not pushed yet (null = no upstream branch) */
+  ahead: number | null;
+  files: ReviewFile[];
+  /** Some files were left out (very many changes) */
+  truncated?: boolean;
+  /** The GitHub CLI (gh) is installed: "Buat PR" can run directly */
+  gh: boolean;
+}
+
+/** POST /api/review/revert: one hunk (index into the file's hunks, as returned by GET /api/review) or the whole file */
+export interface ReviewRevertRequest {
+  path: string;
+  /** Omitted = the whole file */
+  hunk?: number;
+  /** The hunk's lines as the panel saw them (the server refuses when the file changed since) */
+  lines?: string[];
+}
+
+/** POST /api/review/commit|push|pr */
+export interface ReviewActionResult {
+  ok: boolean;
+  /** git / gh output (shown when something failed) */
+  output: string;
+  /** PR address (pr) */
+  url?: string;
+}
+
+// ---------- Built-in terminal (right panel → Terminal) ----------
+
+export interface TerminalInfo {
+  id: string;
+  /** "Terminal 1", or the title the program set */
+  title: string;
+  cwd: string;
+  /** Shell name, e.g. "PowerShell 7" */
+  shell: string;
+  /** The shell process is running */
+  running: boolean;
+  /** Real terminal (pty): interactive programs and prompts work. false = simple mode (line input) */
+  pty: boolean;
+  /** Brought back from the last app start (old output above; the shell starts again on first use) */
+  restored?: boolean;
+  exitCode?: number | null;
+  createdAt: number;
+}
+
+/** GET /api/terminals/:id/stream (server-sent events) */
+export type TerminalEvent =
+  | { type: "snapshot"; info: TerminalInfo; data: string }
+  | { type: "output"; data: string }
+  | { type: "info"; info: TerminalInfo }
+  | { type: "closed" };
 
 /** Messages waiting per session: the queue in the app, and steering messages not read yet on the server */
 export const MAX_PENDING_MESSAGES = 5;
@@ -426,6 +502,8 @@ export type ChatEvent =
   /** The model rejected the chosen thinking level: the reply was asked again without it */
   /** pc_stopped: Kendali PC was stopped with the shortcut (Ctrl+Alt+Shift+Backspace) or POST /api/pc/stop */
   | { type: "notice"; code: "thinking_unsupported" | "pc_stopped" }
+  /** Project instruction files of the workspace (AGENTS.md, CLAUDE.md, …) followed in this reply */
+  | { type: "instructions"; files: string[] }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -435,6 +513,8 @@ export interface HealthStatus {
   ok: boolean;
   authRequired: boolean;
   version: string;
+  /** Process id of the agent */
+  pid?: number;
 }
 
 // ---------- Phone access / Tailscale (GET /api/network) ----------

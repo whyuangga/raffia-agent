@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { ShellChoice, ShellDialect, ShellOptionInfo, ShellSettings, ShellsInfo, ShellTestResult } from "@raffia/shared";
 
 /**
@@ -286,7 +286,47 @@ export function shellInvocation(sh: ResolvedShell, command: string): { file: str
 
 export function spawnInShell(sh: ResolvedShell, command: string, options: SpawnOptions): ChildProcess {
   const inv = shellInvocation(sh, command);
-  return spawn(inv.file, inv.args, { ...options, ...inv.options });
+  return track(spawn(inv.file, inv.args, { ...options, ...inv.options }));
+}
+
+// Commands still running when the agent stops (closed, or the app crashed — see lifeline.ts) are stopped with
+// everything they started, so nothing keeps running (or holding a port) without Raffia.
+const running = new Set<ChildProcess>();
+let hooked = false;
+
+function track(child: ChildProcess): ChildProcess {
+  running.add(child);
+  const done = () => running.delete(child);
+  child.once("exit", done);
+  child.once("error", done);
+  if (!hooked) {
+    hooked = true;
+    process.once("exit", stopAllShellsSync);
+  }
+  return child;
+}
+
+/** Shell commands still running (tests). */
+export function runningShellCount(): number {
+  return running.size;
+}
+
+/** Stop every running shell command and its process tree, synchronously (safe inside an "exit" hook). */
+export function stopAllShellsSync(): void {
+  for (const child of running) {
+    if (!child.pid || child.exitCode !== null) continue;
+    try {
+      if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 5_000 });
+      else process.kill(-child.pid, "SIGKILL");
+    } catch {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+  running.clear();
 }
 
 /** Kill a shell and everything it started. */

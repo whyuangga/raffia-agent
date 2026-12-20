@@ -61,6 +61,12 @@ export const config = {
     const db = process.env.RAFFIA_DB_PATH;
     return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "backups") : path.join(repoRoot, ".raffia", "backups");
   },
+  /** Built-in terminals and their last output (restored at the next start): next to the database. */
+  get terminalsFile(): string {
+    if (process.env.RAFFIA_TERMINALS_FILE) return path.resolve(process.env.RAFFIA_TERMINALS_FILE);
+    const db = process.env.RAFFIA_DB_PATH;
+    return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "terminals.json") : path.join(repoRoot, ".raffia", "terminals.json");
+  },
   /** Kanvas libraries downloaded once (GSAP, three.js, …): next to the database, or <repo>/.raffia/kanvas-lib in development. */
   get kanvasLibDir(): string {
     if (process.env.RAFFIA_KANVAS_LIB_DIR) return path.resolve(process.env.RAFFIA_KANVAS_LIB_DIR);

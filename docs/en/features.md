@@ -52,6 +52,29 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - A **forked** session keeps the restore points of the messages it copied.
 - Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
 
+## Review changes (Files panel → Changed)
+
+For work folders that use git. Open the right panel → **Files** → **Changed**.
+
+- Every change since the last commit is shown per file, in red/green lines. The branch and the number of added/removed lines are shown on top.
+- **OK** marks a part as checked. It stays folded until its content changes again.
+- **Restore** on a part or a whole file brings it back to the last commit. Click twice to confirm.
+- Click a line number to write a comment. **Send to Raffia** sends all comments as one message. While Raffia is working, the message goes into the chat box first.
+- **Commit all** saves all changes (the commit message may be empty; one is made for you). **Push** and **Open PR** appear when the repo has a remote. Without the GitHub CLI (`gh`), **Open PR** asks Raffia to do it through the chat.
+- When a step fails, **Ask Raffia for help** sends its error message to the chat.
+
+## Built-in terminal
+
+Right panel → **Terminal**. A real terminal with your chosen shell (Settings → Plugins → Shell), with several tabs (up to 8).
+
+- Raffia can read and type in this terminal, for example to run a dev server or read a build error you ran yourself. Every command from Raffia follows the access mode, just like normal shell commands. When Raffia types, the Terminal panel opens by itself.
+- Logins that ask questions (for example `gh auth login`) can run here. Passwords and OTP codes are always typed by you.
+- **Put the output in the chat box** copies the last 60 lines into the chat box (not sent yet, so you can add a question).
+- The terminal's content stays after Raffia is reopened. The shell starts fresh when you open that terminal. When the shell stops (for example after `exit`), click **Start again**.
+- **Agent commands** (switch on top) shows the background commands Raffia started with the shell tool.
+- On phones a key row with Esc, Tab, Ctrl and the arrows appears.
+- When the terminal component can't load on that PC, the terminal runs in **simple mode**: normal commands work, but full-screen programs and hidden input (passwords) don't yet.
+
 ## Result files & website preview
 
 - After Raffia creates or changes files, the main one shows up in the right panel, and all result files appear as small buttons under the reply. Click one to open it again.
@@ -239,13 +262,29 @@ Click the mic button in the chat box, speak, and click again: the text lands in 
 
 It uses **Groq Whisper** (cloud, free plan of about 8 hours of audio per day). Enter a Groq API key once in **Settings → Plugins → Voice input**, from [console.groq.com/keys](https://console.groq.com/keys). Indonesian and English are detected automatically. **Custom vocabulary** helps it spell names and technical terms. Without a key, Raffia uses the browser's built-in speech recognition (Chrome/Edge only).
 
+## Project instructions (AGENTS.md)
+
+Put an **`AGENTS.md`** file in the work folder (the same format Codex, OpenCode and Cursor use) with your project's rules: how to build and test, code style, things not to touch. Raffia reads it for every message and follows it without you repeating it in each chat. `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md` and `RAFFIA.md` are read too; files with the same content, or that only point at `AGENTS.md`, are used once.
+
+- Changes to the file apply from the next message.
+- The first time it is used in a chat, a small note says **Following the project instructions: AGENTS.md**.
+- Very long files are cut so they don't fill the context (about 12,000 characters per file, 20,000 in total). Raffia is told where the cut is and can read the rest itself.
+- What you ask directly in the chat still comes first.
+- **Project skills** in `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` (the same as Claude Code and Codex) are recognised too. Raffia only sees their name and description, and reads the full instructions when a task matches.
+
+## Notifications
+
+While you're not looking at Raffia (another app in front, the window in the tray, or the phone app in the background), Raffia notifies you when it **finishes a reply**, **needs approval** or **asks something**. Click the notification to open that chat. There is no notification when you press Stop yourself, or when the next queued message goes out right away.
+
+Permission is asked once, when you send your first message. Turn it off or allow it again in **Settings → General → Notifications** (stored per device).
+
 ## Memory
 
 Raffia remembers important facts and preferences (for example "I use Windows", "keep answers short") and includes them in later chats. You can view, edit, delete, or turn it off in **Settings → Memory**. Text that looks like a password, token or API key is refused automatically.
 
 ## Scheduled tasks
 
-Ask in the chat, for example *"every morning at 7 summarize tech news"*, or set it up in **Settings → Scheduled tasks**: daily/weekly, an interval, or once. Each run becomes a new "⏰ …" chat plus a notification.
+Ask in the chat, for example *"every morning at 7 summarize tech news"*, or set it up in **Settings → Scheduled tasks**: daily/weekly, an interval, or once. Each run becomes a new "⏰ …" chat plus a notification (see [Notifications](#notifications)).
 
 - Tasks only run while Raffia is running. A run missed by less than 12 hours runs once when Raffia opens.
 - Nobody is there to answer permission cards, so they are declined automatically. Pick an access mode that is enough for the task.

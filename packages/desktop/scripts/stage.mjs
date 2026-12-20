@@ -88,6 +88,19 @@ fs.writeFileSync(path.join(out, "package.json"), `${JSON.stringify(appPkg, null,
 console.log("• npm install (production)…");
 run("npm install --omit=dev --install-links --ignore-scripts --no-audit --no-fund", out);
 
+// 3b) Built-in terminal (node-pty, optional): Windows ships prebuilt binaries; elsewhere it is compiled here
+//     (N-API, so any Node headers work in Electron too). When that fails the terminal runs in simple mode.
+const pty = path.join(out, "node_modules/node-pty");
+if (fs.existsSync(pty) && !fs.existsSync(path.join(pty, "prebuilds", `${process.platform}-${process.arch}`))) {
+  try {
+    console.log("• node-pty: build for this platform…");
+    run("npx --yes node-gyp rebuild --release", pty);
+    console.log("• node-pty: built");
+  } catch {
+    console.warn("! node-pty could not be built: the built-in terminal will use simple mode on this platform");
+  }
+}
+
 // 4) Main process, web UI, icons.
 fs.cpSync(path.join(desk, "dist"), path.join(out, "dist"), { recursive: true });
 fs.cpSync(path.join(root, "packages/web/dist"), path.join(out, "web"), { recursive: true });

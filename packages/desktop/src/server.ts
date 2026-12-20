@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { UtilityProcess } from "electron";
 import { L } from "./i18n.js";
+import { clearRecord, writeRecord } from "./leftover.js";
 
 export interface StartOptions {
   /** "utility" = Electron utility process (packaged; native modules built for Electron). "node" = system Node (dev). */
@@ -16,6 +17,9 @@ export interface StartOptions {
   /** Lazily provided so this file does not import electron at module load (keeps it usable in plain Node). */
   forkUtility?: (modulePath: string, env: NodeJS.ProcessEnv, cwd: string) => UtilityProcess;
   readyTimeoutMs?: number;
+  /** agent.json: pid + port of the running agent (a leftover is stopped at the next start, see leftover.ts) */
+  recordFile?: string;
+  port?: number;
 }
 
 const READY = /Raffia agent listening/;
@@ -68,7 +72,10 @@ export class RaffiaServer {
         this.lines.push(...parts.filter((l) => l.trim()));
         if (this.lines.length > 200) this.lines = this.lines.slice(-200);
         seen = (seen + text).slice(-4000);
-        if (READY.test(seen)) settle();
+        if (READY.test(seen)) {
+          if (!settled && opts.recordFile && opts.port && this.proc?.pid) writeRecord(opts.recordFile, { pid: this.proc.pid, port: opts.port });
+          settle();
+        }
       };
       let markExited: () => void = () => {};
       this.exited = new Promise<void>((r) => (markExited = r));
@@ -77,6 +84,7 @@ export class RaffiaServer {
         if (exitedOnce) return;
         exitedOnce = true;
         if (partial.trim()) this.lines.push(partial);
+        if (opts.recordFile && this.proc?.pid) clearRecord(opts.recordFile, this.proc.pid);
         log.end(`\n===== berhenti (kode ${code ?? "?"}) =====\n`);
         this.proc = null;
         markExited();

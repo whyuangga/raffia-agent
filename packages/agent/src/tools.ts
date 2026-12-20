@@ -19,6 +19,8 @@ import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.j
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 import { getMcp } from "./mcp.js";
 import { MCP_TOOLS_CONCURRENCY_SAFE, mcpToolSchemas, runMcpTool } from "./mcp_tools.js";
+import { TERMINAL_TOOL, terminalTool, terminalToolSchemas } from "./terminal_tool.js";
+import { getTerminals } from "./terminals.js";
 import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas, pcToolSchemasNow } from "./pc_control.js";
 
 export interface ToolContext {
@@ -239,7 +241,7 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas, ...terminalToolSchemas].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
@@ -253,6 +255,7 @@ export function getToolSchemas(): ToolSchema[] {
     ...(getScheduler() ? scheduleToolSchemas : []),
     ...(mcp ? mcpToolSchemas : []),
     ...(pcToolEnabled() ? pcToolSchemasNow() : []),
+    ...(getTerminals() ? terminalToolSchemas : []),
     ...externalTools.schemas(),
     ...(mcp ? mcp.schemas() : []),
   ];
@@ -314,6 +317,8 @@ export async function runTool(
       return runPluginTool(name, args, ctx);
     case PC_TOOL:
       return pcTool(args, ctx);
+    case TERMINAL_TOOL:
+      return terminalTool(args, ctx);
     case "find_mcp_servers":
     case "add_mcp_server":
     case "set_mcp_server":

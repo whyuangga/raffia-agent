@@ -1,3 +1,4 @@
+import { notifyEnabled, requestNotifyPermission } from "../../notify";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   dayNames,
@@ -199,7 +200,7 @@ export default function SchedulesPane(p: Props) {
     try {
       const saved = draft.id ? await updateSchedule(draft.id, input) : await createSchedule(input);
       // Ask once (inside this click) so finished runs can show a desktop notification
-      if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => undefined);
+      if (notifyEnabled()) void requestNotifyPermission();
       setDraft(null);
       setNotice({ ok: true, text: t(draft.id ? "“{name}” disimpan. Berikutnya: {next}." : "“{name}” dibuat. Berikutnya: {next}.", { name: saved.name, next: fmt(saved.nextRunAt) }) });
       await reload();

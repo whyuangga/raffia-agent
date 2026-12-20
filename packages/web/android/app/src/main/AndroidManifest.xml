@@ -48,4 +48,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- In-app updates: opens Android's "Install this update?" screen for the downloaded release APK (UpdaterPlugin) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Notifications "Raffia is done" / "needs your approval" while the app is in the background (NotifyPlugin; Android 13+ asks once) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

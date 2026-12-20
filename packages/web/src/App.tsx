@@ -124,6 +124,7 @@ import { dropMention, type CommandId } from "./commands";
 import { designRequest, loadDesign, loadKanvasState, projectOfPath, saveDesign, saveKanvasState, type ChatMode } from "./kanvas";
 import type { DesignOptions, KanvasBuild } from "@raffia/shared";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
+import { listenNotificationTaps, notify, notifyEnabled, requestNotifyPermission } from "./notify";
 
 // Settings (all tabs, the QR code library, plugin/skill forms) is only loaded when it is first opened:
 // a lighter first screen.
@@ -199,6 +200,10 @@ const THEME_KEY = "raffia.theme.v2";
 const ACCENT_KEY = "raffia.accent.v2";
 const LAST_SEEN_KEY = "raffia.lastSeen";
 const MOBILE_BP = 860;
+/** Project instruction files (AGENTS.md, …) already announced per chat: said once, and again when they change */
+const toldInstructions = new Map<string, string>();
+/** Notification permission asked for at the first message of this run */
+let askedNotify = false;
 const PANEL_BP = 1100;
 
 function readLastSeen(): Record<string, number> | null {
@@ -252,6 +257,8 @@ export default function App() {
     const id = window.setTimeout(preloadMarkdown, 500);
     return () => window.clearTimeout(id);
   }, []);
+  // Phone app: a tapped notification opens its chat
+  useEffect(() => listenNotificationTaps(), []);
   const [settingsBuiltin, setSettingsBuiltin] = useState<BuiltinId | undefined>(undefined);
   const [infoOpen, setInfoOpen] = useState(false);
   // Ctrl+F: search box in the chat; the tick re-focuses it when Ctrl+F is pressed again
@@ -295,6 +302,8 @@ export default function App() {
   const [refreshToken, setRefreshToken] = useState(0);
   // Right panel: a file to show (result file of a turn / a chip) and a tick while the agent edits files (live reload)
   const [panelFile, setPanelFile] = useState<{ path: string; seq: number } | null>(null);
+  /** The AI uses a built-in terminal: the right panel shows it */
+  const [terminalRequest, setTerminalRequest] = useState<{ id?: string; seq: number } | null>(null);
   const [fileTick, setFileTick] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -491,17 +500,7 @@ export default function App() {
         for (const conv of c) {
           if (known.has(conv.id) || !conv.title.startsWith("⏰")) continue;
           setToast(t("Hasil tugas terjadwal: {title}", { title: conv.title.replace(/^⏰\s*/, "") }));
-          if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
-            try {
-              const n = new Notification(t("Raffia · tugas terjadwal selesai"), { body: conv.title.replace(/^⏰\s*/, ""), tag: conv.id });
-              n.onclick = () => {
-                window.focus();
-                window.location.hash = `#/s/${conv.id}`;
-              };
-            } catch {
-              /* notifications unavailable */
-            }
-          }
+          notify({ title: t("Raffia · tugas terjadwal selesai"), body: conv.title.replace(/^⏰\s*/, ""), sessionId: conv.id, tag: conv.id });
         }
       }
       knownIdsRef.current = new Set(c.map((conv) => conv.id));
@@ -777,8 +776,16 @@ export default function App() {
     steerRef.current = steer;
     setSteering([]);
     let failed = false;
+    // Notifications are asked for once, inside this click (browsers only allow the question after a user action)
+    if (notifyEnabled() && !askedNotify) {
+      askedNotify = true;
+      void requestNotifyPermission();
+    }
 
     const activeConv = conversations.find((c) => c.id === activeId);
+    /** Chat title and the reply so far, for the "Raffia is done" notification */
+    let convTitle = activeConv?.title ?? "";
+    let replyText = "";
     const targetFolderId = activeConv ? activeConv.folderId : selectedFolderId;
 
     const displayUserText =
@@ -826,6 +833,7 @@ export default function App() {
       for await (const ev of stream) {
         if (ev.type === "conversation") {
           convId = ev.conversation.id;
+          convTitle = ev.conversation.title;
           setStreamingId(convId);
           // Messages queued before a new chat had its session move along with it
           if (activeId === null) {
@@ -873,6 +881,7 @@ export default function App() {
             return [...copy, { role: "user", content: ev.text, steered: true }, { role: "assistant", content: "" }];
           });
         } else if (ev.type === "token") {
+          replyText = (replyText + ev.text).slice(-400);
           setMessages((prev) => {
             const copy = [...prev];
             const last = copy[copy.length - 1];
@@ -882,6 +891,10 @@ export default function App() {
             return copy;
           });
         } else if (ev.type === "tool_call") {
+          if (ev.name === "terminal" && (ev.args?.action === "run" || ev.args?.action === "write")) {
+            setTerminalRequest((prev) => ({ id: typeof ev.args?.id === "string" ? ev.args.id : undefined, seq: (prev?.seq ?? 0) + 1 }));
+            if (window.innerWidth > MOBILE_BP) setRightOpen(true);
+          }
           turnActivities.push({ name: ev.name, args: ev.args ?? {}, status: "running" });
           callIds.push(ev.callId);
           startedAt.push(performance.now());
@@ -914,6 +927,7 @@ export default function App() {
           }
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember, yesNo: ev.yesNo });
+          notify({ title: t("Raffia butuh persetujuanmu"), body: ev.action || convTitle, sessionId: convId ?? undefined, tag: `ask-${convId}`, channelName: t("Chat") });
         } else if (ev.type === "browser_view") {
           setBrowserView({ tool: ev.tool, data: ev.data, mimeType: ev.mimeType, caption: ev.caption, url: ev.url, at: Date.now(), conversationId: convId });
         } else if (ev.type === "confirm_auto") {
@@ -923,6 +937,7 @@ export default function App() {
           setConfirmPrompt((p) => (p && p.id === ev.id ? null : p));
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
+          notify({ title: t("Raffia bertanya"), body: ev.questions[0]?.question ?? convTitle, sessionId: convId ?? undefined, tag: `ask-${convId}`, channelName: t("Chat") });
         } else if (ev.type === "compact") {
           setCompacting(ev.status === "start" || ev.status === "progress");
           setCompactProgress(ev.status === "progress" && ev.total && ev.total > 1 ? { done: ev.done ?? 0, total: ev.total } : null);
@@ -998,6 +1013,13 @@ export default function App() {
             if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, thoughtMs: (last.thoughtMs ?? 0) + ev.ms };
             return copy;
           });
+        } else if (ev.type === "instructions") {
+          const key = convId ?? "";
+          const files = ev.files.join(", ");
+          if (toldInstructions.get(key) !== files) {
+            toldInstructions.set(key, files);
+            setToast(t("Mengikuti petunjuk proyek: {files}", { files }));
+          }
         } else if (ev.type === "notice") {
           // The model refused the thinking level: the reply came without it, and the menu goes back to "Otomatis"
           if (ev.code === "thinking_unsupported") {
@@ -1068,6 +1090,18 @@ export default function App() {
         })();
       } else {
         requeue(unread);
+        // Done (or stopped by an error) while nobody looks: say so — not when the user pressed Stop, nor when
+        // the next queued message goes out right away
+        if (!controller.signal.aborted && !queueOf(queuesRef.current, queueKey).length) {
+          const reply = replyText.replace(/[#*`>_~|]/g, "").replace(/\s+/g, " ").trim();
+          notify({
+            title: failed ? t("Raffia berhenti karena ada masalah") : t("Raffia selesai"),
+            body: [convTitle, reply.length > 140 ? `…${reply.slice(-140)}` : reply].filter(Boolean).join(" — ") || t("Balasan sudah siap."),
+            sessionId: convId ?? undefined,
+            tag: `done-${convId}`,
+            channelName: t("Chat"),
+          });
+        }
         if (controller.signal.aborted || failed) {
           // Stopped or failed: the queue waits for "Kirim"
           if (unread.length || queueOf(queuesRef.current, queueKey).length) setHeldQueues((h) => ({ ...h, [queueKey]: true }));
@@ -2293,6 +2327,21 @@ export default function App() {
             onClose={toggleRight}
             openRequest={panelFile}
             fileTick={fileTick}
+            terminalRequest={terminalRequest}
+            onSendToChat={(text) => {
+              // While the agent works, the text waits in the chat box (Enter queues it)
+              if (streaming) {
+                setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+                setToast(t("Ditambahkan ke kotak chat"));
+              } else void send(text);
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+            }}
+            onPutInChat={(text) => {
+              setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+              // Phones: the panel covers the chat box, so close it to show where the text went
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+              else setToast(t("Ditambahkan ke kotak chat"));
+            }}
             onMention={(path) => {
               setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
               // Phones: the panel covers the chat box, so close it to show where the file went

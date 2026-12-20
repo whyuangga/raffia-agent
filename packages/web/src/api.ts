@@ -31,6 +31,11 @@ import type {
   BuiltinSettingsPublic,
   ChangedFile,
   WorkspaceChanges,
+  ReviewActionResult,
+  ReviewRevertRequest,
+  ReviewState,
+  TerminalEvent,
+  TerminalInfo,
   ChatEvent,
   BtwEvent,
   BtwRequest,
@@ -964,3 +969,46 @@ export const getUpdateInfo = (check = false) =>
   isPhoneApp() ? mobileUpdateInfo(check) : apiFetch(`/api/update${check ? "?check=1" : ""}`).then(json<UpdateInfo>);
 export const setUpdateConfig = (patch: { autoCheck?: boolean; autoInstall?: boolean; repo?: string; token?: string | null }) =>
   isPhoneApp() ? setMobileUpdateConfig(patch) : apiFetch("/api/update", jsonBody("PATCH", patch)).then(json<UpdateInfo>);
+
+// ---------- Review panel (right panel → File → Berubah) ----------
+/** A PC server from before the review panel answers 404 */
+const reviewJson = async <T,>(res: Response): Promise<T> => {
+  if (res.status === 404) throw new Error(t("Raffia di PC belum mendukung panel tinjau. Perbarui aplikasinya di PC dulu."));
+  return json<T>(res);
+};
+export const getReview = () => apiFetch("/api/review").then(reviewJson<ReviewState>);
+export const revertReview = (req: ReviewRevertRequest) => apiFetch("/api/review/revert", jsonBody("POST", req)).then(reviewJson<ReviewActionResult>);
+export const commitReview = (message: string) => apiFetch("/api/review/commit", jsonBody("POST", { message })).then(reviewJson<ReviewActionResult>);
+export const pushReview = () => apiFetch("/api/review/push", { method: "POST" }).then(reviewJson<ReviewActionResult>);
+export const prReview = () => apiFetch("/api/review/pr", { method: "POST" }).then(reviewJson<ReviewActionResult>);
+
+// ---------- Built-in terminal (right panel → Terminal) ----------
+/** A PC server from before the terminal answers 404 without the terminal's own `code` */
+const termJson = async <T,>(res: Response): Promise<T> => {
+  if (res.status === 404) {
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => ({}))) as { code?: unknown; error?: unknown };
+    if (typeof body.code !== "string") throw new Error(t("Raffia di PC belum mendukung terminal bawaan. Perbarui aplikasinya di PC dulu."));
+    throw Object.assign(new Error(typeof body.error === "string" ? body.error : `HTTP 404`), { status: 404, code: body.code });
+  }
+  return json<T>(res);
+};
+const termPath = (id: string) => `/api/terminals/${encodeURIComponent(id)}`;
+export const listTerminals = () => apiFetch("/api/terminals").then(termJson<{ terminals: TerminalInfo[]; pty: boolean }>);
+export const createTerminal = (size: { cols: number; rows: number }) => apiFetch("/api/terminals", jsonBody("POST", size)).then(termJson<TerminalInfo>);
+export const terminalInput = (id: string, data: string) => apiFetch(`${termPath(id)}/input`, jsonBody("POST", { data })).then(termJson<{ ok: boolean }>);
+export const resizeTerminal = (id: string, cols: number, rows: number) =>
+  apiFetch(`${termPath(id)}/resize`, jsonBody("POST", { cols, rows })).then(termJson<{ ok: boolean }>);
+export const restartTerminal = (id: string) => apiFetch(`${termPath(id)}/restart`, { method: "POST" }).then(termJson<TerminalInfo>);
+export const closeTerminal = (id: string) => apiFetch(termPath(id), { method: "DELETE" }).then(termJson<{ ok: boolean }>);
+/** Output so far, then live output (ends when the terminal is closed or the signal aborts) */
+export async function* streamTerminal(id: string, signal: AbortSignal): AsyncGenerator<TerminalEvent> {
+  const res = await apiFetch(`${termPath(id)}/stream`, { signal });
+  if (!res.ok || !res.body) {
+    await termJson(res);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  yield* readSse<TerminalEvent>(res.body);
+}
