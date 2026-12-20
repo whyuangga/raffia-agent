@@ -236,6 +236,8 @@ const NOT_RETRYABLE = /\b(401|403|404)\b|unauthori[sz]ed|invalid api key|incorre
 const errorText = (e: unknown) => ((e as Error)?.message ?? String(e)).trim() || "error";
 
 /** One summary request: the previous summary + one piece. Fails on an empty answer or when the provider goes quiet. */
+class QuietError extends Error {}
+
 async function summarizePiece(o: CompactOptions, previous: string | undefined, rows: MessageRow[], maxChars: number): Promise<string> {
   const transcript = buildTranscript(rows, maxChars);
   const input = (previous ? `Previous summary:\n${previous}\n\n` : "") + `Conversation to summarize:\n${transcript}`;
@@ -272,12 +274,12 @@ async function summarizePiece(o: CompactOptions, previous: string | undefined, r
       else if (chunk.type === "usage" && chunk.usage) o.onUsage?.(chunk.usage);
     }
   } catch (e) {
-    if (idle.signal.aborted && !o.signal?.aborted) throw new Error(quietError(o.lang, idleMs));
+    if (idle.signal.aborted && !o.signal?.aborted) throw new QuietError(quietError(o.lang, idleMs));
     throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
-  if (idle.signal.aborted && !o.signal?.aborted) throw new Error(quietError(o.lang, idleMs));
+  if (idle.signal.aborted && !o.signal?.aborted) throw new QuietError(quietError(o.lang, idleMs));
   // Some reasoning models put their thinking in the text: keep only the summary
   const summary = (text || done).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   if (!summary) throw new Error(pick(o.lang, "model mengirim ringkasan kosong", "the model sent an empty summary"));
@@ -319,6 +321,7 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
   let covered = 0;
   let parts = 0;
   let failures = 0;
+  let quiet = 0;
   let lastError: string | undefined;
   let total = queue.length;
   while (queue.length) {
@@ -338,8 +341,10 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
       if (o.signal?.aborted) throw e;
       lastError = errorText(e);
       failures += 1;
-      // A wrong key or model does not get better with smaller pieces
-      if (failures >= MAX_FAILURES || NOT_RETRYABLE.test(lastError)) break;
+      if (e instanceof QuietError) quiet += 1;
+      // A wrong key or model does not get better with smaller pieces; a provider that went quiet twice is not
+      // waited for again (each wait is IDLE_TIMEOUT_MS)
+      if (failures >= MAX_FAILURES || quiet >= 2 || NOT_RETRYABLE.test(lastError)) break;
       // Smaller next time: split the piece in two (by turns), or clip a single turn harder
       if (piece.turns.length > 1) {
         const half = Math.ceil(piece.turns.length / 2);

@@ -251,6 +251,15 @@ describe("compacting", () => {
     };
     await expect(compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: quiet, force: true, retryDelayMs: 0, idleTimeoutMs: 20 })).rejects.toThrow(/tidak menjawab/);
     expect(ids).toHaveLength(3);
+    // gives up after going quiet twice (not after every retry)
+    let calls = 0;
+    const counting: StreamChatFn = async function* (m, t, model, signal) {
+      calls++;
+      yield* quiet(m, t, model, signal);
+    };
+    fillChat(store, convId, 6);
+    await expect(compactConversation({ store, convId, model: "m", settings: getSettings().agent, streamFn: counting, force: true, retryDelayMs: 0, idleTimeoutMs: 20 })).rejects.toThrow();
+    expect(calls).toBe(2);
   });
 
   it("the provider's real token counts make the summary start earlier", () => {

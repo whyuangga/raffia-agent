@@ -9,7 +9,7 @@ import { config } from "./config.js";
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionFunctionTool;
 
 export interface StreamYield {
-  type: "text" | "tool_call" | "usage" | "notice" | "thought" | "done";
+  type: "text" | "tool_call" | "usage" | "notice" | "thought" | "alive" | "done";
   text?: string;
   name?: string;
   args?: Record<string, unknown>;
@@ -20,6 +20,9 @@ export interface StreamYield {
   /** type "thought": how long the model thought before its answer started (ms) */
   ms?: number;
 }
+
+/** While the model streams only thinking, an "alive" chunk at most this often (so callers can tell it is not stuck) */
+const ALIVE_EVERY_MS = 10_000;
 
 /** Providers (base URLs) that rejected `stream_options`: asked without it from then on. */
 const noUsageOption = new Set<string>();
@@ -283,6 +286,7 @@ export const streamChat: StreamChatFn = async function* (
   let answerAt = 0;
   let thoughtSent = false;
   let hiddenThinking = false;
+  let lastAlive = Date.now();
 
   for await (const chunk of stream) {
     const usage = parseUsage((chunk as { usage?: unknown }).usage);
@@ -291,6 +295,10 @@ export const streamChat: StreamChatFn = async function* (
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) continue;
     const reasoning = hasReasoning(delta);
+    if (reasoning && Date.now() - lastAlive >= ALIVE_EVERY_MS) {
+      lastAlive = Date.now();
+      yield { type: "alive" };
+    }
     if (!firstAt && (delta.content || delta.tool_calls || reasoning)) firstAt = Date.now();
     if (reasoning && !thinkFrom && !answerAt) thinkFrom = Date.now();
     if (!answerAt && (delta.content || delta.tool_calls)) {
