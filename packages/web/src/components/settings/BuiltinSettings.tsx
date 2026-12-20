@@ -1035,6 +1035,7 @@ function agentDraft(a: AgentLoopSettings) {
     maxImages: String(a.maxImages),
     autoCompact: a.autoCompact,
     compactAt: String(a.compactAt),
+    compactDropOnFail: a.compactDropOnFail,
     contextWindow: a.contextWindow === null ? "" : String(a.contextWindow),
     testCheck: a.testCheck,
   };
@@ -1102,6 +1103,12 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
           hint={t("Pesan lama diringkas oleh model yang sama supaya percakapan bisa terus berlanjut. Riwayat di layar tetap utuh; hanya ingatan model yang diringkas.")}
           checked={d.autoCompact}
           onChange={(v) => set("autoCompact", v)}
+        />
+        <Toggle
+          label={t("Kalau meringkas gagal, lepas pesan lama dari ingatan model")}
+          hint={t("Supaya percakapan tetap muat dan bisa lanjut. Selalu ada tanda di chat; riwayat di layar tetap utuh. Kalau dimatikan, percakapan lanjut tanpa ringkasan (bisa ditolak karena terlalu panjang).")}
+          checked={d.compactDropOnFail}
+          onChange={(v) => set("compactDropOnFail", v)}
         />
         <div className="field-grid">
           <Field label={t("Ringkas saat konteks terpakai")} hint={t("Persen dari context window (50–95).")}>
@@ -1182,6 +1189,7 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               maxImages: num(d.maxImages, a.maxImages),
               autoCompact: d.autoCompact,
               compactAt: num(d.compactAt, a.compactAt),
+              compactDropOnFail: d.compactDropOnFail,
               contextWindow: numOrNull(d.contextWindow),
               testCheck: d.testCheck,
             },

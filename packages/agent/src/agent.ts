@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
+import { clampRatio, estimateMessageTokens, summaryPrompt, tokensOf, trimBudget, trimToolOutput } from "./compact.js";
 import type { AccessMode, AgentLoopSettings, ChatEvent, ChatMessage, FileDiff, ThinkingLevel, ToolOutcome, ToolResult, UiLang } from "@raffia/shared";
 import { streamChat, toOpenAIMessages, type LlmEndpoint, type StreamChatFn, type StreamYield } from "./llm.js";
 import { availableToolNames, getToolSchemas, isConcurrencySafe, runTool, type ToolContext } from "./tools.js";
@@ -66,6 +66,10 @@ export interface RunOptions {
   streamFn?: StreamChatFn;
   /** Extra system context for this run (e.g. "this is an unattended scheduled task") */
   systemNote?: string;
+  /** Real tokens per estimated token of this chat (from earlier replies); 1 = unknown. Corrects the trimming budget. */
+  tokenRatio?: number;
+  /** The provider reported real token counts: the new ratio (real / estimated) */
+  onTokenRatio?: (ratio: number) => void;
   /** Summary of the older messages of this chat (they are not in `messages`) */
   summary?: string;
   /** Chat details tools may need (e.g. schedule_task copies the model) */
@@ -230,8 +234,21 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
           ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
           : getToolSchemas();
   const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(toolSchemas()).length);
-  const toModel = (h: ChatMessage[]) =>
-    toOpenAIMessages(trimToolOutput(h, Math.max(1_000, trimBudget(s) - fixedTokens), opts.lang), { vision, maxImages: s.maxImages, systemExtra });
+  // The ~4 characters per token guess is corrected with the provider's real counts (code and Indonesian text
+  // often take more tokens than that), so trimming starts before the request really outgrows the window.
+  let ratio = clampRatio(opts.tokenRatio);
+  /** Estimated tokens of the latest request (to compare with the provider's count) */
+  let sentEstimate = 0;
+  const toModel = (h: ChatMessage[]) => {
+    const trimmed = trimToolOutput(h, Math.max(1_000, Math.floor(trimBudget(s) / ratio) - fixedTokens), opts.lang);
+    sentEstimate = estimateMessageTokens(trimmed) + fixedTokens;
+    return toOpenAIMessages(trimmed, { vision, maxImages: s.maxImages, systemExtra });
+  };
+  const calibrate = (u: { input: number; estimated?: boolean }) => {
+    if (u.estimated || !(u.input > 0) || sentEstimate < 2_000) return;
+    ratio = clampRatio(u.input / sentEstimate);
+    opts.onTokenRatio?.(ratio);
+  };
 
   onEvent({ type: "message_start" });
 
@@ -372,6 +389,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       } else if (chunk.type === "tool_call" && chunk.name) {
         toolCalls.push({ name: chunk.name, args: chunk.args ?? {} });
       } else if (chunk.type === "usage" && chunk.usage) {
+        calibrate(chunk.usage);
         onEvent({ type: "usage", ...chunk.usage });
       } else if (chunk.type === "notice") notice(chunk.notice);
       else if (chunk.type === "thought" && typeof chunk.ms === "number") onEvent({ type: "thought", ms: Math.max(0, Math.round(chunk.ms)) });
@@ -447,7 +465,10 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       };
       for await (const chunk of stream) {
         if (chunk.type === "text" && chunk.text) emit(filter.push(chunk.text));
-        else if (chunk.type === "usage" && chunk.usage) onEvent({ type: "usage", ...chunk.usage });
+        else if (chunk.type === "usage" && chunk.usage) {
+          calibrate(chunk.usage);
+          onEvent({ type: "usage", ...chunk.usage });
+        }
         else if (chunk.type === "notice") notice(chunk.notice);
       }
       emit(filter.end());

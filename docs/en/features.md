@@ -227,6 +227,8 @@ The download icon at the top right of a session. A **dot** means a new version i
 
 When a chat nearly fills the model's limit (the **%** ring under the chat box, 80% by default), Raffia summarizes the older messages with the same model and carries on. Only the model's memory is summarized: every message stays visible, with a **📝 Earlier conversation summarized** marker. Click the **%** ring, then **Summarize now** to summarize at any time. Change or turn it off in **Settings → Agent loop → Long conversations**, including your model's context window size.
 
+A long older part is not sent all at once but in several parts (the line on screen shows *part 2 of 5*, and so on). If the provider rejects a part, Raffia tries again with smaller parts, and every finished part is saved right away. If summarizing still fails, the reason is shown and the older messages not yet summarized are let go from the model's memory so the conversation still fits, with a **✂️ Some older messages let go from the model's memory** marker (the history on screen stays complete). You can turn this off in the same place. When the provider reports real token counts, Raffia uses them to estimate the context use more accurately.
+
 ## Long tasks
 
 So it never loops forever, Raffia stops after a number of tool steps per message (20 by default). When it stops at that limit, a **Continue** button appears under the reply: one click and Raffia picks the task up with a fresh step budget. If the task turns out to be finished right at the limit, Raffia says so and only a small **Something missing? Continue** link appears, in case it judged wrong. Change the limit in **Settings → Plugins → Agent loop**.

@@ -234,6 +234,8 @@ export function createServer(deps: ServerDeps = {}) {
    */
   /** `autoApprove`: the user chose "Approve all" — the rest of this reply's approvals are given without asking */
   /** `abort`: stop this reply from the server side (Kendali PC's stop shortcut) */
+  /** Per chat: real tokens per estimated token, from the provider's counts (kept until the agent restarts) */
+  const tokenRatios = new Map<string, number>();
   const runningChats = new Map<
     string,
     {
@@ -1872,10 +1874,12 @@ export function createServer(deps: ServerDeps = {}) {
         streamFn: deps.streamFn,
         settings: getSettings().agent,
         force: true,
+        lang: reqLang(req),
+        ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
         onUsage: (u) => (usage = store.addConversationUsage(convId, u) ?? usage),
       });
       const body: CompactResponse = {
-        ...(r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { compacted: false }),
+        ...(r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars, ...(r.error ? { error: r.error } : {}) } : { compacted: false }),
         ...(usage ? { usage } : {}),
       };
       res.json(body);
@@ -2503,7 +2507,8 @@ export function createServer(deps: ServerDeps = {}) {
       send({ type: "turn", turnId });
       runningId = conv.id;
       runningChats.set(conv.id, running);
-      // Near the context limit: summarize the older turns first (the chat goes on without them if this fails)
+      // Near the context limit: summarize the older turns first, in pieces. If that fails, the older part not yet
+      // summarized is left out with a marker (setting compactDropOnFail), or the chat goes on as it is.
       const compactOpts: CompactOptions = {
         store,
         convId: conv.id,
@@ -2513,13 +2518,27 @@ export function createServer(deps: ServerDeps = {}) {
         signal: abortController.signal,
         settings: getSettings().agent,
         overheadTokens: requestOverheadTokens(),
+        lang,
+        ...(tokenRatios.has(conv.id) ? { tokenRatio: tokenRatios.get(conv.id) } : {}),
         onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u) }),
+        onProgress: (p) => send({ type: "compact", status: "progress", done: p.done, total: p.total }),
       };
       if (shouldCompact(compactOpts)) {
         send({ type: "compact", status: "start" });
         try {
           const r = await compactConversation(compactOpts);
-          send(r ? { type: "compact", status: "done", fromTurnId: r.fromTurnId, summaryChars: r.summaryChars } : { type: "compact", status: "skipped" });
+          send(
+            r
+              ? {
+                  type: "compact",
+                  status: "done",
+                  fromTurnId: r.fromTurnId,
+                  summaryChars: r.summaryChars,
+                  ...(r.dropped ? { dropped: r.dropped } : {}),
+                  ...(r.error ? { message: r.error } : {}),
+                }
+              : { type: "compact", status: "skipped" }
+          );
         } catch (e) {
           if (abortController.signal.aborted) throw e;
           send({ type: "compact", status: "failed", message: (e as Error)?.message ?? String(e) });
@@ -2683,6 +2702,8 @@ export function createServer(deps: ServerDeps = {}) {
         onEvent,
         chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
         lang,
+        ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
+        onTokenRatio: (r) => tokenRatios.set(convId, r),
         onStep: (step) => {
           // Saved now, so no longer "being written"
           running.live = "";

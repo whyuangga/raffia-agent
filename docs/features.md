@@ -227,6 +227,8 @@ Ikon unduh di kanan atas sesi. Ada **titik** = versi baru tersedia:
 
 Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawaannya 80%), Raffia meringkas pesan-pesan lama dengan model yang sama, lalu lanjut seperti biasa. Yang diringkas hanya ingatan model: semua pesan tetap terlihat, dengan penanda **📝 Percakapan sebelumnya diringkas**. Klik lingkaran **%** lalu **Ringkas sekarang** untuk meringkas kapan saja. Atur atau matikan di **Settings → Agent loop → Percakapan panjang**, termasuk ukuran context window modelmu.
 
+Pesan lama yang banyak tidak dikirim sekaligus, tapi dibagi beberapa bagian (tulisan di layar menunjukkan *bagian 2 dari 5*, dst.). Kalau provider menolak satu bagian, Raffia mencoba lagi dengan bagian yang lebih kecil, dan bagian yang sudah selesai langsung disimpan. Kalau meringkas tetap gagal, alasannya ditampilkan, lalu pesan lama yang belum teringkas dilepas dari ingatan model supaya percakapan tetap muat, dengan penanda **✂️ Sebagian pesan lama dilepas dari ingatan model** (riwayat di layar tetap utuh). Pilihan ini bisa dimatikan di tempat yang sama. Kalau provider melaporkan jumlah token asli, Raffia memakainya untuk memperkirakan pemakaian konteks dengan lebih tepat.
+
 ## Tugas panjang
 
 Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Kalau ternyata tugasnya sudah selesai tepat di batas itu, Raffia bilang begitu dan yang muncul hanya tautan kecil **Masih ada yang kurang? Lanjutkan**, untuk berjaga-jaga kalau penilaiannya keliru. Ubah batasnya di **Settings → Plugins → Agent loop**.

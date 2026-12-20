@@ -691,6 +691,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const rows = this.getMessageRows(convId);
       const summary = this.getSummary(convId);
       let marked = !summary;
+      // Summarizing failed and older messages were left out: the marker says so
+      const dropped = summary?.content.includes(DROP_NOTE_START) ? { compactDropped: true } : {};
       const display: ChatMessage[] = [];
       let pendingActivities: ToolActivity[] = [];
       let lastToolStartedAt = 0;
@@ -702,12 +704,12 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
           pendingActivities = [];
           const first = !marked && r.id > summary!.uptoId;
           if (first) marked = true;
-          display.push({ role: "user", content: r.content, steered: true, ...(first ? { compactedBefore: summary!.content.length } : {}) });
+          display.push({ role: "user", content: r.content, steered: true, ...(first ? { compactedBefore: summary!.content.length, ...dropped } : {}) });
         } else if (r.role === "user") {
           pendingActivities = [];
           const first = !marked && r.id > summary!.uptoId;
           if (first) marked = true;
-          display.push({ role: "user", content: r.content, turnId: r.id, ...(first ? { compactedBefore: summary!.content.length } : {}) });
+          display.push({ role: "user", content: r.content, turnId: r.id, ...(first ? { compactedBefore: summary!.content.length, ...dropped } : {}) });
         } else if (r.role === "assistant" && r.tool_name) {
           let args: Record<string, unknown> = {};
           try {
@@ -972,6 +974,9 @@ export function isSteeredRow(r: { role: string; tool_meta?: string | null }): bo
 }
 
 /** The user message that starts a turn (steering messages belong to the turn they were sent in). */
+/** Start of the note (in the summary) that stands in for older messages left out after summarizing failed */
+export const DROP_NOTE_START = "[Older messages were left out";
+
 export const isTurnStart = (r: { role: string; tool_meta?: string | null }) => r.role === "user" && !isSteeredRow(r);
 
 /** How long the agent worked on a final reply, stored on its `tool_meta` (ignores malformed JSON). */
