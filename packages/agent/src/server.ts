@@ -195,7 +195,12 @@ export function createServer(deps: ServerDeps = {}) {
       ? deps.terminals
       : deps.store
         ? null
-        : new TerminalManager({ stateFile: config.terminalsFile, workspaceDir: () => config.workspaceDir, shell: () => resolveUserShell(getSettings().shell) });
+        : new TerminalManager({
+            stateFile: config.terminalsFile,
+            workspaceDir: () => config.workspaceDir,
+            shell: () => resolveUserShell(getSettings().shell),
+            port: config.port,
+          });
   setTerminals(terminals);
   const app = express();
   catchAsyncErrors(app);
@@ -2777,7 +2782,6 @@ export function createServer(deps: ServerDeps = {}) {
     });
   }
 
-  // Unknown API routes and failures answer JSON (the UI shows `error`), never Express's HTML page.
   // ---------- Review panel (right panel → File → Berubah) ----------
   app.get("/api/review", async (_req: Request, res: Response) => {
     res.json(await getReview(config.workspaceDir));
@@ -2801,13 +2805,13 @@ export function createServer(deps: ServerDeps = {}) {
   // ---------- Built-in terminal (right panel → Terminal) ----------
   const termGuard = (req: Request, res: Response): TerminalManager | null => {
     if (!terminals) {
-      res.status(404).json({ error: pick(reqLang(req), "Terminal bawaan tidak tersedia.", "The built-in terminal is not available.") });
+      res.status(404).json({ error: pick(reqLang(req), "Terminal bawaan tidak tersedia.", "The built-in terminal is not available."), code: "terminal_unavailable" });
       return null;
     }
     return terminals;
   };
   const termMissing = (req: Request, res: Response) =>
-    res.status(404).json({ error: pick(reqLang(req), "Terminal ini sudah ditutup.", "This terminal was closed.") });
+    res.status(404).json({ error: pick(reqLang(req), "Terminal ini sudah ditutup.", "This terminal was closed."), code: "terminal_missing" });
   app.get("/api/terminals", (req: Request, res: Response) => {
     const m = termGuard(req, res);
     if (m) res.json({ terminals: m.list(), pty: Boolean(loadPty()) });
@@ -2873,6 +2877,7 @@ export function createServer(deps: ServerDeps = {}) {
     });
   });
 
+  // Unknown API routes and failures answer JSON (the UI shows `error`), never Express's HTML page.
   app.use("/api", (_req: Request, res: Response) => {
     res.status(404).json({ error: "Endpoint API tidak ditemukan." });
   });

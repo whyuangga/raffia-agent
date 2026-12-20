@@ -69,8 +69,8 @@ Right panel â†’ **Terminal**. A real terminal with your chosen shell (Settings â
 
 - Raffia can read and type in this terminal, for example to run a dev server or read a build error you ran yourself. Every command from Raffia follows the access mode, just like normal shell commands. When Raffia types, the Terminal panel opens by itself.
 - Logins that ask questions (for example `gh auth login`) can run here. Passwords and OTP codes are always typed by you.
-- **Put the output in the chat box** copies the last 60 lines into the chat box.
-- The terminal's content stays after Raffia is reopened. The shell starts fresh: click **Start again**.
+- **Put the output in the chat box** copies the last 60 lines into the chat box (not sent yet, so you can add a question).
+- The terminal's content stays after Raffia is reopened. The shell starts fresh when you open that terminal. When the shell stops (for example after `exit`), click **Start again**.
 - **Agent commands** (switch on top) shows the background commands Raffia started with the shell tool.
 - On phones a key row with Esc, Tab, Ctrl and the arrows appears.
 - When the terminal component can't load on that PC, the terminal runs in **simple mode**: normal commands work, but full-screen programs and hidden input (passwords) don't yet.

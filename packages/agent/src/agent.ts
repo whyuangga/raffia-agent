@@ -216,7 +216,8 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     modePrompt(mode, workspaceDir ?? config.workspaceDir),
     project.prompt,
     shellPrompt(resolveShell(getSettings().shell)),
-    terminalsPrompt(),
+    // Plan / Desain mode don't offer the terminal tool
+    opts.plan || design ? "" : terminalsPrompt(),
     skillsIndex,
     memory,
     getMcp()?.prompt() ?? "",

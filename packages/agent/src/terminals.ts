@@ -91,6 +91,22 @@ export function shellArgs(sh: ResolvedShell, pty: boolean): string[] {
   return ["-i"];
 }
 
+/**
+ * Environment of a terminal shell: the user's own, without Raffia's internals. PORT is Raffia's port (a
+ * `npm run dev` would try to take it), RAFFIA_* hold its access token and data paths, and ELECTRON_RUN_AS_NODE
+ * would break Electron apps started from the terminal.
+ */
+export function terminalEnv(base: NodeJS.ProcessEnv, raffiaPort?: number): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (/^RAFFIA_/i.test(k) || k === "ELECTRON_RUN_AS_NODE") continue;
+    if (k === "PORT" && raffiaPort !== undefined && String(v) === String(raffiaPort)) continue;
+    env[k] = v;
+  }
+  env.RAFFIA_TERMINAL = "1";
+  return env;
+}
+
 /** Cut raw output at a line start so a replay does not begin in the middle of an escape sequence */
 export function tailAtLine(buf: string, max: number): string {
   if (buf.length <= max) return buf;
@@ -112,6 +128,8 @@ export interface TerminalManagerOptions {
   shell: () => ResolvedShell;
   /** Force simple mode (tests) */
   noPty?: boolean;
+  /** Raffia's own port (not handed to the shells as PORT) */
+  port?: number;
 }
 
 export class TerminalManager {
@@ -355,7 +373,7 @@ export class TerminalManager {
     t.shell = sh.label;
     delete t.exitCode;
     const cwd = existsSync(t.cwd) ? t.cwd : this.o.workspaceDir();
-    const env: NodeJS.ProcessEnv = { ...process.env, RAFFIA_TERMINAL: "1" };
+    const env = terminalEnv(process.env, this.o.port);
     const pty = this.o.noPty ? null : loadPty();
     let proc: Proc | null = null;
     if (pty) {

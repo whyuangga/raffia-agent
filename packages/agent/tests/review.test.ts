@@ -168,6 +168,19 @@ describe.skipIf(!hasGit)("review panel on a real repo", () => {
     expect((await revertChange(d, { path: "/etc/passwd" }, "en")).ok).toBe(false);
   });
 
+  it.skipIf(process.platform === "win32")("never deletes through a folder link or an ignored file", async () => {
+    const d = repo();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "raffia-outside-"));
+    fs.writeFileSync(path.join(outside, "keep.txt"), "mine\n");
+    fs.symlinkSync(outside, path.join(d, "link"));
+    fs.writeFileSync(path.join(d, ".gitignore"), "secret.env\n");
+    fs.writeFileSync(path.join(d, "secret.env"), "KEY=1\n");
+    expect((await revertChange(d, { path: "link/keep.txt" }, "en")).ok).toBe(false);
+    expect(fs.existsSync(path.join(outside, "keep.txt"))).toBe(true);
+    expect((await revertChange(d, { path: "secret.env" }, "en")).ok).toBe(false);
+    expect(fs.existsSync(path.join(d, "secret.env"))).toBe(true);
+  });
+
   it("commits everything (with a default message) and reports a push without a remote", async () => {
     const d = repo();
     fs.writeFileSync(path.join(d, "fresh.md"), "x\n");

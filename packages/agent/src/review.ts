@@ -289,6 +289,9 @@ export async function revertChange(root: string, req: ReviewRevertRequest, lang?
   if (!tracked) {
     const inHead = commit && (await git(root, ["cat-file", "-e", `HEAD:${rel}`])).code === 0;
     if (!inHead) {
+      // Only a file git itself lists as new is deleted (never something behind a folder link or an ignored file)
+      const listed = await git(root, ["ls-files", "--others", "--exclude-standard", "-z", "--", rel]);
+      if (listed.code !== 0 || !listed.stdout.split("\0").includes(rel)) return fail(L("Tidak ada perubahan lagi di file ini.", "This file has no changes anymore."));
       try {
         await unlink(path.join(root, rel));
         return { ok: true, output: "" };

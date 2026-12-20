@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { TermScreen, terminalText } from "@raffia/shared";
-import { loadPty, setTerminals, shellArgs, tailAtLine, TerminalManager } from "../src/terminals.js";
+import { loadPty, setTerminals, shellArgs, tailAtLine, terminalEnv, TerminalManager } from "../src/terminals.js";
 import { terminalTool, terminalsPrompt } from "../src/terminal_tool.js";
 import type { ResolvedShell } from "../src/shells.js";
 
@@ -82,6 +82,13 @@ describe("terminal helpers", () => {
     expect(shellArgs({ ...bash, dialect: "powershell", path: "pwsh" }, true)).toEqual(["-NoLogo"]);
     expect(shellArgs({ ...bash, dialect: "powershell", path: "pwsh" }, false)).toEqual(["-NoLogo", "-NoExit", "-Command", "-"]);
     expect(shellArgs({ ...bash, path: "C:\\Program Files\\Git\\bin\\bash.exe" }, true)).toEqual(["--login", "-i"]);
+  });
+
+  it("shells don't get Raffia's port, token or data paths", () => {
+    const env = terminalEnv({ PATH: "/bin", HOME: "/h", PORT: "8787", RAFFIA_AUTH_TOKEN: "x", RAFFIA_DB_PATH: "/d", ELECTRON_RUN_AS_NODE: "1" }, 8787);
+    expect(env).toEqual({ PATH: "/bin", HOME: "/h", RAFFIA_TERMINAL: "1" });
+    // A PORT the user set themselves (not Raffia's) stays
+    expect(terminalEnv({ PORT: "3000" }, 8787).PORT).toBe("3000");
   });
 
   it("tailAtLine starts at a line", () => {

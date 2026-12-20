@@ -2336,6 +2336,12 @@ export default function App() {
               } else void send(text);
               if (window.innerWidth <= MOBILE_BP) toggleRight();
             }}
+            onPutInChat={(text) => {
+              setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+              // Phones: the panel covers the chat box, so close it to show where the text went
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+              else setToast(t("Ditambahkan ke kotak chat"));
+            }}
             onMention={(path) => {
               setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
               // Phones: the panel covers the chat box, so close it to show where the file went

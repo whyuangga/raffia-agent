@@ -230,8 +230,14 @@ function TermView({
             }
             redraw();
           }
-        } catch {
+        } catch (e) {
           if (ac.signal.aborted) return;
+          // Closed elsewhere (another device, or the AI): stop retrying
+          if ((e as { code?: unknown }).code === "terminal_missing") {
+            done = true;
+            onClosed();
+            return;
+          }
         }
         if (!done) await new Promise((r) => setTimeout(r, 1500));
       }

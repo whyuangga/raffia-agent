@@ -983,10 +983,15 @@ export const pushReview = () => apiFetch("/api/review/push", { method: "POST" })
 export const prReview = () => apiFetch("/api/review/pr", { method: "POST" }).then(reviewJson<ReviewActionResult>);
 
 // ---------- Built-in terminal (right panel → Terminal) ----------
+/** A PC server from before the terminal answers 404 without the terminal's own `code` */
 const termJson = async <T,>(res: Response): Promise<T> => {
   if (res.status === 404) {
-    const body = await res.clone().json().catch(() => ({}));
-    if (!body?.error) throw new Error(t("Raffia di PC belum mendukung terminal bawaan. Perbarui aplikasinya di PC dulu."));
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => ({}))) as { code?: unknown; error?: unknown };
+    if (typeof body.code !== "string") throw new Error(t("Raffia di PC belum mendukung terminal bawaan. Perbarui aplikasinya di PC dulu."));
+    throw Object.assign(new Error(typeof body.error === "string" ? body.error : `HTTP 404`), { status: 404, code: body.code });
   }
   return json<T>(res);
 };

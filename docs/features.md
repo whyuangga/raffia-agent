@@ -69,8 +69,8 @@ Panel kanan → **Terminal**. Terminal sungguhan dengan shell pilihanmu (Setting
 
 - Raffia bisa membaca dan mengetik di terminal ini, misalnya menjalankan server dev atau membaca error build yang kamu jalankan sendiri. Setiap perintah dari Raffia mengikuti mode akses, sama seperti perintah shell biasa. Saat Raffia mengetik, panel Terminal terbuka sendiri.
 - Login yang butuh jawaban (misalnya `gh auth login`) bisa dijalankan di sini. Kata sandi dan kode OTP selalu kamu ketik sendiri.
-- **Kirim keluaran ke kotak chat** menyalin 60 baris terakhir ke kotak chat.
-- Isi terminal tetap ada setelah Raffia dibuka lagi. Shell-nya mulai baru: klik **Mulai lagi**.
+- **Kirim keluaran ke kotak chat** menyalin 60 baris terakhir ke kotak chat (belum terkirim, jadi kamu bisa menambah pertanyaan).
+- Isi terminal tetap ada setelah Raffia dibuka lagi. Shell-nya mulai baru saat terminal itu dibuka. Kalau shell berhenti (misalnya setelah `exit`), klik **Mulai lagi**.
 - **Perintah agent** (tombol di atas) menampilkan perintah latar yang dijalankan Raffia lewat tool shell.
 - Di HP muncul baris tombol Esc, Tab, Ctrl, dan panah.
 - Kalau komponen terminal tidak bisa dimuat di PC itu, terminal jalan di **mode sederhana**: perintah biasa tetap bisa, tapi program layar penuh dan input tersembunyi (kata sandi) belum.

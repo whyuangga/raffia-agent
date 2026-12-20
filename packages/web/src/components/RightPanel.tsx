@@ -64,8 +64,10 @@ interface Props {
   onOpenFolder?: () => void;
   /** The AI opened / used a built-in terminal: show it (`seq` makes a repeat request count) */
   terminalRequest?: { id?: string; seq: number } | null;
-  /** Review comments, terminal output, "ask Raffia": into the chat */
+  /** Review comments, "ask Raffia": into the chat */
   onSendToChat?: (text: string) => void;
+  /** Puts text into the chat box without sending it (terminal output) */
+  onPutInChat?: (text: string) => void;
 }
 
 export default function RightPanel(props: Props) {
@@ -164,7 +166,7 @@ export default function RightPanel(props: Props) {
           </div>
           {shellView === "terminal" ? (
             <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
-              <TerminalPane request={terminalRequest} onToChat={props.onSendToChat} />
+              <TerminalPane request={terminalRequest} onToChat={props.onPutInChat} />
             </Suspense>
           ) : (
             <ShellsTab shells={props.shells} />
