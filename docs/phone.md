@@ -18,6 +18,10 @@ Akses dari HP **mati secara default**. Saat dinyalakan, server dibuka ke jaringa
 
 Geser kembali (atau tombol Kembali) di aplikasi HP menutup yang paling atas dulu, satu per satu: menu atau dialog, kartu `/btw`, pencarian atau kotak edit, halaman di dalam Settings, Settings, panel kanan, lalu sidebar. Kalau sudah tidak ada yang terbuka, muncul pesan **"Tekan kembali sekali lagi untuk keluar"**; tekan Kembali lagi dalam 2 detik untuk keluar. Ini juga berlaku di PWA yang dipasang ke layar utama.
 
+## Notifikasi
+
+Saat aplikasi HP di latar belakang, Raffia memberi notifikasi ketika selesai menjawab, butuh persetujuan, atau bertanya. Ketuk notifikasinya untuk membuka chat itu. Android 13 ke atas meminta izin sekali. Notifikasi hanya muncul selama aplikasinya masih berjalan di latar belakang (kalau Android menutupnya, notifikasi tidak datang). Matikan di **Settings → General → Notifikasi**.
+
 ## Update di HP
 
 Aplikasi HP mengecek GitHub Releases sendiri, tanpa perlu tersambung ke PC. Saat ada versi baru, banner menawarkan **Unduh & pasang**.

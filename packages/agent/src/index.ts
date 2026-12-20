@@ -1,6 +1,7 @@
 import os from "node:os";
 import { createServer } from "./server.js";
 import { config } from "./config.js";
+import { installLifeline } from "./lifeline.js";
 
 function getLanUrls(port: number): string[] {
   const urls: string[] = [];
@@ -20,6 +21,9 @@ function getLanUrls(port: number): string[] {
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection (server keeps running):", reason);
 });
+
+// Stop together with the Raffia app (crash / killed) and run the exit hooks on a stop signal
+installLifeline();
 
 const app = createServer();
 const host = config.host;

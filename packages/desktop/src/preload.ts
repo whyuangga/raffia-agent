@@ -49,6 +49,10 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
   perf: {
     get: (): Promise<DesktopPerf | null> => ipcRenderer.invoke("raffia:perf:get"),
   },
+  /** Notifications (reply done / needs approval): clicking one brings the window back, also from the tray */
+  window: {
+    show: (): Promise<boolean> => ipcRenderer.invoke("raffia:window:show"),
+  },
   /** Settings → Editor (ACP) */
   acp: {
     /** The command + args a code editor runs (`Raffia acp`); null outside the Raffia window */

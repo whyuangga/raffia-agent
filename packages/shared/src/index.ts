@@ -426,6 +426,8 @@ export type ChatEvent =
   /** The model rejected the chosen thinking level: the reply was asked again without it */
   /** pc_stopped: Kendali PC was stopped with the shortcut (Ctrl+Alt+Shift+Backspace) or POST /api/pc/stop */
   | { type: "notice"; code: "thinking_unsupported" | "pc_stopped" }
+  /** Project instruction files of the workspace (AGENTS.md, CLAUDE.md, …) followed in this reply */
+  | { type: "instructions"; files: string[] }
   | { type: "error"; message: string };
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
@@ -435,6 +437,8 @@ export interface HealthStatus {
   ok: boolean;
   authRequired: boolean;
   version: string;
+  /** Process id of the agent */
+  pid?: number;
 }
 
 // ---------- Phone access / Tailscale (GET /api/network) ----------

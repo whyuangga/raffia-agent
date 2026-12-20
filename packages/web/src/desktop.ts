@@ -35,6 +35,10 @@ interface RaffiaDesktopBridge {
   acp?: {
     info(): Promise<DesktopAcpInfo | null>;
   };
+  /** Bring the window to the front (a clicked notification; absent in older builds) */
+  window?: {
+    show(): Promise<boolean>;
+  };
   /** Right panel: open a workspace file in its own program / show it in the folder (absent in older builds) */
   files?: {
     open(rel: string): Promise<boolean>;

@@ -18,6 +18,10 @@ Phone access is **off by default**. Turning it on opens the server to the networ
 
 Swiping back (or the Back button) in the phone app closes what is on top first, one at a time: a menu or dialog, the `/btw` card, search or the edit box, a page inside Settings, Settings, the right panel, then the sidebar. With nothing left open you see **"Press back again to exit"**; press Back again within 2 seconds to leave. This also works in the PWA added to the home screen.
 
+## Notifications
+
+While the phone app is in the background, Raffia notifies you when it finishes a reply, needs approval or asks something. Tap the notification to open that chat. Android 13 and later ask for permission once. Notifications only come while the app is still running in the background (if Android closes it, they don't arrive). Turn them off in **Settings → General → Notifications**.
+
 ## Updates on the phone
 
 The phone app checks GitHub Releases itself, without needing the PC. When a new version is out, a banner offers **Download & install**.

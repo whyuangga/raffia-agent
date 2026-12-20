@@ -9,6 +9,7 @@ import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
+import { loadProjectInstructions } from "./instructions.js";
 import { externalTools } from "./external_tools.js";
 import { pick } from "./i18n.js";
 import { getMcp } from "./mcp.js";
@@ -207,8 +208,12 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   const design: DesignRun | null = opts.design && !opts.plan && !opts.planTasks?.length ? { ...opts.design, libs: { ...opts.design.libs }, vision } : null;
   const skillsIndex = await getSkills().prompt(availableToolNames());
   const memory = memoryPrompt();
+  // AGENTS.md / CLAUDE.md / … of the workspace (the chat shows which files were followed)
+  const project = loadProjectInstructions(root);
+  if (project.files.length) onEvent({ type: "instructions", files: project.files });
   const systemExtra = [
     modePrompt(mode, workspaceDir ?? config.workspaceDir),
+    project.prompt,
     shellPrompt(resolveShell(getSettings().shell)),
     skillsIndex,
     memory,

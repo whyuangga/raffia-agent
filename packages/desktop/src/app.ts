@@ -35,6 +35,7 @@ import { DesktopUpdater, detectSupport, packageTypeOf, type UpdateFeed, type Upd
 import type { DesktopBusy, DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
 import { errorPage, splashPage } from "./pages.js";
 import { RaffiaServer } from "./server.js";
+import { stopLeftoverAgent } from "./leftover.js";
 import { L, resolveLang, setLang } from "./i18n.js";
 import { SERVER_STATE_FILE } from "./acp-host.js";
 import { acpCommand, appImageSwitches } from "./acp-args.js";
@@ -63,6 +64,8 @@ const LOG_FILE = path.join(USER_DATA, "logs", "server.log");
 const UPDATE_LOG = path.join(USER_DATA, "logs", "update.log");
 /** Where `Raffia acp` (code editors) finds the running server: { url, token, pid, version } */
 const SERVER_STATE = path.join(USER_DATA, SERVER_STATE_FILE);
+/** pid + port of the running agent: a leftover of a crashed run is stopped at the next start */
+const AGENT_RECORD = path.join(USER_DATA, "agent.json");
 /** Per-launch key for the agent's internal update-feed route (the only caller is this process). */
 const DESKTOP_KEY = randomBytes(24).toString("hex");
 const APPIMAGE = process.env.APPIMAGE || undefined;
@@ -146,6 +149,8 @@ async function startServer(settleMs = 0): Promise<void> {
     cfg.token = newToken();
     save();
   }
+  // An agent left running by a crashed earlier run would hold its port and child processes: stop it first
+  await stopLeftoverAgent(AGENT_RECORD, { log: (line) => console.log(line) }).catch(() => false);
   const port = await findFreePort(cfg.port, host, 30, settleMs);
   const token = cfg.lan ? cfg.token : "";
   const env: NodeJS.ProcessEnv = {
@@ -160,6 +165,8 @@ async function startServer(settleMs = 0): Promise<void> {
     RAFFIA_BACKUP_DIR: path.join(USER_DATA, "backups"),
     RAFFIA_WEB_DIST: WEB_DIST,
     RAFFIA_DESKTOP: "1",
+    // The agent stops itself when this app process disappears (crash, killed from the task manager)
+    RAFFIA_PARENT_PID: String(process.pid),
     // Installed version, for the "new version available" check (GitHub Releases)
     RAFFIA_APP_VERSION: app.getVersion(),
     // In-app updates: how this copy was installed (download link) + key of the internal feed route
@@ -175,6 +182,8 @@ async function startServer(settleMs = 0): Promise<void> {
     // A .env placed in the data folder is picked up by the agent (dotenv reads the cwd).
     cwd: USER_DATA,
     logFile: LOG_FILE,
+    recordFile: AGENT_RECORD,
+    port,
     forkUtility: (modulePath, childEnv, cwd) =>
       utilityProcess.fork(modulePath, [], { env: childEnv, cwd, stdio: "pipe", serviceName: SERVER_SERVICE }),
   });
@@ -765,6 +774,12 @@ ipcMain.handle("raffia:file:show", (e, rel: unknown) => {
   } catch {
     return false;
   }
+});
+// A clicked notification (reply done / needs approval) brings the window back, also from the tray
+ipcMain.handle("raffia:window:show", (e) => {
+  if (!fromAppTop(e)) return false;
+  showWindow();
+  return true;
 });
 // Settings → Browser → download folder: the system "choose folder" window (only the path comes back)
 ipcMain.handle("raffia:dialog:pick-folder", async (e, defaultPath: unknown) => {

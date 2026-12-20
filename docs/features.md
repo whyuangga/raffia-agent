@@ -239,13 +239,28 @@ Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak ch
 
 Memakai **Groq Whisper** (cloud, paket gratis ±8 jam audio per hari). Isi Groq API key sekali di **Settings → Plugins → Input suara**, dari [console.groq.com/keys](https://console.groq.com/keys). Bahasa Indonesia dan Inggris terdeteksi otomatis. **Kamus istilah** membantu ejaan nama dan istilah teknis. Tanpa key, Raffia memakai pengenal suara bawaan browser (hanya Chrome/Edge).
 
+## Petunjuk proyek (AGENTS.md)
+
+Taruh file **`AGENTS.md`** di folder kerja (format yang sama dengan Codex, OpenCode, dan Cursor) berisi aturan proyekmu: cara build dan tes, gaya kode, hal yang tidak boleh diubah. Raffia membacanya di setiap pesan dan mengikutinya tanpa perlu diulang di tiap chat. `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md`, dan `RAFFIA.md` juga dibaca; file yang isinya sama, atau cuma menunjuk ke `AGENTS.md`, dipakai sekali saja.
+
+- Perubahan di file itu langsung berlaku di pesan berikutnya.
+- Saat pertama dipakai di sebuah chat, muncul tulisan kecil **Mengikuti petunjuk proyek: AGENTS.md**.
+- File yang sangat panjang dipotong supaya tidak memenuhi konteks (sekitar 12.000 huruf per file, 20.000 total). Raffia diberi tahu bagian mana yang terpotong dan bisa membaca sisanya sendiri.
+- Permintaanmu langsung di chat tetap didahulukan daripada isi file.
+
+## Notifikasi
+
+Saat kamu sedang tidak melihat Raffia (aplikasi lain di depan, jendela di tray, atau aplikasi HP di latar belakang), Raffia memberi notifikasi ketika **selesai menjawab**, **butuh persetujuan**, atau **bertanya**. Klik notifikasinya untuk langsung membuka chat itu. Tidak ada notifikasi saat kamu menekan Stop sendiri, atau saat pesan berikutnya di antrean langsung dikirim.
+
+Izin notifikasi diminta sekali, saat kamu mengirim pesan pertama. Matikan atau izinkan lagi di **Settings → General → Notifikasi** (disimpan per perangkat).
+
 ## Memori
 
 Raffia mengingat fakta dan preferensi penting (misalnya "aku pakai Windows", "jawab singkat") dan menyertakannya di chat berikutnya. Kamu bisa melihat, mengubah, menghapus, atau mematikannya di **Settings → Memori**. Teks yang mirip password, token, atau API key ditolak otomatis.
 
 ## Tugas terjadwal
 
-Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi.
+Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi (lihat [Notifikasi](#notifikasi)).
 
 - Hanya jalan saat Raffia hidup. Run yang terlewat kurang dari 12 jam dijalankan sekali saat Raffia dibuka.
 - Tidak ada yang menjawab kartu izin, jadi kartu izin ditolak otomatis. Pilih mode akses yang cukup untuk tugasnya.

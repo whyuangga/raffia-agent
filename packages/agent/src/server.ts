@@ -256,11 +256,14 @@ export function createServer(deps: ServerDeps = {}) {
   }
 
   // ---------- Health Check (always public for mobile/PWA reachability check) ----------
-  app.get("/api/health", (_req: Request, res: Response) => {
+  app.get("/api/health", (req: Request, res: Response) => {
+    const local = /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress ?? "");
     const status: HealthStatus = {
       ok: true,
       authRequired: Boolean(config.authToken),
       version: "0.1.0",
+      // The desktop app recognises a leftover agent of an earlier run by this (and stops it); only asked on this PC
+      ...(local ? { pid: process.pid } : {}),
     };
     res.json(status);
   });

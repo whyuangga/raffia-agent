@@ -6,6 +6,7 @@ import QrScanner from "../QrScanner";
 import { Field, Toggle } from "./BuiltinSettings";
 import { setExamplesHidden, useExamplesHidden } from "../../examples";
 import { setAutoOpen, useAutoOpen } from "../../files";
+import { notifyPermission, requestNotifyPermission, setNotifyEnabled, useNotifyEnabled, type NotifyPermission } from "../../notify";
 import { setMotionPref, useMotionPref, useOsReducedMotion, type MotionPref } from "../../motion";
 import { detectLang, locale, setLangPref, t, tx, type LangPref, useLangPref } from "../../i18n";
 import { desktopPerf, desktopUpdate, perfRows, useDesktopUpdate } from "../../desktop";
@@ -121,6 +122,8 @@ export default function GeneralPane(p: Props) {
           onChange={setAutoOpen}
         />
       </section>
+
+      <NotifyCard />
 
       <form className="pane-card" onSubmit={testAndSave}>
         <div className="pane-card-title">{t("Server agent (LAN / Tailscale)")}</div>
@@ -322,6 +325,36 @@ function MotionCard() {
           ))}
         </div>
       </div>
+    </section>
+  );
+}
+
+/** Notifications while Raffia isn't in front: reply done, needs approval / a question, scheduled tasks. */
+function NotifyCard() {
+  const on = useNotifyEnabled();
+  const [perm, setPerm] = useState<NotifyPermission | null>(null);
+  useEffect(() => {
+    void notifyPermission().then(setPerm);
+  }, [on]);
+  const allow = async () => setPerm(await requestNotifyPermission());
+  return (
+    <section className="pane-card">
+      <Toggle
+        label={t("Notifikasi")}
+        hint={t("Kabari saat Raffia selesai menjawab, butuh persetujuan, atau bertanya — hanya ketika kamu sedang tidak melihat Raffia (aplikasi lain di depan, jendela di tray, atau aplikasi HP di latar belakang). Klik notifikasinya untuk membuka chat itu.")}
+        checked={on}
+        onChange={(v) => {
+          setNotifyEnabled(v);
+          if (v) void allow();
+        }}
+      />
+      {on && perm === "unsupported" && <div className="pane-card-sub">{t("Browser ini tidak mendukung notifikasi.")}</div>}
+      {on && perm === "denied" && <div className="pane-card-sub">{t("Izin notifikasi ditolak. Izinkan lagi lewat pengaturan browser atau pengaturan aplikasi di HP.")}</div>}
+      {on && perm === "default" && (
+        <button type="button" className="btn-secondary" onClick={() => void allow()}>
+          {t("Izinkan notifikasi")}
+        </button>
+      )}
     </section>
   );
 }
