@@ -67,6 +67,11 @@ const ALLOW: Array<[string, string]> = [
   ["mcp_tools.ts", "Tambah server MCP {} ({})?"], // approval reasons: catalog has the joined sentences
   ["mcp_tools.ts", "Tambah server MCP {}? Server lokal"],
   ["index.ts", ""],
+  ["terminal_tool.ts", "Pakai untuk: perintah yang terus berjalan"], // terminal tool description (model-only)
+  ["terminal_tool.ts", "atau membaca keluaran yang pengguna jalankan"],
+  ["terminal_tool.ts", "action: list = daftar terminal"],
+  ["terminal_tool.ts", "Kata sandi, kode OTP"],
+  ["terminals.ts", "Raffia dibuka lagi · reopened"], // divider in the terminal output, both languages
   ["pc_control.ts", "list_apps = aplikasi yang sudah terpasang"], // pc tool description (model-only)
   ["pc_control.ts", "MENGENDALIKAN ISI APLIKASI: list_windows"], // pc tool description, tahap 3a part (model-only)
   ["pc_control.ts", "open_app = buka aplikasi"],

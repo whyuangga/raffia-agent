@@ -32,6 +32,10 @@ const FileViewer = lazy(
   )
 );
 
+// Review panel (File → Berubah) and the built-in terminal: loaded when first shown
+const ReviewPane = lazy(loadChunk(() => import("./ReviewPane"), () => ({ default: () => <ChunkError /> })));
+const TerminalPane = lazy(loadChunk(() => import("./TerminalPane"), () => ({ default: () => <ChunkError /> })));
+
 type Tab = "files" | "agents" | "shells";
 
 interface Props {
@@ -58,12 +62,23 @@ interface Props {
   onStop?: () => void;
   /** Desktop app: the work folder in the file manager */
   onOpenFolder?: () => void;
+  /** The AI opened / used a built-in terminal: show it (`seq` makes a repeat request count) */
+  terminalRequest?: { id?: string; seq: number } | null;
+  /** Review comments, terminal output, "ask Raffia": into the chat */
+  onSendToChat?: (text: string) => void;
 }
 
 export default function RightPanel(props: Props) {
   const [tab, setTab] = useState<Tab>("files");
   const [openPath, setOpenPath] = useState<string | null>(null);
-  const { openRequest, browserView, browserLive } = props;
+  const { openRequest, browserView, browserLive, terminalRequest } = props;
+  const [shellView, setShellView] = useState<"terminal" | "agent">("terminal");
+
+  useEffect(() => {
+    if (!terminalRequest) return;
+    setTab("shells");
+    setShellView("terminal");
+  }, [terminalRequest]);
 
   useEffect(() => {
     if (!openRequest) return;
@@ -102,7 +117,7 @@ export default function RightPanel(props: Props) {
         </button>
         <button type="button" className={`rp-tab ${tab === "shells" ? "active" : ""}`} onClick={() => setTab("shells")}>
           <IconTerminal size={15} />
-          <span>{t("Shell")}</span>
+          <span>{t("Terminal")}</span>
           {props.shells.length > 0 && <span className="rp-badge">{props.shells.length}</span>}
         </button>
         <button
@@ -125,6 +140,7 @@ export default function RightPanel(props: Props) {
           onOpenFolder={props.onOpenFolder}
           openPath={openPath}
           setOpenPath={setOpenPath}
+          onSendToChat={props.onSendToChat}
         />
       )}
       {tab === "agents" && (
@@ -133,7 +149,28 @@ export default function RightPanel(props: Props) {
           <AgentsTab streaming={props.streaming} model={props.model} accessMode={props.accessMode} shells={props.shells} />
         </>
       )}
-      {tab === "shells" && <ShellsTab shells={props.shells} />}
+      {tab === "shells" && (
+        <div className="rp-body">
+          <div className="rp-seg">
+            <button type="button" className={`rp-seg-btn ${shellView === "terminal" ? "active" : ""}`} onClick={() => setShellView("terminal")}>
+              <IconTerminal size={14} />
+              <span>{t("Terminal")}</span>
+            </button>
+            <button type="button" className={`rp-seg-btn ${shellView === "agent" ? "active" : ""}`} onClick={() => setShellView("agent")}>
+              <IconBot size={14} />
+              <span>{t("Perintah agent")}</span>
+              {props.shells.length > 0 && <span className="rp-count">{props.shells.length}</span>}
+            </button>
+          </div>
+          {shellView === "terminal" ? (
+            <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
+              <TerminalPane request={terminalRequest} onToChat={props.onSendToChat} />
+            </Suspense>
+          ) : (
+            <ShellsTab shells={props.shells} />
+          )}
+        </div>
+      )}
     </aside>
   );
 }
@@ -148,6 +185,7 @@ function FilesTab({
   setOpenPath,
   onMention,
   onOpenFolder: openFolder,
+  onSendToChat,
 }: {
   workspaceName: string;
   refreshToken: number;
@@ -156,6 +194,7 @@ function FilesTab({
   setOpenPath: (path: string | null) => void;
   onMention?: (path: string) => void;
   onOpenFolder?: () => void;
+  onSendToChat?: (text: string) => void;
 }) {
   // Back goes from an open file to the file list
   useBackLayer(Boolean(openPath), () => setOpenPath(null));
@@ -165,8 +204,6 @@ function FilesTab({
   const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [changed, setChanged] = useState<ChangedFile[]>([]);
-  /** false: the work folder is not a git repo (or git is missing), so there is no "changed" list */
-  const [repo, setRepo] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadDir = useCallback(async (dir: string) => {
@@ -185,7 +222,6 @@ function FilesTab({
     try {
       const r = await listChangedFiles();
       setChanged(r.files);
-      setRepo(r.repo);
     } catch {
       setChanged([]);
     }
@@ -231,10 +267,6 @@ function FilesTab({
     return out;
   }, [children, expanded, showHidden, query]);
 
-  const changedRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return changed.filter((c) => !q || c.path.toLowerCase().includes(q));
-  }, [changed, query]);
 
   if (openPath) {
     return (
@@ -292,7 +324,12 @@ function FilesTab({
         </button>
       </div>
 
-      <div className="rp-tree">
+      {mode === "changed" && (
+        <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
+          <ReviewPane refreshToken={refreshToken} fileTick={fileTick} query={query} onOpenFile={openFile} onSendToChat={onSendToChat} />
+        </Suspense>
+      )}
+      <div className="rp-tree" style={mode === "changed" ? { display: "none" } : undefined}>
         {error && <div className="rp-note">{error}</div>}
         {mode === "all" &&
           rows.map(({ entry, depth }) =>
@@ -327,23 +364,6 @@ function FilesTab({
           <div className="rp-note">{query ? t("Tidak ada yang cocok") : t("Folder kosong")}</div>
         )}
 
-        {mode === "changed" &&
-          (changedRows.length === 0 ? (
-            <div className="rp-note">
-              {repo
-                ? t("Tidak ada perubahan (git status bersih).")
-                : t("Daftar ini butuh git: folder kerja ini bukan repo git (atau git belum terpasang). Perubahan dari tiap jawaban tetap terlihat di chat.")}
-            </div>
-          ) : (
-            changedRows.map((c) => (
-              <button key={c.path} type="button" className="tree-row" onClick={() => openFile(c.path)} {...dragPath(c.path)}>
-                <span className={`git-badge s-${c.status.replace("?", "u").charAt(0).toLowerCase()}`}>
-                  {c.status === "??" ? "U" : c.status.charAt(0)}
-                </span>
-                <span className="tree-name">{c.path}</span>
-              </button>
-            ))
-          ))}
       </div>
     </div>
   );

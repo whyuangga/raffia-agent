@@ -52,6 +52,29 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - A **forked** session keeps the restore points of the messages it copied.
 - Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
 
+## Review changes (Files panel → Changed)
+
+For work folders that use git. Open the right panel → **Files** → **Changed**.
+
+- Every change since the last commit is shown per file, in red/green lines. The branch and the number of added/removed lines are shown on top.
+- **OK** marks a part as checked. It stays folded until its content changes again.
+- **Restore** on a part or a whole file brings it back to the last commit. Click twice to confirm.
+- Click a line number to write a comment. **Send to Raffia** sends all comments as one message. While Raffia is working, the message goes into the chat box first.
+- **Commit all** saves all changes (the commit message may be empty; one is made for you). **Push** and **Open PR** appear when the repo has a remote. Without the GitHub CLI (`gh`), **Open PR** asks Raffia to do it through the chat.
+- When a step fails, **Ask Raffia for help** sends its error message to the chat.
+
+## Built-in terminal
+
+Right panel → **Terminal**. A real terminal with your chosen shell (Settings → Plugins → Shell), with several tabs (up to 8).
+
+- Raffia can read and type in this terminal, for example to run a dev server or read a build error you ran yourself. Every command from Raffia follows the access mode, just like normal shell commands. When Raffia types, the Terminal panel opens by itself.
+- Logins that ask questions (for example `gh auth login`) can run here. Passwords and OTP codes are always typed by you.
+- **Put the output in the chat box** copies the last 60 lines into the chat box.
+- The terminal's content stays after Raffia is reopened. The shell starts fresh: click **Start again**.
+- **Agent commands** (switch on top) shows the background commands Raffia started with the shell tool.
+- On phones a key row with Esc, Tab, Ctrl and the arrows appears.
+- When the terminal component can't load on that PC, the terminal runs in **simple mode**: normal commands work, but full-screen programs and hidden input (passwords) don't yet.
+
 ## Result files & website preview
 
 - After Raffia creates or changes files, the main one shows up in the right panel, and all result files appear as small buttons under the reply. Click one to open it again.

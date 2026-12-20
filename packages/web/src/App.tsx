@@ -302,6 +302,8 @@ export default function App() {
   const [refreshToken, setRefreshToken] = useState(0);
   // Right panel: a file to show (result file of a turn / a chip) and a tick while the agent edits files (live reload)
   const [panelFile, setPanelFile] = useState<{ path: string; seq: number } | null>(null);
+  /** The AI uses a built-in terminal: the right panel shows it */
+  const [terminalRequest, setTerminalRequest] = useState<{ id?: string; seq: number } | null>(null);
   const [fileTick, setFileTick] = useState(0);
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -889,6 +891,10 @@ export default function App() {
             return copy;
           });
         } else if (ev.type === "tool_call") {
+          if (ev.name === "terminal" && (ev.args?.action === "run" || ev.args?.action === "write")) {
+            setTerminalRequest((prev) => ({ id: typeof ev.args?.id === "string" ? ev.args.id : undefined, seq: (prev?.seq ?? 0) + 1 }));
+            if (window.innerWidth > MOBILE_BP) setRightOpen(true);
+          }
           turnActivities.push({ name: ev.name, args: ev.args ?? {}, status: "running" });
           callIds.push(ev.callId);
           startedAt.push(performance.now());
@@ -2321,6 +2327,15 @@ export default function App() {
             onClose={toggleRight}
             openRequest={panelFile}
             fileTick={fileTick}
+            terminalRequest={terminalRequest}
+            onSendToChat={(text) => {
+              // While the agent works, the text waits in the chat box (Enter queues it)
+              if (streaming) {
+                setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+                setToast(t("Ditambahkan ke kotak chat"));
+              } else void send(text);
+              if (window.innerWidth <= MOBILE_BP) toggleRight();
+            }}
             onMention={(path) => {
               setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
               // Phones: the panel covers the chat box, so close it to show where the file went

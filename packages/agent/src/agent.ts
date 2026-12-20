@@ -7,6 +7,7 @@ import { getSkills } from "./skills.js";
 import { getSettings, modelSupportsVision } from "./settings.js";
 import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
+import { terminalsPrompt } from "./terminal_tool.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
 import { loadProjectInstructions } from "./instructions.js";
@@ -215,6 +216,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     modePrompt(mode, workspaceDir ?? config.workspaceDir),
     project.prompt,
     shellPrompt(resolveShell(getSettings().shell)),
+    terminalsPrompt(),
     skillsIndex,
     memory,
     getMcp()?.prompt() ?? "",

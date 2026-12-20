@@ -52,6 +52,29 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
 - Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
 
+## Tinjau perubahan (panel File → Berubah)
+
+Untuk folder kerja yang memakai git. Buka panel kanan → **File** → **Berubah**.
+
+- Semua perubahan sejak commit terakhir tampil per file, baris merah/hijau. Di atasnya terlihat branch dan jumlah baris yang ditambah/dihapus.
+- **Oke** menandai satu bagian sudah kamu periksa. Bagian itu dilipat sampai isinya berubah lagi.
+- **Kembalikan** di satu bagian atau di satu file mengembalikannya ke commit terakhir. Klik dua kali untuk memastikan.
+- Klik nomor baris untuk menulis komentar. **Kirim ke Raffia** mengirim semua komentar sebagai satu pesan. Kalau Raffia sedang bekerja, pesannya masuk ke kotak chat dulu.
+- **Commit semua** menyimpan semua perubahan (pesan commit boleh kosong, dibuat otomatis). **Push** dan **Buat PR** muncul kalau repo punya remote. Tanpa GitHub CLI (`gh`), **Buat PR** meminta Raffia membuatkannya lewat chat.
+- Kalau ada langkah yang gagal, tombol **Minta Raffia membantu** mengirim pesan errornya ke chat.
+
+## Terminal bawaan
+
+Panel kanan → **Terminal**. Terminal sungguhan dengan shell pilihanmu (Settings → Plugins → Shell), bisa beberapa tab sekaligus (maksimal 8).
+
+- Raffia bisa membaca dan mengetik di terminal ini, misalnya menjalankan server dev atau membaca error build yang kamu jalankan sendiri. Setiap perintah dari Raffia mengikuti mode akses, sama seperti perintah shell biasa. Saat Raffia mengetik, panel Terminal terbuka sendiri.
+- Login yang butuh jawaban (misalnya `gh auth login`) bisa dijalankan di sini. Kata sandi dan kode OTP selalu kamu ketik sendiri.
+- **Kirim keluaran ke kotak chat** menyalin 60 baris terakhir ke kotak chat.
+- Isi terminal tetap ada setelah Raffia dibuka lagi. Shell-nya mulai baru: klik **Mulai lagi**.
+- **Perintah agent** (tombol di atas) menampilkan perintah latar yang dijalankan Raffia lewat tool shell.
+- Di HP muncul baris tombol Esc, Tab, Ctrl, dan panah.
+- Kalau komponen terminal tidak bisa dimuat di PC itu, terminal jalan di **mode sederhana**: perintah biasa tetap bisa, tapi program layar penuh dan input tersembunyi (kata sandi) belum.
+
 ## File hasil & pratinjau website
 
 - Setelah Raffia membuat atau mengubah file, file utamanya langsung tampil di panel kanan, dan semua file hasilnya muncul sebagai tombol kecil di bawah jawaban. Klik untuk membukanya lagi.

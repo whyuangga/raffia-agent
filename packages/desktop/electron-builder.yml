@@ -33,6 +33,13 @@ files:
   - "!**/node_modules/**/*.{ts,mts,cts}"
   - "!**/node_modules/**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}*.md"
   - "!**/node_modules/node-addon-api{,/**/*}"
+  # Built-in terminal (node-pty): only the binaries for the target platform, no sources / debug symbols
+  - "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}{,/**/*}"
+  - "!**/node_modules/node-pty/binding.gyp"
+  - "!**/node_modules/node-pty/build/{Makefile,config.gypi,*.mk,node_gyp_bins,Release/obj.target,Release/.deps}{,/**/*}"
+  - "!**/node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}{,/**/*}"
+  - "!**/node_modules/node-pty/**/*.pdb"
+  - "!**/node_modules/node-pty/lib/**/*.test.js"
   - "!**/node_modules/playwright-core/lib/vite{,/**/*}"
 
 # In-app updates (electron-updater): the builds write latest.yml / latest-linux.yml (+ .blockmap) next to the
@@ -79,6 +86,7 @@ linux:
   syncDesktopName: true
   files:
     - "!**/node_modules/better-sqlite3/prebuilds/win32-*.node"
+    - "!**/node_modules/node-pty/prebuilds{,/**/*}"
   target:
     - target: AppImage
       arch: [x64]
