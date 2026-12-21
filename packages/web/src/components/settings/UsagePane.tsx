@@ -120,7 +120,7 @@ export default function UsagePane() {
                       <tr key={`${m.providerId}/${m.model}`}>
                         <td>
                           <div className="usage-model">{m.model}{m.estimated ? " *" : ""}</div>
-                          <small>{m.providerName || m.providerId || ".env"}</small>
+                          {(m.providerName || m.providerId) && <small>{m.providerName || m.providerId}</small>}
                         </td>
                         <td>{formatTokens(m.input)}</td>
                         <td>{formatTokens(m.output)}</td>

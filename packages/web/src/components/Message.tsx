@@ -759,7 +759,7 @@ function SubagentRow({ activity }: { activity: ToolActivity }) {
         <div className="step-detail sub-detail">
           {task && (
             <>
-              <div className="sub-label">{t("Tugas")}</div>
+              <div className="sub-label">{t("Tugas subagen")}</div>
               <pre className="step-out">{task.slice(0, 4000)}</pre>
             </>
           )}

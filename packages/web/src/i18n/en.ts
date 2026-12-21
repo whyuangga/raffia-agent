@@ -2010,6 +2010,7 @@ export const en = {
   "Setujui dan lanjutkan": "Approve and continue",
   "Subagen": "Subagents",
   "Subagen boleh mengubah file dan menjalankan perintah": "Subagents may change files and run commands",
+  "Tugas subagen": "Task",
   "Subagen dihentikan: {x}": "Subagent stopped: {x}",
   "Subagen gagal: {x}": "Subagent failed: {x}",
   "Subagen selesai: {x}": "Subagent done: {x}",
