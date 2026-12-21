@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { tk, t, type TKey } from "../i18n";
-import { IconArchive, IconBook, IconBrain, IconClock, IconCode, IconDatabase, IconPhone, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconArchive, IconBook, IconBrain, IconClock, IconCode, IconDatabase, IconGauge, IconPhone, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
 import { isNativeApp } from "../api";
 import { loadChunk } from "../lazyChunk";
 import ChunkError from "./ChunkError";
@@ -18,10 +18,11 @@ import EditorPane from "./settings/EditorPane";
 
 // Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
 const McpPane = lazy(loadChunk(() => import("./settings/McpPane"), () => ({ default: () => <ChunkError /> })));
+const UsagePane = lazy(loadChunk(() => import("./settings/UsagePane"), () => ({ default: () => <ChunkError /> })));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "phone" | "editor" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "data";
+export type SettingsTab = "general" | "phone" | "editor" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "usage" | "data";
 
 interface Props {
   theme: "light" | "dark";
@@ -60,6 +61,7 @@ const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
   { id: "skills", label: tk("Skills"), Icon: IconBook },
   { id: "memory", label: tk("Memori"), Icon: IconBrain },
   { id: "schedules", label: tk("Tugas terjadwal"), Icon: IconClock },
+  { id: "usage", label: tk("Pemakaian"), Icon: IconGauge },
   { id: "data", label: tk("Data"), Icon: IconArchive },
 ];
 
@@ -142,6 +144,11 @@ export default function Settings(p: Props) {
             {tab === "skills" && <SkillsPane />}
             {tab === "memory" && <MemoryPane />}
             {tab === "data" && <DataPane />}
+            {tab === "usage" && (
+              <Suspense fallback={null}>
+                <UsagePane />
+              </Suspense>
+            )}
             {tab === "schedules" && (
               <SchedulesPane
                 providers={p.providers}

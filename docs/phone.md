@@ -50,4 +50,6 @@ RAFFIA_HOST=0.0.0.0
 RAFFIA_AUTH_TOKEN=token-acak-yang-panjang
 ```
 
-Lalu jalankan ulang, dan buka **Settings → Akses dari HP** di browser PC untuk QR-nya. Untuk membangun APK sendiri: `npm run mobile:apk` (butuh Android SDK).
+Lalu jalankan ulang, dan buka **Settings → Akses dari HP** di browser PC untuk QR-nya.
+
+Tanpa token, server hanya melayani halaman Raffia sendiri, aplikasi Raffia, dan halaman dari `localhost` (misalnya server dev kamu). Website lain yang terbuka di browser tidak bisa memakai Raffia. Perlu mengizinkan alamat lain? Isi `RAFFIA_ALLOWED_ORIGINS` (dipisah koma, mis. `https://alat-saya.test`). Dengan token, token itulah yang menentukan. Untuk membangun APK sendiri: `npm run mobile:apk` (butuh Android SDK).

@@ -12,7 +12,7 @@ Open **Settings** with the button at the bottom left of the sidebar.
 | **Models** | AI providers and models |
 | **Plugins** | plugins, plus the built-in settings: web search, shell, agent loop, voice input, browser |
 | **MCP** · **Skills** | see [MCP, Skills & Plugins](extensions.md) |
-| **Memory** · **Scheduled tasks** | see below |
+| **Memory** · **Scheduled tasks** · **Usage** | see below |
 | **Data** | backup and restore |
 
 ## Example tasks
@@ -51,6 +51,7 @@ Brave Search is supported too (its free credit needs a credit card). If a provid
 - Pressed it by mistake? Click **Undo** in the bar above the text box: the files (and any removed chat) come back as they were before the restore. It works until you send a new message.
 - A **forked** session keeps the restore points of the messages it copied.
 - Changes made through the **shell** can't be undone automatically. Raffia warns you when shell commands ran since that message.
+- If a file Raffia just changed was also changed in another chat in the last 30 minutes, a small warning under the reply names the file and links to that chat. Check that the two chats don't overwrite each other's changes.
 
 ## Review changes (Files panel → Changed)
 
@@ -67,7 +68,7 @@ For work folders that use git. Open the right panel → **Files** → **Changed*
 
 Right panel → **Terminal**. A real terminal with your chosen shell (Settings → Plugins → Shell), with several tabs (up to 8).
 
-- Raffia can read and type in this terminal, for example to run a dev server or read a build error you ran yourself. Every command from Raffia follows the access mode, just like normal shell commands. When Raffia types, the Terminal panel opens by itself.
+- Raffia can read and type in this terminal, for example to run a dev server or read a build error you ran yourself. Every command from Raffia follows the access mode, just like normal shell commands. When Raffia types several lines at once, each line is checked on its own. When Raffia types, the Terminal panel opens by itself.
 - Logins that ask questions (for example `gh auth login`) can run here. Passwords and OTP codes are always typed by you.
 - **Put the output in the chat box** copies the last 60 lines into the chat box (not sent yet, so you can add a question).
 - The terminal's content stays after Raffia is reopened. The shell starts fresh when you open that terminal. When the shell stops (for example after `exit`), click **Start again**.
@@ -128,7 +129,10 @@ The mode button in the chat box has three choices. **Shift+Tab** cycles Agent �
 
 Pick **Plan** on the mode button (or press **Shift+Tab**) to have Raffia draft a plan before changing anything. While it's on, Raffia may only read files, search, search the web and ask you questions. Writing, editing or deleting files and running commands are blocked by the app.
 
-The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan. Click **Run** to start: the mode goes back to Agent, Raffia works within the current access mode, and the tasks are ticked off one by one. File changes can still be undone with **Restore**.
+The result is a **Plan** card: a short summary, the files it will touch, things to watch out for, and a task list. You can edit, add or remove tasks, or just reply in the chat to change the plan.
+
+- **Comments on the plan:** hover the summary, a note or a task and click the comment icon. Want to comment on part of a sentence? Select that text first. Write as many comments as you need, then click **Send comments (n)**: they go out as one message and Raffia revises the plan (still in Plan mode, nothing changed yet). A task list you edited on the card is sent along.
+- **Approve and continue** starts the work: the mode goes back to Agent, Raffia works within the current access mode, and the tasks are ticked off one by one. If Raffia stops while tasks are still unticked, it is asked once to carry on (or to explain why a task can't be done). File changes can still be undone with **Restore**.
 
 ## Kanvas (design)
 
@@ -256,6 +260,18 @@ A long older part is not sent all at once but in several parts (the line on scre
 
 So it never loops forever, Raffia stops after a number of tool steps per message (20 by default). When it stops at that limit, a **Continue** button appears under the reply: one click and Raffia picks the task up with a fresh step budget. If the task turns out to be finished right at the limit, Raffia says so and only a small **Something missing? Continue** link appears, in case it judged wrong. Change the limit in **Settings → Plugins → Agent loop**.
 
+## Subagents
+
+For side tasks that take many steps (searching many files, comparing options, checking something), Raffia can hand the work to a **subagent**. A subagent works on its own in a separate conversation and only sends its short report back, so the main chat doesn't fill up. Several subagents can run at once.
+
+- In the chat each subagent is one row: its task title, the number of steps, and what it is doing now. Click the row to see the task and its report.
+- Set it up in **Settings → Plugins → Agent loop → Subagents**:
+  - **Allow subagents** (on by default). Turned off, Raffia stops using subagents and running ones stop right away.
+  - **Subagents may change files and run commands**: off by default, so subagents only read and search. Turned on, they follow the chat's access mode with the same approvals.
+  - **Subagent model**: same as the chat, or pick a provider and model of their own (for example a cheaper one).
+  - **Max steps per subagent** (25 by default).
+- Tokens used by subagents count for that chat and in **Usage**.
+
 ## Voice input
 
 Click the mic button in the chat box, speak, and click again: the text lands in the chat box. **Push-to-talk:** hold the mic button (or **Ctrl+Space** on a PC) while you speak, then let go: the text is sent right away.
@@ -288,6 +304,10 @@ Ask in the chat, for example *"every morning at 7 summarize tech news"*, or set 
 
 - Tasks only run while Raffia is running. A run missed by less than 12 hours runs once when Raffia opens.
 - Nobody is there to answer permission cards, so they are declined automatically. Pick an access mode that is enough for the task.
+
+## Usage
+
+**Settings → Usage** shows how many tokens were used in the last 7, 30 or 90 days: total input and output tokens, the number of model calls, the part served from cache, a chart per day and a table per model. All chats, subagents, long-conversation summaries and scheduled tasks are counted. Cost isn't shown because every provider prices differently. When a provider doesn't report token counts, the numbers are estimates (marked \*). Usage is recorded starting with this version.
 
 ## Backup & restore
 

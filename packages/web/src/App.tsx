@@ -914,6 +914,7 @@ export default function App() {
               // Full file texts are only for code editors (ACP): keep the hunks
               ...(ev.diffs?.length ? { diffs: ev.diffs.map(({ oldText: _o, newText: _n, ...d }) => d) } : {}),
               ...(ev.outcome ? { outcome: ev.outcome } : {}),
+              ...(ev.sub ? { sub: ev.sub } : {}),
             };
           }
           setLiveActivities([...turnActivities]);
@@ -925,6 +926,22 @@ export default function App() {
             setKanvasFocus((f) => ({ slug: designed, seq: (f?.seq ?? 0) + 1 }));
             if (chatModeRef.current === "design" && window.innerWidth > 1100) setKanvasOpen(true);
           }
+        } else if (ev.type === "subagent_progress") {
+          // A subagent took a step: its row shows the count and what it does now
+          const i = callIds.lastIndexOf(ev.callId);
+          const a = i >= 0 ? turnActivities[i] : undefined;
+          if (a && a.status === "running") {
+            turnActivities[i] = { ...a, sub: { steps: ev.steps, ...(ev.current ? { current: ev.current } : {}), ...(ev.model ? { model: ev.model } : {}) } };
+            setLiveActivities([...turnActivities]);
+          }
+        } else if (ev.type === "shared_files") {
+          // Another chat changed the same files shortly before: warning under this reply
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, sharedFiles: ev.files };
+            return copy;
+          });
         } else if (ev.type === "confirm_request") {
           setConfirmPrompt({ id: ev.id, tool: ev.tool, action: ev.action, args: ev.args, reason: ev.reason, diffs: ev.diffs, remember: ev.remember, yesNo: ev.yesNo });
           notify({ title: t("Raffia butuh persetujuanmu"), body: ev.action || convTitle, sessionId: convId ?? undefined, tag: `ask-${convId}`, channelName: t("Chat") });
@@ -1245,6 +1262,16 @@ export default function App() {
       setChatMode("agent");
       const list = tasks.map((x, i) => `${i + 1}. ${x}`).join("\n");
       void send(`${t("Jalankan rencana ini:")}\n${list}`, { planTasks: tasks });
+    },
+    [send, model]
+  );
+
+  /** Comments on parts of the plan card: the AI revises the plan (stays in Rencana mode, nothing is changed yet) */
+  const commentPlan = useCallback(
+    (message: string) => {
+      if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
+      setChatMode("plan");
+      void send(message, { mode: "plan" });
     },
     [send, model]
   );
@@ -2192,6 +2219,8 @@ export default function App() {
                 compactProgress={compactProgress}
                 onContinue={continueTask}
                 onRunPlan={runPlan}
+                onPlanComment={commentPlan}
+                onOpenChat={(id) => void selectConversation(id)}
                 onOpenFile={openInPanel}
                 search={searchOpen ? { focusTick: searchTick, onClose: closeSearch } : null}
                 onEditMessage={editMessage}

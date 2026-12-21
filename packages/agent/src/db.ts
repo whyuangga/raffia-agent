@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { parseFileChanges } from "./turn_changes.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -73,8 +73,12 @@ export interface RaffiaStore {
     patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
-  /** Adds one model call's tokens to the session's totals (returns the new totals) */
-  addConversationUsage(id: string, u: CallUsage): ConversationUsage | undefined;
+  /** Adds one model call's tokens to the session's totals (returns the new totals); `by` also counts it on the usage page */
+  addConversationUsage(id: string, u: CallUsage, by?: UsageBy): ConversationUsage | undefined;
+  /** Counts one model call on the usage page (Settings → Pemakaian) */
+  recordUsage(by: UsageBy, u: CallUsage, at?: Date): void;
+  /** Usage per day and model from `sinceDay` (YYYY-MM-DD, local time) on */
+  usageRows(sinceDay: string): UsageRow[];
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
 
   getMessageRows(convId: string): MessageRow[];
@@ -298,6 +302,18 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       value TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS usage_daily (
+      day TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL,
+      input INTEGER NOT NULL DEFAULT 0,
+      output INTEGER NOT NULL DEFAULT 0,
+      cached INTEGER NOT NULL DEFAULT 0,
+      cache_base INTEGER NOT NULL DEFAULT 0,
+      calls INTEGER NOT NULL DEFAULT 0,
+      estimated INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, provider, model)
+    );
   `);
 
   // Migrations for databases created before plugin sources existed.
@@ -395,12 +411,52 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       return row ? toConversation(row) : undefined;
     },
 
-    addConversationUsage(id: string, u: CallUsage): ConversationUsage | undefined {
+    addConversationUsage(id: string, u: CallUsage, by?: UsageBy): ConversationUsage | undefined {
+      if (by) this.recordUsage(by, u);
       const row = db.prepare("SELECT usage FROM conversations WHERE id = ?").get(id) as { usage: string | null } | undefined;
       if (!row) return undefined;
       const next = addUsage(parseConversationUsage(row.usage), u);
       db.prepare("UPDATE conversations SET usage = ? WHERE id = ?").run(JSON.stringify(next), id);
       return next;
+    },
+
+    recordUsage(by: UsageBy, u: CallUsage, at: Date = new Date()): void {
+      const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x) : 0);
+      const model = (by.model || "").trim().slice(0, 200);
+      if (!model) return;
+      const known = typeof u.cached === "number";
+      db.prepare(
+        `INSERT INTO usage_daily (day, provider, model, input, output, cached, cache_base, calls, estimated) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(day, provider, model) DO UPDATE SET input = input + excluded.input, output = output + excluded.output,
+           cached = cached + excluded.cached, cache_base = cache_base + excluded.cache_base, calls = calls + 1,
+           estimated = MAX(estimated, excluded.estimated)`
+      ).run(
+        localDay(at),
+        (by.providerId || "").trim().slice(0, 100),
+        model,
+        n(u.input),
+        n(u.output),
+        known ? Math.min(n(u.cached), n(u.input)) : 0,
+        known ? n(u.input) : 0,
+        u.estimated ? 1 : 0
+      );
+    },
+
+    usageRows(sinceDay: string): UsageRow[] {
+      const rows = db
+        .prepare("SELECT day, provider, model, input, output, cached, cache_base, calls, estimated FROM usage_daily WHERE day >= ? ORDER BY day")
+        .all(sinceDay) as { day: string; provider: string; model: string; input: number; output: number; cached: number; cache_base: number; calls: number; estimated: number }[];
+      return rows.map((r) => ({
+        day: r.day,
+        providerId: r.provider,
+        model: r.model,
+        input: r.input,
+        output: r.output,
+        cached: r.cached,
+        cacheBase: r.cache_base,
+        calls: r.calls,
+        ...(r.estimated ? { estimated: true } : {}),
+      }));
     },
 
     createConversation(
@@ -731,6 +787,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             if (diffs) last.diffs = diffs;
             const outcome = metaOutcome(r.tool_meta);
             if (outcome) last.outcome = outcome;
+            const sub = metaSub(r.tool_meta);
+            if (sub) last.sub = sub;
             if (lastToolStartedAt) {
               last.durationMs = Math.max(0, r.created_at - lastToolStartedAt);
             }
@@ -744,6 +802,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             ...filesField(r.tool_meta),
             ...workedField(r.tool_meta),
             ...planProgressField(r.tool_meta),
+            ...sharedFilesField(r.tool_meta),
           });
           pendingActivities = [];
         }
@@ -1003,6 +1062,59 @@ export function planProgressField(meta: string | null | undefined): { planProgre
     if (!tasks.length) return {};
     const doneArr = p.done;
     return { planProgress: { tasks, done: tasks.map((_, i) => doneArr[i] === true) } };
+  } catch {
+    return {};
+  }
+}
+
+/** Usage page: who made a model call */
+export interface UsageBy {
+  model: string;
+  providerId?: string;
+}
+
+/** One day × provider × model on the usage page */
+export interface UsageRow {
+  day: string;
+  providerId: string;
+  model: string;
+  input: number;
+  output: number;
+  cached: number;
+  cacheBase: number;
+  calls: number;
+  estimated?: boolean;
+}
+
+/** YYYY-MM-DD in the PC's local time */
+export function localDay(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** A subagent step's count + model (`tool_meta.sub`) */
+export function metaSub(meta: string | null | undefined): SubagentProgress | undefined {
+  if (!meta) return undefined;
+  try {
+    const v = (JSON.parse(meta) as { sub?: { steps?: unknown; model?: unknown } }).sub;
+    if (!v || typeof v.steps !== "number" || !Number.isFinite(v.steps)) return undefined;
+    return { steps: Math.max(0, Math.round(v.steps)), ...(typeof v.model === "string" && v.model ? { model: v.model.slice(0, 200) } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Files of a reply that another chat changed shortly before (`tool_meta.sharedFiles`) */
+export function sharedFilesField(meta: string | null | undefined): { sharedFiles?: SharedFileWarning[] } {
+  if (!meta) return {};
+  try {
+    const v = (JSON.parse(meta) as { sharedFiles?: unknown }).sharedFiles;
+    if (!Array.isArray(v)) return {};
+    const files = v
+      .filter((x): x is SharedFileWarning => !!x && typeof x.path === "string" && typeof x.conversationId === "string")
+      .slice(0, 50)
+      .map((x) => ({ path: x.path, conversationId: x.conversationId, title: typeof x.title === "string" ? x.title : "", at: typeof x.at === "number" ? x.at : 0 }));
+    return files.length ? { sharedFiles: files } : {};
   } catch {
     return {};
   }

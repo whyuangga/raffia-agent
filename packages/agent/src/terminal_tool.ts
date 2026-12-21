@@ -16,6 +16,14 @@ import { getTerminals, MAX_TERMINALS } from "./terminals.js";
 
 export const TERMINAL_TOOL = "terminal";
 
+/** The lines a text types into a shell (split at Enter / new line), without escape sequences and control keys. */
+export function typedLines(text: string): string[] {
+  return text
+    .split(/[\r\n]+/)
+    .map((line) => line.replace(/\x1b\[[0-9;?]*[A-Za-z~]|\x1bO[A-Za-z]|[\x00-\x1f\x7f]/g, "").trim())
+    .filter(Boolean);
+}
+
 export const terminalToolSchemas: ToolSchema[] = [
   {
     type: "function",
@@ -118,8 +126,11 @@ export async function terminalTool(args: Record<string, unknown>, ctx: ToolConte
     if (!command.trim()) return { output: L("command kosong.", "Empty command.") };
     let id = args.new === true ? null : pickTerminal(args.id);
     const cwd = id ? m.get(id)?.cwd : ctx.workspaceDir;
-    const gate = await gateCommand(command, ctx, { cwd });
-    if (!gate.ok) return { output: gate.output };
+    // Several lines are several commands: each one is checked on its own
+    for (const line of typedLines(command)) {
+      const gate = await gateCommand(line, ctx, { cwd });
+      if (!gate.ok) return { output: gate.output };
+    }
     if (!id) {
       if (m.list().length >= MAX_TERMINALS) return { output: L(`Sudah ada ${MAX_TERMINALS} terminal. Tutup salah satu dulu atau pakai id yang ada.`, `There are already ${MAX_TERMINALS} terminals. Close one first or use an existing id.`) };
       id = m.create({ cwd: ctx.workspaceDir }).id;
@@ -146,10 +157,13 @@ export async function terminalTool(args: Record<string, unknown>, ctx: ToolConte
     if (!id) return { output: L("Belum ada terminal. Pakai action run dulu.", "No terminals yet. Use action run first.") };
     // Plain keys (Enter, arrows, Ctrl+C) answer a prompt; typed text is checked like a command. In Read-only
     // mode every write asks first (an answer to a prompt can change things too).
-    const typed = text.replace(/\x1b\[[0-9;]*[A-Za-z~]|[\x00-\x1f\x7f]/g, "").trim();
-    if (typed) {
-      const gate = await gateCommand(typed, ctx, { cwd: m.get(id)?.cwd });
-      if (!gate.ok) return { output: gate.output };
+    // Each Enter runs a line on its own, so each line is checked (joined they could hide a risky command)
+    const typed = typedLines(text);
+    if (typed.length) {
+      for (const line of typed) {
+        const gate = await gateCommand(line, ctx, { cwd: m.get(id)?.cwd });
+        if (!gate.ok) return { output: gate.output };
+      }
     } else if (contextMode(ctx) === "read-only" && text !== "\x03") {
       const ok = ctx.confirm ? await ctx.confirm("shell", "run", { command: JSON.stringify(text) }, L("Kirim tombol ke terminal?", "Send keys to the terminal?")) : false;
       if (!ok) return { output: L("Ditolak (mode Read-only).", "Refused (Read-only mode).") };

@@ -75,7 +75,7 @@ import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBack
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
-import type { McpServerInfo, McpTemplate, UiLang } from "@raffia/shared";
+import type { McpServerInfo, McpTemplate, SharedFileWarning, UiLang } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
 import { buildSite, kanvasBuildNote, normalizeSite, sanitizeBuild, SiteError, siteErrorText } from "./kanvas_build.js";
 import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
@@ -91,6 +91,9 @@ import { DevError, DevServers, devDir, findDevProjects, inspectDevProject } from
 import { DevEditError, applyDevEdit, type DevEditOp } from "./kanvas_dev_edit.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
+import { crossSiteReason } from "./origin_guard.js";
+import { SharedEdits } from "./shared_edits.js";
+import { buildUsageReport, rangeDays, USAGE_RANGES } from "./usage_report.js";
 
 function isDirectory(p: string): boolean {
   try {
@@ -220,6 +223,22 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(403).json({ error: "Forbidden" });
       return;
     }
+    // No access token: requests sent by other websites open in the browser are refused (see origin_guard.ts)
+    if (!config.authToken) {
+      const why = crossSiteReason(
+        {
+          origin: req.headers.origin,
+          host: req.headers.host,
+          secFetchSite: String(req.headers["sec-fetch-site"] ?? ""),
+          secFetchMode: String(req.headers["sec-fetch-mode"] ?? ""),
+        },
+        { bindHost: config.host, extraOrigins: (process.env.RAFFIA_ALLOWED_ORIGINS ?? "").split(",") }
+      );
+      if (why) {
+        res.status(403).json({ error: "Forbidden (cross-site request)", code: "cross_site" });
+        return;
+      }
+    }
     next();
   });
 
@@ -252,6 +271,8 @@ export function createServer(deps: ServerDeps = {}) {
   /** `abort`: stop this reply from the server side (Kendali PC's stop shortcut) */
   /** Per chat: real tokens per estimated token, from the provider's counts (kept until the agent restarts) */
   const tokenRatios = new Map<string, number>();
+  /** Files changed by each chat recently: a warning when another chat changes the same file (shared_edits.ts) */
+  const sharedEdits = new SharedEdits((id) => store.getConversation(id)?.title ?? "");
   const runningChats = new Map<
     string,
     {
@@ -415,6 +436,15 @@ export function createServer(deps: ServerDeps = {}) {
 
   app.get("/api/providers", (_req: Request, res: Response) => {
     res.json(listProviders(store));
+  });
+
+  // ---------- Usage page (Settings → Pemakaian): tokens per day and per model ----------
+  app.get("/api/usage", (req: Request, res: Response) => {
+    const asked = Number(req.query.days);
+    const days = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30;
+    const names = new Map(listProviders(store).map((p) => [p.id, p.name]));
+    const since = rangeDays(days)[0];
+    res.json(buildUsageReport(store.usageRows(since), days, (id) => names.get(id || ENV_PROVIDER_ID) ?? ""));
   });
 
   app.post("/api/providers", (req: Request, res: Response) => {
@@ -1895,7 +1925,7 @@ export function createServer(deps: ServerDeps = {}) {
         force: true,
         lang: reqLang(req),
         ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
-        onUsage: (u) => (usage = store.addConversationUsage(convId, u) ?? usage),
+        onUsage: (u) => (usage = store.addConversationUsage(convId, u, { model, providerId }) ?? usage),
       });
       const body: CompactResponse = {
         ...(r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars, ...(r.error ? { error: r.error } : {}) } : { compacted: false }),
@@ -1969,7 +1999,7 @@ export function createServer(deps: ServerDeps = {}) {
         onText: (text) => send({ type: "text", text }),
         // The tokens count toward the session's totals (the row under the chat box)
         onUsage: (u) => {
-          const total = store.addConversationUsage(convId, u);
+          const total = store.addConversationUsage(convId, u, { model, providerId });
           if (total) send({ type: "usage", total });
         },
       });
@@ -2013,6 +2043,7 @@ export function createServer(deps: ServerDeps = {}) {
         const metaObj = {
           ...(step.diffs?.length ? { diffs: step.diffs.map(lightDiff) } : {}),
           ...(step.outcome ? { outcome: step.outcome } : {}),
+          ...(step.sub ? { sub: { steps: step.sub.steps, ...(step.sub.model ? { model: step.sub.model } : {}) } } : {}),
         };
         const meta = Object.keys(metaObj).length ? JSON.stringify(metaObj) : null;
         store.addMessage(convId, "tool", "", null, null, step.toolResult ?? "", step.toolCallId ?? null, meta);
@@ -2100,6 +2131,12 @@ export function createServer(deps: ServerDeps = {}) {
       streamFn: deps.streamFn,
       onEvent: (e) => {
         if (e.type === "error") failure = e.message;
+        else if (e.type === "usage") store.addConversationUsage(conv.id, e, { model: e.model ?? task.model, providerId: e.model ? (e.providerId ?? task.providerId) : task.providerId });
+        else if (e.type === "tool_result" && e.diffs?.length) sharedEdits.note(conv.id, config.workspaceDir, e.diffs);
+      },
+      resolveEndpoint: (id) => {
+        const r = resolveProvider(store, id);
+        return { baseUrl: r.baseUrl, apiKey: r.apiKey };
       },
       onStep: persistStep(conv.id),
       checkpoint: (op) => recordCheckpoint(store, conv.id, turnId, op),
@@ -2539,7 +2576,7 @@ export function createServer(deps: ServerDeps = {}) {
         overheadTokens: requestOverheadTokens(),
         lang,
         ...(tokenRatios.has(conv.id) ? { tokenRatio: tokenRatios.get(conv.id) } : {}),
-        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u) }),
+        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u, { model: effectiveModel, providerId }) }),
         onProgress: (p) => send({ type: "compact", status: "progress", done: p.done, total: p.total }),
       };
       if (shouldCompact(compactOpts)) {
@@ -2652,6 +2689,7 @@ export function createServer(deps: ServerDeps = {}) {
       const edited = new Set<string>();
       let finalId: number | undefined;
       let thoughtMs = 0;
+      const sharedFiles: SharedFileWarning[] = [];
       const onEvent = (e: ChatEvent) => {
         if (e.type === "thought") thoughtMs += e.ms;
         if (watchFiles && e.type === "tool_result") {
@@ -2665,8 +2703,17 @@ export function createServer(deps: ServerDeps = {}) {
         else if (e.type === "message_start") running.live = "";
         // Token use: saved on the session, the client gets the new totals
         if (e.type === "usage") {
-          send({ ...e, total: store.addConversationUsage(convId, e) });
+          // A subagent on its own model is counted under that model on the usage page
+          send({ ...e, total: store.addConversationUsage(convId, e, { model: e.model ?? effectiveModel, providerId: e.model ? (e.providerId ?? providerId) : providerId }) });
           return;
+        }
+        // Another chat changed the same file shortly before: a warning under this reply
+        if (e.type === "tool_result" && e.diffs?.length) {
+          const found = sharedEdits.note(convId, workDir, e.diffs);
+          if (found.length) {
+            for (const f of found) if (!sharedFiles.some((x) => x.path === f.path)) sharedFiles.push(f);
+            send({ type: "shared_files", files: [...sharedFiles] });
+          }
         }
         send(e);
       };
@@ -2730,9 +2777,21 @@ export function createServer(deps: ServerDeps = {}) {
         },
         takeSteering: () => running.steer.splice(0),
         checkpoint: (op) => recordCheckpoint(store, convId, turnId, op),
+        // Subagents with their own provider (Settings → Plugins → Agent loop)
+        resolveEndpoint: (id) => {
+          if (deps.streamFn && !id) return undefined;
+          const r = resolveProvider(store, id);
+          return { baseUrl: r.baseUrl, apiKey: r.apiKey };
+        },
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
-      if (finalId !== undefined) store.mergeMessageMeta(finalId, { workedMs, ...(thoughtMs >= 1000 ? { thoughtMs } : {}), ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}) });
+      if (finalId !== undefined)
+        store.mergeMessageMeta(finalId, {
+          workedMs,
+          ...(thoughtMs >= 1000 ? { thoughtMs } : {}),
+          ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}),
+          ...(sharedFiles.length ? { sharedFiles } : {}),
+        });
       send({ type: "worked", ms: workedMs });
       const after = watchFiles && before ? await snapshotFiles(workDir).catch(() => null) : null;
       const files = watchFiles ? await resultFiles(workDir, before, after, edited) : [];

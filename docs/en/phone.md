@@ -50,4 +50,6 @@ RAFFIA_HOST=0.0.0.0
 RAFFIA_AUTH_TOKEN=a-long-random-token
 ```
 
-Restart, then open **Settings → Phone access** in the PC browser for the QR. To build the APK yourself: `npm run mobile:apk` (needs the Android SDK).
+Restart, then open **Settings → Phone access** in the PC browser for the QR.
+
+Without a token the server only serves Raffia's own pages, the Raffia apps and pages from `localhost` (for example your dev server). Other websites open in the browser can't use Raffia. Need to allow another address? Set `RAFFIA_ALLOWED_ORIGINS` (comma-separated, e.g. `https://my-tool.test`). With a token, the token decides. To build the APK yourself: `npm run mobile:apk` (needs the Android SDK).

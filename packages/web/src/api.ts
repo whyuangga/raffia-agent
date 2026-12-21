@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import type {
+  UsageReport,
   BackupConfig,
   BackupFileInfo,
   BackupInspectResult,
@@ -684,6 +685,8 @@ const jsonBody = (method: string, body: unknown): RequestInit => ({
 });
 
 export const listProviders = () => apiFetch("/api/providers").then(json<ProviderInfo[]>);
+/** Settings → Pemakaian: tokens per day and model over the last `days` days */
+export const getUsage = (days: number) => apiFetch(`/api/usage?days=${days}`).then(json<UsageReport>);
 export const createProvider = (input: ProviderInput) =>
   apiFetch("/api/providers", jsonBody("POST", input)).then(json<ProviderInfo>);
 export const updateProvider = (id: string, input: ProviderInput) =>

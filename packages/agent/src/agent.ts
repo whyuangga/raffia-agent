@@ -20,6 +20,7 @@ import {
   PLAN_TOOL_SCHEMA,
   PROGRESS_TOOL_SCHEMA,
   blockedInPlan,
+  continuePlanPrompt,
   executePrompt,
   parsePlan,
   planModePrompt,
@@ -32,6 +33,9 @@ import { DESIGN_ALLOWED, DESIGN_CHECK_SCHEMA, KANVAS_AGENT_HINT, blockedInDesign
 import type { KanvasLib } from "./kanvas_lib.js";
 import { designCheckTool } from "./kanvas_shot.js";
 import { MOODBOARD_SCHEMA, MOODBOARD_TOOL, moodboardTool } from "./kanvas_notes.js";
+import { SUBAGENT_TOOL } from "@raffia/shared";
+import { SUBAGENT_EXCLUDED, SUBAGENT_READ_TOOLS, SUBAGENT_SCHEMA, runSubagent } from "./subagent.js";
+import type { SubagentProgress } from "@raffia/shared";
 
 export interface StepRecord {
   /** "user": a steering message read between two steps ("Arahkan sekarang") */
@@ -47,6 +51,8 @@ export interface StepRecord {
   outcome?: ToolOutcome;
   /** Final reply written because the tool-step limit was reached */
   limit?: boolean;
+  /** subagent tool step: its step count + model */
+  sub?: SubagentProgress;
   /** limit: the model said the whole request was finished anyway */
   limitDone?: boolean;
 }
@@ -95,6 +101,10 @@ export interface RunOptions {
    * Each one joins the history as a user message, so the next step already follows it.
    */
   takeSteering?: () => string[];
+  /** This run is a subagent (see subagent.ts): read-only = looking tools only; never offered the subagent tool */
+  subagent?: { readOnly: boolean };
+  /** Endpoint of a saved provider (subagents with their own provider) */
+  resolveEndpoint?: (providerId: string) => LlmEndpoint | undefined;
   /** The ticked tasks changed (planTasks runs) */
   onPlanProgress?: (done: boolean[]) => void;
   onEvent: (e: ChatEvent) => void;
@@ -216,8 +226,8 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     modePrompt(mode, workspaceDir ?? config.workspaceDir),
     project.prompt,
     shellPrompt(resolveShell(getSettings().shell)),
-    // Plan / Desain mode don't offer the terminal tool
-    opts.plan || design ? "" : terminalsPrompt(),
+    // Plan / Desain mode and subagents don't offer the terminal tool
+    opts.plan || design || opts.subagent ? "" : terminalsPrompt(),
     skillsIndex,
     memory,
     getMcp()?.prompt() ?? "",
@@ -233,14 +243,16 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   // Plan mode offers only the looking tools + propose_plan; carrying out a plan adds update_plan
   const planTasks = !opts.plan && opts.planTasks?.length ? opts.planTasks : undefined;
   let planDone = planTasks ? planTasks.map(() => false) : [];
+  /** "Izinkan subagen" (read live: turning it off removes the tool from the next step on) */
+  const subagentsOn = () => !opts.subagent && (opts.settings ?? getSettings().agent).subagents;
   const toolSchemas = () =>
-    opts.plan
-      ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
-      : design
-        ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA, MOODBOARD_SCHEMA]
-        : planTasks
-          ? [...getToolSchemas(), PROGRESS_TOOL_SCHEMA]
-          : getToolSchemas();
+    opts.subagent
+      ? getToolSchemas().filter((t) => (opts.subagent!.readOnly ? SUBAGENT_READ_TOOLS.has(t.function.name) : !SUBAGENT_EXCLUDED.has(t.function.name)))
+      : opts.plan
+        ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
+        : design
+          ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA, MOODBOARD_SCHEMA]
+          : [...getToolSchemas(), ...(planTasks ? [PROGRESS_TOOL_SCHEMA] : []), ...(subagentsOn() ? [SUBAGENT_SCHEMA] : [])];
   const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(toolSchemas()).length);
   // The ~4 characters per token guess is corrected with the provider's real counts (code and Indonesian text
   // often take more tokens than that), so trimming starts before the request really outgrows the window.
@@ -261,6 +273,9 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   onEvent({ type: "message_start" });
 
   const history: ChatMessage[] = [...messages];
+  /** Plan runs: asked once to finish the open tasks; the text written before that joins the final reply */
+  let nudgedPlan = false;
+  let carry = "";
 
   /** Steering messages that arrived meanwhile: into the history (and storage), shown as the user's messages */
   const takeSteering = (): boolean => {
@@ -305,6 +320,41 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
           for (const l of wanted) design.libs[l] = ready[l] ?? false;
         }
       }
+    }
+    // Subagent runs: only their tools (checked before any tool runs)
+    if (opts.subagent && (opts.subagent.readOnly ? !SUBAGENT_READ_TOOLS.has(call.name) : SUBAGENT_EXCLUDED.has(call.name))) {
+      return { output: pick(opts.lang, `Tool ${call.name} tidak tersedia untuk subagen.`, `The ${call.name} tool isn't available to subagents.`) };
+    }
+    if (call.name === SUBAGENT_TOOL && !opts.subagent && !opts.plan && !design) {
+      return runSubagent({
+        args: call.args,
+        callId: call.id,
+        settings: opts.settings ?? getSettings().agent,
+        model,
+        endpoint,
+        resolveEndpoint: opts.resolveEndpoint,
+        mode,
+        lang: opts.lang,
+        signal,
+        onEvent,
+        run: (o) =>
+          runAgent({
+            messages: o.messages,
+            model: o.model,
+            endpoint: o.endpoint,
+            mode: o.mode,
+            workspaceDir,
+            signal: o.signal,
+            settings: o.settings,
+            systemNote: o.systemNote,
+            lang: o.lang,
+            subagent: o.subagent,
+            streamFn,
+            onEvent: o.onEvent,
+            chat: opts.chat,
+            ...(o.allowConfirm ? { confirm, checkpoint: opts.checkpoint } : {}),
+          }),
+      });
     }
     if (planTasks && call.name === PLAN_PROGRESS_TOOL) {
       const r = tickTasks(planDone, planTasks, call.args, opts.lang);
@@ -380,6 +430,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       ...(result.images?.length ? { images: result.images.length } : {}),
       ...(result.diffs?.length ? { diffs: result.diffs } : {}),
       ...(result.outcome ? { outcome: result.outcome } : {}),
+      ...(result.sub ? { sub: result.sub } : {}),
     });
   };
 
@@ -405,11 +456,24 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
 
     if (toolCalls.length === 0) {
       history.push({ role: "assistant", content: text });
-      onStep?.({ role: "assistant", content: text });
+      // Carrying out a plan with tasks still open: asked once to go on until it's done ("Setujui dan lanjutkan")
+      const open = planTasks ? planDone.map((d, i) => (d ? 0 : i + 1)).filter(Boolean) : [];
+      if (open.length && !nudgedPlan && !signal?.aborted && turn < s.maxSteps - 1) {
+        nudgedPlan = true;
+        history.push({ role: "user", content: continuePlanPrompt(open) });
+        // Kept and shown together with the rest of this reply
+        carry += text ? `${text}\n\n` : "";
+        if (text) onEvent({ type: "token", text: "\n\n" });
+        continue;
+      }
+      onStep?.({ role: "assistant", content: carry + text });
       // A steering message came in while this answer was being written: go on with it instead of stopping
-      if (!signal?.aborted && takeSteering()) continue;
+      if (!signal?.aborted && takeSteering()) {
+        carry = "";
+        continue;
+      }
       onEvent({ type: "message_end" });
-      return text;
+      return carry + text;
     }
 
     const calls: PendingCall[] = toolCalls.map((tc, i) => ({
@@ -447,7 +511,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
         ...(vision && result.images?.length ? { images: result.images } : {}),
       });
       onStep?.({ role: "assistant", content: c.text, toolName: c.name, toolArgs: c.args, toolCallId: c.id });
-      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id, ...(result.diffs?.length ? { diffs: result.diffs } : {}), ...(result.outcome ? { outcome: result.outcome } : {}) });
+      onStep?.({ role: "tool", content: "", toolResult: result.output, toolCallId: c.id, ...(result.diffs?.length ? { diffs: result.diffs } : {}), ...(result.outcome ? { outcome: result.outcome } : {}), ...(result.sub ? { sub: result.sub } : {}) });
     }
     if (signal?.aborted) break;
   }
@@ -491,7 +555,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
           : `⚠️ Berhenti: batas ${s.maxSteps} langkah tool tercapai. Klik "Lanjutkan" (atau minta "lanjutkan") untuk meneruskan, atau naikkan batasnya di Settings → Plugins → Agent loop.`;
       onEvent({ type: "token", text: finalText });
     }
-    onStep?.({ role: "assistant", content: finalText, limit: true, ...(finished ? { limitDone: true } : {}) });
+    onStep?.({ role: "assistant", content: carry + finalText, limit: true, ...(finished ? { limitDone: true } : {}) });
     onEvent({ type: "limit", steps: s.maxSteps, ...(finished ? { done: true } : {}) });
   }
   onEvent({ type: "message_end" });

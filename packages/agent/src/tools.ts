@@ -1,4 +1,6 @@
 import type { AccessMode, ConfirmRemember, FileDiff, ToolResult, UiLang } from "@raffia/shared";
+import { SUBAGENT_TOOL } from "@raffia/shared";
+import { getSettings } from "./settings.js";
 import type { CheckpointRecorder } from "./checkpoints.js";
 import { contextMode } from "./access.js";
 import { config } from "./config.js";
@@ -229,6 +231,8 @@ const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
+  // Read-only subagents run together like the other looking tools
+  if (name === SUBAGENT_TOOL) return !getSettings().agent.subagentEdits;
   if (name === PC_TOOL) return PC_TOOLS_CONCURRENCY_SAFE_ACTIONS.has(String(args.action ?? ""));
   const mcp = getMcp();
   if (mcp?.has(name)) return mcp.isConcurrencySafe(name);
