@@ -20,6 +20,7 @@ import type {
 import { SHELL_CHOICES, VOICE_MODELS } from "@raffia/shared";
 import type { RaffiaStore } from "./db.js";
 import { maskKey } from "./providers.js";
+import { stopAllSubagents } from "./subagent.js";
 
 const STORE_KEY = "builtin";
 
@@ -89,6 +90,11 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     compactDropOnFail: true,
     contextWindow: null,
     testCheck: false,
+    subagents: true,
+    subagentEdits: false,
+    subagentProviderId: "",
+    subagentModel: "",
+    subagentMaxSteps: 25,
   },
   voice: {
     model: "whisper-large-v3-turbo",
@@ -245,6 +251,11 @@ export function normalizeAgent(
     compactDropOnFail: bool(x.compactDropOnFail, base.compactDropOnFail),
     contextWindow: nullableNum(x.contextWindow, base.contextWindow, 4_000, 10_000_000, true),
     testCheck: bool(x.testCheck, base.testCheck),
+    subagents: bool(x.subagents, base.subagents),
+    subagentEdits: bool(x.subagentEdits, base.subagentEdits),
+    subagentProviderId: typeof x.subagentProviderId === "string" ? x.subagentProviderId.trim().slice(0, 100) : base.subagentProviderId,
+    subagentModel: typeof x.subagentModel === "string" ? x.subagentModel.trim().slice(0, 200) : base.subagentModel,
+    subagentMaxSteps: int(x.subagentMaxSteps, base.subagentMaxSteps, 1, 100),
   };
 }
 
@@ -374,6 +385,8 @@ export function updateSettings(store: RaffiaStore | null, patch: BuiltinSettings
   current = next;
   secrets = nextSecrets;
   store?.setSetting(STORE_KEY, JSON.stringify({ ...next, secrets: nextSecrets }));
+  // "Izinkan subagen" turned off: the ones still working stop now
+  if (!next.agent.subagents) stopAllSubagents();
   return publicSettings();
 }
 

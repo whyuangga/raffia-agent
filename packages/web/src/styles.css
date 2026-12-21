@@ -2427,6 +2427,80 @@ body.is-resizing .sidebar {
   color: var(--faint);
 }
 
+/* comments on parts of the plan (Rencana mode) */
+.plan-cmt-target {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.plan-cmt-target > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.plan-cmt-btn {
+  opacity: 0;
+  flex-shrink: 0;
+}
+.plan-cmt-target:hover .plan-cmt-btn,
+.plan-cmt-target:focus-within .plan-cmt-btn,
+.plan-task:hover .plan-cmt-btn,
+.plan-task:focus-within .plan-cmt-btn {
+  opacity: 1;
+}
+@media (hover: none) {
+  .plan-cmt-btn {
+    opacity: 0.7;
+  }
+}
+.plan-cmt-draft {
+  margin: 4px 0 6px 18px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.plan-cmt-input {
+  width: 100%;
+  margin-top: 6px;
+  resize: vertical;
+}
+.plan-cmt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.plan-cmt-actions .sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.plan-cmts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-cmt {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 0;
+}
+.plan-cmt-body {
+  flex: 1;
+  min-width: 0;
+}
+.plan-cmt-quote {
+  font-size: 12px;
+  color: var(--faint);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.plan-cmt-text {
+  font-size: 13px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
 /* progress: open tasks faint, the current one stands out, done ones ticked */
 .plan-card.progress .plan-task {
   min-height: 24px;
@@ -10002,4 +10076,64 @@ button.update-link .spinner {
   border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--card);
+}
+
+/* subagent: one row per subagent */
+.sub-meta {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-label {
+  margin: 6px 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.sub-detail .step-out {
+  white-space: pre-wrap;
+}
+
+/* another chat changed the same file */
+.shared-files {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.shared-files-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--amber);
+}
+.shared-files-body {
+  min-width: 0;
+}
+.shared-files ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.shared-files li {
+  overflow-wrap: anywhere;
+}
+.shared-files-sep {
+  margin: 0 5px;
+  color: var(--faint);
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
 }

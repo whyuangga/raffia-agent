@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { childEnv } from "./child_env.js";
 import type { ToolResult, UiLang } from "@raffia/shared";
 import { config } from "./config.js";
 import type { ToolContext } from "./tools.js";
@@ -166,7 +167,7 @@ export async function runShell(command: string, ctx: ToolContext): Promise<ToolR
         cwd,
         detached: !isWin, // own process group so the whole tree can be killed
         windowsHide: true,
-        env: process.env,
+        env: childEnv(process.env, config.port),
       });
     } catch (e) {
       resolve({ output: `Error: ${(e as Error).message}` });

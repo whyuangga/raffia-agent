@@ -31,6 +31,10 @@ interface Props {
   onContinue?: () => void;
   /** "Jalankan" under the latest plan card: carry out these tasks */
   onRunPlan?: (tasks: string[]) => void;
+  /** Comments on the latest plan card: sent to the AI, which revises the plan (Rencana mode) */
+  onPlanComment?: (message: string) => void;
+  /** Open another chat (the "also changed in another chat" warning) */
+  onOpenChat?: (id: string) => void;
   /** Result file chips: show the file in the right panel */
   onOpenFile?: (path: string) => void;
   /** Ctrl+F search box open (focusTick changes on each Ctrl+F) */
@@ -61,6 +65,8 @@ export default function Thread({
   compactProgress,
   onContinue,
   onRunPlan,
+  onPlanComment,
+  onOpenChat,
   onOpenFile,
   search,
   onEditMessage,
@@ -195,6 +201,8 @@ export default function Thread({
                   onOpenFile={onOpenFile}
                   onContinue={onContinue && !streaming && idx === lastIdx && m.role === "assistant" && m.stoppedAtLimit ? onContinue : undefined}
                   onRunPlan={onRunPlan && !streaming && idx === lastIdx && m.role === "assistant" ? onRunPlan : undefined}
+                  onPlanComment={onPlanComment && !streaming && idx === lastIdx && m.role === "assistant" ? onPlanComment : undefined}
+                  onOpenChat={onOpenChat}
                   onEdit={editable !== undefined && canFork && editingTurn === null ? () => setEditing({ turnId: editable, seq: loadSeq }) : undefined}
                   onCheck={
                     lastChanged && idx === lastIdx && m.role === "assistant" && myTurnId !== undefined && check?.phase !== "running"

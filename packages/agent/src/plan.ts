@@ -97,8 +97,18 @@ export function executePrompt(tasks: string[]): string {
     "The user approved this plan and pressed Run. Carry it out now, task by task, in order:",
     ...tasks.map((x, i) => `${i + 1}. ${x}`),
     `After finishing each task, call ${PLAN_PROGRESS_TOOL} with the numbers of all tasks finished so far.`,
+    "Keep going until every task is finished and ticked; don't stop halfway to ask for permission (the user already approved the plan).",
     "If a task turns out to be impossible or unnecessary, say so in your final answer instead of ticking it.",
   ].join("\n");
+}
+
+/** Said once when a plan run tries to stop with tasks still open (model-only). */
+export function continuePlanPrompt(open: number[]): string {
+  return (
+    `[Raffia] Task${open.length > 1 ? "s" : ""} ${open.join(", ")} of the approved plan ${open.length > 1 ? "are" : "is"} not ticked yet. ` +
+    `If ${open.length > 1 ? "they still need" : "it still needs"} doing, continue now and call ${PLAN_PROGRESS_TOOL} as you finish. ` +
+    "If a task was already done, tick it. If it can't or needn't be done, say so in one or two sentences and stop."
+  );
 }
 
 /** update_plan: ticks the given task numbers (keeps earlier ticks). Returns the new state + a short note for the model. */

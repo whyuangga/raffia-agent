@@ -5,6 +5,7 @@ import type {
   BuiltinSettingsPublic,
   InstalledPlugin,
   PcAskSteps,
+  ProviderInfo,
   PcStatus,
   ShellChoice,
   ShellSettings,
@@ -18,7 +19,7 @@ import type {
   WebSearchStatus,
   WebSettings,
 } from "@raffia/shared";
-import { clearWebSearchCooldown, getPcStatus, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
+import { clearWebSearchCooldown, listProviders, getPcStatus, getShells, getWebSearchStatus, testShellChoice, testWebSearch } from "../../api";
 import {
   IconAppWindow,
   IconChevronLeft,
@@ -1038,6 +1039,11 @@ function agentDraft(a: AgentLoopSettings) {
     compactDropOnFail: a.compactDropOnFail,
     contextWindow: a.contextWindow === null ? "" : String(a.contextWindow),
     testCheck: a.testCheck,
+    subagents: a.subagents,
+    subagentEdits: a.subagentEdits,
+    subagentProviderId: a.subagentProviderId,
+    subagentModel: a.subagentModel,
+    subagentMaxSteps: String(a.subagentMaxSteps),
   };
 }
 
@@ -1048,6 +1054,14 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((p) => ({ ...p, [k]: v }));
   const dirty = JSON.stringify(d) !== JSON.stringify(agentDraft(settings.agent));
   const a = settings.agent;
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  useEffect(() => {
+    listProviders()
+      .then((list) => setProviders(list.filter((p) => p.enabled)))
+      .catch(() => setProviders([]));
+  }, []);
+  const ownModel = d.subagentModel.trim() !== "" || d.subagentProviderId !== "";
+  const subProvider = providers.find((p) => p.id === d.subagentProviderId);
   return (
     <div className="pane">
       <Head
@@ -1118,6 +1132,63 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
             <NumberField value={d.contextWindow} min={4000} step={1000} placeholder={t("bawaan")} suffix={t("token")} onChange={(v) => set("contextWindow", v)} />
           </Field>
         </div>
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Subagen")}</div>
+        <Toggle
+          label={t("Izinkan subagen")}
+          hint={t("Agent boleh menyerahkan tugas sampingan (mencari di banyak file, membandingkan, memeriksa) ke subagen yang bekerja sendiri lalu melapor. Beberapa bisa jalan bersamaan. Kalau dimatikan, subagen yang sedang jalan langsung berhenti.")}
+          checked={d.subagents}
+          onChange={(v) => set("subagents", v)}
+        />
+        {d.subagents && (
+          <>
+            <Toggle
+              label={t("Subagen boleh mengubah file dan menjalankan perintah")}
+              hint={t("Mati = subagen hanya membaca dan mencari (bawaan). Nyala = mengikuti mode akses chat, dengan persetujuan yang sama.")}
+              checked={d.subagentEdits}
+              onChange={(v) => set("subagentEdits", v)}
+            />
+            <div className="form-field">
+              <span>{t("Model subagen")}</span>
+              <Seg
+                value={ownModel ? "own" : "same"}
+                options={[
+                  ["same", t("Ikuti model chat")],
+                  ["own", t("Model sendiri")],
+                ]}
+                onChange={(v) => setD((p) => (v === "same" ? { ...p, subagentProviderId: "", subagentModel: "" } : { ...p, subagentProviderId: p.subagentProviderId || providers[0]?.id || "" }))}
+              />
+              <small>{t("Model sendiri berguna untuk memakai model yang lebih murah atau cepat untuk tugas sampingan.")}</small>
+            </div>
+            {ownModel && (
+              <div className="field-grid">
+                <Field label={t("Provider")}>
+                  <select className="field" value={d.subagentProviderId} onChange={(e) => set("subagentProviderId", e.target.value)}>
+                    {!subProvider && <option value={d.subagentProviderId}>{d.subagentProviderId || "—"}</option>}
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t("Model")} hint={ownModel && !d.subagentModel.trim() ? t("Isi nama modelnya, kalau kosong subagen memakai model chat.") : undefined}>
+                  <input className="field mono-input" list="subagent-models" value={d.subagentModel} placeholder="model-id" onChange={(e) => set("subagentModel", e.target.value)} />
+                  <datalist id="subagent-models">
+                    {(subProvider?.models ?? []).slice(0, 200).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </Field>
+              </div>
+            )}
+            <Field label={t("Maks langkah per subagen")}>
+              <NumberField value={d.subagentMaxSteps} min={1} max={100} suffix={t("langkah")} onChange={(v) => set("subagentMaxSteps", v)} />
+            </Field>
+          </>
+        )}
       </section>
 
       <section className="pane-card">
@@ -1192,6 +1263,11 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               compactDropOnFail: d.compactDropOnFail,
               contextWindow: numOrNull(d.contextWindow),
               testCheck: d.testCheck,
+              subagents: d.subagents,
+              subagentEdits: d.subagentEdits,
+              subagentProviderId: d.subagentModel.trim() ? d.subagentProviderId : "",
+              subagentModel: d.subagentModel.trim(),
+              subagentMaxSteps: num(d.subagentMaxSteps, a.subagentMaxSteps),
             },
           });
           setSaving(false);

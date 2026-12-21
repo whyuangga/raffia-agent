@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { createRequire } from "node:module";
 import path from "node:path";
 import { TermScreen, type TerminalEvent, type TerminalInfo } from "@raffia/shared";
+import { childEnv } from "./child_env.js";
 import type { ResolvedShell } from "./shells.js";
 
 /** Raw output kept per terminal (replayed when the panel opens) */
@@ -92,19 +93,11 @@ export function shellArgs(sh: ResolvedShell, pty: boolean): string[] {
 }
 
 /**
- * Environment of a terminal shell: the user's own, without Raffia's internals. PORT is Raffia's port (a
- * `npm run dev` would try to take it), RAFFIA_* hold its access token and data paths, and ELECTRON_RUN_AS_NODE
- * would break Electron apps started from the terminal.
+ * Environment of a terminal shell: the user's own without Raffia's internals (see childEnv), plus
+ * RAFFIA_TERMINAL=1 so scripts can tell they run in Raffia's terminal.
  */
 export function terminalEnv(base: NodeJS.ProcessEnv, raffiaPort?: number): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(base)) {
-    if (/^RAFFIA_/i.test(k) || k === "ELECTRON_RUN_AS_NODE") continue;
-    if (k === "PORT" && raffiaPort !== undefined && String(v) === String(raffiaPort)) continue;
-    env[k] = v;
-  }
-  env.RAFFIA_TERMINAL = "1";
-  return env;
+  return { ...childEnv(base, raffiaPort), RAFFIA_TERMINAL: "1" };
 }
 
 /** Cut raw output at a line start so a replay does not begin in the middle of an escape sequence */

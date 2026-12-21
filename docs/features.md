@@ -12,7 +12,7 @@ Buka **Settings** lewat tombol di kiri bawah sidebar.
 | **Models** | provider dan model AI |
 | **Plugins** | plugin, plus setelan bawaan: pencarian web, shell, agent loop, input suara, browser |
 | **MCP** · **Skills** | lihat [MCP, Skills & Plugin](extensions.md) |
-| **Memori** · **Tugas terjadwal** | lihat di bawah |
+| **Memori** · **Tugas terjadwal** · **Pemakaian** | lihat di bawah |
 | **Data** | backup dan pulihkan |
 
 ## Contoh tugas
@@ -51,6 +51,7 @@ Brave Search juga didukung (kredit gratisnya butuh kartu kredit). Kalau satu pro
 - Salah tekan? Klik **Urungkan** di bar atas kotak ketik: file (dan percakapan yang terhapus) kembali seperti sebelum dikembalikan. Bisa sampai kamu mengirim pesan baru.
 - Sesi hasil **fork** ikut membawa titik pemulihan dari pesan yang ikut di-fork.
 - Perubahan lewat **shell** tidak bisa dikembalikan otomatis. Raffia memberi peringatan kalau ada perintah shell sejak pesan itu.
+- Kalau file yang baru diubah juga diubah di chat lain dalam 30 menit terakhir, di bawah jawaban muncul peringatan kecil berisi nama file dan tautan ke chat itu. Periksa supaya perubahan kedua chat tidak saling menimpa.
 
 ## Tinjau perubahan (panel File → Berubah)
 
@@ -67,7 +68,7 @@ Untuk folder kerja yang memakai git. Buka panel kanan → **File** → **Berubah
 
 Panel kanan → **Terminal**. Terminal sungguhan dengan shell pilihanmu (Settings → Plugins → Shell), bisa beberapa tab sekaligus (maksimal 8).
 
-- Raffia bisa membaca dan mengetik di terminal ini, misalnya menjalankan server dev atau membaca error build yang kamu jalankan sendiri. Setiap perintah dari Raffia mengikuti mode akses, sama seperti perintah shell biasa. Saat Raffia mengetik, panel Terminal terbuka sendiri.
+- Raffia bisa membaca dan mengetik di terminal ini, misalnya menjalankan server dev atau membaca error build yang kamu jalankan sendiri. Setiap perintah dari Raffia mengikuti mode akses, sama seperti perintah shell biasa. Kalau Raffia mengetik beberapa baris sekaligus, tiap baris diperiksa sendiri-sendiri. Saat Raffia mengetik, panel Terminal terbuka sendiri.
 - Login yang butuh jawaban (misalnya `gh auth login`) bisa dijalankan di sini. Kata sandi dan kode OTP selalu kamu ketik sendiri.
 - **Kirim keluaran ke kotak chat** menyalin 60 baris terakhir ke kotak chat (belum terkirim, jadi kamu bisa menambah pertanyaan).
 - Isi terminal tetap ada setelah Raffia dibuka lagi. Shell-nya mulai baru saat terminal itu dibuka. Kalau shell berhenti (misalnya setelah `exit`), klik **Mulai lagi**.
@@ -128,7 +129,10 @@ Tombol mode di kotak chat punya tiga pilihan. **Shift+Tab** menggilir Agent → 
 
 Pilih **Rencana** di tombol mode (atau tekan **Shift+Tab**) supaya Raffia menyusun rencana dulu sebelum mengubah apa pun. Selama mode ini aktif, Raffia hanya boleh membaca file, mencari, mencari di internet, dan bertanya ke kamu. Menulis, mengedit, menghapus file, dan menjalankan perintah diblokir oleh aplikasi.
 
-Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat. Klik **Jalankan** untuk mulai: mode kembali ke Agent, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yang perlu diperhatikan, dan daftar tugas. Tugasnya bisa diubah, ditambah, atau dihapus. Kalau rencananya kurang pas, cukup balas di chat.
+
+- **Komentar di rencana:** arahkan kursor ke penjelasan, catatan, atau tugas, lalu klik ikon komentar. Mau mengomentari sebagian kalimat saja? Tandai teksnya dulu. Tulis komentar sebanyak yang perlu, lalu klik **Kirim komentar (n)**: semua komentar terkirim sebagai satu pesan, dan Raffia merevisi rencananya (tetap di mode Rencana, belum mengubah apa pun). Daftar tugas yang kamu ubah di kartu ikut terkirim.
+- **Setujui dan lanjutkan** memulai pekerjaannya: mode kembali ke Agent, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Kalau Raffia berhenti padahal masih ada tugas yang belum dicentang, Raffia diminta sekali untuk meneruskannya (atau menjelaskan kenapa tugas itu tidak bisa dikerjakan). Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
 
 ## Kanvas (desain)
 
@@ -256,6 +260,18 @@ Pesan lama yang banyak tidak dikirim sekaligus, tapi dibagi beberapa bagian (tul
 
 Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Kalau ternyata tugasnya sudah selesai tepat di batas itu, Raffia bilang begitu dan yang muncul hanya tautan kecil **Masih ada yang kurang? Lanjutkan**, untuk berjaga-jaga kalau penilaiannya keliru. Ubah batasnya di **Settings → Plugins → Agent loop**.
 
+## Subagen
+
+Untuk tugas sampingan yang makan banyak langkah (mencari di banyak file, membandingkan beberapa pilihan, memeriksa sesuatu), Raffia bisa menyerahkannya ke **subagen**. Subagen bekerja sendiri dengan percakapan terpisah, lalu hanya mengirim laporan singkatnya ke Raffia, jadi chat utama tidak penuh. Beberapa subagen bisa jalan bersamaan.
+
+- Di chat, tiap subagen tampil sebagai satu baris: judul tugasnya, jumlah langkah, dan yang sedang dikerjakan. Klik barisnya untuk melihat tugas dan laporannya.
+- Atur di **Settings → Plugins → Agent loop → Subagen**:
+  - **Izinkan subagen** (nyala secara bawaan). Kalau dimatikan, Raffia tidak memakai subagen lagi dan subagen yang sedang jalan langsung berhenti.
+  - **Subagen boleh mengubah file dan menjalankan perintah**: mati secara bawaan, jadi subagen hanya membaca dan mencari. Kalau dinyalakan, subagen mengikuti mode akses chat dengan persetujuan yang sama.
+  - **Model subagen**: ikuti model chat, atau pilih provider dan model sendiri (misalnya model yang lebih murah).
+  - **Maks langkah per subagen** (bawaannya 25).
+- Token yang dipakai subagen ikut dihitung di chat itu dan di **Pemakaian**.
+
 ## Input suara
 
 Klik tombol mic di kotak chat, bicara, lalu klik lagi: teksnya masuk ke kotak chat. **Push-to-talk:** tahan tombol mic (atau **Ctrl+Space** di PC) sambil bicara, lalu lepas: teks langsung terkirim.
@@ -288,6 +304,10 @@ Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau 
 
 - Hanya jalan saat Raffia hidup. Run yang terlewat kurang dari 12 jam dijalankan sekali saat Raffia dibuka.
 - Tidak ada yang menjawab kartu izin, jadi kartu izin ditolak otomatis. Pilih mode akses yang cukup untuk tugasnya.
+
+## Pemakaian
+
+**Settings → Pemakaian** menunjukkan berapa token yang dipakai dalam 7, 30, atau 90 hari terakhir: total token masuk dan keluar, jumlah panggilan model, bagian yang diambil dari cache, grafik per hari, dan tabel per model. Semua chat, subagen, ringkasan percakapan panjang, dan tugas terjadwal ikut dihitung. Biaya tidak dihitung karena harga tiap provider berbeda. Kalau provider tidak mengirim jumlah token, angkanya perkiraan (ditandai \*). Pemakaian dicatat mulai versi ini.
 
 ## Backup & pulihkan
 

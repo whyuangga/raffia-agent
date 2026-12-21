@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "./Markdown";
-import type { ChatMessage, FileChange, PlanProgress, ProposedPlan, ToolActivity } from "@raffia/shared";
+import { SUBAGENT_TOOL, type ChatMessage, type FileChange, type PlanProgress, type ProposedPlan, type SharedFileWarning, type ToolActivity } from "@raffia/shared";
 import { formatDuration, toolLabel } from "../format";
 import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
@@ -12,6 +12,8 @@ import {
   IconFile,
   IconFork,
   IconListChecks,
+  IconMessage,
+  IconBot,
   IconPencil,
   IconPlay,
   IconPlus,
@@ -21,12 +23,14 @@ import {
   IconSteer,
   IconFlask,
   IconBrain,
+  IconShieldAlert,
 } from "./icons";
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
 import { DiffCounts, DiffView, diffTotals } from "./DiffView";
 import { baseName } from "../files";
 import { splitMentions } from "../commands";
+import { planCommentMessage, selectionIn, shortQuote, type PlanComment } from "../planComments";
 
 interface Props {
   message: ChatMessage;
@@ -41,8 +45,12 @@ interface Props {
   onContinue?: () => void;
   /** Result file chips under the reply open the file in the right panel */
   onOpenFile?: (path: string) => void;
-  /** The latest reply proposed a plan: "Jalankan" carries out its (edited) tasks */
+  /** The latest reply proposed a plan: "Setujui dan lanjutkan" carries out its (edited) tasks */
   onRunPlan?: (tasks: string[]) => void;
+  /** The latest plan card: comments on parts of it go back to the AI (still in Rencana mode) */
+  onPlanComment?: (message: string) => void;
+  /** "Another chat changed this file": open that chat */
+  onOpenChat?: (id: string) => void;
   /** role === "user": "Edit" under the bubble (edit the message and redo the chat from there) */
   onEdit?: () => void;
   /** role === "user": the edit box shown instead of the bubble while editing */
@@ -112,7 +120,7 @@ function UserText({ text, onOpenFile }: { text: string; onOpenFile?: (path: stri
   );
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, enter, onCheck, checkSlot }: Props) {
+function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, onPlanComment, onOpenChat, enter, onCheck, checkSlot }: Props) {
   const live = Boolean(liveActivities && liveActivities.length > 0);
   const activities = live ? liveActivities! : message.activities ?? [];
   // Streamed text is revealed smoothly instead of in network-sized jumps
@@ -171,7 +179,9 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
-      {plan && <PlanCard plan={plan} onRun={onRunPlan} />}
+      {plan && <PlanCard plan={plan} onRun={onRunPlan} onComment={onPlanComment} />}
+
+      {message.sharedFiles && message.sharedFiles.length > 0 && <SharedFilesNote files={message.sharedFiles} onOpenChat={onOpenChat} />}
 
       {summaryCard && (
         <SummaryCard activities={activities} files={message.files} changes={message.fileChanges} workedMs={message.workedMs} onOpen={onOpenFile} />
@@ -235,23 +245,92 @@ export default memo(Message);
 
 const VISIBLE_FILES = 4;
 
-/** Plan mode: the proposed plan as a small document. On the latest reply the tasks can be edited before "Jalankan". */
-function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[]) => void }) {
+/** Plan mode: the proposed plan as a small document. On the latest reply the tasks can be edited, parts of the plan
+ * commented on (the AI revises it, still in Rencana mode) and the plan approved ("Setujui dan lanjutkan"). */
+function PlanCard({ plan, onRun, onComment }: { plan: ProposedPlan; onRun?: (tasks: string[]) => void; onComment?: (message: string) => void }) {
   const [tasks, setTasks] = useState(plan.tasks);
   const [focusLast, setFocusLast] = useState(false);
+  const [comments, setComments] = useState<PlanComment[]>([]);
+  const [draft, setDraft] = useState<{ key: string; quote: string; text: string } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const targets = useRef(new Map<string, HTMLElement>());
   useEffect(() => {
     if (!focusLast) return;
-    const inputs = listRef.current?.querySelectorAll("input");
-    inputs?.[inputs.length - 1]?.focus();
+    const inputs = listRef.current?.querySelectorAll("input.plan-input");
+    (inputs?.[inputs.length - 1] as HTMLInputElement | undefined)?.focus();
     setFocusLast(false);
   }, [focusLast]);
   const editable = Boolean(onRun);
+  const canComment = editable && Boolean(onComment);
   const ready = tasks.map((x) => x.trim()).filter(Boolean);
   const setAt = (i: number, v: string) => setTasks((prev) => prev.map((x, j) => (j === i ? v : x)));
   const add = () => {
     setTasks((prev) => [...prev, ""]);
     setFocusLast(true);
+  };
+  const target = (key: string) => (el: HTMLElement | null) => {
+    if (el) targets.current.set(key, el);
+    else targets.current.delete(key);
+  };
+  /** Comment on this part: the text marked inside it, else the whole part */
+  const startComment = (key: string, whole: string) => {
+    const quote = selectionIn(targets.current.get(key) ?? null).trim() || whole;
+    setDraft({ key, quote, text: "" });
+  };
+  const addDraft = () => {
+    if (!draft || !draft.text.trim()) return;
+    setComments((prev) => [...prev, { quote: draft.quote, text: draft.text.trim() }]);
+    setDraft(null);
+  };
+  const cmtButton = (key: string, whole: string) =>
+    canComment ? (
+      <button
+        type="button"
+        className="ghost-icon sm plan-cmt-btn"
+        title={t("Komentari bagian ini (tandai teksnya dulu untuk mengomentari sebagian)")}
+        aria-label={t("Komentari bagian ini")}
+        // Keep the marked text: the click must not clear the selection first
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => startComment(key, whole)}
+      >
+        <IconMessage size={13} />
+      </button>
+    ) : null;
+  const draftBox = (key: string) =>
+    draft && draft.key === key ? (
+      <div className="plan-cmt-draft">
+        <div className="plan-cmt-quote">“{shortQuote(draft.quote, 140)}”</div>
+        <textarea
+          className="field plan-cmt-input"
+          rows={2}
+          autoFocus
+          value={draft.text}
+          placeholder={t("Apa yang perlu diubah di bagian ini?")}
+          aria-label={t("Komentar")}
+          onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              addDraft();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setDraft(null);
+            }
+          }}
+        />
+        <div className="plan-cmt-actions">
+          <button type="button" className="btn-secondary sm" onClick={() => setDraft(null)}>
+            {t("Batal")}
+          </button>
+          <button type="button" className="btn-primary sm" disabled={!draft.text.trim()} onClick={addDraft}>
+            {t("Tambah komentar")}
+          </button>
+        </div>
+      </div>
+    ) : null;
+  const sendComments = () => {
+    if (!onComment || !comments.length) return;
+    onComment(planCommentMessage(comments, { before: plan.tasks, after: tasks }));
   };
   return (
     <section className="plan-card" aria-label={t("Rencana")}>
@@ -260,7 +339,11 @@ function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[
         <span className="plan-title">{t("Rencana")}</span>
         <span className="plan-count">{t("{n} tugas", { n: editable ? ready.length : plan.tasks.length })}</span>
       </header>
-      <p className="plan-summary">{plan.summary}</p>
+      <div className="plan-cmt-target" ref={target("summary")}>
+        <p className="plan-summary">{plan.summary}</p>
+        {cmtButton("summary", plan.summary)}
+      </div>
+      {draftBox("summary")}
       {plan.files && plan.files.length > 0 && (
         <div className="plan-section">
           <div className="plan-label">{t("File yang akan disentuh")}</div>
@@ -279,7 +362,13 @@ function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[
           <div className="plan-label">{t("Perlu diperhatikan")}</div>
           <ul className="plan-notes">
             {plan.notes.map((n, i) => (
-              <li key={i}>{n}</li>
+              <li key={i}>
+                <div className="plan-cmt-target" ref={target(`note-${i}`)}>
+                  <span>{n}</span>
+                  {cmtButton(`note-${i}`, n)}
+                </div>
+                {draftBox(`note-${i}`)}
+              </li>
             ))}
           </ul>
         </div>
@@ -288,36 +377,40 @@ function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[
         <div className="plan-label">{t("Tugas")}</div>
         <ol className="plan-tasks" ref={listRef}>
           {(editable ? tasks : plan.tasks).map((task, i) => (
-            <li key={i} className="plan-task">
-              <span className="plan-num">{i + 1}.</span>
-              {editable ? (
-                <>
-                  <input
-                    className="plan-input"
-                    value={task}
-                    aria-label={t("Tugas {n}", { n: i + 1 })}
-                    placeholder={t("Tulis tugasnya…")}
-                    onChange={(e) => setAt(i, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        add();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="ghost-icon sm plan-remove"
-                    title={t("Hapus tugas")}
-                    aria-label={t("Hapus tugas")}
-                    onClick={() => setTasks((prev) => prev.filter((_, j) => j !== i))}
-                  >
-                    <IconX size={13} />
-                  </button>
-                </>
-              ) : (
-                <span className="plan-text">{task}</span>
-              )}
+            <li key={i} className="plan-task-wrap">
+              <div className="plan-task" ref={target(`task-${i}`)}>
+                <span className="plan-num">{i + 1}.</span>
+                {editable ? (
+                  <>
+                    <input
+                      className="plan-input"
+                      value={task}
+                      aria-label={t("Tugas {n}", { n: i + 1 })}
+                      placeholder={t("Tulis tugasnya…")}
+                      onChange={(e) => setAt(i, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          add();
+                        }
+                      }}
+                    />
+                    {task.trim() && cmtButton(`task-${i}`, t("Tugas {n}: {x}", { n: i + 1, x: task.trim() }))}
+                    <button
+                      type="button"
+                      className="ghost-icon sm plan-remove"
+                      title={t("Hapus tugas")}
+                      aria-label={t("Hapus tugas")}
+                      onClick={() => setTasks((prev) => prev.filter((_, j) => j !== i))}
+                    >
+                      <IconX size={13} />
+                    </button>
+                  </>
+                ) : (
+                  <span className="plan-text">{task}</span>
+                )}
+              </div>
+              {draftBox(`task-${i}`)}
             </li>
           ))}
         </ol>
@@ -328,13 +421,55 @@ function PlanCard({ plan, onRun }: { plan: ProposedPlan; onRun?: (tasks: string[
           </button>
         )}
       </div>
+      {comments.length > 0 && (
+        <div className="plan-section">
+          <div className="plan-label">{t("Komentar ({n})", { n: comments.length })}</div>
+          <ul className="plan-cmts">
+            {comments.map((c, i) => (
+              <li key={i} className="plan-cmt">
+                <div className="plan-cmt-body">
+                  <div className="plan-cmt-quote">“{shortQuote(c.quote, 140)}”</div>
+                  <div className="plan-cmt-text">{c.text}</div>
+                </div>
+                <button
+                  type="button"
+                  className="ghost-icon sm"
+                  title={t("Hapus komentar")}
+                  aria-label={t("Hapus komentar")}
+                  onClick={() => setComments((prev) => prev.filter((_, j) => j !== i))}
+                >
+                  <IconX size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {editable && (
         <footer className="plan-foot">
-          <button type="button" className="btn-primary plan-run" disabled={!ready.length} onClick={() => onRun!(ready)}>
+          {comments.length > 0 && onComment && (
+            <button type="button" className="btn-primary plan-run" onClick={sendComments}>
+              <IconMessage size={13} />
+              <span>{t("Kirim komentar ({n})", { n: comments.length })}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`${comments.length > 0 ? "btn-secondary" : "btn-primary"} plan-run`}
+            disabled={!ready.length}
+            title={comments.length > 0 ? t("Komentar yang belum dikirim tidak ikut") : undefined}
+            onClick={() => onRun!(ready)}
+          >
             <IconPlay size={13} />
-            <span>{t("Jalankan")}</span>
+            <span>{t("Setujui dan lanjutkan")}</span>
           </button>
-          <span className="plan-hint">{t("Atau balas di chat untuk mengubah rencananya.")}</span>
+          <span className="plan-hint">
+            {canComment
+              ? comments.length > 0
+                ? t("Raffia akan merevisi rencananya dulu, belum mengubah apa pun.")
+                : t("Klik ikon komentar di bagian yang ingin diubah, atau balas di chat.")
+              : t("Atau balas di chat untuk mengubah rencananya.")}
+          </span>
         </footer>
       )}
     </section>
@@ -530,7 +665,8 @@ export function ToolSteps({ activities, live }: { activities: ToolActivity[]; li
 
   const summary = stepsSummary(activities);
   const hidden = activities.length - VISIBLE_STEPS;
-  const visible = expandedAll || hidden <= 0 ? activities : activities.slice(-VISIBLE_STEPS);
+  // Subagent rows stay visible (one row each), the other steps fold to the latest few
+  const visible = expandedAll || hidden <= 0 ? activities : activities.filter((a, i) => i >= activities.length - VISIBLE_STEPS || a.name === SUBAGENT_TOOL);
 
   return (
     <div className={`steps ${live ? "live" : ""} ${expandedAll ? "expanded" : ""}`}>
@@ -549,6 +685,7 @@ export function ToolSteps({ activities, live }: { activities: ToolActivity[]; li
 }
 
 function StepRow({ activity, single }: { activity: ToolActivity; single?: boolean }) {
+  if (activity.name === SUBAGENT_TOOL) return <SubagentRow activity={activity} />;
   // null = untouched: file changes start expanded so the diff is visible right away
   const [openState, setOpen] = useState<boolean | null>(null);
   const running = activity.status === "running";
@@ -591,6 +728,76 @@ function StepRow({ activity, single }: { activity: ToolActivity; single?: boolea
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A subagent: one row (title, steps so far, what it does now); opened it shows the task and its report. */
+function SubagentRow({ activity }: { activity: ToolActivity }) {
+  const [open, setOpen] = useState(false);
+  const running = activity.status === "running";
+  const sub = activity.sub;
+  const task = typeof activity.args?.task === "string" ? activity.args.task : "";
+  // The report without the "[Laporan subagen · …]" header line
+  const report = (activity.output ?? "").replace(/^\[[^\]\n]*\]\n+/, "");
+  const meta = [
+    sub ? t("{n} langkah", { n: sub.steps }) : "",
+    running && sub?.current ? sub.current : "",
+    !running && activity.durationMs !== undefined ? formatDuration(activity.durationMs) : "",
+  ].filter(Boolean);
+  return (
+    <div className={`step sub-step ${running ? "running" : "done"} ${open ? "open" : ""}`}>
+      <button type="button" className="step-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="step-icon">{running ? <span className="spinner" /> : <IconBot size={14} className="step-done-icon" />}</span>
+        <span className="step-label" title={sub?.model ? t("Subagen · {model}", { model: sub.model }) : undefined}>
+          {stepLabel(activity)}
+        </span>
+        {meta.length > 0 && <span className="step-time sub-meta">{meta.join(" · ")}</span>}
+        <IconChevronRight size={13} className={`step-caret ${open ? "down" : ""}`} />
+      </button>
+      {open && (
+        <div className="step-detail sub-detail">
+          {task && (
+            <>
+              <div className="sub-label">{t("Tugas subagen")}</div>
+              <pre className="step-out">{task.slice(0, 4000)}</pre>
+            </>
+          )}
+          <div className="sub-label">{sub?.model ? t("Laporan · {model}", { model: sub.model }) : t("Laporan")}</div>
+          {report ? <pre className="step-out">{report.slice(0, 12000)}</pre> : <div className="step-out muted">{running ? t("Berjalan…") : t("(tanpa output)")}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "These files were also changed in another chat just before": a warning under the reply, with a link to that chat. */
+function SharedFilesNote({ files, onOpenChat }: { files: SharedFileWarning[]; onOpenChat?: (id: string) => void }) {
+  const shown = files.slice(0, 5);
+  return (
+    <div className="shared-files" role="note">
+      <IconShieldAlert size={14} className="shared-files-icon" />
+      <div className="shared-files-body">
+        <div className="shared-files-title">
+          {files.length === 1 ? t("File ini juga baru diubah di chat lain. Periksa supaya perubahan tidak saling menimpa.") : t("{n} file ini juga baru diubah di chat lain. Periksa supaya perubahan tidak saling menimpa.", { n: files.length })}
+        </div>
+        <ul>
+          {shown.map((f) => (
+            <li key={f.path}>
+              <code>{f.path}</code>
+              <span className="shared-files-sep">·</span>
+              {onOpenChat ? (
+                <button type="button" className="link-btn" onClick={() => onOpenChat(f.conversationId)}>
+                  {f.title || t("Chat tanpa judul")}
+                </button>
+              ) : (
+                <span>{f.title || t("Chat tanpa judul")}</span>
+              )}
+            </li>
+          ))}
+          {files.length > shown.length && <li className="muted">{t("+{n} lainnya", { n: files.length - shown.length })}</li>}
+        </ul>
+      </div>
     </div>
   );
 }

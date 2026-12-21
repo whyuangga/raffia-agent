@@ -1,4 +1,4 @@
-import { PLAN_PROGRESS_TOOL, PLAN_TOOL, type FileChange, type ProposedPlan, type ToolActivity } from "@raffia/shared";
+import { PLAN_PROGRESS_TOOL, PLAN_TOOL, SUBAGENT_TOOL, type FileChange, type ProposedPlan, type ToolActivity } from "@raffia/shared";
 import { parseMcpToolName, toolLabel } from "./format";
 import { t } from "./i18n";
 
@@ -179,6 +179,13 @@ function plainStep(a: ToolActivity): string | null {
     }
     case PLAN_TOOL:
       return running ? t("Menyusun rencana") : t("Rencana disusun");
+    case SUBAGENT_TOOL: {
+      const x = clip(str(args.title), 60) || t("tugas sampingan");
+      if (running) return t("Subagen: {x}", { x });
+      if (a.outcome === "stopped") return t("Subagen dihentikan: {x}", { x });
+      if (a.outcome === "failed" || a.outcome === "declined") return t("Subagen gagal: {x}", { x });
+      return t("Subagen selesai: {x}", { x });
+    }
     case PLAN_PROGRESS_TOOL: {
       const nums = Array.isArray(args.done) ? args.done.map(Number).filter((x) => Number.isInteger(x) && x > 0) : [];
       const x = nums.length ? String(nums[nums.length - 1]) : "";
@@ -203,7 +210,7 @@ export function stepLabel(a: ToolActivity): string {
   return plainStep(a) ?? toolLabel(a);
 }
 
-type Kind = "read" | "search" | "web" | "change" | "shell" | "plan" | "other";
+type Kind = "read" | "search" | "web" | "change" | "shell" | "plan" | "sub" | "other";
 
 function kindOf(name: string): Kind {
   switch (name) {
@@ -225,6 +232,8 @@ function kindOf(name: string): Kind {
     case PLAN_TOOL:
     case PLAN_PROGRESS_TOOL:
       return "plan";
+    case SUBAGENT_TOOL:
+      return "sub";
     default:
       return "other";
   }
@@ -244,7 +253,7 @@ function stepFile(a: ToolActivity): string {
 export function stepsSummary(activities: ToolActivity[], changedCount?: number): string {
   const read = new Set<string>();
   const changed = new Set<string>();
-  const n = { search: 0, web: 0, shell: 0, plan: 0, other: 0 };
+  const n = { search: 0, web: 0, shell: 0, plan: 0, sub: 0, other: 0 };
   for (const a of activities) {
     const k = kindOf(a.name);
     if (k === "read") read.add(stepFile(a));
@@ -258,6 +267,7 @@ export function stepsSummary(activities: ToolActivity[], changedCount?: number):
   const nChanged = changedCount ?? changed.size;
   if (nChanged) parts.push(t("{n} file diubah", { n: nChanged }));
   if (n.shell) parts.push(t("{n} perintah", { n: n.shell }));
+  if (n.sub) parts.push(t("{n} subagen", { n: n.sub }));
   if (n.other) parts.push(parts.length ? t("{n} langkah lain", { n: n.other }) : t("{n} langkah", { n: n.other }));
   // Plan bookkeeping (propose / tick) isn't work of its own: only counted when there is nothing else
   if (!parts.length && n.plan) parts.push(t("{n} langkah", { n: n.plan }));

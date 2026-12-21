@@ -50,6 +50,8 @@ export interface ChatMessage {
   thoughtMs?: number;
   /** role === "assistant": the approved plan this reply carried out, with the tasks ticked off so far (Plan mode) */
   planProgress?: PlanProgress;
+  /** role === "assistant": files this reply changed that another chat changed shortly before */
+  sharedFiles?: SharedFileWarning[];
   /** role === "user": sent with "Arahkan sekarang" while the agent was working; it read it between two steps */
   steered?: boolean;
 }
@@ -175,6 +177,29 @@ export interface PlanProgress {
 export const PLAN_TOOL = "propose_plan";
 export const PLAN_PROGRESS_TOOL = "update_plan";
 
+/** Subagent tool: the main agent hands one task to a helper agent that works on its own and reports back. */
+export const SUBAGENT_TOOL = "subagent";
+
+/** Live progress of a subagent (on its row in the chat). */
+export interface SubagentProgress {
+  /** Tool steps it took so far */
+  steps: number;
+  /** What it does right now (tool name + short detail) */
+  current?: string;
+  /** Model it runs on */
+  model?: string;
+}
+
+/** Another chat changed the same file recently (warning under the reply) */
+export interface SharedFileWarning {
+  /** Workspace-relative path */
+  path: string;
+  conversationId: string;
+  title: string;
+  /** When the other chat changed it */
+  at: number;
+}
+
 /**
  * How a tool call ended when it is not a plain success, for the step label ("Tidak jadi dipasang: VLC"):
  * declined = the user said no · expired = the approval card was not answered in time · failed = it did not work ·
@@ -193,6 +218,8 @@ export interface ToolActivity {
   durationMs?: number;
   // files changed by this tool call (edit tools), shown as a diff
   diffs?: FileDiff[];
+  /** subagent: live progress */
+  sub?: SubagentProgress;
 }
 
 /**
@@ -289,6 +316,8 @@ export interface ToolResult {
   outcome?: ToolOutcome;
   /** A live picture of what a tool works on (the browser page) for the right panel; never sent to the model */
   view?: ToolView;
+  /** subagent: how many steps it took and on which model (shown on its row) */
+  sub?: SubagentProgress;
 }
 
 /** Live picture of the page the browser tool works on ("Tonton langsung") */
@@ -445,7 +474,7 @@ export type ChatEvent =
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
-  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[]; outcome?: ToolOutcome }
+  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[]; outcome?: ToolOutcome; sub?: SubagentProgress }
   | {
       type: "confirm_request";
       id: string;
@@ -488,7 +517,18 @@ export type ChatEvent =
   | { type: "limit"; steps: number; /** the model said the request is finished anyway */ done?: boolean }
   | { type: "message_end" }
   /** One model call finished: its token use (the row under the chat box adds it up) */
-  | ({ type: "usage"; /** the session's totals after this call (set by the server) */ total?: ConversationUsage } & CallUsage)
+  | ({
+      type: "usage";
+      /** the session's totals after this call (set by the server) */
+      total?: ConversationUsage;
+      /** A subagent's call on its own model (absent = the chat's model) */
+      model?: string;
+      providerId?: string;
+    } & CallUsage)
+  /** A subagent (subagent tool, `callId`) took a step */
+  | ({ type: "subagent_progress"; callId: string } & SubagentProgress)
+  /** Files this reply changed that another chat changed shortly before (or is changing now) */
+  | { type: "shared_files"; files: SharedFileWarning[] }
   /** After the reply: files the turn created or changed (workspace-relative, newest first); the panel may open one */
   | { type: "files"; files: string[]; changes?: FileChange[] }
   /** After the reply: how long the agent worked on it (ms, waiting for the user's answers not counted) */
@@ -1064,6 +1104,15 @@ export interface AgentLoopSettings {
   contextWindow: number | null;
   /** "Cek sekarang" under a reply that changed files: runs the project's tests; a failure goes back to the agent */
   testCheck: boolean;
+  /** "Izinkan subagen": the agent may hand tasks to subagents (off = no subagent tool, running ones stop) */
+  subagents: boolean;
+  /** Subagents may change files / run commands (following the chat's access mode); off = read-only */
+  subagentEdits: boolean;
+  /** Provider + model of the subagents; "" = the chat's own model */
+  subagentProviderId: string;
+  subagentModel: string;
+  /** Max tool steps of one subagent */
+  subagentMaxSteps: number;
 }
 
 // ---------- voice input (speech → text in the composer) ----------
@@ -1830,4 +1879,36 @@ export interface KanvasProject {
   updatedAt: number;
   /** Stage 6a: the project's moodboards (id + name) */
   moodboards?: { id: string; name: string }[];
+}
+
+// ---------- Usage page (Settings → Pemakaian, GET /api/usage) ----------
+
+export interface UsageDay {
+  /** YYYY-MM-DD (local time of the PC) */
+  day: string;
+  input: number;
+  output: number;
+  calls: number;
+}
+
+export interface UsageModel {
+  providerId: string;
+  /** Provider name ("" when the provider was deleted) */
+  providerName: string;
+  model: string;
+  input: number;
+  output: number;
+  cached: number;
+  cacheBase: number;
+  calls: number;
+  /** Some calls of this model were estimated (the provider sent no token counts) */
+  estimated?: boolean;
+}
+
+export interface UsageReport {
+  /** Every day of the range (days without use have zeros) */
+  days: UsageDay[];
+  /** Per model, most tokens first */
+  models: UsageModel[];
+  total: { input: number; output: number; cached: number; cacheBase: number; calls: number };
 }
