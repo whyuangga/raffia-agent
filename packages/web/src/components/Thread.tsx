@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
 import type { AskPrompt } from "../App";
-import { AskCard } from "./AskCard";
+
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { loadChunk } from "../lazyChunk";
@@ -15,9 +15,23 @@ const ChatSearch = lazy(
     })
   )
 );
+
+// The ask_user choice cards and the test row: only loaded when one shows up
+const AskCard = lazy(
+  loadChunk(
+    () => import("./AskCard").then((m) => ({ default: m.AskCard })),
+    () => ({ default: (_p: { prompt: AskPrompt; onSubmit: (body: AskResponse) => void }) => <></> })
+  )
+);
+const CheckRow = lazy(
+  loadChunk(
+    () => import("./CheckRow"),
+    () => ({ default: (_p: { state: CheckState; onCancel: () => void; onRetry?: () => void }) => <></> })
+  )
+);
 import EditMessageBox, { type EditInfo } from "./EditMessageBox";
 import { t } from "../i18n";
-import CheckRow from "./CheckRow";
+
 import { lastTurnChangedFiles, type CheckState } from "../check";
 
 interface Props {
@@ -234,7 +248,9 @@ export default function Thread({
                   }
                   checkSlot={
                     check && m.role === "assistant" && lastOfTurn.has(idx) && myTurnId === check.turnId ? (
-                      <CheckRow state={check} onCancel={() => onCancelCheck?.()} onRetry={onCheck && !streaming ? () => onCheck(check.turnId) : undefined} />
+                      <Suspense fallback={null}>
+                        <CheckRow state={check} onCancel={() => onCancelCheck?.()} onRetry={onCheck && !streaming ? () => onCheck(check.turnId) : undefined} />
+                      </Suspense>
                     ) : undefined
                   }
                   editBox={
@@ -261,7 +277,11 @@ export default function Thread({
             <ToolSteps activities={liveActivities} live />
           )}
 
-          {askPrompt && onAsk && <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />}
+          {askPrompt && onAsk && (
+            <Suspense fallback={null}>
+              <AskCard key={askPrompt.id} prompt={askPrompt} onSubmit={(body) => onAsk(askPrompt.id, body)} />
+            </Suspense>
+          )}
 
           {streaming && !askPrompt && <WorkingIndicator
               {...(compacting
