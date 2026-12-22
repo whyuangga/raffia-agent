@@ -1,6 +1,6 @@
 import type { GoalState } from "@raffia/shared";
 import { t } from "../i18n";
-import { IconPlay, IconX } from "./icons";
+import { IconCheckCircle, IconPause, IconPlay, IconTarget, IconX } from "./icons";
 
 interface Props {
   goal: GoalState;
@@ -19,13 +19,13 @@ interface Props {
 /** /goal: the bar above the chat box while a session works toward a goal */
 export default function GoalBar({ goal, checking, note, busy, queued, onContinue, onStop }: Props) {
   const rounds = t("putaran {n}/{max}", { n: Math.min(goal.rounds + (busy && !checking ? 1 : 0), goal.maxRounds), max: goal.maxRounds });
-  let icon = "🎯";
+  let icon = <IconTarget size={12} />;
   let text: string;
   if (goal.status === "done") {
-    icon = "✅";
+    icon = <IconCheckCircle size={12} />;
     text = goal.verdict ? t("Target tercapai: {why}", { why: goal.verdict }) : t("Target tercapai");
   } else if (goal.status === "paused" || goal.status === "stopped") {
-    icon = "⏸";
+    icon = <IconPause size={12} />;
     text = t("Target dijeda: {why}", { why: note || goal.verdict || t("dihentikan") });
   } else if (checking) {
     text = goal.check ? t("Pemeriksa menjalankan tes dan menilai hasilnya… ({rounds})", { rounds }) : t("Pemeriksa sedang menilai hasilnya… ({rounds})", { rounds });
