@@ -317,10 +317,11 @@ export class RaffiaAcpAgent {
     const cwd = typeof p.cwd === "string" && p.cwd.trim() ? p.cwd : null;
     const platform = this.opts.platform ?? process.platform;
     const sessions = (await this.api.conversations())
-      .filter((c): c is Conversation & { workspaceDir: string } => Boolean(c.workspaceDir))
-      .filter((c) => !cwd || samePath(c.workspaceDir, cwd, platform))
+      .map((c) => ({ c, dir: c.worktree ? c.worktree.prevDir : c.workspaceDir }))
+      .filter((x): x is { c: Conversation; dir: string } => Boolean(x.dir))
+      .filter(({ dir }) => !cwd || samePath(dir, cwd, platform))
       .slice(0, 200)
-      .map((c) => ({ sessionId: c.id, cwd: c.workspaceDir, title: c.title, updatedAt: new Date(c.updatedAt).toISOString() }));
+      .map(({ c, dir }) => ({ sessionId: c.id, cwd: dir, title: c.title, updatedAt: new Date(c.updatedAt).toISOString() }));
     return { sessions };
   }
 

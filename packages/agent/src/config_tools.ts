@@ -421,12 +421,20 @@ async function settingTool(args: Record<string, unknown>, ctx: ToolContext): Pro
   if (action === "get") {
     if (!key) return { output: settingsOverview(lang) };
     const { section, name } = splitKey(key);
-    if (section === "memory") return { output: `${key} = ${show((memoryState() as unknown as Record<string, unknown>)[name])}` };
+    if (section === "memory") {
+      if (name !== "enabled" && name !== "autoSave") {
+        return { output: L(`Pengaturan tidak dikenal: ${key}. Pakai action get tanpa key untuk melihat semuanya.`, `Unknown setting: ${key}. Use action get without a key to see them all.`) };
+      }
+      return { output: `${key} = ${show((memoryState() as unknown as Record<string, unknown>)[name])}` };
+    }
     if ((SECTIONS as readonly string[]).includes(section)) {
-      if (SECRET_KEYS[name]) {
+      if (SECRET_KEYS[name] === section) {
         const pub = publicSettings() as unknown as Record<string, Record<string, unknown>>;
         const hintKey = Object.keys(pub[section] ?? {}).find((k) => k.toLowerCase() === name.replace(/ApiKey$/, "KeyHint").toLowerCase());
         return { output: `${key} = ${show(hintKey ? pub[section][hintKey] || "(empty)" : "(secret)")}` };
+      }
+      if (!(name in (DEFAULT_SETTINGS[section as Section] as unknown as Record<string, unknown>))) {
+        return { output: L(`Pengaturan tidak dikenal: ${key}. Pakai action get tanpa key untuk melihat semuanya.`, `Unknown setting: ${key}. Use action get without a key to see them all.`) };
       }
       return { output: `${key} = ${show(serverValue(section as Section, name))}` };
     }

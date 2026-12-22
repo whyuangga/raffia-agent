@@ -267,7 +267,28 @@ export function summarize(data: BackupData): BackupSummary {
 export function walkSecrets(tables: BackupData["tables"], fn: (where: string, value: string) => string): void {
   for (const row of tables.providers ?? []) {
     // Keyed by the address too: a kept key is only reused for the same endpoint.
-    row.api_key = fn(`provider:${String(row.id)}:${String(row.base_url ?? "")}`, typeof row.api_key === "string" ? row.api_key : "");
+    const spot = `provider:${String(row.id)}:${String(row.base_url ?? "")}`;
+    row.api_key = fn(spot, typeof row.api_key === "string" ? row.api_key : "");
+    if (typeof row.extra_keys === "string" && row.extra_keys) {
+      try {
+        const list = JSON.parse(row.extra_keys);
+        if (Array.isArray(list)) {
+          let changed = false;
+          for (const k of list) {
+            if (!k || typeof k !== "object" || typeof k.id !== "string") continue;
+            const cur = typeof k.key === "string" ? k.key : "";
+            const next = fn(`${spot}:extra:${k.id}`, cur);
+            if (next !== cur) {
+              k.key = next;
+              changed = true;
+            }
+          }
+          if (changed) row.extra_keys = JSON.stringify(list);
+        }
+      } catch {
+        /* not JSON: leave it */
+      }
+    }
   }
   for (const row of tables.plugins ?? []) {
     if (typeof row.config !== "string") continue;

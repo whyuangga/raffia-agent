@@ -588,11 +588,13 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         }
         copy.push(r);
       }
-      const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null, source.workspaceDir ?? null);
+      // A separate worktree belongs only to the source session: the fork goes back to the original folder
+      const forkDir = source.worktree ? (source.worktree.prevDir ?? null) : (source.workspaceDir ?? null);
+      const forked = this.createConversation(source.folderId, `${source.title} (fork)`, source.accessMode ?? null, forkDir);
       const insert = db.prepare(
         `INSERT INTO messages
-          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, pinned, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       // Undo points of the copied turns come along (re-keyed to the copied user messages)
       const copyCk = db.prepare(
@@ -614,6 +616,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             r.tool_result,
             r.tool_call_id,
             r.tool_meta ?? null,
+            r.pinned ? 1 : 0,
             r.created_at
           );
           if (r.role === "user") copyCk.run(forked.id, Number(res.lastInsertRowid), id, r.id);
@@ -781,8 +784,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     reinsertRows(messages: MessageRow[], checkpoints: CheckpointRow[]): void {
       const msg = db.prepare(
         `INSERT OR IGNORE INTO messages
-          (id, conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (id, conversation_id, role, content, tool_name, tool_args, tool_result, tool_call_id, tool_meta, pinned, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const ck = db.prepare(
         `INSERT OR IGNORE INTO checkpoints (id, conversation_id, turn_id, op, path, to_path, before_kind, before, after_hash, created_at)
@@ -791,7 +794,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const hasMsg = db.prepare("SELECT 1 FROM messages WHERE id = ?");
       db.transaction(() => {
         for (const m of messages) {
-          msg.run(m.id, m.conversation_id, m.role, m.content, m.tool_name, m.tool_args, m.tool_result, m.tool_call_id, m.tool_meta ?? null, m.created_at);
+          msg.run(m.id, m.conversation_id, m.role, m.content, m.tool_name, m.tool_args, m.tool_result, m.tool_call_id, m.tool_meta ?? null, m.pinned ? 1 : 0, m.created_at);
         }
         for (const c of checkpoints) {
           if (!hasMsg.get(c.turn_id)) continue; // its turn is gone: the undo point means nothing any more

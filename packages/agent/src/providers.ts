@@ -71,15 +71,17 @@ export function providerKeys(r: Pick<ProviderRow, "api_key" | "extra_keys" | "ke
 }
 
 /** New extra-key list from a save: kept keys by id, new keys added, at most MAX_PROVIDER_KEYS - 1 */
-function mergeExtraKeys(saved: StoredKey[], input: ProviderKeyInput[]): StoredKey[] {
+function mergeExtraKeys(saved: StoredKey[], input: ProviderKeyInput[], mainKey = ""): StoredKey[] {
   const out: StoredKey[] = [];
+  const main = mainKey.trim();
   for (const k of input) {
     if (!k || typeof k !== "object") continue;
     const key = typeof k.key === "string" ? k.key.trim() : "";
     const old = typeof k.id === "string" ? saved.find((s) => s.id === k.id) : undefined;
     if (!key && !old) continue;
-    if (key && out.some((o) => o.key === key)) continue;
-    out.push({ id: old?.id ?? randomUUID(), label: cleanLabel(k.label ?? old?.label), key: key || old!.key });
+    const chosen = key || old!.key;
+    if ((main && chosen === main) || out.some((o) => o.key === chosen)) continue;
+    out.push({ id: old?.id ?? randomUUID(), label: cleanLabel(k.label ?? old?.label), key: chosen });
     if (out.length >= MAX_PROVIDER_KEYS - 1) break;
   }
   return out;
@@ -193,7 +195,7 @@ export function createProvider(store: RaffiaStore, input: ProviderInput): Provid
     base_url: baseUrl,
     api_key: (input.apiKey ?? "").trim(),
     models: JSON.stringify(cleanModels(input.models)),
-    extra_keys: JSON.stringify(Array.isArray(input.extraKeys) ? mergeExtraKeys([], input.extraKeys) : []),
+    extra_keys: JSON.stringify(Array.isArray(input.extraKeys) ? mergeExtraKeys([], input.extraKeys, input.apiKey ?? "") : []),
     key_mode: keyMode(input.keyMode),
     key_label: cleanLabel(input.apiKeyLabel),
     enabled: input.enabled === false ? 0 : 1,
@@ -226,7 +228,8 @@ export function updateProvider(store: RaffiaStore, id: string, input: ProviderIn
     patch.status_message = null;
   }
   if (input.models !== undefined) patch.models = JSON.stringify(cleanModels(input.models));
-  if (Array.isArray(input.extraKeys)) patch.extra_keys = JSON.stringify(mergeExtraKeys(parseExtraKeys(existing.extra_keys), input.extraKeys));
+  if (Array.isArray(input.extraKeys))
+    patch.extra_keys = JSON.stringify(mergeExtraKeys(parseExtraKeys(existing.extra_keys), input.extraKeys, patch.api_key ?? existing.api_key));
   if (input.keyMode !== undefined) patch.key_mode = keyMode(input.keyMode);
   if (input.apiKeyLabel !== undefined) patch.key_label = cleanLabel(input.apiKeyLabel);
   if (input.enabled !== undefined) patch.enabled = input.enabled ? 1 : 0;

@@ -5,7 +5,7 @@ import type { AgentLoopSettings, GoalState } from "@raffia/shared";
 import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { createServer } from "../src/server.js";
 import type { StreamChatFn } from "../src/llm.js";
-import { DEFAULT_SETTINGS, resetSettings, setSettingsForTests } from "../src/settings.js";
+import { DEFAULT_SETTINGS, resetSettings, setSettingsForTests, updateSettings } from "../src/settings.js";
 import { afterCheck, checkGoal, GOAL_CHECK_PROMPT, goalPrompt, nextRoundPrompt, parseVerdict, pauseReason, resumeGoal, resumePrompt, startGoal } from "../src/goal.js";
 
 const S: AgentLoopSettings = { ...DEFAULT_SETTINGS.agent, goalMaxRounds: 3, goalMaxTokens: 1000 };
@@ -179,6 +179,25 @@ describe("goal over HTTP", () => {
       expect(body.goal.status).toBe("running");
       expect(body.prompt).toContain("x");
       expect(store.getConversation(convId)?.goal?.status).toBe("running");
+    });
+  });
+
+  it("the checker uses the chat model, not the separate summarizer model", async () => {
+    const models: string[] = [];
+    const stream: StreamChatFn = async function* (_messages, tools, model) {
+      models.push(`${tools.length ? "turn" : "check"}:${model}`);
+      const text = tools.length ? "selesai" : '{"done": true, "reason": "ok", "missing": ""}';
+      yield { type: "text", text };
+      yield { type: "done", text };
+    };
+    await withServer(stream, async (base, store) => {
+      updateSettings(store, { agent: { compactModel: "cheap-summarizer" } });
+      await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "🎯 x", model: "main-model", goal: { text: "x" } }),
+      }).then((r) => r.text());
+      expect(models).toEqual(["turn:main-model", "check:main-model"]);
     });
   });
 });

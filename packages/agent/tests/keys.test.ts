@@ -6,6 +6,7 @@ import { keyOrder, keyProblem, resetKeyPool, restKey } from "../src/key_pool.js"
 import { streamChat, type StreamYield } from "../src/llm.js";
 import { createRaffiaDb, type RaffiaStore } from "../src/db.js";
 import { addProviderKey, createProvider, endpointOf, listProviders, MAIN_KEY_ID, ProviderInputError, removeProviderKey, resolveProvider } from "../src/providers.js";
+import { keepSecrets, stripSecrets, type BackupData } from "../src/backup.js";
 import { MAX_PROVIDER_KEYS } from "@raffia/shared";
 
 const closers: (() => void)[] = [];
@@ -141,4 +142,21 @@ describe("streamChat with several keys", () => {
       collect(streamChat([{ role: "user", content: "hai" }], [], "m", undefined, { baseUrl: p.baseUrl, apiKey: "sk-1", keys: [K(1), K(2)], keyMode: "order", poolId: "t2" }))
     ).rejects.toThrow(/429|Rate limit/);
   }, 30_000);
+
+  it("unencrypted backups strip extra_keys too, and keepSecrets restores them on the same endpoint", () => {
+    const store: RaffiaStore = createRaffiaDb(":memory:");
+    closers.push(() => store.close());
+    const p = createProvider(store, { name: "OR", baseUrl: "https://openrouter.ai/api/v1", apiKey: "sk-main-secret" });
+    addProviderKey(store, p.id, "sk-extra-secret-1", "Kantor");
+    addProviderKey(store, p.id, "sk-extra-secret-2", "Cadangan");
+    const current = store.dumpTables() as BackupData["tables"];
+    const exported = JSON.parse(JSON.stringify(current)) as BackupData["tables"];
+    expect(stripSecrets(exported)).toBe(3);
+    expect(JSON.stringify(exported)).not.toContain("sk-main-secret");
+    expect(JSON.stringify(exported)).not.toContain("sk-extra-secret");
+    // Restoring that backup over the same installation keeps all three keys
+    expect(keepSecrets(exported, current)).toBe(3);
+    store.replaceTables(exported, []);
+    expect(resolveProvider(store, p.id).keys.map((k) => k.key)).toEqual(["sk-main-secret", "sk-extra-secret-1", "sk-extra-secret-2"]);
+  });
 });

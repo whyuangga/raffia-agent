@@ -251,7 +251,7 @@ Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **
 
 Buka tombol **ⓘ** (info sesi) di kanan atas → **Jadikan sesi terpisah**. Sesi itu pindah ke salinan proyeknya sendiri: folder terpisah dan branch baru `raffia/…` dari branch yang sedang dipakai. Beberapa tugas bisa jalan bersamaan di satu proyek tanpa saling menimpa file.
 
-- Di bawah kotak chat muncul bar **Sesi terpisah · branch**, berisi jumlah file yang berubah dan commit di depan branch asal; angkanya diperbarui tiap jawaban selesai.
+- Di bawah kotak chat muncul bar **Sesi terpisah · branch** (dengan keterangan *belum ada perubahan* saat masih bersih), beserta tombol untuk menggabungkan atau membuangnya.
 - **Gabungkan ke main** (atau branch asalmu): perubahan sesi di-commit dulu, lalu digabungkan ke branch asal; sesi terpisah ditutup dan folder kerja kembali seperti semula. Kalau ada file yang bentrok, penggabungan dibatalkan dan sesi tetap terbuka — minta Raffia menyesuaikan filenya, lalu coba lagi.
 - **Buang sesi terpisah** menghapus salinan beserta perubahannya (selalu ditanya dulu). Menghapus sesi juga menutup salinannya, tapi branch dan commit-nya tetap tersimpan di git.
 - Butuh git: folder kerja harus repository git yang sudah punya commit. Sesi terpisah ditandai ikon garpu kecil di sidebar.
@@ -275,7 +275,7 @@ Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawa
 
 Pesan lama yang banyak tidak dikirim sekaligus, tapi dibagi beberapa bagian (tulisan di layar menunjukkan *bagian 2 dari 5*, dst.). Kalau provider menolak satu bagian, Raffia mencoba lagi dengan bagian yang lebih kecil, dan bagian yang sudah selesai langsung disimpan. Kalau meringkas tetap gagal, alasannya ditampilkan, lalu pesan lama yang belum teringkas dilepas dari ingatan model supaya percakapan tetap muat, dengan penanda **✂️ Sebagian pesan lama dilepas dari ingatan model** (riwayat di layar tetap utuh). Pilihan ini bisa dimatikan di tempat yang sama. Kalau provider melaporkan jumlah token asli, Raffia memakainya untuk memperkirakan pemakaian konteks dengan lebih tepat.
 
-Tiga pilihan di **Settings → Agent loop → Percakapan panjang**: **Ringkas** (bawaan), **Buang yang lama** (gratis, tanpa memanggil model), atau **Ringkas lalu buang**. Atur sendiri persen pemicunya (50–95) dan **Pesan terbaru yang tetap utuh** (jumlah giliran chat terakhir yang tidak disentuh; kosong = otomatis). **Tanya dulu sebelum meringkas atau membuang** membuat Raffia menawarkan kartu dengan tombol **Ringkas sekarang** dulu, bukan langsung mengerjakan.
+Tiga pilihan di **Settings → Agent loop → Percakapan panjang**: **Ringkas**, **Buang yang lama** (gratis, tanpa memanggil model), atau **Ringkas lalu buang** (bawaan). Atur sendiri persen pemicunya (50–95) dan **Pesan terbaru yang tetap utuh** (jumlah giliran chat terakhir yang tidak disentuh; kosong = otomatis). **Tanya dulu sebelum meringkas atau membuang** membuat Raffia menawarkan kartu dengan tombol **Ringkas sekarang** dulu, bukan langsung mengerjakan.
 
 - **Sematkan pesan:** ikon pin di bawah pesanmu membuat pesan itu tidak pernah diringkas atau dilepas — selalu ikut ke model utuh, juga setelah ringkasan.
 - **Ingat lagi semua** di penanda mengirim seluruh riwayat ke model lagi (ingatan model penuh seperti semula).
@@ -292,7 +292,7 @@ Ketik `/goal` diikuti sasaran, misalnya `/goal semua tes lulus` atau `/goal perb
 
 - `--tes` di akhir membuat pemeriksa menjalankan perintah tes proyek setiap putaran; tes yang gagal selalu dianggap belum selesai.
 - Batasnya di **Settings → Plugins → Agent loop → Target (/goal)**: maks putaran (satu putaran = satu jawaban + pemeriksaan) dan batas token.
-- Di bawah chat ada bar 🎯 dengan putaran berjalan dan status pemeriksaan. Saat target dijeda (batas tercapai, Stop ditekan, atau pemeriksa gagal), tombol **Lanjutkan** melanjutkan dari progres tersimpan dengan jatah baru. Tombol × menghapus target (jawaban yang sedang ditulis tetap jalan).
+- Di bawah chat ada bar target dengan putaran berjalan dan status pemeriksaan. Saat target dijeda (batas tercapai, Stop ditekan, atau pemeriksa gagal), tombol **Lanjutkan** melanjutkan dari progres tersimpan dengan jatah baru. Tombol × menghapus target (jawaban yang sedang ditulis tetap jalan).
 - Target tersimpan di sesinya, jadi tetap ada walau aplikasi ditutup atau chat lain yang dibuka; lanjutkan kapan saja.
 
 ## Subagen

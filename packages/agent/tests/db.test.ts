@@ -108,6 +108,11 @@ describe("SQLite RaffiaStore (:memory:)", () => {
     const withWt = store.getConversation(conv.id)!;
     expect(withWt.worktree).toEqual(wt);
     expect(withWt.workspaceDir).toBe("/wt/proj-abc");
+    // Forking a worktree session goes back to the original folder (not the temporary worktree) and keeps pinned flags
+    const forked = store.forkConversation(conv.id)!;
+    expect(forked.worktree).toBeUndefined();
+    expect(forked.workspaceDir).toBe("/kerja");
+    expect(store.getMessageRows(forked.id)[0].pinned).toBe(1);
     store.setWorktree(conv.id, null, withWt.worktree!.prevDir ?? null);
     const back = store.getConversation(conv.id)!;
     expect(back.worktree).toBeUndefined();

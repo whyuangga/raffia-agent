@@ -67,7 +67,8 @@ import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunn
 import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames, getToolSchemas } from "./tools.js";
-import { setConfigToolStore } from "./config_tools.js";
+import { resetConfigUndo, setConfigToolStore } from "./config_tools.js";
+import { resetKeyPool } from "./key_pool.js";
 import { searchAllChats, setChatSearchStore } from "./chat_search.js";
 import { createWorktree, mergeWorktree, removeWorktree, worktreeStatus, WorktreeError } from "./worktree.js";
 import { afterCheck, checkGoal, goalPrompt, goalTokensUsed, nextRoundPrompt, pauseReason, resumeGoal, resumePrompt, startGoal, type GoalCheckInput } from "./goal.js";
@@ -1921,16 +1922,21 @@ export function createServer(deps: ServerDeps = {}) {
 
   // ---------- Summarize now (older messages → summary) ----------
   /** Who writes the summaries: Settings → "Model peringkas", else the chat's own model (sizes follow the chat's model) */
-  const summarizer = (model: string, endpoint: LlmEndpoint | undefined): { model: string; endpoint?: LlmEndpoint; chatModel: string } => {
+  const summarizer = (
+    model: string,
+    providerId: string | undefined,
+    endpoint: LlmEndpoint | undefined
+  ): { model: string; providerId: string | undefined; endpoint?: LlmEndpoint; chatModel: string } => {
     const a = getSettings().agent;
     if (a.compactModel && !deps.streamFn) {
       try {
-        return { model: a.compactModel, endpoint: endpointOf(resolveProvider(store, a.compactProviderId || undefined)), chatModel: model };
+        const pid = a.compactProviderId || undefined;
+        return { model: a.compactModel, providerId: pid, endpoint: endpointOf(resolveProvider(store, pid)), chatModel: model };
       } catch {
         /* the chosen provider is gone: the chat's own model writes it */
       }
-    } else if (a.compactModel) return { model: a.compactModel, endpoint, chatModel: model };
-    return { model, endpoint, chatModel: model };
+    } else if (a.compactModel) return { model: a.compactModel, providerId: a.compactProviderId || providerId, endpoint, chatModel: model };
+    return { model, providerId, endpoint, chatModel: model };
   };
 
   // Pin a message: it always reaches the model, even after a summary or when old messages are left out
@@ -2090,17 +2096,20 @@ export function createServer(deps: ServerDeps = {}) {
     }
     try {
       let usage: ConversationUsage | undefined;
+      const sum = summarizer(model, providerId, endpoint);
       const r = await compactConversation({
         store,
         convId,
-        ...summarizer(model, endpoint),
+        model: sum.model,
+        endpoint: sum.endpoint,
+        chatModel: sum.chatModel,
         streamFn: deps.streamFn,
         settings: getSettings().agent,
         force: true,
         dropOnly: req.body?.mode === "drop",
         lang: reqLang(req),
         ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
-        onUsage: (u) => (usage = store.addConversationUsage(convId, u, { model, providerId }) ?? usage),
+        onUsage: (u) => (usage = store.addConversationUsage(convId, u, { model: sum.model, providerId: sum.providerId }) ?? usage),
       });
       const body: CompactResponse = {
         ...(r
@@ -2339,6 +2348,8 @@ export function createServer(deps: ServerDeps = {}) {
     setMemoryStore(store);
     setUpdateStore(store);
     setContextWindowStore(store);
+    resetKeyPool();
+    resetConfigUndo();
     getScheduler()?.reload();
     await mcp?.reload();
     if (plugins) await plugins.reloadAll();
@@ -2750,17 +2761,20 @@ export function createServer(deps: ServerDeps = {}) {
       runningChats.set(conv.id, running);
       // Near the context limit: summarize the older turns first, in pieces. If that fails, the older part not yet
       // summarized is left out with a marker (setting compactDropOnFail), or the chat goes on as it is.
+      const sum = summarizer(effectiveModel, providerId, endpoint);
       const compactOpts: CompactOptions = {
         store,
         convId: conv.id,
-        ...summarizer(effectiveModel, endpoint),
+        model: sum.model,
+        endpoint: sum.endpoint,
+        chatModel: sum.chatModel,
         streamFn: deps.streamFn,
         signal: abortController.signal,
         settings: getSettings().agent,
         overheadTokens: requestOverheadTokens(),
         lang,
         ...(tokenRatios.has(conv.id) ? { tokenRatio: tokenRatios.get(conv.id) } : {}),
-        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u, { model: effectiveModel, providerId }) }),
+        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u, { model: sum.model, providerId: sum.providerId }) }),
         onProgress: (p) => send({ type: "compact", status: "progress", done: p.done, total: p.total }),
       };
       const agentSettings = getSettings().agent;
@@ -3021,7 +3035,8 @@ export function createServer(deps: ServerDeps = {}) {
               store,
               convId,
               goal: goalNow,
-              ...summarizer(effectiveModel, endpoint),
+              model: effectiveModel,
+              endpoint,
               streamFn: deps.streamFn,
               signal: abortController.signal,
               settings: getSettings().agent,

@@ -192,10 +192,11 @@ export interface CompactOptions {
   dropOnly?: boolean;
 }
 
-/** Tokens the next request would roughly use (summary + messages after it + overhead). */
+/** Tokens the next request would roughly use (summary + pinned messages before it + messages after it + overhead). */
 export function conversationTokens(store: RaffiaStore, convId: string, overheadTokens = 0): number {
   const summary = store.getSummary(convId);
-  return estimateMessageTokens(store.getAgentMessages(convId)) + tokensOf(summary?.content.length ?? 0) + overheadTokens;
+  const pinned = summary ? pinnedPrompt(store.pinnedBeforeSummary(convId)) : "";
+  return estimateMessageTokens(store.getAgentMessages(convId)) + tokensOf((summary?.content.length ?? 0) + pinned.length) + overheadTokens;
 }
 
 export function shouldCompact(o: CompactOptions): boolean {

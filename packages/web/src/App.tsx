@@ -669,6 +669,7 @@ export default function App() {
       if (streaming && activeIdRef.current !== id) {
         abortRef.current?.abort();
       }
+      setGoalNext(null);
       setActiveId(id);
       setLiveActivities([]);
       setConfirmPrompt(null);
@@ -705,6 +706,7 @@ export default function App() {
 
   const newChat = useCallback((folderId: string | null = null) => {
     abortRef.current?.abort();
+    setGoalNext(null);
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
@@ -721,6 +723,11 @@ export default function App() {
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
     setGoalNext(null);
+    setGoalView((g) =>
+      g && g.convId === activeIdRef.current && g.goal.status === "running"
+        ? { convId: g.convId, goal: { ...g.goal, status: "paused", updatedAt: Date.now() }, note: t("dihentikan") }
+        : g
+    );
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
@@ -844,6 +851,7 @@ export default function App() {
     steerRef.current = steer;
     setSteering([]);
     let failed = false;
+    let goalSkipDoneNotify = false;
     // Notifications are asked for once, inside this click (browsers only allow the question after a user action)
     if (notifyEnabled() && !askedNotify) {
       askedNotify = true;
@@ -1031,8 +1039,14 @@ export default function App() {
         } else if (ev.type === "goal") {
           if (convId) {
             setGoalView({ convId, goal: ev.goal, checking: ev.checking, note: ev.note });
-            if (ev.prompt) setGoalNext({ convId, prompt: ev.prompt });
-            if (!ev.checking && ev.goal.status === "done") notify({ title: t("Target tercapai"), body: ev.goal.text, sessionId: convId, tag: `goal-${convId}`, channelName: t("Chat") });
+            if (ev.prompt) {
+              setGoalNext({ convId, prompt: ev.prompt });
+              goalSkipDoneNotify = true;
+            }
+            if (!ev.checking && ev.goal.status === "done") {
+              goalSkipDoneNotify = true;
+              notify({ title: t("Target tercapai"), body: ev.goal.text, sessionId: convId, tag: `goal-${convId}`, channelName: t("Chat") });
+            }
           }
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
@@ -1043,6 +1057,7 @@ export default function App() {
           if (ev.status === "ask") {
             if (convId) setCompactAskId(convId);
           } else if (ev.status === "done" && ev.fromTurnId !== undefined) {
+            setCompactAskId(null);
             // The marker moves to the first message the model still sees word for word
             const from = ev.fromTurnId;
             const chars = ev.summaryChars ?? 0;
@@ -1190,8 +1205,8 @@ export default function App() {
       } else {
         requeue(unread);
         // Done (or stopped by an error) while nobody looks: say so — not when the user pressed Stop, nor when
-        // the next queued message goes out right away
-        if (!controller.signal.aborted && !queueOf(queuesRef.current, queueKey).length) {
+        // the next queued message or /goal round goes out right away (and "Target tercapai" already notified)
+        if (!controller.signal.aborted && !goalSkipDoneNotify && !queueOf(queuesRef.current, queueKey).length) {
           const reply = replyText.replace(/[#*`>_~|]/g, "").replace(/\s+/g, " ").trim();
           notify({
             title: failed ? t("Raffia berhenti karena ada masalah") : t("Raffia selesai"),
@@ -1446,7 +1461,10 @@ export default function App() {
   // The reply ended and the checker wants another round: it goes out by itself
   useEffect(() => {
     if (streaming || !goalNext) return;
-    if (goalNext.convId !== activeIdRef.current) return;
+    if (goalNext.convId !== activeIdRef.current) {
+      setGoalNext(null);
+      return;
+    }
     const prompt = goalNext.prompt;
     setGoalNext(null);
     void send(prompt);
@@ -1758,7 +1776,7 @@ export default function App() {
   const openSearchHit = useCallback(
     async (id: string, query: string) => {
       await selectConversation(id);
-      setSearchSeed(query);
+      setSearchSeed(query.replace(/^"(.+)"$/, "$1"));
       setSearchOpen(true);
       setSearchTick((n) => n + 1);
     },
@@ -1786,9 +1804,14 @@ export default function App() {
   }, [messages, liveActivities]);
 
   const contextWindow = modelWindow ?? serverConfig?.contextWindow ?? 128000;
-  // /goal bar: the latest state from a stream, else the one saved on the session
+  // /goal bar: the latest state from a stream, else (or when newer) the one saved on the session
   const savedGoal = conversations.find((c) => c.id === activeId)?.goal;
-  const shownGoal = goalView && goalView.convId === activeId ? goalView : savedGoal ? { goal: savedGoal, checking: false, note: undefined } : null;
+  const shownGoal =
+    goalView && goalView.convId === activeId && (!savedGoal || goalView.checking || goalView.goal.updatedAt >= savedGoal.updatedAt)
+      ? goalView
+      : savedGoal
+        ? { goal: savedGoal, checking: false, note: undefined }
+        : null;
   // After a summary only the summary + the newer messages count (that is what the model gets)
   const usedPct = Math.min(100, Math.round(((contextTokens(messages) + (serverConfig?.baseTokens ?? 0) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";

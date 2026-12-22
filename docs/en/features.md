@@ -251,7 +251,7 @@ In the sidebar, the sessions in each workspace are grouped by when they were las
 
 Open the **ⓘ** (session info) button at the top right → **Make it a separate session**. The session moves to its own copy of the project: a separate folder and a new `raffia/…` branch from the branch in use. Several tasks can run side by side on one project without overwriting each other's files.
 
-- A **Separate session · branch** bar appears under the chat box with the number of changed files and commits ahead of the base branch; it refreshes after every reply.
+- A **Separate session · branch** bar appears under the chat box (noting *no changes yet* while still clean), with buttons to merge or discard it.
 - **Merge into main** (or your base branch): the session's changes are committed first, then merged into the base branch; the separate session closes and the working folder is back to normal. If files conflict, the merge is undone and the session stays open — ask Raffia to adjust the file, then try again.
 - **Discard the separate session** deletes the copy along with its changes (always asks first). Deleting the session closes the copy too, but its branch and commits stay in git.
 - Git is required: the working folder must be a git repository with a commit. A separate session shows a small fork icon in the sidebar.
@@ -275,7 +275,7 @@ When a chat nearly fills the model's limit (the **%** ring under the chat box, 8
 
 A long older part is not sent all at once but in several parts (the line on screen shows *part 2 of 5*, and so on). If the provider rejects a part, Raffia tries again with smaller parts, and every finished part is saved right away. If summarizing still fails, the reason is shown and the older messages not yet summarized are let go from the model's memory so the conversation still fits, with a **✂️ Some older messages let go from the model's memory** marker (the history on screen stays complete). You can turn this off in the same place. When the provider reports real token counts, Raffia uses them to estimate the context use more accurately.
 
-Three choices in **Settings → Agent loop → Long conversations**: **Summarize** (default), **Drop the old ones** (free, no model call), or **Summarize then drop**. Set the trigger percentage yourself (50–95) and **Recent messages kept intact** (how many of the last turns are never touched; empty = automatic). **Ask first before summarizing or dropping** makes Raffia offer a card with a **Summarize now** button first instead of doing it right away.
+Three choices in **Settings → Agent loop → Long conversations**: **Summarize**, **Drop the old ones** (free, no model call), or **Summarize then drop** (default). Set the trigger percentage yourself (50–95) and **Recent messages kept intact** (how many of the last turns are never touched; empty = automatic). **Ask first before summarizing or dropping** makes Raffia offer a card with a **Summarize now** button first instead of doing it right away.
 
 - **Pin a message:** the pin icon under your message keeps it from ever being summarized or dropped — it always reaches the model in full, also after a summary.
 - **Remember everything** on the marker sends the whole history to the model again (its memory is full again).
@@ -290,9 +290,9 @@ So it never loops forever, Raffia stops after a number of tool steps per message
 
 Type `/goal` followed by a goal, e.g. `/goal all tests pass` or `/goal fix the save button --tes`. Raffia keeps working until a **separate checker** (a tool-less model reading the work) agrees the goal is reached: every reply is checked; when it isn't there yet, a note of "what is still missing" is sent as the next round until it's done.
 
-- `--tes` at the end makes the checker run the project's test command every round; failing tests are never "done".
+- `--test` (or `--tes`) at the end makes the checker run the project's test command every round; failing tests are never "done".
 - The limits are in **Settings → Plugins → Agent loop → Target (/goal)**: max rounds (one round = one reply + one check) and a token limit.
-- A 🎯 bar under the chat shows the running rounds and the check status. When the goal pauses (a limit was reached, Stop was pressed, or the checker failed), **Continue** picks it up from the saved progress with a fresh budget. The × button removes the goal (a reply being written still finishes).
+- A target bar under the chat shows the running rounds and the check status. When the goal pauses (a limit was reached, Stop was pressed, or the checker failed), **Continue** picks it up from the saved progress with a fresh budget. The × button removes the goal (a reply being written still finishes).
 - The goal is stored on its session, so it survives closing the app or opening another chat; continue any time.
 
 ## Subagents
