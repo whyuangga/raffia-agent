@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MAX_PROVIDER_KEYS,
   PROVIDER_PRESETS,
+  modelSupportsTools,
+  type LocalServerInfo,
   type ProviderInfo,
   type ProviderKeyMode,
   type ProviderPreset,
   type ProviderTestResult,
 } from "@raffia/shared";
-import { createProvider, deleteProvider, testProvider, updateProvider } from "../../api";
+import { createProvider, deleteProvider, discoverLocalServers, testProvider, updateProvider } from "../../api";
 import {
   IconCheck,
   IconChevronLeft,
@@ -61,6 +63,57 @@ export default function ModelsPane({ providers, onChanged }: Props) {
   useBackLayer(view.kind !== "list", () => setView({ kind: "list" }));
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  const [localServers, setLocalServers] = useState<LocalServerInfo[]>([]);
+  const [scanningLocal, setScanningLocal] = useState(false);
+  const [lanHost, setLanHost] = useState("");
+  const [addingLocal, setAddingLocal] = useState<string | null>(null);
+
+  const scanLocal = async (opts: { host?: string; scanLan?: boolean } = {}) => {
+    setScanningLocal(true);
+    try {
+      const found = await discoverLocalServers(opts);
+      setLocalServers((prev) => {
+        if (!opts.host && !opts.scanLan) return found;
+        const map = new Map(prev.map((s) => [s.baseUrl, s]));
+        for (const s of found) map.set(s.baseUrl, s);
+        return [...map.values()];
+      });
+    } catch {
+      /* ignore scan failure */
+    } finally {
+      setScanningLocal(false);
+    }
+  };
+
+  useEffect(() => {
+    if (view.kind === "list") void scanLocal();
+  }, [view.kind]);
+
+  const useLocalServer = async (srv: LocalServerInfo) => {
+    setAddingLocal(srv.id);
+    try {
+      const match = providers.find((p) => !p.readOnly && p.baseUrl.replace(/\/+$/, "").toLowerCase() === srv.baseUrl.replace(/\/+$/, "").toLowerCase());
+      if (match) {
+        const merged = Array.from(new Set([...match.models, ...srv.models]));
+        await updateProvider(match.id, { models: merged, enabled: true });
+        await testProvider({ providerId: match.id }).catch(() => undefined);
+      } else {
+        const created = await createProvider({
+          name: srv.name,
+          kind: srv.kind,
+          baseUrl: srv.baseUrl,
+          apiKey: "",
+          models: srv.models,
+          enabled: true,
+        });
+        await testProvider({ providerId: created.id }).catch(() => undefined);
+      }
+      await onChanged();
+      await scanLocal();
+    } finally {
+      setAddingLocal(null);
+    }
+  };
 
   const remove = async (id: string) => {
     await deleteProvider(id).catch(() => undefined);
@@ -124,6 +177,92 @@ export default function ModelsPane({ providers, onChanged }: Props) {
         <p>{t("Masukkan API key untuk memakai model dari provider berikut. Semua endpoint OpenAI-compatible didukung.")}</p>
       </header>
 
+      <section className="pane-card local-models-card">
+        <div className="pane-card-head">
+          <div>
+            <div className="pane-card-title">{t("Model lokal (otomatis)")}</div>
+            <div className="pane-card-sub">
+              {t("Mendeteksi Ollama, LM Studio, llama.cpp / LocalAI, Jan, dan vLLM yang sedang jalan di PC ini atau di komputer lain di jaringan rumah.")}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={() => void scanLocal({ scanLan: true })}
+            disabled={scanningLocal}
+            title={t("Cari server model lokal di komputer lain pada jaringan Wi-Fi / LAN yang sama")}
+          >
+            <IconRefresh size={12} /> {scanningLocal ? t("Memindai…") : t("Pindai jaringan rumah")}
+          </button>
+        </div>
+
+        {localServers.length > 0 ? (
+          <div className="local-srv-list">
+            {localServers.map((srv) => (
+              <div key={srv.id} className="provider-row local-srv-row">
+                <div className="provider-main">
+                  <div className="provider-name-line">
+                    <span className="provider-name">{srv.name}</span>
+                    <span className="badge">{t("Aktif")}</span>
+                    {srv.noTools.length > 0 && (
+                      <span
+                        className="badge"
+                        title={t("Model tanpa dukungan alat: {list}", { list: srv.noTools.join(", ") })}
+                      >
+                        {t("{n} tanpa alat", { n: srv.noTools.length })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="provider-sub mono-xs">
+                    {hostOf(srv.baseUrl)} · {t("{n} model", { n: srv.models.length })}
+                    {srv.models.length > 0 ? ` (${srv.models.slice(0, 4).join(", ")}${srv.models.length > 4 ? ", …" : ""})` : ""}
+                  </div>
+                </div>
+                <div className="provider-actions">
+                  <button
+                    type="button"
+                    className={srv.alreadyAdded ? "pill-btn" : "btn-primary"}
+                    disabled={addingLocal === srv.id}
+                    onClick={() => void useLocalServer(srv)}
+                  >
+                    {addingLocal === srv.id ? t("Menyimpan…") : srv.alreadyAdded ? t("Perbarui daftar model") : t("Pakai langsung")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="pane-note">
+            {scanningLocal
+              ? t("Mencari server lokal yang sedang jalan…")
+              : t("Belum ada server lokal yang terdeteksi di PC ini. Jalankan Ollama atau LM Studio, atau masukkan alamat IP komputer lain di bawah.")}
+          </p>
+        )}
+
+        <div className="field-with-btn">
+          <input
+            className="field mono-input"
+            value={lanHost}
+            onChange={(e) => setLanHost(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && lanHost.trim()) {
+                e.preventDefault();
+                void scanLocal({ host: lanHost });
+              }
+            }}
+            placeholder={t("IP / host komputer lain di jaringan rumah (mis. 192.168.1.50 atau 192.168.1.50:11434)")}
+          />
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={scanningLocal || !lanHost.trim()}
+            onClick={() => void scanLocal({ host: lanHost })}
+          >
+            {t("Cek alamat")}
+          </button>
+        </div>
+      </section>
+
       <div className="provider-list">
         {providers.length === 0 && (
           <div className="pane-empty">
@@ -158,6 +297,7 @@ export default function ModelsPane({ providers, onChanged }: Props) {
                   {hostOf(prov.baseUrl)}
                   {" · "}
                   {t("{n} model", { n: prov.models.length })}
+                  {prov.noTools?.length ? ` · ${t("{n} tanpa alat", { n: prov.noTools.length })}` : ""}
                   {prov.hasApiKey ? ` · ${prov.apiKeyHint}` : t(" · tanpa key")}
                   {prov.extraKeys?.length ? ` · ${t("{n} key", { n: prov.extraKeys.length + 1 })}` : ""}
                 </div>
@@ -532,14 +672,22 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
         </div>
         {models.length > 0 && (
           <div className="chip-list">
-            {models.map((m) => (
-              <span key={m} className="model-chip mono-xs">
-                {m}
-                <button type="button" onClick={() => toggleModel(m)} aria-label={t("Hapus {name}", { name: m })}>
-                  <IconX size={11} />
-                </button>
-              </span>
-            ))}
+            {models.map((m) => {
+              const noTool = !modelSupportsTools(m, provider?.noTools ?? test?.noTools);
+              return (
+                <span
+                  key={m}
+                  className="model-chip mono-xs"
+                  title={noTool ? t("Model ini kemungkinan tidak bisa memakai alat (baca/edit file, perintah). Cocok untuk tanya jawab.") : undefined}
+                >
+                  {m}
+                  {noTool && <em className="notool-tag">{t("Tanpa alat")}</em>}
+                  <button type="button" onClick={() => toggleModel(m)} aria-label={t("Hapus {name}", { name: m })}>
+                    <IconX size={11} />
+                  </button>
+                </span>
+              );
+            })}
           </div>
         )}
         <div className="field-with-btn">
@@ -580,10 +728,18 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
             <div className="available-list">
               {filteredAvailable.slice(0, 300).map((m) => {
                 const on = models.includes(m);
+                const noTool = !modelSupportsTools(m, provider?.noTools ?? test?.noTools);
                 return (
-                  <button key={m} type="button" className={`available-item ${on ? "on" : ""}`} onClick={() => toggleModel(m)}>
+                  <button
+                    key={m}
+                    type="button"
+                    className={`available-item ${on ? "on" : ""}`}
+                    onClick={() => toggleModel(m)}
+                    title={noTool ? t("Model ini kemungkinan tidak bisa memakai alat (baca/edit file, perintah). Cocok untuk tanya jawab.") : undefined}
+                  >
                     <span className="check-box">{on && <IconCheck size={11} />}</span>
                     <span className="mono-xs">{m}</span>
+                    {noTool && <span className="badge">{t("Tanpa alat")}</span>}
                   </button>
                 );
               })}

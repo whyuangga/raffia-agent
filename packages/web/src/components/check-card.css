@@ -1,0 +1,91 @@
+/* Check result card (#29) — loaded lazily with CheckRow.tsx */
+
+.check-card {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  overflow: hidden;
+  font-size: 12.5px;
+}
+
+.check-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  background: var(--code-bg);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.check-card-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.check-card-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.check-item {
+  border-top: 1px solid var(--line);
+}
+
+.check-item:first-child {
+  border-top: 0;
+}
+
+.check-item-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.check-item.passed .check-icon {
+  color: var(--green);
+}
+
+.check-item.failed .check-icon {
+  color: var(--red);
+}
+
+.check-item.unchecked .check-icon,
+.check-item.is-stale .check-icon {
+  color: var(--muted);
+}
+
+.check-item.is-stale .check-cmd {
+  opacity: 0.72;
+}
+
+.check-pill {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.check-pill.stale {
+  background: rgba(224, 161, 6, 0.14);
+  color: var(--amber);
+}
+
+.check-pill.ok {
+  background: rgba(22, 163, 74, 0.12);
+  color: var(--green);
+}
+
+.check-pill.bad {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--red);
+}

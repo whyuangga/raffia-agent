@@ -26,11 +26,14 @@ import type {
   BuiltinSettingsPatch,
   ProviderTestRequest,
   PublicConfig,
+  TurnCheckItem,
   WebSearchProvider,
+  WorkspaceWriteRequest,
+  AltReply,
 } from "@raffia/shared";
 import { MAX_PENDING_MESSAGES, isThinkingLevel } from "@raffia/shared";
 import { config } from "./config.js";
-import { getStore, isTurnStart, limitMeta, type RaffiaStore } from "./db.js";
+import { checksField, getStore, isTurnStart, limitMeta, type RaffiaStore } from "./db.js";
 import { cacheControlFor, compressedAssets } from "./static_assets.js";
 import { runAgent, type StepRecord } from "./agent.js";
 import { sanitizeTasks } from "./plan.js";
@@ -42,7 +45,10 @@ import { localize, localizeBody, pick, reqLang } from "./i18n.js";
 import { checkShellCommand, normalizeAccessMode } from "./access.js";
 import { clearShellCache, resolveShell as resolveUserShell, shellsInfo, testShell } from "./shells.js";
 import { turnFileChanges } from "./turn_changes.js";
-import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
+import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, writeWorkspaceFile, type FileStamp } from "./workspace.js";
+import { discoverLocalServers } from "./local_models.js";
+import { buildTurnChecks, extractAgentChecks, markChecksStale, runAfterEditHook } from "./turn_checks.js";
+import { prepareCodeReview } from "./code_review.js";
 import type { LlmEndpoint, StreamChatFn } from "./llm.js";
 import {
   ProviderInputError,
@@ -294,8 +300,56 @@ export function createServer(deps: ServerDeps = {}) {
       abort: () => void;
       /** Text the agent is writing right now, not saved yet ("/btw" sees it too) */
       live: string;
+      /** Workspace folder of this turn + workspace-relative POSIX paths touched during this live turn (#23) */
+      workDir: string;
+      editedFiles: Set<string>;
     }
   >();
+  const workspaceRootFor = (convId?: string): string => {
+    if (convId) {
+      const dir = store.getConversation(convId)?.workspaceDir;
+      if (dir && isDirectory(dir)) return dir;
+    }
+    return config.workspaceDir;
+  };
+  const aiStatusForFile = (root: string, relPath: string): { busyInWorkspace: boolean; touchedFile: boolean } => {
+    const absRoot = path.resolve(root);
+    const cleanRel = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+    let busyInWorkspace = false;
+    let touchedFile = false;
+    for (const r of runningChats.values()) {
+      if (path.resolve(r.workDir) === absRoot) {
+        busyInWorkspace = true;
+        if (cleanRel && r.editedFiles.has(cleanRel)) touchedFile = true;
+      }
+    }
+    return { busyInWorkspace, touchedFile };
+  };
+  /** Marks the latest assistant reply's check card in a session (or sessions in `root`) stale when files change (#29). */
+  const markLatestReplyChecksStale = (convId: string) => {
+    const rows = store.getMessageRows(convId);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i]!;
+      if (r.role === "assistant" && !r.tool_name) {
+        const existing = checksField(r.tool_meta).checks;
+        if (existing) store.mergeMessageMeta(r.id, { checks: markChecksStale(existing) });
+        break;
+      }
+    }
+  };
+  const recordManualCheckOnReply = (convId: string, item: TurnCheckItem) => {
+    const rows = store.getMessageRows(convId);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i]!;
+      if (r.role === "assistant" && !r.tool_name) {
+        const prev = checksField(r.tool_meta).checks?.items.filter((x) => x.status !== "unchecked") ?? [];
+        store.mergeMessageMeta(r.id, {
+          checks: { items: [...prev, item], updatedAt: Date.now() },
+        });
+        break;
+      }
+    }
+  };
   try {
     store.pruneCheckpoints(MAX_CHECKPOINT_BYTES);
     store.pruneRestoreUndo(7 * 24 * 60 * 60 * 1000);
@@ -419,6 +473,7 @@ export function createServer(deps: ServerDeps = {}) {
       baseTokens: Math.max(0, requestOverheadTokens() - (mcp ? mcp.state().tokens : 0)),
       voice: getSecrets().groqApiKey ? "groq" : "browser",
       testCheck: getSettings().agent.testCheck,
+      ...(getSettings().agent.planModel ? { planModel: getSettings().agent.planModel } : {}),
     };
     res.json(pub);
   });
@@ -447,6 +502,16 @@ export function createServer(deps: ServerDeps = {}) {
 
   app.get("/api/providers", (_req: Request, res: Response) => {
     res.json(listProviders(store));
+  });
+
+  app.get("/api/providers/local", async (req: Request, res: Response) => {
+    try {
+      const host = typeof req.query.host === "string" ? req.query.host.slice(0, 120) : undefined;
+      const scanLan = req.query.scanLan === "1";
+      res.json(await discoverLocalServers({ store, fetchImpl: deps.fetchImpl, host, scanLan }));
+    } catch (e) {
+      providerError(res, e);
+    }
   });
 
   // ---------- Usage page (Settings → Pemakaian): tokens per day and per model ----------
@@ -1067,7 +1132,7 @@ export function createServer(deps: ServerDeps = {}) {
       res.status(404).json({ error: pick(lang, "Sesi tidak ditemukan.", "Session not found.") });
       return;
     }
-    if (!getSettings().agent.testCheck) {
+    if (!getSettings().agent.testCheck && !getSettings().agent.afterEditTest && req.body?.fromCard !== true) {
       res.status(403).json({ error: pick(lang, "Cek tes dimatikan. Nyalakan di Pengaturan → Agent loop.", "Test checks are off. Turn them on in Settings → Agent loop.") });
       return;
     }
@@ -1105,6 +1170,14 @@ export function createServer(deps: ServerDeps = {}) {
         output: r.output,
         ...(r.timedOut ? { timedOut: true } : {}),
       };
+      recordManualCheckOnReply(convId, {
+        command: cmd.command,
+        status: r.ok ? "passed" : "failed",
+        exitCode: r.exitCode,
+        durationMs: r.durationMs,
+        ...(r.output ? { output: r.output.slice(0, 3000) } : {}),
+        origin: "manual",
+      });
       res.json(out);
     } finally {
       runningChecks.delete(convId);
@@ -1306,10 +1379,59 @@ export function createServer(deps: ServerDeps = {}) {
   });
   app.get("/api/workspace/file", async (req: Request, res: Response) => {
     try {
-      res.json(await readWorkspaceFile(config.workspaceDir, String(req.query.path ?? "")));
+      const convId = typeof req.query.conversationId === "string" ? req.query.conversationId : undefined;
+      const root = workspaceRootFor(convId);
+      const rel = String(req.query.path ?? "");
+      const file = await readWorkspaceFile(root, rel);
+      const ai = aiStatusForFile(root, file.path);
+      res.json({
+        ...file,
+        ...(ai.busyInWorkspace || ai.touchedFile ? { aiEditing: true } : {}),
+      });
     } catch (e: unknown) {
       res.status(400).json({ error: (e as Error)?.message ?? String(e) });
     }
+  });
+  app.put("/api/workspace/file", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Partial<WorkspaceWriteRequest>;
+    if (typeof b.path !== "string" || typeof b.content !== "string") {
+      res.status(400).json({ ok: false, error: pick(lang, "Path dan isi file wajib diisi.", "File path and content are required.") });
+      return;
+    }
+    const convId = typeof b.conversationId === "string" ? b.conversationId : undefined;
+    const root = workspaceRootFor(convId);
+    const ai = aiStatusForFile(root, b.path);
+    if (ai.touchedFile && !b.force) {
+      res.status(409).json({
+        ok: false,
+        code: "ai_busy",
+        error: pick(
+          lang,
+          "AI sedang mengubah file yang sama di giliran yang masih berjalan. Tunggu sebentar atau pilih Simpan tetap untuk menimpa.",
+          "The AI is modifying this same file in a turn that is still running. Wait a moment or choose Save anyway to overwrite."
+        ),
+      });
+      return;
+    }
+    const result = await writeWorkspaceFile(root, b.path, b.content, {
+      expectedHash: typeof b.expectedHash === "string" ? b.expectedHash : undefined,
+      force: b.force === true,
+      lang,
+    });
+    if (!result.ok) {
+      res.status(result.code === "changed" || result.code === "ai_busy" ? 409 : 400).json(result);
+      return;
+    }
+    if (convId) markLatestReplyChecksStale(convId);
+    else {
+      for (const c of store.listConversations()) {
+        if (path.resolve(c.workspaceDir || config.workspaceDir) === path.resolve(root)) {
+          markLatestReplyChecksStale(c.id);
+        }
+      }
+    }
+    res.json(result);
   });
   /** The file's bytes (pictures and downloads in the right panel; the client fetches it with its token) */
   app.get("/api/workspace/raw", async (req: Request, res: Response) => {
@@ -1937,6 +2059,26 @@ export function createServer(deps: ServerDeps = {}) {
       }
     } else if (a.compactModel) return { model: a.compactModel, providerId: a.compactProviderId || providerId, endpoint, chatModel: model };
     return { model, providerId, endpoint, chatModel: model };
+  };
+
+  /** Model used in Mode Rencana (#31): Settings → "Mode Rencana", else the chat's own model */
+  const planner = (
+    model: string,
+    providerId: string,
+    endpoint: LlmEndpoint | undefined
+  ): { model: string; providerId: string; endpoint?: LlmEndpoint } => {
+    const a = getSettings().agent;
+    if (a.planModel && !deps.streamFn) {
+      try {
+        const pid = a.planProviderId || undefined;
+        return { model: a.planModel, providerId: pid ?? "", endpoint: endpointOf(resolveProvider(store, pid)) };
+      } catch {
+        /* chosen plan provider is gone: fall back to chat model */
+      }
+    } else if (a.planModel) {
+      return { model: a.planModel, providerId: a.planProviderId || providerId, endpoint };
+    }
+    return { model, providerId, endpoint };
   };
 
   // Pin a message: it always reaches the model, even after a summary or when old messages are left out
@@ -2583,7 +2725,7 @@ export function createServer(deps: ServerDeps = {}) {
     const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
 
-    if (!rawMessage && attachments.length === 0) {
+    if (!rawMessage && attachments.length === 0 && !body.retryTurn && !body.codeReview) {
       res.status(400).json({ error: "Pesan kosong." });
       return;
     }
@@ -2617,6 +2759,17 @@ export function createServer(deps: ServerDeps = {}) {
         res.status(404).json({ error: pick(reqLang(req), "Pesan yang mau diedit tidak ditemukan. Muat ulang chat lalu coba lagi.", "The message to edit was not found. Reload the chat and try again.") });
         return;
       }
+    }
+
+    // Retrying one reply with another model (#30): keeps the user message and archives the previous reply version
+    const retryTurnId = !body.edit && body.retryTurn ? turnParam(body.retryTurn.turnId) : undefined;
+    const retryUserRow =
+      body.retryTurn && convKey && retryTurnId
+        ? store.getMessageRows(convKey).find((r) => r.id === retryTurnId && isTurnStart(r))
+        : undefined;
+    if (body.retryTurn && !retryUserRow) {
+      res.status(404).json({ error: pick(reqLang(req), "Jawaban yang mau diulang tidak ditemukan. Muat ulang chat lalu coba lagi.", "The reply to retry was not found. Reload the chat and try again.") });
+      return;
     }
 
     // Code editors (ACP) send their project folder: it must be an existing absolute folder on this PC
@@ -2687,9 +2840,13 @@ export function createServer(deps: ServerDeps = {}) {
             .map((a) => `--- File: ${a.name} ---\n${String(a.content ?? "").slice(0, 12_000)}`)
             .join("\n\n")
         : "";
-      const composedUserMessage =
-        (rawMessage || `${pick(lang, "Lampiran", "Attachments")}: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
-      const titleSeed = (rawMessage || attachments[0]?.name || pick(lang, "Percakapan baru", "New conversation")).slice(0, 48);
+      const defaultPrompt = body.codeReview
+        ? pick(lang, "Periksa perubahan yang belum di-commit sebelum selesai.", "Review uncommitted changes before finishing.")
+        : "";
+      const composedUserMessage = retryUserRow
+        ? retryUserRow.content
+        : (rawMessage || defaultPrompt || `${pick(lang, "Lampiran", "Attachments")}: ${attachments.map((a) => a.name).join(", ")}`) + attachmentBlock;
+      const titleSeed = (rawMessage || defaultPrompt || attachments[0]?.name || pick(lang, "Percakapan baru", "New conversation")).slice(0, 48);
 
       const accessMode = normalizeAccessMode(body.accessMode, body.trusted);
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
@@ -2699,11 +2856,12 @@ export function createServer(deps: ServerDeps = {}) {
       } else {
         const retitle = NEW_CHAT_TITLES.has(conv.title) && store.getMessageRows(conv.id).length === 0;
         const moveDir = requestedDir !== null && conv.workspaceDir !== requestedDir;
-        if (retitle || conv.accessMode !== accessMode || moveDir) {
+        const nextAccess = body.codeReview ? (conv.accessMode ?? accessMode) : accessMode;
+        if (retitle || conv.accessMode !== nextAccess || moveDir) {
           conv =
             store.updateConversation(conv.id, {
               ...(retitle ? { title: titleSeed } : {}),
-              accessMode,
+              accessMode: nextAccess,
               ...(moveDir ? { workspaceDir: requestedDir } : {}),
             }) ?? conv;
         }
@@ -2731,11 +2889,14 @@ export function createServer(deps: ServerDeps = {}) {
         steer: [] as string[],
         autoApprove: false,
         live: "",
+        workDir,
+        editedFiles: new Set<string>(),
         abort: () => {
           send({ type: "notice", code: "pc_stopped" });
           abortController.abort();
         },
       };
+      const priorAltReplies: AltReply[] = [];
       if (editTurnId) {
         // The session counts as busy while the old part is taken away (restoring files takes a moment)
         runningId = conv.id;
@@ -2743,8 +2904,33 @@ export function createServer(deps: ServerDeps = {}) {
         const cut = await restoreFrom(store, conv.id, editTurnId, { truncate: true, files: body.edit?.restoreFiles === true, lang });
         if (!cut.truncated) throw new Error(pick(lang, "Pesan yang mau diedit tidak ditemukan.", "The message to edit was not found."));
         send({ type: "edit", restored: cut.restored, failed: cut.failed });
+      } else if (retryTurnId && retryUserRow) {
+        runningId = conv.id;
+        runningChats.set(conv.id, running);
+        const prevMsgs = store.getDisplayMessages(conv.id);
+        const uIdx = prevMsgs.findIndex((m) => m.role === "user" && m.turnId === retryTurnId);
+        if (uIdx >= 0) {
+          let prevReply = undefined as (typeof prevMsgs)[number] | undefined;
+          for (let j = uIdx + 1; j < prevMsgs.length; j++) {
+            const m = prevMsgs[j]!;
+            if (m.role === "user" && !m.steered) break;
+            if (m.role === "assistant") prevReply = m;
+          }
+          if (prevReply?.altReplies?.length) priorAltReplies.push(...prevReply.altReplies);
+          if (prevReply && (prevReply.content.trim() || prevReply.activities?.length)) {
+            priorAltReplies.push({
+              model: prevReply.replyModel || config.llmModel || "model",
+              content: prevReply.content,
+              ...(prevReply.workedMs !== undefined ? { workedMs: prevReply.workedMs } : {}),
+              createdAt: Date.now(),
+            });
+          }
+        }
+        const cut = await restoreFrom(store, conv.id, retryTurnId, { truncate: true, files: true, lang });
+        if (!cut.truncated) throw new Error(pick(lang, "Jawaban yang mau diulang tidak ditemukan.", "The reply to retry was not found."));
       }
       const turnId = store.addMessage(conv.id, "user", composedUserMessage);
+      if (retryUserRow?.pinned) store.setMessagePinned(conv.id, turnId, true);
       // /goal: this message starts a goal; the session keeps going until the checker agrees (or a limit stops it)
       const goalText = typeof body.goal?.text === "string" ? body.goal.text.trim() : "";
       if (goalText) {
@@ -2891,18 +3077,52 @@ export function createServer(deps: ServerDeps = {}) {
         };
 
       const convId = conv.id;
+      const planMode = body.plan === true;
+      // Mode Rencana (#31): uses its own configured model when set (unless explicitly retrying with a chosen model)
+      const activeRun =
+        planMode && !retryTurnId
+          ? planner(effectiveModel, providerId, endpoint)
+          : { model: effectiveModel, providerId, endpoint };
+
+      // Dedicated AI self-review pass (#7: /periksa · /review)
+      let reviewNote = "";
+      if (body.codeReview) {
+        const prep = await prepareCodeReview(workDir, lang);
+        if (prep.status !== "ready") {
+          const workedMs = Math.max(0, Date.now() - turnStartedAt);
+          const id = store.addMessage(convId, "assistant", prep.message);
+          store.mergeMessageMeta(id, {
+            workedMs,
+            replyModel: activeRun.model,
+            ...(priorAltReplies.length ? { altReplies: priorAltReplies } : {}),
+          });
+          send({ type: "message_start" });
+          send({ type: "token", text: prep.message });
+          send({ type: "message_end" });
+          send({ type: "reply_meta", replyModel: activeRun.model, ...(priorAltReplies.length ? { altReplies: priorAltReplies } : {}) });
+          send({ type: "worked", ms: workedMs });
+          return;
+        }
+        reviewNote = prep.prompt;
+      }
+
       // Result files (right panel + chips under the reply): only for the workspace the panel shows
       const watchFiles = path.resolve(workDir) === path.resolve(config.workspaceDir);
       const edited = new Set<string>();
+      const turnSteps: StepRecord[] = [];
       let finalId: number | undefined;
       let thoughtMs = 0;
       const sharedFiles: SharedFileWarning[] = [];
       const onEvent = (e: ChatEvent) => {
         if (e.type === "thought") thoughtMs += e.ms;
-        if (watchFiles && e.type === "tool_result") {
+        if (e.type === "tool_result") {
           for (const d of e.diffs ?? []) {
             const abs = d.kind === "move" ? d.newAbsPath : d.kind === "delete" ? undefined : d.absPath;
-            if (abs) edited.add(path.relative(workDir, abs));
+            if (abs) {
+              const rel = path.relative(workDir, abs);
+              if (watchFiles) edited.add(rel);
+              running.editedFiles.add(rel.split(path.sep).join("/"));
+            }
           }
         }
         // The reply being written (not saved until the step ends): "/btw" can read it
@@ -2911,7 +3131,7 @@ export function createServer(deps: ServerDeps = {}) {
         // Token use: saved on the session, the client gets the new totals
         if (e.type === "usage") {
           // A subagent on its own model is counted under that model on the usage page
-          send({ ...e, total: store.addConversationUsage(convId, e, { model: e.model ?? effectiveModel, providerId: e.model ? (e.providerId ?? providerId) : providerId }) });
+          send({ ...e, total: store.addConversationUsage(convId, e, { model: e.model ?? activeRun.model, providerId: e.model ? (e.providerId ?? activeRun.providerId) : activeRun.providerId }) });
           return;
         }
         // Another chat changed the same file shortly before: a warning under this reply
@@ -2924,19 +3144,17 @@ export function createServer(deps: ServerDeps = {}) {
         }
         send(e);
       };
-      // Plan mode (research + propose a plan) or carrying out an approved plan (tasks ticked off as they get done)
-      const planMode = body.plan === true;
       // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       // Jadikan website / Jadikan aplikasi (Kanvas): what was made / chosen goes along as a note for the model
       const build = sanitizeBuild(body.kanvasBuild);
       const activeGoal = store.getConversation(conv.id)?.goal;
-      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : "", activeGoal?.status === "running" ? goalPrompt(activeGoal) : ""]
+      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : "", activeGoal?.status === "running" ? goalPrompt(activeGoal) : "", reviewNote]
         .filter(Boolean)
         .join("\n\n");
-      const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
+      const planTasks = planMode || body.codeReview ? null : sanitizeTasks(body.planTasks);
       // Desain mode (Kanvas): the chosen libraries are made ready offline in desain/_lib first
-      const designOpts = planMode || planTasks ? null : sanitizeDesign(body.design);
+      const designOpts = planMode || planTasks || body.codeReview ? null : sanitizeDesign(body.design);
       const design = designOpts
         ? {
             options: designOpts,
@@ -2953,6 +3171,7 @@ export function createServer(deps: ServerDeps = {}) {
       if (planTasks) send({ type: "plan_progress", tasks: planTasks, done: planDone });
       await runAgent({
         ...(planMode ? { plan: true } : {}),
+        ...(body.codeReview ? { readOnlyTools: true } : {}),
         ...(design ? { design } : {}),
         ...(planTasks
           ? {
@@ -2966,9 +3185,9 @@ export function createServer(deps: ServerDeps = {}) {
         ...(systemNote ? { systemNote } : {}),
         ...(isThinkingLevel(body.thinking) && body.thinking !== "auto" ? { thinking: body.thinking } : {}),
         messages: history,
-        model: effectiveModel,
-        endpoint,
-        mode: accessMode,
+        model: activeRun.model,
+        endpoint: activeRun.endpoint,
+        mode: body.codeReview ? "read-only" : accessMode,
         workspaceDir: workDir,
         signal: abortController.signal,
         confirm: timed(confirm),
@@ -2976,7 +3195,7 @@ export function createServer(deps: ServerDeps = {}) {
         summary,
         streamFn: deps.streamFn,
         onEvent,
-        chat: { model: effectiveModel, providerId, folderId: conv.folderId, conversationId: convId },
+        chat: { model: activeRun.model, providerId: activeRun.providerId, folderId: conv.folderId, conversationId: convId },
         lang,
         ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
         onTokenRatio: (r) => tokenRatios.set(convId, r),
@@ -2986,6 +3205,7 @@ export function createServer(deps: ServerDeps = {}) {
         onStep: (step) => {
           // Saved now, so no longer "being written"
           running.live = "";
+          turnSteps.push(step);
           persistStep(convId, (id) => (finalId = id))(step);
         },
         takeSteering: () => running.steer.splice(0),
@@ -2997,23 +3217,67 @@ export function createServer(deps: ServerDeps = {}) {
           return endpointOf(r);
         },
       });
+      // Post-edit automatic rules (#6) + verification summary (#29)
+      const touched = store.listCheckpoints(convId, turnId).filter((r) => r.turn_id === turnId);
+      const checkItems = extractAgentChecks(turnSteps, lang);
+      const preAfter = watchFiles && before ? await snapshotFiles(workDir).catch(() => null) : null;
+      const preFiles = watchFiles ? await resultFiles(workDir, before, preAfter, edited) : [];
+      const didEditFiles = touched.length > 0 || preFiles.length > 0 || running.editedFiles.size > 0;
+      const postAgent = getSettings().agent;
+      if (didEditFiles && accessMode !== "read-only" && !body.codeReview && !planMode && !abortController.signal.aborted) {
+        if (postAgent.afterEditCommand.trim()) {
+          const hook = await runAfterEditHook(postAgent.afterEditCommand, workDir, { signal: abortController.signal, lang });
+          if (hook) checkItems.push(hook);
+        }
+        if (postAgent.afterEditTest && !abortController.signal.aborted) {
+          const cmd = resolveCheckCommand(store, conv.folderId, workDir);
+          if (cmd) {
+            const tr = await runCheck(cmd.command, workDir, { shell: getSettings().shell, signal: abortController.signal, lang });
+            if (!tr.cancelled) {
+              checkItems.push({
+                command: cmd.command,
+                status: tr.ok ? "passed" : "failed",
+                exitCode: tr.exitCode,
+                durationMs: tr.durationMs,
+                ...(tr.output ? { output: tr.output.slice(0, 3000) } : {}),
+                origin: "auto",
+              });
+            }
+          }
+        }
+      }
+
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
+      const after =
+        didEditFiles && postAgent.afterEditCommand.trim() && watchFiles && before
+          ? await snapshotFiles(workDir).catch(() => preAfter)
+          : preAfter;
+      const files = after !== preAfter && watchFiles ? await resultFiles(workDir, before, after, edited) : preFiles;
+      // Net change per file for the Ringkasan card: before the turn (checkpoints / folder scan) vs now
+      const changes = touched.length || files.length ? await turnFileChanges(touched, workDir, before, after, files).catch(() => null) : null;
+      const filesChanged = Boolean(files.length || changes?.length || touched.length);
+      const suggestedCmd = filesChanged ? resolveCheckCommand(store, conv.folderId, workDir)?.command ?? null : null;
+      const checks = buildTurnChecks(checkItems, filesChanged, suggestedCmd);
+
       if (finalId !== undefined)
         store.mergeMessageMeta(finalId, {
           workedMs,
+          replyModel: activeRun.model,
+          ...(priorAltReplies.length ? { altReplies: priorAltReplies } : {}),
           ...(thoughtMs >= 1000 ? { thoughtMs } : {}),
           ...(planTasks ? { planProgress: { tasks: planTasks, done: planDone } } : {}),
           ...(sharedFiles.length ? { sharedFiles } : {}),
+          ...(files.length ? { files } : {}),
+          ...(changes ? { fileChanges: changes } : {}),
+          ...(checks ? { checks } : {}),
         });
+      send({ type: "reply_meta", replyModel: activeRun.model, ...(priorAltReplies.length ? { altReplies: priorAltReplies } : {}) });
       send({ type: "worked", ms: workedMs });
-      const after = watchFiles && before ? await snapshotFiles(workDir).catch(() => null) : null;
-      const files = watchFiles ? await resultFiles(workDir, before, after, edited) : [];
-      // Net change per file for the Ringkasan card: before the turn (checkpoints / folder scan) vs now
-      const touched = store.listCheckpoints(convId, turnId).filter((r) => r.turn_id === turnId);
-      const changes = touched.length || files.length ? await turnFileChanges(touched, workDir, before, after, files).catch(() => null) : null;
       if (files.length || changes) {
-        if (finalId !== undefined) store.mergeMessageMeta(finalId, { ...(files.length ? { files } : {}), ...(changes ? { fileChanges: changes } : {}) });
         send({ type: "files", files, ...(changes ? { changes } : {}) });
+      }
+      if (checks) {
+        send({ type: "checks", checks });
       }
       // /goal: the separate checker reads the round; not done → the app sends the next round
       const goalNow = store.getConversation(convId)?.goal;

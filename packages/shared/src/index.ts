@@ -5,6 +5,7 @@ import type { ThinkingLevel } from "./thinking.js";
 export * from "./diff.js";
 export * from "./thinking.js";
 export * from "./term_screen.js";
+export * from "./local_models.js";
 
 export type Role = "user" | "assistant" | "tool";
 
@@ -58,8 +59,44 @@ export interface ChatMessage {
   planProgress?: PlanProgress;
   /** role === "assistant": files this reply changed that another chat changed shortly before */
   sharedFiles?: SharedFileWarning[];
+  /** role === "assistant": build/test commands run in or after this file-changing reply (#29) */
+  checks?: TurnChecks;
+  /** role === "assistant": model id that wrote this reply */
+  replyModel?: string;
+  /** role === "assistant": older reply versions when retried with another model (#30) */
+  altReplies?: AltReply[];
   /** role === "user": sent with "Arahkan sekarang" while the agent was working; it read it between two steps */
   steered?: boolean;
+}
+
+/** One older version of an assistant reply kept when the turn was retried with another model (#30). */
+export interface AltReply {
+  model: string;
+  providerId?: string;
+  content: string;
+  workedMs?: number;
+  createdAt: number;
+}
+
+export type TurnCheckStatus = "passed" | "failed" | "unchecked";
+
+export interface TurnCheckItem {
+  command: string;
+  status: TurnCheckStatus;
+  exitCode?: number | null;
+  durationMs?: number;
+  output?: string;
+  /** Files were modified after this command ran, so the result may no longer match */
+  stale?: boolean;
+  /** "agent" = run by AI tool step, "auto" = post-edit hook (#6), "manual" = Cek sekarang */
+  origin?: "agent" | "auto" | "manual";
+}
+
+export interface TurnChecks {
+  items: TurnCheckItem[];
+  /** Workspace's check command when files changed and no build/test command ran yet */
+  suggestedCommand?: string;
+  updatedAt?: number;
 }
 
 /** One file's net change over a reply (see ChatMessage.fileChanges). */
@@ -656,6 +693,10 @@ export type ChatEvent =
   | { type: "notice"; code: "key_switched"; label: string }
   /** Project instruction files of the workspace (AGENTS.md, CLAUDE.md, …) followed in this reply */
   | { type: "instructions"; files: string[] }
+  /** Build/test check summary for a file-changing reply (#29 / #6) */
+  | { type: "checks"; checks: TurnChecks }
+  /** Model & older reply versions for this reply (#30 / #31) */
+  | { type: "reply_meta"; replyModel: string; altReplies?: AltReply[] }
   | { type: "error"; message: string };
 
 /** Search over all sessions (sidebar search): one message that has the words */
@@ -746,6 +787,8 @@ export interface PublicConfig {
   voice?: "groq" | "browser";
   /** Settings → Agent loop → "Cek tes" is on: replies that changed files get a "Cek sekarang" button */
   testCheck?: boolean;
+  /** Separate model configured for Mode Rencana (#31); absent / "" = follow the chat's model */
+  planModel?: string;
 }
 
 // ---------- "Cek sekarang": the project's tests after the agent changed files ----------
@@ -808,6 +851,31 @@ export interface WorkspaceFileContent {
   content: string;
   truncated: boolean;
   binary: boolean;
+  /** SHA-256 hex of the file on disk (present when !truncated && !binary) for conflict checks (#23) */
+  hash?: string;
+  mtimeMs?: number;
+  /** An active AI turn is currently running in this workspace or touched this file (#23) */
+  aiEditing?: boolean;
+}
+
+export interface WorkspaceWriteRequest {
+  path: string;
+  content: string;
+  /** Optimistic concurrency token from WorkspaceFileContent.hash (#23) */
+  expectedHash?: string;
+  /** Save even when expectedHash no longer matches the file on disk */
+  force?: boolean;
+  conversationId?: string;
+}
+
+export interface WorkspaceWriteResult {
+  ok: boolean;
+  path?: string;
+  hash?: string;
+  mtimeMs?: number;
+  /** "changed": file on disk changed since expectedHash; "ai_busy": an AI turn is actively editing it */
+  code?: "changed" | "ai_busy";
+  error?: string;
 }
 
 // Request body for POST /api/chat
@@ -844,6 +912,13 @@ export interface ChatRequest {
    * can be brought back with "Undo" (restore-undo) until the next message.
    */
   edit?: { turnId: number; restoreFiles?: boolean };
+  /**
+   * Re-run turn `turnId` with `model` / `providerId` without changing the chat's active model (#30);
+   * the previous reply version is kept in `altReplies`.
+   */
+  retryTurn?: { turnId: number };
+  /** Dedicated read-only review pass over uncommitted git changes (#7: /periksa · /review) */
+  codeReview?: boolean;
   /** /goal: this message starts a goal (the session keeps going until the checker agrees it is reached) */
   goal?: GoalStart;
 }
@@ -871,6 +946,8 @@ export interface ProviderInfo {
   /** "order": the next key only when one is limited/refused · "round": the keys take turns */
   keyMode?: ProviderKeyMode;
   models: string[];
+  /** Subset of `models` detected as not supporting tool / function calling (#25) */
+  noTools?: string[];
   enabled: boolean;
   /** "env" provider is configured in .env and cannot be edited/deleted from the UI */
   readOnly: boolean;
@@ -924,6 +1001,7 @@ export interface ProviderTestResult {
   ok: boolean;
   latencyMs?: number;
   models: string[];
+  noTools?: string[];
   error?: string;
 }
 
@@ -1279,6 +1357,13 @@ export interface AgentLoopSettings {
   goalMaxTokens: number | null;
   /** "Cek sekarang" under a reply that changed files: runs the project's tests; a failure goes back to the agent */
   testCheck: boolean;
+  /** Shell command run automatically in the workspace after an AI reply changes files (#6; "" = off) */
+  afterEditCommand: string;
+  /** Run the workspace's test command automatically after an AI reply changes files (#6) */
+  afterEditTest: boolean;
+  /** Provider + model used in Mode Rencana (#31; "" = follow the chat's model) */
+  planProviderId: string;
+  planModel: string;
   /** "Izinkan subagen": the agent may hand tasks to subagents (off = no subagent tool, running ones stop) */
   subagents: boolean;
   /** Subagents may change files / run commands (following the chat's access mode); off = read-only */

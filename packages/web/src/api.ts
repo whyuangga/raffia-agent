@@ -74,6 +74,9 @@ import type {
   RestoreUndoInfo,
   UndoRestoreResult,
   WorkspaceFileContent,
+  WorkspaceWriteRequest,
+  WorkspaceWriteResult,
+  LocalServerInfo,
   AskResponse,
   CompactResponse,
   WorkspacePreview,
@@ -328,8 +331,28 @@ export const listChangedFiles = () =>
     .then(json<WorkspaceChanges | ChangedFile[]>)
     // An older Raffia server sends the plain list
     .then((r): WorkspaceChanges => (Array.isArray(r) ? { repo: true, files: r } : r));
-export const readWorkspaceFile = (path: string) =>
-  apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(json<WorkspaceFileContent>);
+export const readWorkspaceFile = (path: string, conversationId?: string) =>
+  apiFetch(
+    `/api/workspace/file?path=${encodeURIComponent(path)}${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`
+  ).then(json<WorkspaceFileContent>);
+
+export async function writeWorkspaceFile(req: WorkspaceWriteRequest): Promise<WorkspaceWriteResult> {
+  const res = await apiFetch("/api/workspace/file", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  const body = (await res.json().catch(() => ({}))) as Partial<WorkspaceWriteResult>;
+  if (!res.ok) {
+    return {
+      ok: false,
+      code: body.code,
+      hash: body.hash,
+      error: body.error ?? `${res.status} ${res.statusText}`,
+    };
+  }
+  return body as WorkspaceWriteResult;
+}
 /** The file's bytes (pictures, downloads): fetched with the token, shown through an object URL */
 export const readWorkspaceRaw = (path: string) =>
   apiFetch(`/api/workspace/raw?path=${encodeURIComponent(path)}`).then(async (res) => {
@@ -676,8 +699,12 @@ export const cancelAutoApprove = (conversationId: string) =>
   apiFetch(`/api/conversations/${conversationId}/auto-approve`, { method: "DELETE" }).then(json<{ ok: boolean }>);
 
 /** "Cek sekarang": runs the project's tests for this session (aborting the request stops them) */
-export const runCheck = (conversationId: string, signal?: AbortSignal) =>
-  apiFetch(`/api/conversations/${conversationId}/check`, { method: "POST", signal }).then(json<CheckResult>);
+export const runCheck = (conversationId: string, signal?: AbortSignal, fromCard?: boolean) =>
+  apiFetch(`/api/conversations/${conversationId}/check`, {
+    method: "POST",
+    ...(fromCard ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromCard: true }) } : {}),
+    signal,
+  }).then(json<CheckResult>);
 /** The test command of a workspace (null = the Default workspace) and what Raffia would guess */
 export const getCheckCommand = (folderId: string | null) =>
   apiFetch(`/api/check-command${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(json<CheckCommandInfo>);
@@ -705,6 +732,13 @@ const jsonBody = (method: string, body: unknown): RequestInit => ({
 });
 
 export const listProviders = () => apiFetch("/api/providers").then(json<ProviderInfo[]>);
+export const discoverLocalServers = (opts: { host?: string; scanLan?: boolean } = {}) => {
+  const q = new URLSearchParams();
+  if (opts.host?.trim()) q.set("host", opts.host.trim());
+  if (opts.scanLan) q.set("scanLan", "1");
+  const qs = q.toString();
+  return apiFetch(`/api/providers/local${qs ? `?${qs}` : ""}`).then(json<LocalServerInfo[]>);
+};
 /** Sidebar search: messages in every session that have the words */
 export const searchChats = (q: string, signal?: AbortSignal) =>
   apiFetch(`/api/search?q=${encodeURIComponent(q)}`, { signal }).then(json<ChatSearchResponse>);
@@ -825,6 +859,10 @@ export interface ChatOptions {
   kanvasBuild?: KanvasBuild;
   /** How hard a reasoning model thinks; absent = the provider's default */
   thinking?: ThinkingLevel;
+  /** Re-run a single turn with another model without changing the chat's active model (#30) */
+  retryTurn?: { turnId: number };
+  /** Dedicated read-only AI review pass over uncommitted git changes (#7) */
+  codeReview?: boolean;
   /** /goal: this message starts a goal */
   goal?: GoalStart;
   signal?: AbortSignal;
