@@ -540,6 +540,15 @@ export const IconPlay = (p: IconProps) => (
   </Icon>
 );
 
+/** Lucide "target" (/goal) */
+export const IconTarget = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="5" />
+    <circle cx="12" cy="12" r="1" />
+  </Icon>
+);
+
 export const IconPause = (p: IconProps) => (
   <Icon {...p}>
     <path d="M8 5v14M16 5v14" />

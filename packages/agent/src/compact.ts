@@ -17,9 +17,10 @@
  */
 import type { AgentLoopSettings, CallUsage, ChatMessage, UiLang } from "@raffia/shared";
 import { config } from "./config.js";
-import { DROP_NOTE_START, isTurnStart, type MessageRow, type RaffiaStore } from "./db.js";
+import { DROP_NOTE_START, DROP_ON_PURPOSE, isTurnStart, type MessageRow, type RaffiaStore } from "./db.js";
 import { streamChat, type LlmEndpoint, type StreamChatFn } from "./llm.js";
 import { pick } from "./i18n.js";
+import { contextWindowInfo } from "./context_windows.js";
 
 export const CHARS_PER_TOKEN = 4;
 /** Share of the window the newest turns may keep word for word after a summary */
@@ -45,19 +46,21 @@ export function clampRatio(r: number | undefined): number {
   return typeof r === "number" && Number.isFinite(r) && r > 0 ? Math.min(2.5, Math.max(0.5, r)) : 1;
 }
 
-export function contextWindow(s: Partial<Pick<AgentLoopSettings, "contextWindow">>): number {
-  return s.contextWindow ?? config.contextWindow;
+/** The model's context window: Settings → .env → learned per model → built-in list → 128 000 (context_windows.ts) */
+export function contextWindow(s: Partial<Pick<AgentLoopSettings, "contextWindow">>, model?: string): number {
+  if (s.contextWindow) return s.contextWindow;
+  return model ? contextWindowInfo(s, model).tokens : config.contextWindow;
 }
 
 /** Tokens at which the summary starts. */
-export function compactBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt">>): number {
+export function compactBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt">>, model?: string): number {
   const at = typeof s.compactAt === "number" && Number.isFinite(s.compactAt) ? s.compactAt : 80;
-  return Math.floor((contextWindow(s) * at) / 100);
+  return Math.floor((contextWindow(s, model) * at) / 100);
 }
 
 /** Tokens at which old tool output is trimmed inside a turn (auto-summary off: only right before the limit). */
-export function trimBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt" | "autoCompact">>): number {
-  return s.autoCompact === false ? Math.floor(contextWindow(s) * 0.95) : compactBudget(s);
+export function trimBudget(s: Partial<Pick<AgentLoopSettings, "contextWindow" | "compactAt" | "autoCompact">>, model?: string): number {
+  return s.autoCompact === false ? Math.floor(contextWindow(s, model) * 0.95) : compactBudget(s, model);
 }
 
 export const tokensOf = (chars: number) => Math.ceil(chars / CHARS_PER_TOKEN);
@@ -144,6 +147,10 @@ export interface CompactResult {
   parts: number;
   /** Older messages left out of the model's memory because summarizing them failed (compactDropOnFail) */
   dropped?: number;
+  /** Mode "drop": the older messages were left out on purpose (no summary request) */
+  droppedAll?: boolean;
+  /** Messages the model no longer sees word for word (everything before fromTurnId) */
+  count: number;
   /** Why summarizing (part of) the older messages failed */
   error?: string;
 }
@@ -179,6 +186,10 @@ export interface CompactOptions {
   idleTimeoutMs?: number;
   /** Language of the reasons shown to the user */
   lang?: UiLang;
+  /** The chat's model, when the summary is written by another one (sizes follow the chat's model) */
+  chatModel?: string;
+  /** Leave the older messages out without a summary (default: when compactMode is "drop" and not forced) */
+  dropOnly?: boolean;
 }
 
 /** Tokens the next request would roughly use (summary + messages after it + overhead). */
@@ -190,7 +201,7 @@ export function conversationTokens(store: RaffiaStore, convId: string, overheadT
 export function shouldCompact(o: CompactOptions): boolean {
   if (o.force) return true;
   if (!o.settings.autoCompact) return false;
-  return conversationTokens(o.store, o.convId, o.overheadTokens) * clampRatio(o.tokenRatio) >= compactBudget(o.settings);
+  return conversationTokens(o.store, o.convId, o.overheadTokens) * clampRatio(o.tokenRatio) >= compactBudget(o.settings, o.chatModel ?? o.model);
 }
 
 /** Rough size of a stored message in the summarizer's transcript (first clip level of buildTranscript). */
@@ -293,18 +304,20 @@ async function summarizePiece(o: CompactOptions, previous: string | undefined, r
  * nothing was left out (see `compactDropOnFail`; never for "Summarize now", which passes `force`).
  */
 export async function compactConversation(o: CompactOptions): Promise<CompactResult | null> {
-  const window = contextWindow(o.settings);
+  const window = contextWindow(o.settings, o.chatModel ?? o.model);
   const previous = o.store.getSummary(o.convId);
   const rows = o.store.getMessageRows(o.convId).filter((r) => r.id > (previous?.uptoId ?? 0));
   // Cut only where a turn starts (a steering message belongs to the turn it was sent in)
   const userIdx = rows.flatMap((r, i) => (isTurnStart(r) ? [i] : []));
   if (userIdx.length < 2) return null;
 
-  // Newest turns first, while they fit the keep budget; the last turn always stays
-  const keepBudget = (window * KEEP_RATIO) / clampRatio(o.tokenRatio);
+  // Newest turns first, while they fit the keep budget; the last turn always stays. With a set number of turns
+  // to keep, exactly that many stay (still at most what fits ~half of the window, so the request fits).
+  const keepBudget = (window * (o.settings.compactKeepTurns > 0 ? 0.5 : KEEP_RATIO)) / clampRatio(o.tokenRatio);
+  const keepTurns = o.settings.compactKeepTurns > 0 ? o.settings.compactKeepTurns : Infinity;
   let cut = userIdx[userIdx.length - 1];
   let kept = tokensOf(rows.slice(cut).reduce((n, r) => n + rowChars(r), 0));
-  for (let k = userIdx.length - 2; k >= 1; k--) {
+  for (let k = userIdx.length - 2, turns = 1; k >= 1 && turns < keepTurns; k--, turns++) {
     const start = userIdx[k];
     const add = tokensOf(rows.slice(start, cut).reduce((n, r) => n + rowChars(r), 0));
     if (kept + add > keepBudget) break;
@@ -313,6 +326,15 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
   }
   const older = rows.slice(0, cut);
   if (!older.length) return null;
+  const count = o.store.getMessageRows(o.convId).filter((r) => r.id < rows[cut].id).length;
+
+  // "Buang yang lama": no summary request (free): the older part is simply left out, with a note for the model
+  if (o.dropOnly ?? (o.settings.compactMode === "drop" && !o.force)) {
+    const note = dropNote(older.length, true);
+    const content = previous ? `${previous.content}\n\n${note}` : note;
+    o.store.setSummary(o.convId, older[older.length - 1].id, content);
+    return { fromTurnId: rows[cut].id, summarized: 0, summaryChars: content.length, parts: 0, dropped: older.length, droppedAll: true, count };
+  }
 
   const pieceTokens = Math.max(CHUNK_TOKENS_MIN, Math.min(CHUNK_TOKENS_MAX, Math.floor((window * TRANSCRIPT_RATIO) / clampRatio(o.tokenRatio))));
   const queue = groupTurns(splitTurns(older), pieceTokens * CHARS_PER_TOKEN).map((turns) => ({ turns, maxChars: pieceTokens * CHARS_PER_TOKEN }));
@@ -359,13 +381,13 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
     }
   }
   const lastOlder = older[older.length - 1];
-  const base = { summarized: covered + (previous ? 1 : 0), parts };
+  const base = { summarized: covered + (previous ? 1 : 0), parts, count };
   if (!queue.length) return { ...base, fromTurnId: rows[cut].id, summaryChars: summary!.length };
 
   // Some of the older part is still not summarized
   const left = rows.filter((r) => r.id > coveredId && r.id <= lastOlder.id).length;
   if (!o.force && o.settings.compactDropOnFail) {
-    const note = `${DROP_NOTE_START} to fit the context window: ${left} message(s) could not be summarized. If something from earlier is needed, ask the user.]`;
+    const note = dropNote(left, false);
     const content = summary ? `${summary}\n\n${note}` : note;
     o.store.setSummary(o.convId, lastOlder.id, content);
     return { ...base, fromTurnId: rows[cut].id, summaryChars: content.length, dropped: left, error: lastError };
@@ -373,16 +395,34 @@ export async function compactConversation(o: CompactOptions): Promise<CompactRes
   if (parts > 0) {
     // What was done stays; the model sees the rest word for word
     const from = rows.find((r) => r.id > coveredId && isTurnStart(r));
-    return { ...base, fromTurnId: from?.id ?? rows[cut].id, summaryChars: summary!.length, error: lastError };
+    const fromId = from?.id ?? rows[cut].id;
+    const partCount = o.store.getMessageRows(o.convId).filter((r) => r.id < fromId).length;
+    return { ...base, count: partCount, fromTurnId: fromId, summaryChars: summary!.length, error: lastError };
   }
   throw new Error(lastError ?? "summary failed");
+}
+
+/** The note the model gets for messages left out (they stay stored: search_chats finds them again) */
+export function dropNote(n: number, onPurpose: boolean): string {
+  return (
+    `${DROP_NOTE_START} to fit the context window: ${n} message(s) ${onPurpose ? DROP_ON_PURPOSE : "could not be summarized"}. ` +
+    "They are still stored: use the search_chats tool (scope this) to look up details from earlier, or ask the user.]"
+  );
+}
+
+/** Pinned messages from before the summary: they go to the model word for word (clipped when huge) */
+export function pinnedPrompt(rows: { content: string }[]): string {
+  if (!rows.length) return "";
+  const items = rows.map((r) => `- ${r.content.length > 4_000 ? `${r.content.slice(0, 4_000)} […]` : r.content}`);
+  return "## Pinned messages\nThe user pinned these earlier messages so they are always remembered word for word:\n" + items.join("\n");
 }
 
 /** For the system prompt: what the model gets instead of the summarized messages. */
 export function summaryPrompt(content: string): string {
   return (
     "## Summary of the earlier conversation\n" +
-    "The older messages of this session were summarized automatically (the original messages are no longer sent). Continue the work based on this summary:\n" +
+    "The older messages of this session were summarized automatically (the original messages are no longer sent, but they are still stored: " +
+    "search_chats with scope this finds details from them). Continue the work based on this summary:\n" +
     content
   );
 }

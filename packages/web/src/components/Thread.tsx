@@ -1,10 +1,20 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
 import type { AskPrompt } from "../App";
 import { AskCard } from "./AskCard";
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
-import ChatSearch from "./ChatSearch";
+import { loadChunk } from "../lazyChunk";
+
+// The find-in-chat box: only loaded the first time it is opened
+const ChatSearch = lazy(
+  loadChunk(
+    () => import("./ChatSearch"),
+    () => ({
+      default: () => <></>,
+    })
+  )
+);
 import EditMessageBox, { type EditInfo } from "./EditMessageBox";
 import { t } from "../i18n";
 import CheckRow from "./CheckRow";
@@ -38,7 +48,11 @@ interface Props {
   /** Result file chips: show the file in the right panel */
   onOpenFile?: (path: string) => void;
   /** Ctrl+F search box open (focusTick changes on each Ctrl+F) */
-  search?: { focusTick: number; onClose: () => void } | null;
+  search?: { focusTick: number; onClose: () => void; seed?: string } | null;
+  /** Pin / unpin a user message (the model always keeps it) */
+  onPin?: (turnId: number, pinned: boolean) => void;
+  /** "Ingat lagi semua" on the summary marker */
+  onUncompact?: () => void;
   /** "Edit" on a sent message: send `message` in place of turn `turnId` (the chat after it is replaced) */
   onEditMessage?: (turnId: number, message: string, restoreFiles: boolean) => void;
   /** The edit box asks for the stored message / the files changed since that turn */
@@ -69,6 +83,8 @@ export default function Thread({
   onOpenChat,
   onOpenFile,
   search,
+  onPin,
+  onUncompact,
   onEditMessage,
   loadEditInfo,
   onCheck,
@@ -169,7 +185,11 @@ export default function Thread({
 
   return (
     <div className="thread-wrap">
-      {search && <ChatSearch scrollRef={scrollRef} focusTick={search.focusTick} onClose={search.onClose} />}
+      {search && (
+        <Suspense fallback={null}>
+          <ChatSearch scrollRef={scrollRef} focusTick={search.focusTick} onClose={search.onClose} seed={search.seed} />
+        </Suspense>
+      )}
       <div className="thread-scroll" ref={scrollRef} onScroll={updateScrollState}>
         <div className="thread-col" key={loadSeq}>
           {messages.map((m, idx) => {
@@ -186,7 +206,9 @@ export default function Thread({
             const isEditing = editable !== undefined && editingTurn === editable;
             return (
               <Fragment key={idx}>
-                {m.compactedBefore !== undefined && <CompactMarker dropped={m.compactDropped} />}
+                {m.compactedBefore !== undefined && (
+                  <CompactMarker dropped={m.compactDropped} droppedAll={m.compactDroppedAll} count={m.compactCount} onUncompact={onUncompact} />
+                )}
                 <Message
                   message={m}
                   streaming={isLive}
@@ -204,6 +226,7 @@ export default function Thread({
                   onPlanComment={onPlanComment && !streaming && idx === lastIdx && m.role === "assistant" ? onPlanComment : undefined}
                   onOpenChat={onOpenChat}
                   onEdit={editable !== undefined && canFork && editingTurn === null ? () => setEditing({ turnId: editable, seq: loadSeq }) : undefined}
+                  onPin={onPin && m.role === "user" && !m.steered && m.turnId !== undefined && !isEditing ? () => onPin(m.turnId!, !m.pinned) : undefined}
                   onCheck={
                     lastChanged && idx === lastIdx && m.role === "assistant" && myTurnId !== undefined && check?.phase !== "running"
                       ? () => onCheck!(myTurnId)
@@ -266,16 +289,31 @@ export default function Thread({
 }
 
 /** Divider above the first message the model still sees word for word; everything above it is summarized. */
-export function CompactMarker({ dropped }: { dropped?: boolean }) {
+export function CompactMarker({ dropped, droppedAll, count, onUncompact }: { dropped?: boolean; droppedAll?: boolean; count?: number; onUncompact?: () => void }) {
+  const recall = onUncompact ? (
+    <button type="button" className="compact-marker-btn" onClick={onUncompact} title={t("Kirim lagi semua pesan ke model (kalau nanti kepenuhan, diringkas lagi)")}>
+      {t("Ingat lagi semua")}
+    </button>
+  ) : null;
+  const n = count ?? 0;
+  if (droppedAll)
+    return (
+      <div className="compact-marker" role="note" title={t("Pesan di atas tidak lagi dikirim ke model supaya percakapan tetap muat. Semuanya tetap tersimpan, terlihat di sini, dan bisa dicari oleh Raffia.")}>
+        <span>✂️ {n ? t("Model sudah melupakan {n} pesan lama (masih tersimpan dan bisa dicari)", { n }) : t("Pesan lama dilepas dari ingatan model")}</span>
+        {recall}
+      </div>
+    );
   if (dropped)
     return (
       <div className="compact-marker" role="note" title={t("Sebagian pesan di atas gagal diringkas, jadi dilepas dari ingatan model supaya percakapan tetap muat. Semuanya tetap tersimpan dan terlihat di sini.")}>
         <span>✂️ {t("Sebagian pesan lama dilepas dari ingatan model")}</span>
+        {recall}
       </div>
     );
   return (
     <div className="compact-marker" role="note" title={t("Pesan di atas diringkas supaya muat di context model. Semuanya tetap tersimpan dan terlihat di sini.")}>
-      <span>📝 {t("Percakapan sebelumnya diringkas")}</span>
+      <span>📝 {n ? t("{n} pesan lama diringkas (masih tersimpan dan bisa dicari)", { n }) : t("Percakapan sebelumnya diringkas")}</span>
+      {recall}
     </div>
   );
 }

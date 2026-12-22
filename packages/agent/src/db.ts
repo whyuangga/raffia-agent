@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { parseFileChanges } from "./turn_changes.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
+import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type GoalState, type WorktreeInfo, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -15,6 +15,8 @@ export interface MessageRow {
   tool_call_id: string | null;
   /** JSON extras of a tool result, e.g. {"diffs":[…]} (file changes of the edit tools) */
   tool_meta?: string | null;
+  /** 1 = pinned by the user: always reaches the model, even after a summary / when old messages are left out */
+  pinned?: number;
   created_at: number;
 }
 
@@ -82,6 +84,9 @@ export interface RaffiaStore {
   forkConversation(id: string, upToTurn?: number): Conversation | undefined;
 
   getMessageRows(convId: string): MessageRow[];
+  /** Messages containing every word (newest first); tool output only when `tools` (one session's own search) */
+  searchMessages(words: string[], opts?: { convId?: string; tools?: boolean; limit?: number }): (MessageRow & { title: string; folder_id: string | null })[];
+  getMessageRow(id: number): (MessageRow & { title: string }) | undefined;
   /** Delete the message `fromMessageId` and everything after it (their checkpoints go too). */
   truncateConversation(convId: string, fromMessageId: number): number;
 
@@ -113,6 +118,14 @@ export interface RaffiaStore {
   /** Messages up to and including `uptoId` are covered by `content` */
   setSummary(convId: string, uptoId: number, content: string): void;
   clearSummary(convId: string): void;
+  /** /goal state of a session (null = none) */
+  setGoal(id: string, goal: GoalState | null): void;
+  /** The session's own git worktree (also becomes its work folder); null = back to the shared folder */
+  setWorktree(id: string, worktree: WorktreeInfo | null, restoreDir?: string | null): void;
+  /** Pin / unpin one message of a chat (false when it is not in that chat) */
+  setMessagePinned(convId: string, messageId: number, pinned: boolean): boolean;
+  /** Pinned messages the model no longer sees word for word (before the summary) */
+  pinnedBeforeSummary(convId: string): MessageRow[];
   addMessage(
     convId: string,
     role: string,
@@ -128,7 +141,12 @@ export interface RaffiaStore {
   // Settings → Models
   listProviderRows(): ProviderRow[];
   getProviderRow(id: string): ProviderRow | undefined;
-  insertProviderRow(row: Omit<ProviderRow, "created_at" | "status" | "status_message" | "checked_at">): ProviderRow;
+  /** A secret typed in chat (API key) replaced by its masked hint in the session's messages and title */
+  maskInConversation(convId: string, find: string, hint: string): void;
+  insertProviderRow(
+    row: Omit<ProviderRow, "created_at" | "status" | "status_message" | "checked_at" | "extra_keys" | "key_mode" | "key_label"> &
+      Partial<Pick<ProviderRow, "extra_keys" | "key_mode" | "key_label">>
+  ): ProviderRow;
   updateProviderRow(id: string, patch: Partial<Omit<ProviderRow, "id" | "created_at">>): ProviderRow | undefined;
   deleteProviderRow(id: string): void;
 
@@ -183,6 +201,12 @@ export interface ProviderRow {
   base_url: string;
   api_key: string;
   models: string; // JSON array
+  /** Extra API keys used on the same models (JSON array of { id, label, key }) */
+  extra_keys: string;
+  /** How the keys are used: "order" (next key only when one is limited/refused) or "round" (taking turns) */
+  key_mode: string;
+  /** Name shown for the main key ("" = Key 1) */
+  key_label: string;
   enabled: number;
   status: string;
   status_message: string | null;
@@ -284,6 +308,9 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       base_url TEXT NOT NULL,
       api_key TEXT NOT NULL DEFAULT '',
       models TEXT NOT NULL DEFAULT '[]',
+      extra_keys TEXT NOT NULL DEFAULT '[]',
+      key_mode TEXT NOT NULL DEFAULT 'order',
+      key_label TEXT NOT NULL DEFAULT '',
       enabled INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'unknown',
       status_message TEXT,
@@ -336,16 +363,39 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!folderCols.has("pinned_at")) db.exec("ALTER TABLE folders ADD COLUMN pinned_at INTEGER");
   const msgCols = new Set((db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map((c) => c.name));
   if (!msgCols.has("tool_meta")) db.exec("ALTER TABLE messages ADD COLUMN tool_meta TEXT");
+  if (!msgCols.has("pinned")) db.exec("ALTER TABLE messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+  const provCols = new Set((db.prepare("PRAGMA table_info(providers)").all() as { name: string }[]).map((c) => c.name));
+  if (!provCols.has("extra_keys")) db.exec("ALTER TABLE providers ADD COLUMN extra_keys TEXT NOT NULL DEFAULT '[]'");
+  if (!provCols.has("key_mode")) db.exec("ALTER TABLE providers ADD COLUMN key_mode TEXT NOT NULL DEFAULT 'order'");
+  if (!provCols.has("key_label")) db.exec("ALTER TABLE providers ADD COLUMN key_label TEXT NOT NULL DEFAULT ''");
+  if (!convCols.has("worktree")) db.exec("ALTER TABLE conversations ADD COLUMN worktree TEXT");
+  if (!convCols.has("goal")) db.exec("ALTER TABLE conversations ADD COLUMN goal TEXT");
   const undoCols = new Set((db.prepare("PRAGMA table_info(restore_undo)").all() as { name: string }[]).map((c) => c.name));
   if (!undoCols.has("edit_turn")) db.exec("ALTER TABLE restore_undo ADD COLUMN edit_turn INTEGER");
 
   const CONV_COLS =
-    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt";
-  type ConvRow = Omit<Conversation, "usage" | "pinnedAt"> & { usageJson: string | null; pinnedAt: number | null };
+    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt, goal AS goalJson, worktree AS worktreeJson";
+  type ConvRow = Omit<Conversation, "usage" | "pinnedAt" | "goal" | "worktree"> & {
+    usageJson: string | null;
+    pinnedAt: number | null;
+    goalJson: string | null;
+    worktreeJson: string | null;
+  };
+  const parseJson = <T>(raw: string | null): T | undefined => {
+    if (!raw) return undefined;
+    try {
+      const v = JSON.parse(raw) as T;
+      return v && typeof v === "object" ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const toFolder = ({ pinnedAt, ...f }: Folder & { pinnedAt: number | null }): Folder => (pinnedAt ? { ...f, pinnedAt } : f);
-  const toConversation = ({ usageJson, pinnedAt, ...c }: ConvRow): Conversation => {
+  const toConversation = ({ usageJson, pinnedAt, goalJson, worktreeJson, ...c }: ConvRow): Conversation => {
     const usage = parseConversationUsage(usageJson);
-    return { ...c, ...(usage ? { usage } : {}), ...(pinnedAt ? { pinnedAt } : {}) };
+    const goal = parseJson<GoalState>(goalJson);
+    const worktree = parseJson<WorktreeInfo>(worktreeJson);
+    return { ...c, ...(usage ? { usage } : {}), ...(pinnedAt ? { pinnedAt } : {}), ...(goal ? { goal } : {}), ...(worktree ? { worktree } : {}) };
   };
 
   return {
@@ -508,6 +558,18 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       };
     },
 
+    setGoal(id: string, goal: GoalState | null): void {
+      db.prepare("UPDATE conversations SET goal = ? WHERE id = ?").run(goal ? JSON.stringify(goal) : null, id);
+    },
+
+    setWorktree(id: string, worktree: WorktreeInfo | null, restoreDir: string | null = null): void {
+      db.prepare("UPDATE conversations SET worktree = ?, workspace_dir = ? WHERE id = ?").run(
+        worktree ? JSON.stringify(worktree) : null,
+        worktree ? worktree.path : restoreDir,
+        id
+      );
+    },
+
     deleteConversation(id: string): void {
       db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
     },
@@ -562,6 +624,29 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       });
       tx(copy);
       return forked;
+    },
+
+    searchMessages(words: string[], opts: { convId?: string; tools?: boolean; limit?: number } = {}) {
+      const ws = words.map((w) => w.trim()).filter(Boolean).slice(0, 8);
+      if (!ws.length) return [];
+      const like = (w: string) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const field = opts.tools ? "(m.content || ' ' || coalesce(m.tool_result, '') || ' ' || coalesce(m.tool_args, ''))" : "m.content";
+      const where = ws.map(() => `${field} LIKE ? ESCAPE '\\'`).join(" AND ");
+      const roles = opts.tools ? "" : " AND m.role IN ('user', 'assistant') AND m.content != ''";
+      const conv = opts.convId ? " AND m.conversation_id = ?" : "";
+      const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
+      return db
+        .prepare(
+          `SELECT m.*, c.title AS title, c.folder_id AS folder_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+           WHERE ${where}${roles}${conv} ORDER BY m.id DESC LIMIT ${limit}`
+        )
+        .all(...ws.map(like), ...(opts.convId ? [opts.convId] : [])) as (MessageRow & { title: string; folder_id: string | null })[];
+    },
+
+    getMessageRow(id: number) {
+      return db.prepare("SELECT m.*, c.title AS title FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?").get(id) as
+        | (MessageRow & { title: string })
+        | undefined;
     },
 
     getMessageRows(convId: string): MessageRow[] {
@@ -738,6 +823,18 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       db.prepare("UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?").run(content, uptoId, convId);
     },
 
+    setMessagePinned(convId: string, messageId: number, pinned: boolean): boolean {
+      return db.prepare("UPDATE messages SET pinned = ? WHERE id = ? AND conversation_id = ?").run(pinned ? 1 : 0, messageId, convId).changes > 0;
+    },
+
+    pinnedBeforeSummary(convId: string): MessageRow[] {
+      const summary = this.getSummary(convId);
+      if (!summary) return [];
+      return db
+        .prepare("SELECT * FROM messages WHERE conversation_id = ? AND pinned = 1 AND id <= ? ORDER BY id")
+        .all(convId, summary.uptoId) as MessageRow[];
+    },
+
     clearSummary(convId: string): void {
       db.prepare("UPDATE conversations SET summary = NULL, summary_upto = NULL WHERE id = ?").run(convId);
     },
@@ -748,7 +845,11 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const summary = this.getSummary(convId);
       let marked = !summary;
       // Summarizing failed and older messages were left out: the marker says so
-      const dropped = summary?.content.includes(DROP_NOTE_START) ? { compactDropped: true } : {};
+      const droppedAll = !!summary && summary.content.includes(DROP_NOTE_START) && summary.content.includes(DROP_ON_PURPOSE);
+      const dropped = {
+        ...(summary?.content.includes(DROP_NOTE_START) ? (droppedAll ? { compactDroppedAll: true } : { compactDropped: true }) : {}),
+        ...(summary ? { compactCount: rows.filter((r) => r.id <= summary.uptoId).length } : {}),
+      };
       const display: ChatMessage[] = [];
       let pendingActivities: ToolActivity[] = [];
       let lastToolStartedAt = 0;
@@ -765,7 +866,13 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
           pendingActivities = [];
           const first = !marked && r.id > summary!.uptoId;
           if (first) marked = true;
-          display.push({ role: "user", content: r.content, turnId: r.id, ...(first ? { compactedBefore: summary!.content.length, ...dropped } : {}) });
+          display.push({
+            role: "user",
+            content: r.content,
+            turnId: r.id,
+            ...(r.pinned ? { pinned: true } : {}),
+            ...(first ? { compactedBefore: summary!.content.length, ...dropped } : {}),
+          });
         } else if (r.role === "assistant" && r.tool_name) {
           let args: Record<string, unknown> = {};
           try {
@@ -843,6 +950,14 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       db.prepare("UPDATE messages SET tool_meta = ? WHERE id = ?").run(JSON.stringify({ ...meta, ...patch }), id);
     },
 
+    maskInConversation(convId: string, find: string, hint: string): void {
+      if (!find) return;
+      db.prepare(
+        "UPDATE messages SET content = replace(content, ?, ?), tool_args = replace(tool_args, ?, ?) WHERE conversation_id = ? AND (instr(content, ?) > 0 OR instr(tool_args, ?) > 0)"
+      ).run(find, hint, find, hint, convId, find, find);
+      db.prepare("UPDATE conversations SET title = replace(title, ?, ?) WHERE id = ?").run(find, hint, convId);
+    },
+
     listProviderRows(): ProviderRow[] {
       return db.prepare("SELECT * FROM providers ORDER BY created_at ASC").all() as ProviderRow[];
     },
@@ -853,6 +968,9 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     insertProviderRow(row): ProviderRow {
       const full: ProviderRow = {
+        extra_keys: "[]",
+        key_mode: "order",
+        key_label: "",
         ...row,
         status: "unknown",
         status_message: null,
@@ -860,8 +978,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         created_at: Date.now(),
       };
       db.prepare(
-        `INSERT INTO providers (id, name, kind, base_url, api_key, models, enabled, status, status_message, checked_at, created_at)
-         VALUES (@id, @name, @kind, @base_url, @api_key, @models, @enabled, @status, @status_message, @checked_at, @created_at)`
+        `INSERT INTO providers (id, name, kind, base_url, api_key, models, extra_keys, key_mode, key_label, enabled, status, status_message, checked_at, created_at)
+         VALUES (@id, @name, @kind, @base_url, @api_key, @models, @extra_keys, @key_mode, @key_label, @enabled, @status, @status_message, @checked_at, @created_at)`
       ).run(full);
       return full;
     },
@@ -872,7 +990,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const next: ProviderRow = { ...existing, ...patch, id, created_at: existing.created_at };
       db.prepare(
         `UPDATE providers SET name=@name, kind=@kind, base_url=@base_url, api_key=@api_key, models=@models,
-           enabled=@enabled, status=@status, status_message=@status_message, checked_at=@checked_at WHERE id=@id`
+           extra_keys=@extra_keys, key_mode=@key_mode, key_label=@key_label, enabled=@enabled, status=@status, status_message=@status_message, checked_at=@checked_at WHERE id=@id`
       ).run(next);
       return next;
     },
@@ -1035,6 +1153,8 @@ export function isSteeredRow(r: { role: string; tool_meta?: string | null }): bo
 /** The user message that starts a turn (steering messages belong to the turn they were sent in). */
 /** Start of the note (in the summary) that stands in for older messages left out after summarizing failed */
 export const DROP_NOTE_START = "[Older messages were left out";
+/** In the drop note when the messages were left out on purpose (mode "drop") */
+export const DROP_ON_PURPOSE = "are no longer sent";
 
 export const isTurnStart = (r: { role: string; tool_meta?: string | null }) => r.role === "user" && !isSteeredRow(r);
 

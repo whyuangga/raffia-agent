@@ -24,7 +24,16 @@ Di bawah kotak chat Home ada beberapa contoh tugas. Klik salah satu untuk mengis
 - **Tambah provider**: pilih preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) atau buat **custom provider** dengan alamat yang kompatibel OpenAI (vLLM, LiteLLM, FreeLLMAPI, …).
 - **Tes koneksi & ambil model** membaca daftar model. Centang yang mau muncul di pemilih model.
 - API key disimpan di server Raffia dan **tidak pernah dikirim balik ke browser**. Yang tampil hanya petunjuk seperti `sk-…abcd`.
+- **Beberapa API key per provider**: di Settings → Models satu provider boleh punya banyak key (**Key tambahan**), masing-masing diberi nama (mis. "Akun kantor") dan bisa dites sendiri. Kalau satu key kena batas pemakaian atau ditolak, Raffia pindah ke key berikutnya **di model yang sama** lalu chat tetap jalan (muncul pesan singkat "Pindah ke key …"). Cara pakainya pilih **berurutan** (pindah hanya saat bermasalah) atau **bergiliran** (dibagi rata). Key juga bisa ditambah lewat chat.
 - **Tingkat berpikir**: untuk model yang bisa "berpikir" dulu (OpenAI o-series dan GPT-5, gpt-oss, Gemini 2.5 ke atas, dan model reasoning di OpenRouter seperti Claude, DeepSeek R1, Qwen3), buka pemilih model lalu pilih **Otomatis / Mati / Rendah / Menengah / Tinggi**. Makin tinggi, jawaban makin teliti tapi lebih lama dan lebih banyak token. Pilihannya diingat per model, dan tampil kecil di samping nama model. **Otomatis** = bawaan provider. **Mati** hanya muncul untuk model yang bisa berhenti berpikir. Kalau provider menolak pengaturan ini, Raffia mengirim ulang tanpa pengaturan itu (chat tetap jalan), memberi tahu lewat pesan singkat, dan pilihannya kembali ke Otomatis.
+
+## Provider & pengaturan lewat chat
+
+Semua ini bisa diminta langsung di chat, tidak perlu membuka Settings:
+
+- **Tambah provider:** "tambahkan provider X, base URL …, API key …". Raffia menyimpannya, langsung mengetes sambungan, dan menampilkan daftar model yang tersedia. API key boleh ditulis apa adanya di chat: setelah tersimpan, Raffia menyamarkannya di chat (yang tersimpan hanya petunjuk `sk-…abcd`) dan tidak pernah menuliskannya ulang. Key cadangan juga bisa ditambah lewat chat.
+- **Edit atau hapus provider**, ganti model chat, dan tes koneksi juga bisa lewat chat.
+- **Ganti pengaturan apa pun:** "ganti bahasa ke Inggris", "matikan percakapan otomatis", "pakai model X", "batas langkah jadi 30". Raffia menjawab dengan apa yang berubah (lama → baru); kalau mau, bilang "batalkan" untuk mengembalikannya. Mode akses tetap berlaku: di mode selain **Full access**, Raffia minta izin dulu sebelum mengubah.
 
 ## Pencarian web
 
@@ -108,6 +117,7 @@ Setelah tugas panjang (5 langkah atau lebih, atau 1 menit atau lebih), di bawah 
 
 - **Edit pesan:** klik ikon pensil di bawah pesanmu. Gelembungnya jadi kotak edit (**Enter** kirim, **Esc** batal). Chat dipotong sebelum pesan itu, lalu pesan barunya dikirim di tempatnya. Kalau Raffia sudah mengubah file sejak itu, ada pilihan **Kembalikan juga N file** (tercentang). Salah edit? Bar **Pesan diedit · Urungkan** mengembalikan percakapan dan file lama, sampai kamu mengirim pesan berikutnya.
 - **Cari di chat:** tekan **Ctrl+F** (atau ikon kaca pembesar di bar atas, untuk HP). Semua hasil di pesan, jawaban, dan kode diberi warna, dengan hitungan seperti **3/12**. **Enter** / **Shift+Enter** pindah ke hasil berikutnya / sebelumnya, **Esc** menutup.
+- **Cari di semua sesi:** ikon kaca pembesar di sidebar mencari kata di seluruh riwayat chat (semua sesi) dan menampilkan daftar kutipan per sesi; klik untuk membuka pesannya. Raffia sendiri juga bisa mencari lewat tool `search_chats`: di sesi ini (termasuk pesan lama yang sudah diringkas atau dilepas dari ingatan model) atau di semua sesi, dan membaca satu pesan lengkap. Tidak ada yang hilang walau ingatan model sudah dipangkas.
 
 ## Cek sekarang (tes proyek)
 
@@ -237,6 +247,15 @@ Di sidebar, sesi dalam tiap workspace dikelompokkan menurut terakhir dipakai: **
 
 **Pindah workspace:** menu **⋯** sesi → **Pindahkan ke**. Workspace tempat sesi itu berada diberi tanda ✓. Setelah dipindah, muncul tombol **Urungkan** selama beberapa detik kalau salah pencet. Ganti nama dan pindah workspace tidak mengubah urutan sesi. Menghapus workspace juga ditanya dulu, dan sesinya tidak ikut terhapus.
 
+## Sesi terpisah (git worktree)
+
+Buka tombol **ⓘ** (info sesi) di kanan atas → **Jadikan sesi terpisah**. Sesi itu pindah ke salinan proyeknya sendiri: folder terpisah dan branch baru `raffia/…` dari branch yang sedang dipakai. Beberapa tugas bisa jalan bersamaan di satu proyek tanpa saling menimpa file.
+
+- Di bawah kotak chat muncul bar **Sesi terpisah · branch**, berisi jumlah file yang berubah dan commit di depan branch asal; angkanya diperbarui tiap jawaban selesai.
+- **Gabungkan ke main** (atau branch asalmu): perubahan sesi di-commit dulu, lalu digabungkan ke branch asal; sesi terpisah ditutup dan folder kerja kembali seperti semula. Kalau ada file yang bentrok, penggabungan dibatalkan dan sesi tetap terbuka — minta Raffia menyesuaikan filenya, lalu coba lagi.
+- **Buang sesi terpisah** menghapus salinan beserta perubahannya (selalu ditanya dulu). Menghapus sesi juga menutup salinannya, tapi branch dan commit-nya tetap tersimpan di git.
+- Butuh git: folder kerja harus repository git yang sudah punya commit. Sesi terpisah ditandai ikon garpu kecil di sidebar.
+
 ## Baris di bawah kotak chat
 
 Menampilkan ringkasan sesi: jumlah pesan dan langkah tool, kecepatan jawaban terakhir (tok/s), total token yang terpakai, dan **Cache**, yaitu bagian masukan yang diambil dari cache provider (lebih cepat dan biasanya lebih murah). Arahkan kursor ke angka token untuk melihat rinciannya. Kalau provider tidak melaporkan jumlah token, angkanya diperkirakan dan diberi tanda `~`, dan Cache tidak ditampilkan. Lingkaran % di ujung kanan tetap menunjukkan pemakaian konteks.
@@ -256,9 +275,25 @@ Saat chat hampir memenuhi batas model (lingkaran **%** di bawah kotak chat, bawa
 
 Pesan lama yang banyak tidak dikirim sekaligus, tapi dibagi beberapa bagian (tulisan di layar menunjukkan *bagian 2 dari 5*, dst.). Kalau provider menolak satu bagian, Raffia mencoba lagi dengan bagian yang lebih kecil, dan bagian yang sudah selesai langsung disimpan. Kalau meringkas tetap gagal, alasannya ditampilkan, lalu pesan lama yang belum teringkas dilepas dari ingatan model supaya percakapan tetap muat, dengan penanda **✂️ Sebagian pesan lama dilepas dari ingatan model** (riwayat di layar tetap utuh). Pilihan ini bisa dimatikan di tempat yang sama. Kalau provider melaporkan jumlah token asli, Raffia memakainya untuk memperkirakan pemakaian konteks dengan lebih tepat.
 
+Tiga pilihan di **Settings → Agent loop → Percakapan panjang**: **Ringkas** (bawaan), **Buang yang lama** (gratis, tanpa memanggil model), atau **Ringkas lalu buang**. Atur sendiri persen pemicunya (50–95) dan **Pesan terbaru yang tetap utuh** (jumlah giliran chat terakhir yang tidak disentuh; kosong = otomatis). **Tanya dulu sebelum meringkas atau membuang** membuat Raffia menawarkan kartu dengan tombol **Ringkas sekarang** dulu, bukan langsung mengerjakan.
+
+- **Sematkan pesan:** ikon pin di bawah pesanmu membuat pesan itu tidak pernah diringkas atau dilepas — selalu ikut ke model utuh, juga setelah ringkasan.
+- **Ingat lagi semua** di penanda mengirim seluruh riwayat ke model lagi (ingatan model penuh seperti semula).
+- Ukuran context tiap model diketahui otomatis: dari daftar model provider, daftar bawaan Raffia, atau dipelajari dari pesan error provider, jadi berganti ke model lebih kecil aman. Bisa dipaksa satu angka lewat **Context window model**.
+- Pesan yang sudah diringkas atau dilepas tetap tersimpan dan bisa dicari lagi (lihat [cari di chat](#edit-pesan--cari-di-chat)).
+
 ## Tugas panjang
 
 Supaya tidak berputar tanpa akhir, Raffia berhenti setelah sejumlah langkah tool per pesan (bawaannya 20). Kalau berhenti di batas itu, muncul tombol **Lanjutkan** di bawah jawabannya: satu klik dan Raffia meneruskan tugasnya dengan jatah langkah baru. Kalau ternyata tugasnya sudah selesai tepat di batas itu, Raffia bilang begitu dan yang muncul hanya tautan kecil **Masih ada yang kurang? Lanjutkan**, untuk berjaga-jaga kalau penilaiannya keliru. Ubah batasnya di **Settings → Plugins → Agent loop**.
+
+## Target (/goal)
+
+Ketik `/goal` diikuti sasaran, misalnya `/goal semua tes lulus` atau `/goal perbaiki tombol simpan --tes`. Raffia terus bekerja sampai **pemeriksa terpisah** (model tanpa tool yang membaca hasil kerjanya) setuju target tercapai: setiap jawaban diperiksa; kalau belum, catatan "yang masih kurang" dikirim sebagai putaran berikutnya sampai selesai.
+
+- `--tes` di akhir membuat pemeriksa menjalankan perintah tes proyek setiap putaran; tes yang gagal selalu dianggap belum selesai.
+- Batasnya di **Settings → Plugins → Agent loop → Target (/goal)**: maks putaran (satu putaran = satu jawaban + pemeriksaan) dan batas token.
+- Di bawah chat ada bar 🎯 dengan putaran berjalan dan status pemeriksaan. Saat target dijeda (batas tercapai, Stop ditekan, atau pemeriksa gagal), tombol **Lanjutkan** melanjutkan dari progres tersimpan dengan jatah baru. Tombol × menghapus target (jawaban yang sedang ditulis tetap jalan).
+- Target tersimpan di sesinya, jadi tetap ada walau aplikasi ditutup atau chat lain yang dibuka; lanjutkan kapan saja.
 
 ## Subagen
 

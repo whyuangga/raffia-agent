@@ -54,6 +54,23 @@ describe("slash commands", () => {
     expect(textCommand("halo /btw apa", COMMAND_ORDER)).toBeNull();
     expect(textCommand("/btw apa", ["new", "plan", "settings"])).toBeNull();
   });
+
+  it("/goal takes the goal after it (the same name in both languages)", () => {
+    expect(TEXT_COMMANDS.has("goal")).toBe(true);
+    expect(commandName("goal", "id")).toBe("/goal");
+    expect(commandName("goal", "en")).toBe("/goal");
+    expect(COMMAND_ORDER).toContain("goal");
+    expect(matchCommands("go", COMMAND_ORDER)).toEqual(["goal"]);
+    expect(exactCommand("/goal", COMMAND_ORDER)).toBe("goal");
+    expect(textCommand("/goal semua tes hijau", COMMAND_ORDER)).toEqual({ id: "goal", text: "semua tes hijau" });
+    expect(textCommand("/GOAL  tambah tombol simpan --tes ", COMMAND_ORDER)).toEqual({ id: "goal", text: "tambah tombol simpan --tes" });
+    expect(textCommand("/goal", COMMAND_ORDER)).toEqual({ id: "goal", text: "" });
+    // Not /goal: other commands, a longer word, or the command not available
+    expect(textCommand("/baru", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("/goalx halo", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("halo /goal x", COMMAND_ORDER)).toBeNull();
+    expect(textCommand("/goal x", ["new", "plan", "btw"])).toBeNull();
+  });
 });
 
 describe("@ mentions", () => {

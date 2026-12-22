@@ -44,10 +44,10 @@ export interface BtwOptions {
 }
 
 /** The request for the side question: system prompt + one user message with the transcript and the question. */
-export function btwMessages(o: Pick<BtwOptions, "store" | "convId" | "question" | "settings" | "running" | "liveText">): OpenAIMessageParam[] {
+export function btwMessages(o: Pick<BtwOptions, "store" | "convId" | "question" | "settings" | "running" | "liveText"> & { model?: string }): OpenAIMessageParam[] {
   const summary = o.store.getSummary(o.convId);
   const rows = o.store.getMessageRows(o.convId).filter((r) => r.id > (summary?.uptoId ?? 0));
-  const maxChars = Math.floor(contextWindow(o.settings) * TRANSCRIPT_RATIO * CHARS_PER_TOKEN);
+  const maxChars = Math.floor(contextWindow(o.settings, o.model) * TRANSCRIPT_RATIO * CHARS_PER_TOKEN);
   const transcript = rows.length ? buildTranscript(rows, maxChars) : "(no messages yet)";
   const live = visibleAnswer(o.liveText ?? "").trim();
   const parts = [

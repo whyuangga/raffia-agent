@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Conversation, Folder } from "@raffia/shared";
 import { formatRelative } from "../format";
 import {
   IconSettings,
   IconChevronRight,
   IconCode,
+  IconFork,
   IconFolder,
   IconFolderOpen,
   IconCheck,
@@ -26,6 +27,10 @@ import { useBackLayer } from "../back";
 import { groupByTime, timeGroupLabel } from "../sessionGroups";
 import { isPinned, orderWorkspaces, splitPinned } from "../pins";
 import { ConfirmDelete, InlineRename } from "./InlineRename";
+import { loadChunk } from "../lazyChunk";
+
+// Matches inside the messages of every session: loaded the first time the search box gets words
+const SearchHits = lazy(loadChunk(() => import("./SearchHits"), () => ({ default: () => null })));
 
 interface Props {
   open: boolean;
@@ -51,6 +56,8 @@ interface Props {
   testCheck?: boolean;
   /** Desktop app: the work folder in the file manager (every workspace's sessions share it) */
   onOpenFolder?: () => void;
+  /** A search match in a session's messages: open it and find the words there */
+  onOpenSearchHit?: (conversationId: string, query: string) => void;
 }
 
 /** Sessions without a folder live in the built-in "Default workspace". */
@@ -379,7 +386,7 @@ export default function Sidebar(props: Props) {
               ref={searchRef}
               type="text"
               value={query}
-              placeholder={t("Cari sesi…")}
+              placeholder={t("Cari judul dan isi chat…")}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") closeSearch();
@@ -531,7 +538,17 @@ export default function Sidebar(props: Props) {
               </div>
             );
           })}
-          {query && workspaces.every((w) => w.items.length === 0) && <div className="sb-empty">{t("Tidak ada hasil")}</div>}
+          {query && workspaces.every((w) => w.items.length === 0) && <div className="sb-empty">{t("Tidak ada judul yang cocok")}</div>}
+          {searching && query.trim().length >= 2 && (
+            <Suspense fallback={null}>
+              <SearchHits
+                query={query}
+                activeId={activeId}
+                now={now}
+                onOpen={(id, q) => (props.onOpenSearchHit ? props.onOpenSearchHit(id, q) : props.onSelectConversation(id))}
+              />
+            </Suspense>
+          )}
         </div>
         <div className="sb-foot">
           <button type="button" className="sb-foot-btn" onClick={props.onOpenSettings}>
@@ -703,10 +720,10 @@ function SessionRow({
           className="sb-row-main"
           onClick={onSelect}
           onDoubleClick={() => setRenaming(true)}
-          title={`${conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}\n${t("Klik dua kali untuk ganti nama")}`}
+          title={`${conv.worktree ? `${conv.title}\n${t("Sesi terpisah · {branch}", { branch: conv.worktree.branch })}` : conv.workspaceDir ? `${conv.title}\n${t("Dari editor kode · {dir}", { dir: conv.workspaceDir })}` : conv.title}\n${t("Klik dua kali untuk ganti nama")}`}
         >
           {pinned && <IconPin size={12} className="sb-row-pin" aria-label={t("Disematkan")} role="img" aria-hidden={false} />}
-          {conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
+          {conv.worktree ? <IconFork size={13} className="sb-row-editor" /> : conv.workspaceDir && <IconCode size={13} className="sb-row-editor" />}
           <span className="sb-row-title">{conv.title}</span>
         </button>
       )}

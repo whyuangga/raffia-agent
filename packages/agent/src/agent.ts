@@ -35,7 +35,23 @@ import { designCheckTool } from "./kanvas_shot.js";
 import { MOODBOARD_SCHEMA, MOODBOARD_TOOL, moodboardTool } from "./kanvas_notes.js";
 import { SUBAGENT_TOOL } from "@raffia/shared";
 import { SUBAGENT_EXCLUDED, SUBAGENT_READ_TOOLS, SUBAGENT_SCHEMA, runSubagent } from "./subagent.js";
-import type { SubagentProgress } from "@raffia/shared";
+import type { MaskedSecret, SubagentProgress } from "@raffia/shared";
+import { maskKey } from "./providers.js";
+
+/** The text with each secret replaced by its masked hint */
+export function maskText(text: string, masked: MaskedSecret[]): string {
+  let out = text;
+  for (const m of masked) if (m.find) out = out.split(m.find).join(m.hint);
+  return out;
+}
+
+/** Strings anywhere inside a value (tool arguments) masked */
+export function maskDeep(v: unknown, masked: MaskedSecret[]): unknown {
+  if (typeof v === "string") return maskText(v, masked);
+  if (Array.isArray(v)) return v.map((x) => maskDeep(x, masked));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x, masked)]));
+  return v;
+}
 
 export interface StepRecord {
   /** "user": a steering message read between two steps ("Arahkan sekarang") */
@@ -78,6 +94,8 @@ export interface RunOptions {
   tokenRatio?: number;
   /** The provider reported real token counts: the new ratio (real / estimated) */
   onTokenRatio?: (ratio: number) => void;
+  /** An API key typed in chat was saved by a tool: the caller masks it in storage too */
+  onMasked?: (masked: MaskedSecret[]) => void;
   /** Summary of the older messages of this chat (they are not in `messages`) */
   summary?: string;
   /** Chat details tools may need (e.g. schedule_task copies the model) */
@@ -208,10 +226,15 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   const sampling = { temperature: s.temperature, maxTokens: s.maxTokens, ...(opts.thinking ? { thinking: opts.thinking } : {}) };
   /** "This model doesn't take a thinking level" is told once per reply, not on every tool step */
   let toldThinking = false;
-  const notice = (n: StreamYield["notice"]) => {
+  /** The key in use is told when it changes (once per key per reply) */
+  const toldKeys = new Set<string>();
+  const notice = (n: StreamYield["notice"], label?: string) => {
     if (n === "thinking_unsupported" && !toldThinking) {
       toldThinking = true;
       onEvent({ type: "notice", code: n });
+    } else if (n === "key_switched" && label && !toldKeys.has(label)) {
+      toldKeys.add(label);
+      onEvent({ type: "notice", code: "key_switched", label });
     }
   };
   const mode = contextMode(opts);
@@ -260,7 +283,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   /** Estimated tokens of the latest request (to compare with the provider's count) */
   let sentEstimate = 0;
   const toModel = (h: ChatMessage[]) => {
-    const trimmed = trimToolOutput(h, Math.max(1_000, Math.floor(trimBudget(s) / ratio) - fixedTokens), opts.lang);
+    const trimmed = trimToolOutput(h, Math.max(1_000, Math.floor(trimBudget(s, opts.model) / ratio) - fixedTokens), opts.lang);
     sentEstimate = estimateMessageTokens(trimmed) + fixedTokens;
     return toOpenAIMessages(trimmed, { vision, maxImages: s.maxImages, systemExtra });
   };
@@ -421,6 +444,18 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       onEvent({ type: "browser_view", tool: call.name, ...view });
       result = rest;
     }
+    // An API key typed in chat was saved: masked in the tool call, the chat history and (by the server) storage
+    let masked: MaskedSecret[] | undefined;
+    if (result.secrets?.length) {
+      const { secrets, ...rest } = result;
+      masked = secrets.filter((x) => x.trim().length >= 8).map((x) => ({ find: x, hint: maskKey(x) }));
+      result = rest;
+      if (masked.length) {
+        call.args = maskDeep(call.args, masked) as Record<string, unknown>;
+        for (const m of history) if (m.role === "user") m.content = maskText(m.content, masked);
+        opts.onMasked?.(masked);
+      } else masked = undefined;
+    }
     call.result = result;
     onEvent({
       type: "tool_result",
@@ -431,6 +466,8 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       ...(result.diffs?.length ? { diffs: result.diffs } : {}),
       ...(result.outcome ? { outcome: result.outcome } : {}),
       ...(result.sub ? { sub: result.sub } : {}),
+      ...(result.config ? { config: result.config } : {}),
+      ...(masked ? { masked } : {}),
     });
   };
 
@@ -450,7 +487,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       } else if (chunk.type === "usage" && chunk.usage) {
         calibrate(chunk.usage);
         onEvent({ type: "usage", ...chunk.usage });
-      } else if (chunk.type === "notice") notice(chunk.notice);
+      } else if (chunk.type === "notice") notice(chunk.notice, chunk.label);
       else if (chunk.type === "thought" && typeof chunk.ms === "number") onEvent({ type: "thought", ms: Math.max(0, Math.round(chunk.ms)) });
     }
 
@@ -541,7 +578,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
           calibrate(chunk.usage);
           onEvent({ type: "usage", ...chunk.usage });
         }
-        else if (chunk.type === "notice") notice(chunk.notice);
+        else if (chunk.type === "notice") notice(chunk.notice, chunk.label);
       }
       emit(filter.end());
       finalText = finalText.trimEnd();

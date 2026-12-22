@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PROVIDER_PRESETS, type ProviderInfo, type ProviderPreset, type ProviderTestResult } from "@raffia/shared";
+import {
+  MAX_PROVIDER_KEYS,
+  PROVIDER_PRESETS,
+  type ProviderInfo,
+  type ProviderKeyMode,
+  type ProviderPreset,
+  type ProviderTestResult,
+} from "@raffia/shared";
 import { createProvider, deleteProvider, testProvider, updateProvider } from "../../api";
 import {
   IconCheck,
@@ -14,6 +21,18 @@ import {
 } from "../icons";
 import { t, tMaybe, tx } from "../../i18n";
 import { useBackLayer } from "../../back";
+import "./settings-extra.css";
+
+/** One extra key row in the editor: `id` = saved key (an empty `key` keeps it) */
+interface KeyDraft {
+  uid: number;
+  id?: string;
+  label: string;
+  key: string;
+  hint?: string;
+  test?: ProviderTestResult | "testing";
+}
+let keyUid = 0;
 
 interface Props {
   providers: ProviderInfo[];
@@ -140,6 +159,7 @@ export default function ModelsPane({ providers, onChanged }: Props) {
                   {" · "}
                   {t("{n} model", { n: prov.models.length })}
                   {prov.hasApiKey ? ` · ${prov.apiKeyHint}` : t(" · tanpa key")}
+                  {prov.extraKeys?.length ? ` · ${t("{n} key", { n: prov.extraKeys.length + 1 })}` : ""}
                 </div>
                 {prov.status === "error" && prov.statusMessage && (
                   <div className="provider-error">{prov.statusMessage}</div>
@@ -217,6 +237,25 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? preset?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
+  const [keyLabel, setKeyLabel] = useState(provider?.apiKeyLabel ?? "");
+  const [extraKeys, setExtraKeys] = useState<KeyDraft[]>(() =>
+    (provider?.extraKeys ?? []).map((k) => ({ uid: ++keyUid, id: k.id, label: k.label, key: "", hint: k.hint }))
+  );
+  const [keyMode, setKeyMode] = useState<ProviderKeyMode>(provider?.keyMode ?? "order");
+  const patchKey = (uid: number, patch: Partial<KeyDraft>) => setExtraKeys((prev) => prev.map((k) => (k.uid === uid ? { ...k, ...patch } : k)));
+  const testKey = async (k: KeyDraft) => {
+    patchKey(k.uid, { test: "testing" });
+    try {
+      const res = await testProvider(k.key.trim() || !k.id || !provider ? { baseUrl, apiKey: k.key.trim() } : { providerId: provider.id, keyId: k.id });
+      patchKey(k.uid, { test: res });
+    } catch (e) {
+      patchKey(k.uid, { test: { ok: false, models: [], error: (e as Error).message } });
+    }
+  };
+  const keysOut = () =>
+    extraKeys
+      .filter((k) => k.key.trim() || k.id)
+      .map((k) => ({ ...(k.id ? { id: k.id } : {}), label: k.label.trim(), ...(k.key.trim() ? { key: k.key.trim() } : {}) }));
   const [models, setModels] = useState<string[]>(provider?.models ?? []);
   const [modelInput, setModelInput] = useState("");
   const [available, setAvailable] = useState<string[] | null>(null);
@@ -292,6 +331,9 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
           baseUrl,
           models: finalModels,
           ...(apiKey ? { apiKey } : {}),
+          apiKeyLabel: keyLabel.trim(),
+          extraKeys: keysOut(),
+          keyMode,
         });
       } else {
         saved = await createProvider({
@@ -300,6 +342,9 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
           apiKey,
           models: finalModels,
           kind: effectivePreset?.id ?? "custom",
+          apiKeyLabel: keyLabel.trim(),
+          extraKeys: keysOut(),
+          keyMode,
         });
       }
       // Record a status dot right away (best effort).
@@ -382,6 +427,79 @@ function ProviderEditor({ preset, provider, onBack, onSaved }: EditorProps) {
           </div>
           <small>{t("Disimpan di server agent kamu (SQLite), tidak pernah dikirim balik ke browser.")}</small>
         </label>
+        <div className="form-field extra-keys">
+          <span className="form-field-row">
+            {t("Key tambahan")} <em>{t("(opsional)")}</em>
+          </span>
+          <small>{t("Kalau satu key kena batas pemakaian atau ditolak, Raffia pindah ke key berikutnya dengan model yang sama. Chat tetap lanjut.")}</small>
+          {extraKeys.length > 0 && (
+            <div className="key-row">
+              <input
+                className="field key-label"
+                value={keyLabel}
+                onChange={(e) => setKeyLabel(e.target.value)}
+                placeholder="Key 1"
+                maxLength={40}
+                aria-label={t("Nama key utama")}
+              />
+              <span className="key-main-note">{t("Key utama (kolom API key di atas)")}</span>
+            </div>
+          )}
+          {extraKeys.map((k, i) => (
+            <div className="key-row" key={k.uid}>
+              <input
+                className="field key-label"
+                value={k.label}
+                onChange={(e) => patchKey(k.uid, { label: e.target.value })}
+                placeholder={`Key ${i + 2}`}
+                maxLength={40}
+                aria-label={t("Nama key")}
+              />
+              <input
+                className="field mono-input"
+                type="password"
+                value={k.key}
+                onChange={(e) => patchKey(k.uid, { key: e.target.value, test: undefined })}
+                placeholder={k.hint ? t("Tersimpan ({hint}) — kosongkan agar tetap", { hint: k.hint }) : "sk-…"}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="API key"
+              />
+              <button
+                type="button"
+                className="btn-secondary key-test"
+                onClick={() => void testKey(k)}
+                disabled={k.test === "testing" || !baseUrl.trim() || (!k.key.trim() && !k.id)}
+              >
+                {k.test === "testing" ? <span className="spinner" /> : t("Tes")}
+              </button>
+              <button type="button" className="ghost-icon" onClick={() => setExtraKeys((prev) => prev.filter((x) => x.uid !== k.uid))} aria-label={t("Hapus key")}>
+                <IconX size={14} />
+              </button>
+              {k.test && k.test !== "testing" && (
+                <span className={`conn-status key-status ${k.test.ok ? "ok" : "err"}`}>
+                  {k.test.ok ? t("Terhubung · {ms} ms", { ms: k.test.latencyMs ?? 0 }) : k.test.error}
+                </span>
+              )}
+            </div>
+          ))}
+          <div className="set-row">
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => setExtraKeys((prev) => [...prev, { uid: ++keyUid, label: "", key: "" }])}
+              disabled={extraKeys.length >= MAX_PROVIDER_KEYS - 1}
+            >
+              <IconPlus size={13} /> {t("Tambah key")}
+            </button>
+            {extraKeys.length > 0 && (
+              <select className="field key-mode" value={keyMode} onChange={(e) => setKeyMode(e.target.value as ProviderKeyMode)} aria-label={t("Cara memakai key")}>
+                <option value="order">{t("Berurutan: pindah saat kena batas")}</option>
+                <option value="round">{t("Bergiliran rata")}</option>
+              </select>
+            )}
+          </div>
+        </div>
         <div className="set-row">
           <button type="button" className="btn-secondary" onClick={runTest} disabled={testing || !baseUrl.trim()}>
             {testing ? (

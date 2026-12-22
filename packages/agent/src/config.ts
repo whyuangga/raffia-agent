@@ -55,6 +55,12 @@ export const config = {
       ? path.resolve(process.env.RAFFIA_SKILLS_DIR)
       : path.join(repoRoot, ".raffia", "skills");
   },
+  /** Git worktrees of "Sesi terpisah" sessions: next to the database, or <repo>/.raffia/worktrees in development. */
+  get worktreeDir(): string {
+    if (process.env.RAFFIA_WORKTREE_DIR) return path.resolve(process.env.RAFFIA_WORKTREE_DIR);
+    const db = process.env.RAFFIA_DB_PATH;
+    return db && db !== ":memory:" ? path.join(path.dirname(path.resolve(db)), "worktrees") : path.join(repoRoot, ".raffia", "worktrees");
+  },
   /** Local backups (Settings → Data): next to the database, or <repo>/.raffia/backups in development. */
   get backupDir(): string {
     if (process.env.RAFFIA_BACKUP_DIR) return path.resolve(process.env.RAFFIA_BACKUP_DIR);

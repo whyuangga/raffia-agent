@@ -15,6 +15,8 @@ import {
   IconMessage,
   IconBot,
   IconPencil,
+  IconPin,
+  IconPinOff,
   IconPlay,
   IconPlus,
   IconUndo,
@@ -53,6 +55,8 @@ interface Props {
   onOpenChat?: (id: string) => void;
   /** role === "user": "Edit" under the bubble (edit the message and redo the chat from there) */
   onEdit?: () => void;
+  /** role === "user": pin / unpin (the model always keeps a pinned message) */
+  onPin?: () => void;
   /** role === "user": the edit box shown instead of the bubble while editing */
   editBox?: ReactNode;
   /** The latest reply changed files and "Cek tes" is on: "Cek sekarang" runs the project's tests */
@@ -78,12 +82,31 @@ function Message(props: Props) {
             <UserText text={message.content} onOpenFile={props.onOpenFile} />
           </div>
         )}
-        {props.onEdit && !props.editBox && (
-          <div className="user-actions">
-            <button type="button" className="ghost-icon sm" onClick={props.onEdit} title={t("Edit pesan")} aria-label={t("Edit pesan")}>
-              <IconPencil size={14} />
-            </button>
+        {(props.onEdit || props.onPin) && !props.editBox && (
+          <div className={`user-actions ${message.pinned ? "pinned" : ""}`}>
+            {props.onPin && (
+              <button
+                type="button"
+                className={`ghost-icon sm ${message.pinned ? "on" : ""}`}
+                onClick={props.onPin}
+                aria-pressed={!!message.pinned}
+                title={message.pinned ? t("Lepas sematan (model boleh meringkasnya)") : t("Sematkan: model selalu mengingat pesan ini, juga setelah diringkas")}
+                aria-label={message.pinned ? t("Lepas sematan pesan") : t("Sematkan pesan")}
+              >
+                {message.pinned ? <IconPinOff size={14} /> : <IconPin size={14} />}
+              </button>
+            )}
+            {props.onEdit && (
+              <button type="button" className="ghost-icon sm" onClick={props.onEdit} title={t("Edit pesan")} aria-label={t("Edit pesan")}>
+                <IconPencil size={14} />
+              </button>
+            )}
           </div>
+        )}
+        {message.pinned && props.editBox === undefined && (
+          <span className="user-pinned" title={t("Disematkan: model selalu mengingat pesan ini")}>
+            <IconPin size={11} /> {t("Disematkan")}
+          </span>
         )}
       </div>
     );

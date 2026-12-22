@@ -10,7 +10,7 @@ import { pick } from "./i18n.js";
 import type { ToolSchema } from "./llm.js";
 
 /** Tools that only look: allowed while planning. Everything else (write/edit/delete/move, shell, memory, MCP, plugins…) is blocked. */
-export const PLAN_ALLOWED = new Set(["read_file", "search_files", "web_search", "web_fetch", "ask_user", "list_skills", "use_skill", "list_tasks"]);
+export const PLAN_ALLOWED = new Set(["read_file", "search_files", "web_search", "web_fetch", "ask_user", "list_skills", "use_skill", "list_tasks", "search_chats"]);
 
 export const MAX_PLAN_TASKS = 30;
 const MAX_TASK_CHARS = 300;

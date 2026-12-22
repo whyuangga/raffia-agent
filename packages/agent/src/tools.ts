@@ -21,6 +21,8 @@ import { memoryToolSchemas, memoryToolsEnabled, runMemoryTool } from "./memory.j
 import { chatPluginManager, PLUGIN_TOOLS_CONCURRENCY_SAFE, pluginToolSchemas, runPluginTool } from "./plugin_tools.js";
 import { getMcp } from "./mcp.js";
 import { MCP_TOOLS_CONCURRENCY_SAFE, mcpToolSchemas, runMcpTool } from "./mcp_tools.js";
+import { SEARCH_CHATS_TOOL, chatSearchEnabled, searchChatsSchema, searchChatsTool } from "./chat_search.js";
+import { CONFIG_TOOL_NAMES, configToolConcurrencySafe, configToolSchemas, configToolsEnabled, runConfigTool } from "./config_tools.js";
 import { TERMINAL_TOOL, terminalTool, terminalToolSchemas } from "./terminal_tool.js";
 import { getTerminals } from "./terminals.js";
 import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas, pcToolSchemasNow } from "./pc_control.js";
@@ -227,10 +229,11 @@ export const toolSchemas: ToolSchema[] = [
 ];
 
 /** Built-in tools that only read, so several calls may run at the same time. */
-const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE, ...SCHEDULE_TOOLS_CONCURRENCY_SAFE, ...MCP_TOOLS_CONCURRENCY_SAFE]);
+const CONCURRENCY_SAFE = new Set(["read_file", "search_files", "web_fetch", "web_search", SEARCH_CHATS_TOOL, ...SKILL_TOOLS_CONCURRENCY_SAFE, ...PLUGIN_TOOLS_CONCURRENCY_SAFE, ...SCHEDULE_TOOLS_CONCURRENCY_SAFE, ...MCP_TOOLS_CONCURRENCY_SAFE]);
 
 export function isConcurrencySafe(name: string, args: Record<string, unknown>): boolean {
   if (CONCURRENCY_SAFE.has(name)) return true;
+  if ((CONFIG_TOOL_NAMES as readonly string[]).includes(name)) return configToolConcurrencySafe(name, args);
   // Read-only subagents run together like the other looking tools
   if (name === SUBAGENT_TOOL) return !getSettings().agent.subagentEdits;
   if (name === PC_TOOL) return PC_TOOLS_CONCURRENCY_SAFE_ACTIONS.has(String(args.action ?? ""));
@@ -245,7 +248,7 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas, ...terminalToolSchemas].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas, ...terminalToolSchemas, ...configToolSchemas, searchChatsSchema].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
@@ -260,6 +263,8 @@ export function getToolSchemas(): ToolSchema[] {
     ...(mcp ? mcpToolSchemas : []),
     ...(pcToolEnabled() ? pcToolSchemasNow() : []),
     ...(getTerminals() ? terminalToolSchemas : []),
+    ...(configToolsEnabled() ? configToolSchemas : []),
+    ...(chatSearchEnabled() ? [searchChatsSchema] : []),
     ...externalTools.schemas(),
     ...(mcp ? mcp.schemas() : []),
   ];
@@ -327,6 +332,11 @@ export async function runTool(
     case "add_mcp_server":
     case "set_mcp_server":
       return runMcpTool(name, args, ctx);
+    case SEARCH_CHATS_TOOL:
+      return searchChatsTool(args, ctx);
+    case "manage_provider":
+    case "change_setting":
+      return runConfigTool(name, args, ctx);
     default: {
       const mcp = getMcp();
       if (mcp?.has(name)) {
