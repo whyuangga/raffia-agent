@@ -1,0 +1,48 @@
+/* Settings → Models → provider: extra API keys (loaded with the Settings chunk) */
+.extra-keys .form-field-row {
+  justify-content: flex-start;
+}
+
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.key-row .field {
+  min-width: 0;
+}
+
+.key-row .key-label {
+  flex: 0 0 120px;
+}
+
+.key-row .mono-input {
+  flex: 1 1 200px;
+}
+
+.key-main-note {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.key-row .key-test {
+  min-width: 52px;
+}
+
+.key-status {
+  flex-basis: 100%;
+  padding-left: 128px;
+}
+
+.key-mode {
+  width: auto;
+  margin-left: auto;
+}
+
+.extra-keys .text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

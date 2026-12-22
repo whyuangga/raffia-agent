@@ -6,6 +6,7 @@
 import type {
   AgentLoopSettings,
   BuiltinSettings,
+  CompactMode,
   PcSettings,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
@@ -17,7 +18,7 @@ import type {
   WebSearchProvider,
   WebSettings,
 } from "@raffia/shared";
-import { SHELL_CHOICES, VOICE_MODELS } from "@raffia/shared";
+import { COMPACT_MODES, SHELL_CHOICES, VOICE_MODELS } from "@raffia/shared";
 import type { RaffiaStore } from "./db.js";
 import { maskKey } from "./providers.js";
 import { stopAllSubagents } from "./subagent.js";
@@ -88,7 +89,14 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     autoCompact: true,
     compactAt: 80,
     compactDropOnFail: true,
+    compactMode: "summarize_drop",
+    compactKeepTurns: 0,
+    compactAsk: false,
+    compactProviderId: "",
+    compactModel: "",
     contextWindow: null,
+    goalMaxRounds: 6,
+    goalMaxTokens: null,
     testCheck: false,
     subagents: true,
     subagentEdits: false,
@@ -224,6 +232,26 @@ export function normalizeShell(
   };
 }
 
+/** compactMode and the older compactDropOnFail switch stay in step (a change of either one wins) */
+function compactModeOf(x: Record<string, unknown>, base: AgentLoopSettings): Pick<AgentLoopSettings, "compactMode" | "compactDropOnFail"> {
+  const modes = COMPACT_MODES as readonly string[];
+  if (typeof x.compactMode === "string" && modes.includes(x.compactMode)) {
+    const mode = x.compactMode as CompactMode;
+    return { compactMode: mode, compactDropOnFail: mode === "summarize_drop" };
+  }
+  if (typeof x.compactDropOnFail === "boolean" && base.compactMode !== "drop") {
+    return { compactMode: x.compactDropOnFail ? "summarize_drop" : "summarize", compactDropOnFail: x.compactDropOnFail };
+  }
+  return { compactMode: base.compactMode, compactDropOnFail: base.compactMode === "summarize_drop" };
+}
+
+/** A patch that only flips the older compactDropOnFail switch changes the mode too */
+function mergeAgent(current: AgentLoopSettings, patch: Partial<AgentLoopSettings>): Partial<AgentLoopSettings> {
+  const merged: Partial<AgentLoopSettings> = { ...current, ...patch };
+  if (patch.compactDropOnFail !== undefined && patch.compactMode === undefined) delete merged.compactMode;
+  return merged;
+}
+
 export function normalizeAgent(
   v: Partial<AgentLoopSettings> | undefined,
   base: AgentLoopSettings = DEFAULT_SETTINGS.agent
@@ -248,8 +276,14 @@ export function normalizeAgent(
     maxImages: int(x.maxImages, base.maxImages, 1, 10),
     autoCompact: bool(x.autoCompact, base.autoCompact),
     compactAt: int(x.compactAt, base.compactAt, 50, 95),
-    compactDropOnFail: bool(x.compactDropOnFail, base.compactDropOnFail),
+    ...compactModeOf(x, base),
+    compactKeepTurns: int(x.compactKeepTurns, base.compactKeepTurns, 0, 50),
+    compactAsk: bool(x.compactAsk, base.compactAsk),
+    compactProviderId: typeof x.compactProviderId === "string" ? x.compactProviderId.trim().slice(0, 100) : base.compactProviderId,
+    compactModel: typeof x.compactModel === "string" ? x.compactModel.trim().slice(0, 200) : base.compactModel,
     contextWindow: nullableNum(x.contextWindow, base.contextWindow, 4_000, 10_000_000, true),
+    goalMaxRounds: int(x.goalMaxRounds, base.goalMaxRounds, 1, 30),
+    goalMaxTokens: nullableNum(x.goalMaxTokens, base.goalMaxTokens, 10_000, 100_000_000, true),
     testCheck: bool(x.testCheck, base.testCheck),
     subagents: bool(x.subagents, base.subagents),
     subagentEdits: bool(x.subagentEdits, base.subagentEdits),
@@ -370,7 +404,7 @@ export function updateSettings(store: RaffiaStore | null, patch: BuiltinSettings
   const next: BuiltinSettings = {
     web: p.web ? normalizeWeb({ ...current.web, ...p.web }, current.web) : current.web,
     shell: p.shell ? normalizeShell({ ...current.shell, ...p.shell }, current.shell) : current.shell,
-    agent: p.agent ? normalizeAgent({ ...current.agent, ...p.agent }, current.agent) : current.agent,
+    agent: p.agent ? normalizeAgent(mergeAgent(current.agent, p.agent), current.agent) : current.agent,
     voice: p.voice ? normalizeVoice({ ...current.voice, ...p.voice }, current.voice) : current.voice,
     pc: p.pc ? normalizePc({ ...current.pc, ...p.pc }, current.pc) : current.pc,
   };

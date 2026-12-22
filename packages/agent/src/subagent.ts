@@ -16,10 +16,10 @@ import type { LlmEndpoint, ToolSchema } from "./llm.js";
 import { pick } from "./i18n.js";
 
 /** Tools a read-only subagent gets (looking only; shell only runs commands that change nothing, nobody to ask) */
-export const SUBAGENT_READ_TOOLS = new Set(["read_file", "search_files", "web_search", "web_fetch", "shell", "list_skills", "use_skill"]);
+export const SUBAGENT_READ_TOOLS = new Set(["read_file", "search_files", "web_search", "web_fetch", "shell", "list_skills", "use_skill", "search_chats"]);
 
 /** Tools a subagent never gets (even with edits allowed): no nested subagents, no shared terminals, nobody to ask */
-export const SUBAGENT_EXCLUDED = new Set([SUBAGENT_TOOL, "terminal", "ask_user", "schedule_task"]);
+export const SUBAGENT_EXCLUDED = new Set([SUBAGENT_TOOL, "terminal", "ask_user", "schedule_task", "manage_provider", "change_setting"]);
 
 /** Longest report handed back to the main agent */
 const MAX_REPORT = 12_000;

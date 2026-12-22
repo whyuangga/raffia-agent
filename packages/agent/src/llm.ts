@@ -4,6 +4,8 @@ import type { CallUsage } from "@raffia/shared";
 import type { ChatMessage, ThinkingLevel } from "@raffia/shared";
 import { isOpenRouter, thinkingLevels } from "@raffia/shared";
 import { config } from "./config.js";
+import { keyOrder, keyProblem, restKey, type PoolKey } from "./key_pool.js";
+import type { ProviderKeyMode } from "@raffia/shared";
 
 /** A function tool (Raffia only sends function tools, never "custom" free-text tools) */
 export type ToolSchema = OpenAI.Chat.Completions.ChatCompletionFunctionTool;
@@ -15,8 +17,10 @@ export interface StreamYield {
   args?: Record<string, unknown>;
   /** type "usage" (just before "done"): tokens of this call */
   usage?: CallUsage;
-  /** type "notice": the chosen thinking level was not sent (the model rejected it) */
-  notice?: "thinking_unsupported";
+  /** type "notice": the chosen thinking level was not sent (the model rejected it) / the next API key took over */
+  notice?: "thinking_unsupported" | "key_switched";
+  /** type "notice" "key_switched": name of the key now used */
+  label?: string;
   /** type "thought": how long the model thought before its answer started (ms) */
   ms?: number;
 }
@@ -112,6 +116,9 @@ Built-in tools (use only when helpful):
 - find_plugins / install_plugin / set_plugin: search, install, enable/disable, reload or uninstall DSH plugins (they add tools)
 - memory: facts about the user saved across chats (see the Memory section below, when enabled)
 - schedule_task / list_tasks / cancel_task: run a prompt automatically later or on a schedule ("tiap pagi jam 7 …"); each run's result arrives as a new chat
+- manage_provider: add/edit/remove/test AI providers and their API keys when the user asks (an API key typed in chat is fine: it is saved and masked)
+- change_setting: read or change Raffia's settings (default model, language, access mode, agent loop, web search, …); say what changed, it can be undone
+- search_chats: look things up in older messages of this session (also ones summarized or left out of your context) or in other sessions
 Managing skills/plugins runs directly in Full access and asks the user in the other modes. Only install what the user asked for or agreed to.
 More tools may come from installed DeepSeek Harness (DSH) plugins; their schemas describe them.
 When you used web results, mention the source URLs. Explain results clearly.`;
@@ -189,6 +196,11 @@ export function toOpenAIMessages(messages: ChatMessage[], opts: ToOpenAIOptions 
 export interface LlmEndpoint {
   baseUrl: string;
   apiKey: string;
+  /** Several keys of the provider: a key that is limited/refused hands over to the next one (same model) */
+  keys?: PoolKey[];
+  keyMode?: ProviderKeyMode;
+  /** Id of the key set (the provider id) */
+  poolId?: string;
 }
 
 /** Per-request sampling options (Settings → Agent loop). */
@@ -225,11 +237,19 @@ export const streamChat: StreamChatFn = async function* (
   }
 
   const { default: OpenAIClient } = await import("openai");
-  const client = new OpenAIClient({
-    // Local servers (Ollama / LM Studio) accept any key; the SDK requires a non-empty string.
-    apiKey: target.apiKey || "raffia-local",
-    baseURL: target.baseUrl,
-  });
+  // Several keys: tried in turn on the same model (key_pool.ts)
+  const pool = target.poolId ?? target.baseUrl;
+  const keys = target.keys?.length ? keyOrder(pool, target.keys, target.keyMode) : [{ id: "main", label: "", key: target.apiKey }];
+  let keyAt = 0;
+  const makeClient = () =>
+    new OpenAIClient({
+      // Local servers (Ollama / LM Studio) accept any key; the SDK requires a non-empty string.
+      apiKey: keys[keyAt].key || "raffia-local",
+      baseURL: target.baseUrl,
+      // With another key waiting, a limited key is not retried: the next key goes right away
+      ...(keyAt < keys.length - 1 ? { maxRetries: 0 } : {}),
+    });
+  let client = makeClient();
 
   const thinkingKey = `${target.baseUrl}|${model}|${options.thinking ?? ""}`;
   const wanted = thinkingParams(options.thinking, model, target.baseUrl);
@@ -272,6 +292,11 @@ export const streamChat: StreamChatFn = async function* (
       } else if (withUsage && rejected(e, UNKNOWN_FIELD)) {
         noUsageOption.add(target.baseUrl);
         withUsage = false;
+      } else if (keyAt < keys.length - 1 && keyProblem(e)) {
+        restKey(pool, keys[keyAt].key, e);
+        keyAt += 1;
+        client = makeClient();
+        yield { type: "notice", notice: "key_switched", label: keys[keyAt].label };
       } else throw e;
     }
   }

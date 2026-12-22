@@ -63,6 +63,9 @@ const TOOL_LABELS: Record<string, string> = {
   find_mcp_servers: "FindMCP",
   add_mcp_server: "AddMCP",
   set_mcp_server: "SetMCP",
+  manage_provider: "Provider",
+  change_setting: "Setting",
+  search_chats: "SearchChats",
 };
 
 /** "mcp__framer__create_page" → { server: "framer", tool: "create_page" } */
@@ -75,6 +78,15 @@ function primaryArg(a: ToolActivity): string {
   const args = a.args ?? {};
   if (a.name === "set_mcp_server" && typeof args.name === "string") {
     return typeof args.action === "string" ? `${args.action} ${args.name}` : args.name;
+  }
+  if (a.name === "manage_provider" && typeof args.action === "string") {
+    const who = [args.provider, args.preset, args.name].find((v) => typeof v === "string" && v.trim());
+    return who ? `${args.action} ${who}` : args.action;
+  }
+  if (a.name === "change_setting" && typeof args.action === "string") {
+    if (args.action !== "set" || typeof args.key !== "string") return typeof args.key === "string" ? `${args.action} ${args.key}` : args.action;
+    // A secret value (API key) is never shown in the row
+    return /apikey/i.test(args.key) ? args.key : `${args.key} = ${typeof args.value === "string" ? args.value : JSON.stringify(args.value)}`;
   }
   if (a.name === "ask_user" && Array.isArray(args.questions)) {
     const qs = args.questions as { question?: unknown }[];

@@ -1,7 +1,7 @@
 {
-  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light.",
+  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light. Raised for the batch of several sessions, /goal, multi-key providers and long-chat memory: entryCss 27 (the pin label + summary-marker button), totalJs 415 (the new features; CI also embeds RAFFIA_APP_VERSION, a few bytes more than a local build).",
   "entryJs": 125,
-  "entryCss": 26,
+  "entryCss": 27,
   "chunkJs": 70,
-  "totalJs": 400
+  "totalJs": 415
 }

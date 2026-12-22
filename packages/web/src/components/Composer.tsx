@@ -2,7 +2,7 @@ import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment, DesignOptions } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconX } from "./icons";
+import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconTarget, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { DesignPicker, ModePicker } from "./ChatMode";
 import { nextMode, type ChatMode } from "../kanvas";
@@ -66,6 +66,7 @@ const COMMAND_ICONS: Record<CommandId, typeof IconFile> = {
   new: IconPencil,
   plan: IconListChecks,
   design: IconPalette,
+  goal: IconTarget,
   compact: IconArchive,
   continue: IconPlay,
   btw: IconMessageQuestion,

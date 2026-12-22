@@ -75,4 +75,47 @@ describe("SQLite RaffiaStore (:memory:)", () => {
     expect(acts[0].outcome).toBe("declined");
     expect(acts[1].outcome).toBeUndefined();
   });
+
+  it("the newer migrations: messages.pinned, conversations.goal and conversations.worktree", () => {
+    const conv = store.createConversation(null, "t", "workspace-write", "/kerja");
+    // pinned
+    const id = store.addMessage(conv.id, "user", "penting");
+    expect(store.getMessageRows(conv.id)[0].pinned).toBe(0); // not pinned yet
+    expect(store.setMessagePinned(conv.id, id, true)).toBe(true);
+    expect(store.getMessageRows(conv.id)[0].pinned).toBe(1);
+    expect(store.setMessagePinned(conv.id, 999_999, true)).toBe(false); // unknown message
+    // goal
+    const goal = {
+      text: "selesai",
+      check: true,
+      status: "paused" as const,
+      rounds: 2,
+      maxRounds: 6,
+      tokensAtStart: 10,
+      maxTokens: null,
+      startId: id,
+      startedAt: 1,
+      updatedAt: 2,
+      missing: "tes",
+    };
+    store.setGoal(conv.id, goal);
+    expect(store.getConversation(conv.id)?.goal).toEqual(goal);
+    store.setGoal(conv.id, null);
+    expect(store.getConversation(conv.id)?.goal).toBeUndefined();
+    // worktree: the session folder moves into the worktree and back on discard/merge
+    const wt = { path: "/wt/proj-abc", branch: "raffia/abc", baseBranch: "main", repoDir: "/proj", prevDir: "/kerja" };
+    store.setWorktree(conv.id, wt);
+    const withWt = store.getConversation(conv.id)!;
+    expect(withWt.worktree).toEqual(wt);
+    expect(withWt.workspaceDir).toBe("/wt/proj-abc");
+    // Forking a worktree session goes back to the original folder (not the temporary worktree) and keeps pinned flags
+    const forked = store.forkConversation(conv.id)!;
+    expect(forked.worktree).toBeUndefined();
+    expect(forked.workspaceDir).toBe("/kerja");
+    expect(store.getMessageRows(forked.id)[0].pinned).toBe(1);
+    store.setWorktree(conv.id, null, withWt.worktree!.prevDir ?? null);
+    const back = store.getConversation(conv.id)!;
+    expect(back.worktree).toBeUndefined();
+    expect(back.workspaceDir).toBe("/kerja");
+  });
 });

@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CSSProperties } from "react";
 import type {
   AccentTheme,
+  GoalStart,
+  GoalState,
   AccessMode,
   AskQuestion,
   AskResponse,
@@ -31,6 +33,12 @@ import {
   forkConversation,
   getAuthToken,
   compactConversation,
+  continueGoal,
+  createWorktree,
+  stopGoal,
+  getContextWindow,
+  pinMessage,
+  uncompactConversation,
   getCheckpoints,
   getConversationMessages,
   getRestorePreview,
@@ -52,11 +60,10 @@ import {
   streamChat,
   updateConversation,
 } from "./api";
-import BtwCard, { type BtwState } from "./components/BtwCard";
+import type { BtwState } from "./components/BtwCard";
 import QueueRows from "./components/QueueRows";
 import { installBackHandler, useBackLayer, useMaxWidth } from "./back";
 import ApprovalBar from "./components/ApprovalBar";
-import PcControlBar from "./components/PcControlBar";
 import { fixMessage, type CheckState } from "./check";
 import {
   MAX_PENDING_MESSAGES,
@@ -104,6 +111,7 @@ import {
 } from "./components/AccessMode";
 import {
   IconDownload,
+  IconFork,
   IconInfo,
   IconSearch,
   IconPencil,
@@ -114,17 +122,19 @@ import {
   IconUndo,
   IconKanvas,
 } from "./components/icons";
-import { locale, t, tx, useLang } from "./i18n";
+import { locale, setLangPref, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { pcControlling } from "./steps";
 import { desktopBridge, desktopUpdate, selfUpdating, useDesktopUpdate } from "./desktop";
 import { autoDownloadUpdate, cancelDownload, downloadAndInstall, installDownloaded, installMessage, isPhoneApp, useMobileDownload } from "./mobileUpdate";
-import { autoOpenEnabled, pickResultFile } from "./files";
+import { autoOpenEnabled, pickResultFile, setAutoOpen } from "./files";
 import { dropMention, type CommandId } from "./commands";
 import { designRequest, loadDesign, loadKanvasState, projectOfPath, saveDesign, saveKanvasState, type ChatMode } from "./kanvas";
 import type { DesignOptions, KanvasBuild } from "@raffia/shared";
 import { loadThinking, thinkingKey, withThinking } from "./thinking";
-import { listenNotificationTaps, notify, notifyEnabled, requestNotifyPermission } from "./notify";
+import { listenNotificationTaps, notify, notifyEnabled, requestNotifyPermission, setNotifyEnabled } from "./notify";
+import { maskActivity, maskText } from "./configEffect";
+import type { ConfigEffect } from "@raffia/shared";
 
 // Settings (all tabs, the QR code library, plugin/skill forms) is only loaded when it is first opened:
 // a lighter first screen.
@@ -148,6 +158,36 @@ const RestoreDialog = lazy(
   loadChunk(
     () => import("./components/RestoreDialog").then((m) => ({ default: m.RestoreDialog })),
     () => ({ default: ({ onCancel }: { onCancel: () => void }) => <ChunkError overlay onClose={onCancel} /> })
+  )
+);
+
+// The PC-control bar: only loaded while the PC is being controlled
+const PcControlBar = lazy(
+  loadChunk(
+    () => import("./components/PcControlBar"),
+    () => ({ default: () => <></> })
+  )
+);
+
+// The /btw card: only loaded when one arrives
+const BtwCard = lazy(
+  loadChunk(
+    () => import("./components/BtwCard"),
+    () => ({ default: () => <></> })
+  )
+);
+
+// The goal bar and the separate-session bar: only loaded when a goal / a worktree session exists
+const GoalBar = lazy(
+  loadChunk(
+    () => import("./components/GoalBar"),
+    () => ({ default: () => <></> })
+  )
+);
+const WorktreeBar = lazy(
+  loadChunk(
+    () => import("./components/WorktreeBar"),
+    () => ({ default: () => <></> })
   )
 );
 
@@ -264,12 +304,15 @@ export default function App() {
   // Ctrl+F: search box in the chat; the tick re-focuses it when Ctrl+F is pressed again
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
+  /** Words to find right away (a sidebar search match was opened) */
+  const [searchSeed, setSearchSeed] = useState("");
   const openSearch = useCallback(() => {
     setSearchOpen(true);
     setSearchTick((n) => n + 1);
   }, []);
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
+    setSearchSeed("");
     // Back to typing on a PC; on a phone that would pop the keyboard up
     if (!window.matchMedia?.("(pointer: coarse)").matches) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
   }, []);
@@ -382,6 +425,13 @@ export default function App() {
   const [compacting, setCompacting] = useState(false);
   /** Summarizing in pieces: how far it is (shown in the working line) */
   const [compactProgress, setCompactProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Near the context limit with "Tanya dulu" on: the chat whose older messages may be summarized / left out */
+  const [compactAskId, setCompactAskId] = useState<string | null>(null);
+  /** The chosen model's context window (learned per model by the server) */
+  const [modelWindow, setModelWindow] = useState<number | null>(null);
+  /** /goal: the latest state seen in a stream, and the next round waiting to be sent once the reply ended */
+  const [goalView, setGoalView] = useState<{ convId: string; goal: GoalState; checking?: boolean; note?: string } | null>(null);
+  const [goalNext, setGoalNext] = useState<{ convId: string; prompt: string } | null>(null);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | null>(null);
@@ -550,6 +600,21 @@ export default function App() {
     loadProviders();
   }, [refresh, loadRuntimeConfig, loadProviders, serverUrl, authToken]);
 
+  // Settings changed from chat (manage_provider / change_setting): applied here, lists loaded again
+  const configEffectRef = useRef<(c: ConfigEffect) => void>(() => undefined);
+  configEffectRef.current = (c: ConfigEffect) => {
+    if (c.refresh?.includes("providers")) void loadProviders();
+    if (c.refresh?.includes("config")) void loadRuntimeConfig();
+    for (const ch of c.client ?? []) {
+      if (ch.key === "model") applyModel(ch.model, ch.providerId);
+      else if (ch.key === "language") setLangPref(ch.value);
+      else if (ch.key === "theme") setTheme(ch.value);
+      else if (ch.key === "accessMode") changeAccessMode(ch.value);
+      else if (ch.key === "autoOpen") setAutoOpen(ch.value);
+      else if (ch.key === "notify") setNotifyEnabled(ch.value);
+    }
+  };
+
   // Pick up chats created in the background (scheduled tasks, other devices)
   useEffect(() => {
     const t = setInterval(() => refresh(), 45_000);
@@ -604,6 +669,7 @@ export default function App() {
       if (streaming && activeIdRef.current !== id) {
         abortRef.current?.abort();
       }
+      setGoalNext(null);
       setActiveId(id);
       setLiveActivities([]);
       setConfirmPrompt(null);
@@ -640,6 +706,7 @@ export default function App() {
 
   const newChat = useCallback((folderId: string | null = null) => {
     abortRef.current?.abort();
+    setGoalNext(null);
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
@@ -655,6 +722,12 @@ export default function App() {
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
+    setGoalNext(null);
+    setGoalView((g) =>
+      g && g.convId === activeIdRef.current && g.goal.status === "running"
+        ? { convId: g.convId, goal: { ...g.goal, status: "paused", updatedAt: Date.now() }, note: t("dihentikan") }
+        : g
+    );
     setStreaming(false);
     setStreamingId(null);
     setConfirmPrompt(null);
@@ -756,6 +829,8 @@ export default function App() {
       mode?: ChatMode;
       /** Kanvas Jadikan website / aplikasi: a note for the model */
       kanvasBuild?: KanvasBuild;
+      /** /goal: this message starts a goal */
+      goal?: GoalStart;
     }
   ) => {
     const fromComposer = override === undefined;
@@ -776,6 +851,7 @@ export default function App() {
     steerRef.current = steer;
     setSteering([]);
     let failed = false;
+    let goalSkipDoneNotify = false;
     // Notifications are asked for once, inside this click (browsers only allow the question after a user action)
     if (notifyEnabled() && !askedNotify) {
       askedNotify = true;
@@ -825,6 +901,7 @@ export default function App() {
               ? { design: designRequest(design) }
               : {}),
         ...(extra?.kanvasBuild ? { kanvasBuild: extra.kanvasBuild } : {}),
+        ...(extra?.goal ? { goal: extra.goal } : {}),
         ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
         ...(edit ? { edit } : {}),
         signal: controller.signal,
@@ -917,6 +994,13 @@ export default function App() {
               ...(ev.sub ? { sub: ev.sub } : {}),
             };
           }
+          // An API key typed in chat was saved: masked in the chat from now on
+          if (ev.masked?.length) {
+            const masked = ev.masked;
+            for (let k = 0; k < turnActivities.length; k++) turnActivities[k] = maskActivity(turnActivities[k], masked);
+            setMessages((prev) => prev.map((m) => (m.role === "user" && masked.some((x) => m.content.includes(x.find)) ? { ...m, content: maskText(m.content, masked) } : m)));
+          }
+          if (ev.config) configEffectRef.current(ev.config);
           setLiveActivities([...turnActivities]);
           // A file changed: the file open in the panel (e.g. a website preview) reloads right away
           if (ev.diffs?.length) setFileTick((n) => n + 1);
@@ -952,27 +1036,38 @@ export default function App() {
         } else if (ev.type === "confirm_expired") {
           // Not answered in time: the agent already took it as "no", so the card goes away
           setConfirmPrompt((p) => (p && p.id === ev.id ? null : p));
+        } else if (ev.type === "goal") {
+          if (convId) {
+            setGoalView({ convId, goal: ev.goal, checking: ev.checking, note: ev.note });
+            if (ev.prompt) {
+              setGoalNext({ convId, prompt: ev.prompt });
+              goalSkipDoneNotify = true;
+            }
+            if (!ev.checking && ev.goal.status === "done") {
+              goalSkipDoneNotify = true;
+              notify({ title: t("Target tercapai"), body: ev.goal.text, sessionId: convId, tag: `goal-${convId}`, channelName: t("Chat") });
+            }
+          }
         } else if (ev.type === "ask_request") {
           setAskPrompt({ id: ev.id, questions: ev.questions });
           notify({ title: t("Raffia bertanya"), body: ev.questions[0]?.question ?? convTitle, sessionId: convId ?? undefined, tag: `ask-${convId}`, channelName: t("Chat") });
         } else if (ev.type === "compact") {
           setCompacting(ev.status === "start" || ev.status === "progress");
           setCompactProgress(ev.status === "progress" && ev.total && ev.total > 1 ? { done: ev.done ?? 0, total: ev.total } : null);
-          if (ev.status === "done" && ev.fromTurnId !== undefined) {
+          if (ev.status === "ask") {
+            if (convId) setCompactAskId(convId);
+          } else if (ev.status === "done" && ev.fromTurnId !== undefined) {
+            setCompactAskId(null);
             // The marker moves to the first message the model still sees word for word
             const from = ev.fromTurnId;
             const chars = ev.summaryChars ?? 0;
-            const dropped = !!ev.dropped;
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.turnId === from
-                  ? { ...m, compactedBefore: chars, compactDropped: dropped || undefined }
-                  : m.compactedBefore !== undefined
-                    ? { ...m, compactedBefore: undefined, compactDropped: undefined }
-                    : m
-              )
-            );
-            if (ev.dropped) setToast(t("Sebagian pesan lama gagal diringkas dan dilepas dari ingatan model: {reason}", { reason: ev.message ?? "?" }));
+            const dropped = !!ev.dropped && !ev.droppedAll;
+            const marker = { compactedBefore: chars, compactDropped: dropped || undefined, compactDroppedAll: ev.droppedAll || undefined, compactCount: ev.count };
+            const cleared = { compactedBefore: undefined, compactDropped: undefined, compactDroppedAll: undefined, compactCount: undefined };
+            setMessages((prev) => prev.map((m) => (m.turnId === from ? { ...m, ...marker } : m.compactedBefore !== undefined ? { ...m, ...cleared } : m)));
+            if (ev.droppedAll) {
+              /* the marker says it */
+            } else if (ev.dropped) setToast(t("Sebagian pesan lama gagal diringkas dan dilepas dari ingatan model: {reason}", { reason: ev.message ?? "?" }));
             else if (ev.message) setToast(t("Sebagian pesan lama belum bisa diringkas: {reason}", { reason: ev.message }));
           } else if (ev.status === "failed") {
             setToast(t("Gagal meringkas percakapan, lanjut tanpa ringkasan: {reason}", { reason: ev.message ?? "?" }));
@@ -1045,6 +1140,8 @@ export default function App() {
           }
           // Kendali PC stopped with the shortcut (Ctrl+Alt+Shift+Backspace) while the agent operated an app
           if (ev.code === "pc_stopped") setToast(t("Kendali PC dihentikan. Agent tidak akan klik atau ketik lagi."));
+          // A key hit its limit or was refused: the same model goes on with the provider's next key
+          if (ev.code === "key_switched") setToast(t("Pindah ke key \"{label}\" (key sebelumnya kena batas atau ditolak). Modelnya tetap sama.", { label: ev.label }));
         } else if (ev.type === "error") {
           failed = true;
           appendToLastAssistant(`⚠️ ${ev.message}`);
@@ -1108,8 +1205,8 @@ export default function App() {
       } else {
         requeue(unread);
         // Done (or stopped by an error) while nobody looks: say so — not when the user pressed Stop, nor when
-        // the next queued message goes out right away
-        if (!controller.signal.aborted && !queueOf(queuesRef.current, queueKey).length) {
+        // the next queued message or /goal round goes out right away (and "Target tercapai" already notified)
+        if (!controller.signal.aborted && !goalSkipDoneNotify && !queueOf(queuesRef.current, queueKey).length) {
           const reply = replyText.replace(/[#*`>_~|]/g, "").replace(/\s+/g, " ").trim();
           notify({
             title: failed ? t("Raffia berhenti karena ada masalah") : t("Raffia selesai"),
@@ -1298,12 +1395,13 @@ export default function App() {
   );
 
   // ---------- Summarize now (older messages → summary for the model; the chat stays visible) ----------
-  const handleCompactNow = useCallback(async () => {
+  const handleCompactNow = useCallback(async (mode?: "drop") => {
     const convId = activeIdRef.current;
     if (!convId || streaming || compacting || !model.trim()) return;
     setCompacting(true);
+    setCompactAskId(null);
     try {
-      const r = await compactConversation(convId, model.trim(), providerId || undefined);
+      const r = await compactConversation(convId, model.trim(), providerId || undefined, mode);
       const usage = r.usage;
       if (usage) setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, usage } : c)));
       if (r.compacted) {
@@ -1311,7 +1409,13 @@ export default function App() {
           setMessages(await getConversationMessages(convId));
           setLoadSeq((n) => n + 1);
         }
-        setToast(r.error ? t("Sebagian pesan lama belum bisa diringkas: {reason}", { reason: r.error }) : t("Percakapan sebelumnya diringkas"));
+        setToast(
+          r.error
+            ? t("Sebagian pesan lama belum bisa diringkas: {reason}", { reason: r.error })
+            : r.droppedAll
+              ? t("Model sudah melupakan {n} pesan lama (masih tersimpan dan bisa dicari)", { n: r.count ?? 0 })
+              : t("Percakapan sebelumnya diringkas")
+        );
       } else {
         setToast(t("Belum ada pesan lama yang bisa diringkas"));
       }
@@ -1321,6 +1425,98 @@ export default function App() {
       setCompacting(false);
     }
   }, [streaming, compacting, model, providerId]);
+
+  // ---------- /goal ----------
+  const startGoal = useCallback(
+    (raw: string) => {
+      if (streaming) return setToast(t("Tunggu jawaban yang sedang ditulis selesai, lalu kirim /goal lagi."));
+      if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
+      // "--tes" / "--test" at the end: the checker also runs the workspace's test command each round
+      const check = /\s--(tes|test)\s*$/i.test(` ${raw}`);
+      const text = raw.replace(/\s*--(tes|test)\s*$/i, "").trim();
+      if (!text) return;
+      void send(`🎯 ${text}`, { goal: { text, check } });
+    },
+    [send, streaming, model]
+  );
+  const resumeGoal = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId || streaming) return;
+    try {
+      const r = await continueGoal(convId);
+      setGoalView({ convId, goal: r.goal });
+      void send(r.prompt);
+    } catch (e: unknown) {
+      setToast((e as Error)?.message ?? t("Gagal"));
+    }
+  }, [send, streaming]);
+  const endGoal = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId) return;
+    setGoalNext((n) => (n?.convId === convId ? null : n));
+    setGoalView((g) => (g?.convId === convId ? null : g));
+    setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, goal: undefined } : c)));
+    await stopGoal(convId).catch(() => {});
+  }, []);
+  // The reply ended and the checker wants another round: it goes out by itself
+  useEffect(() => {
+    if (streaming || !goalNext) return;
+    if (goalNext.convId !== activeIdRef.current) {
+      setGoalNext(null);
+      return;
+    }
+    const prompt = goalNext.prompt;
+    setGoalNext(null);
+    void send(prompt);
+  }, [streaming, goalNext, send]);
+
+  // "Ingat lagi semua": the summary goes away, the model sees every message again
+  const handleUncompact = useCallback(async () => {
+    const convId = activeIdRef.current;
+    if (!convId || streaming) return;
+    try {
+      await uncompactConversation(convId);
+      if (activeIdRef.current === convId) {
+        setMessages(await getConversationMessages(convId));
+        setLoadSeq((n) => n + 1);
+      }
+      setToast(t("Model mengingat lagi semua pesan. Kalau nanti kepenuhan, pesan lama diringkas lagi."));
+    } catch (e: unknown) {
+      setToast((e as Error)?.message ?? t("Gagal"));
+    }
+  }, [streaming]);
+
+  // Pin a message: the model always keeps it, even after a summary
+  const handlePin = useCallback(async (turnId: number, pinned: boolean) => {
+    const convId = activeIdRef.current;
+    if (!convId) return;
+    try {
+      await pinMessage(convId, turnId, pinned);
+      setMessages((prev) => prev.map((m) => (m.turnId === turnId ? { ...m, pinned: pinned || undefined } : m)));
+      setToast(pinned ? t("Pesan disematkan: model selalu mengingatnya") : t("Sematan pesan dilepas"));
+    } catch (e: unknown) {
+      setToast((e as Error)?.message ?? t("Gagal"));
+    }
+  }, []);
+
+  // The ring follows the chosen model's context window (the server learns it per model)
+  useEffect(() => {
+    const m = model.trim();
+    if (!m) {
+      setModelWindow(null);
+      return;
+    }
+    let live = true;
+    const id = setTimeout(() => {
+      getContextWindow(m)
+        .then((r) => live && setModelWindow(r.tokens))
+        .catch(() => live && setModelWindow(null));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [model, serverConfig]);
 
   // ---------- "/btw": a side question (answered next to the chat, not saved; the agent keeps working) ----------
   const [btw, setBtw] = useState<BtwState | null>(null);
@@ -1576,6 +1772,17 @@ export default function App() {
     setSearchOpen(false);
   }, [activeId]);
 
+  // A match from the sidebar search: open its session and find the words there
+  const openSearchHit = useCallback(
+    async (id: string, query: string) => {
+      await selectConversation(id);
+      setSearchSeed(query.replace(/^"(.+)"$/, "$1"));
+      setSearchOpen(true);
+      setSearchTick((n) => n + 1);
+    },
+    [selectConversation]
+  );
+
   const unreadIds = useMemo(() => {
     const set = new Set<string>();
     if (!lastSeen) return set;
@@ -1596,7 +1803,15 @@ export default function App() {
     return all;
   }, [messages, liveActivities]);
 
-  const contextWindow = serverConfig?.contextWindow ?? 128000;
+  const contextWindow = modelWindow ?? serverConfig?.contextWindow ?? 128000;
+  // /goal bar: the latest state from a stream, else (or when newer) the one saved on the session
+  const savedGoal = conversations.find((c) => c.id === activeId)?.goal;
+  const shownGoal =
+    goalView && goalView.convId === activeId && (!savedGoal || goalView.checking || goalView.goal.updatedAt >= savedGoal.updatedAt)
+      ? goalView
+      : savedGoal
+        ? { goal: savedGoal, checking: false, note: undefined }
+        : null;
   // After a summary only the summary + the newer messages count (that is what the model gets)
   const usedPct = Math.min(100, Math.round(((contextTokens(messages) + (serverConfig?.baseTokens ?? 0) + (serverConfig?.mcpTokens ?? 0)) / contextWindow) * 100));
   const workspaceName = serverConfig?.workspaceName ?? "workspace";
@@ -1761,7 +1976,7 @@ export default function App() {
     mode: { value: chatMode, onChange: changeMode, design, onDesign: setDesign },
     conversationId: activeId,
     commands: {
-      available: (activeId ? ["new", "plan", "design", "compact", "continue", "btw", "settings"] : ["new", "plan", "design", "settings"]) as CommandId[],
+      available: (activeId ? ["new", "plan", "design", "goal", "compact", "continue", "btw", "settings"] : ["new", "plan", "design", "goal", "settings"]) as CommandId[],
       run: (id: CommandId) => {
         if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
         else if (id === "plan") changeMode(chatMode === "plan" ? "agent" : "plan");
@@ -1777,6 +1992,7 @@ export default function App() {
       },
       runText: (id: CommandId, text: string) => {
         if (id === "btw") void askBtw(text);
+        else if (id === "goal") startGoal(text);
       },
     },
     modelSelector: {
@@ -1800,6 +2016,7 @@ export default function App() {
       <Sidebar
         open={sidebarOpen}
         onOpenFolder={openWorkFolder}
+        onOpenSearchHit={(id, q) => void openSearchHit(id, q)}
         onToggle={() => setSidebarOpen((o) => !o)}
         folders={folders}
         conversations={conversations}
@@ -1987,6 +2204,27 @@ export default function App() {
                         ) : (
                           <>
                             <div className="menu-sep" />
+                            {!activeConversation.worktree && (
+                              <button
+                                type="button"
+                                className="menu-item"
+                                disabled={streaming && streamingId === activeConversation.id}
+                                title={t("Sesi ini bekerja di salinan proyek sendiri (git worktree + branch baru), jadi tidak bentrok dengan sesi lain. Nanti tinggal Gabungkan ke main.")}
+                                onClick={async () => {
+                                  setInfoOpen(false);
+                                  try {
+                                    const r = await createWorktree(activeConversation.id);
+                                    setConversations((prev) => prev.map((x) => (x.id === r.conversation.id ? r.conversation : x)));
+                                    setToast(t("Sesi ini sekarang bekerja di {branch} (folder terpisah)", { branch: r.conversation.worktree?.branch ?? "" }));
+                                  } catch (e: unknown) {
+                                    setToast((e as Error)?.message ?? t("Gagal"));
+                                  }
+                                }}
+                              >
+                                <span>{t("Jadikan sesi terpisah")}</span>
+                                <IconFork size={14} />
+                              </button>
+                            )}
                             <button type="button" className="menu-item" onClick={() => setInfoAction("rename")}>
                               <span>{t("Ganti nama")}</span>
                               <IconPencil size={14} />
@@ -2222,9 +2460,11 @@ export default function App() {
                 onPlanComment={commentPlan}
                 onOpenChat={(id) => void selectConversation(id)}
                 onOpenFile={openInPanel}
-                search={searchOpen ? { focusTick: searchTick, onClose: closeSearch } : null}
+                search={searchOpen ? { focusTick: searchTick, onClose: closeSearch, seed: searchSeed } : null}
                 onEditMessage={editMessage}
                 loadEditInfo={loadEditInfo}
+                onPin={activeId ? handlePin : undefined}
+                onUncompact={activeId && !streaming ? handleUncompact : undefined}
                 onCheck={serverConfig?.testCheck && activeId ? runCheckNow : undefined}
                 check={check && check.convId === activeId ? check : null}
                 onCancelCheck={cancelCheck}
@@ -2248,12 +2488,54 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                {btw && btw.convId === activeId && <BtwCard btw={btw} onClose={closeBtw} />}
-                <PcControlBar
-                  active={streaming && streamingId === activeId && pcControlling(liveActivities)}
-                  shortcut={desktopBridge()?.platform === "win32"}
-                  onStop={stopStreaming}
-                />
+                {compactAskId && compactAskId === activeId && !compacting && (
+                  <div className="undo-bar compact-ask" role="status">
+                    <span className="undo-bar-text">{t("Percakapan hampir memenuhi context model.")}</span>
+                    <button type="button" className="undo-bar-btn" disabled={streaming} onClick={() => void handleCompactNow()}>
+                      {t("Ringkas sekarang")}
+                    </button>
+                    <button type="button" className="undo-bar-btn" disabled={streaming} onClick={() => void handleCompactNow("drop")} title={t("Gratis: tidak memanggil model. Pesan lama tetap tersimpan dan bisa dicari.")}>
+                      {t("Buang yang lama")}
+                    </button>
+                    <button type="button" className="ghost-icon xs" onClick={() => setCompactAskId(null)} aria-label={t("Tutup")} title={t("Tutup")}>
+                      <IconX size={13} />
+                    </button>
+                  </div>
+                )}
+                {activeConversation?.worktree && (
+                  <Suspense fallback={null}>
+                    <WorktreeBar
+                      convId={activeConversation.id}
+                      worktree={activeConversation.worktree}
+                      busy={streaming && streamingId === activeId}
+                      onChanged={(c) => setConversations((prev) => prev.map((x) => (x.id === c.id ? c : x)))}
+                      onToast={setToast}
+                    />
+                  </Suspense>
+                )}
+                {shownGoal && activeId && (
+                  <Suspense fallback={null}>
+                    <GoalBar
+                      goal={shownGoal.goal}
+                      checking={shownGoal.checking}
+                      note={shownGoal.note}
+                      busy={streaming && streamingId === activeId}
+                      queued={goalNext?.convId === activeId}
+                      onContinue={() => void resumeGoal()}
+                      onStop={() => void endGoal()}
+                    />
+                  </Suspense>
+                )}
+                {btw && btw.convId === activeId && (
+                  <Suspense fallback={null}>
+                    <BtwCard btw={btw} onClose={closeBtw} />
+                  </Suspense>
+                )}
+                {streaming && streamingId === activeId && pcControlling(liveActivities) && (
+                  <Suspense fallback={null}>
+                    <PcControlBar active shortcut={desktopBridge()?.platform === "win32"} onStop={stopStreaming} />
+                  </Suspense>
+                )}
                 <ApprovalBar
                   prompt={confirmPrompt}
                   autoApproved={autoApproved}
@@ -2283,7 +2565,8 @@ export default function App() {
                   <ContextRing
                     pct={usedPct}
                     tokensLabel={t("{n} token context", { n: contextWindow.toLocaleString(locale()) })}
-                    onCompact={activeId && !streaming && model.trim() ? handleCompactNow : undefined}
+                    onCompact={activeId && !streaming && model.trim() ? () => void handleCompactNow() : undefined}
+                    onDrop={activeId && !streaming && model.trim() ? () => void handleCompactNow("drop") : undefined}
                     busy={compacting}
                   />
                 </div>
@@ -2456,7 +2739,19 @@ export default function App() {
   );
 }
 
-function ContextRing({ pct, tokensLabel, onCompact, busy }: { pct: number; tokensLabel: string; onCompact?: () => void; busy?: boolean }) {
+function ContextRing({
+  pct,
+  tokensLabel,
+  onCompact,
+  onDrop,
+  busy,
+}: {
+  pct: number;
+  tokensLabel: string;
+  onCompact?: () => void;
+  onDrop?: () => void;
+  busy?: boolean;
+}) {
   const r = 6;
   const c = 2 * Math.PI * r;
   const level = pct >= 85 ? "high" : pct >= 50 ? "mid" : "low";
@@ -2501,7 +2796,7 @@ function ContextRing({ pct, tokensLabel, onCompact, busy }: { pct: number; token
       {open && (
         <div className="ctx-pop" role="dialog" aria-label={t("Konteks")}>
           <div className="ctx-pop-title">{t("Perkiraan pemakaian konteks · {tokens}", { tokens: tokensLabel })}</div>
-          <p className="ctx-pop-hint">{t("Saat hampir penuh, pesan lama diringkas otomatis untuk model. Riwayat di layar tetap utuh.")}</p>
+          <p className="ctx-pop-hint">{t("Saat hampir penuh, pesan lama diringkas atau dibuang dari ingatan model (atur di Settings → Agent). Riwayat di layar tetap utuh dan bisa dicari.")}</p>
           <button
             type="button"
             className="btn-secondary ctx-pop-btn"
@@ -2512,6 +2807,18 @@ function ContextRing({ pct, tokensLabel, onCompact, busy }: { pct: number; token
             }}
           >
             📝 {busy ? t("Meringkas…") : t("Ringkas sekarang")}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary ctx-pop-btn"
+            disabled={!onDrop || busy}
+            title={t("Gratis: tidak memanggil model. Pesan lama tetap tersimpan dan bisa dicari.")}
+            onClick={() => {
+              setOpen(false);
+              onDrop?.();
+            }}
+          >
+            ✂️ {t("Buang yang lama")}
           </button>
         </div>
       )}

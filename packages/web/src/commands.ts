@@ -5,23 +5,24 @@
 import type { UiLang } from "@raffia/shared";
 import { t } from "./i18n";
 
-export type CommandId = "new" | "plan" | "design" | "compact" | "continue" | "btw" | "settings";
+export type CommandId = "new" | "plan" | "design" | "goal" | "compact" | "continue" | "btw" | "settings";
 
 /** Command names in both languages: either name works whatever the UI language, the menu shows the UI one. */
 const NAMES: Record<CommandId, { id: string; en: string }> = {
   new: { id: "baru", en: "new" },
   plan: { id: "rencana", en: "plan" },
   design: { id: "desain", en: "design" },
+  goal: { id: "goal", en: "goal" },
   compact: { id: "ringkas", en: "compact" },
   continue: { id: "lanjutkan", en: "continue" },
   btw: { id: "btw", en: "btw" },
   settings: { id: "pengaturan", en: "settings" },
 };
 
-export const COMMAND_ORDER: CommandId[] = ["new", "plan", "design", "compact", "continue", "btw", "settings"];
+export const COMMAND_ORDER: CommandId[] = ["new", "plan", "design", "goal", "compact", "continue", "btw", "settings"];
 
 /** Commands followed by text ("/btw why…"): picking one from the menu types its name, Enter sends the text. */
-export const TEXT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(["btw"]);
+export const TEXT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(["btw", "goal"]);
 
 export function commandName(id: CommandId, lang: UiLang): string {
   return `/${lang === "id" ? NAMES[id].id : NAMES[id].en}`;
@@ -41,6 +42,8 @@ export function commandDescription(id: CommandId): string {
       return t("Minta agent melanjutkan pekerjaannya");
     case "btw":
       return t("Tanya sambilan tanpa mengganggu agent");
+    case "goal":
+      return t("Kerjakan sampai target tercapai (dicek pemeriksa terpisah)");
     case "settings":
       return t("Buka Settings");
   }

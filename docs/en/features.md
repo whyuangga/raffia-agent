@@ -24,7 +24,16 @@ Under the Home chat box are a few example tasks. Click one to fill the chat box 
 - **Add provider**: pick a preset (OpenRouter, OpenAI, DeepSeek, Anthropic, Google Gemini, Groq, Mistral, xAI, Together AI, Ollama, LM Studio) or create a **custom provider** with an OpenAI-compatible address (vLLM, LiteLLM, FreeLLMAPI, …).
 - **Test connection & fetch models** reads the model list. Tick the ones that should appear in the model picker.
 - API keys are stored on the Raffia server and **never sent back to the browser**. You only see a hint like `sk-…abcd`.
+- **Several API keys per provider**: in Settings → Models one provider can hold several keys (**Extra keys**), each with its own name (e.g. "Work account") and its own test. When one key hits its rate limit or is refused, Raffia moves to the next key **on the same model** and the chat carries on (a short "Switched to key …" message appears). Choose **in order** (switch only on trouble) or **round robin** (spread evenly). Keys can also be added from the chat.
 - **Thinking level**: for models that can "think" first (OpenAI o-series and GPT-5, gpt-oss, Gemini 2.5 and later, and reasoning models on OpenRouter such as Claude, DeepSeek R1, Qwen3), open the model picker and choose **Automatic / Off / Low / Medium / High**. Higher means more careful answers, but slower and more tokens. The choice is remembered per model and shown small next to the model name. **Automatic** = the provider's default. **Off** only appears for models that can stop thinking. If the provider rejects the setting, Raffia asks again without it (the chat keeps going), tells you with a short message, and the choice goes back to Automatic.
+
+## Providers & settings from the chat
+
+All of this can be asked for right in the chat, without opening Settings:
+
+- **Add a provider:** "add provider X, base URL …, API key …". Raffia saves it, tests the connection right away and lists the available models. An API key may be typed in the chat as it is: once saved, Raffia masks it in the chat (only a hint like `sk-…abcd` is kept) and never writes it out in full again. Spare keys can be added from the chat too.
+- **Edit or delete a provider**, switch the chat model and test a connection — also from the chat.
+- **Change any setting:** "switch the language to English", "turn off auto-compact", "use model X", "step limit to 30". Raffia answers with what changed (old → new); say "undo" to put it back. The access mode still applies: outside **Full access**, Raffia asks for approval first.
 
 ## Web search
 
@@ -108,6 +117,7 @@ After a long task (5 steps or more, or 1 minute or more), the reply ends with a 
 
 - **Edit a message:** click the pencil icon under your message. The bubble becomes an edit box (**Enter** sends, **Esc** cancels). The chat is cut before that message and the new one is sent in its place. If Raffia changed files since then, there's an **Also restore the N file(s)** option (ticked). Edited by mistake? The **Message edited · Undo** bar brings the old conversation and files back, until you send the next message.
 - **Search in chat:** press **Ctrl+F** (or the magnifier in the top bar, on a phone). Every match in messages, replies and code is highlighted, with a count like **3/12**. **Enter** / **Shift+Enter** go to the next / previous match, **Esc** closes.
+- **Search every session:** the magnifier in the sidebar searches your whole chat history (all sessions) and shows a list of snippets per session; click one to open the message. Raffia can search itself too with the `search_chats` tool: this session (including old messages that were summarized or let go from the model's memory) or every session, and read one message in full. Nothing is lost even after the model's memory was trimmed.
 
 ## Check now (project tests)
 
@@ -237,6 +247,15 @@ In the sidebar, the sessions in each workspace are grouped by when they were las
 
 **Move to another workspace:** a session's **⋯** menu → **Move to**. The workspace it's in is marked ✓. After a move, an **Undo** button shows for a few seconds in case of a mis-click. Renaming and moving don't change the order of sessions. Deleting a workspace asks first too, and its sessions aren't deleted.
 
+## Separate sessions (git worktree)
+
+Open the **ⓘ** (session info) button at the top right → **Make it a separate session**. The session moves to its own copy of the project: a separate folder and a new `raffia/…` branch from the branch in use. Several tasks can run side by side on one project without overwriting each other's files.
+
+- A **Separate session · branch** bar appears under the chat box (noting *no changes yet* while still clean), with buttons to merge or discard it.
+- **Merge into main** (or your base branch): the session's changes are committed first, then merged into the base branch; the separate session closes and the working folder is back to normal. If files conflict, the merge is undone and the session stays open — ask Raffia to adjust the file, then try again.
+- **Discard the separate session** deletes the copy along with its changes (always asks first). Deleting the session closes the copy too, but its branch and commits stay in git.
+- Git is required: the working folder must be a git repository with a commit. A separate session shows a small fork icon in the sidebar.
+
 ## The row under the chat box
 
 Shows a summary of the session: messages and tool steps, the speed of the last answer (tok/s), the tokens used in total, and **Cache hit**, the share of the input served from the provider's cache (faster and usually cheaper). Hover the token count for details. If the provider doesn't report token counts, the numbers are estimated and marked with `~`, and Cache hit is hidden. The % ring at the right still shows the context use.
@@ -256,9 +275,25 @@ When a chat nearly fills the model's limit (the **%** ring under the chat box, 8
 
 A long older part is not sent all at once but in several parts (the line on screen shows *part 2 of 5*, and so on). If the provider rejects a part, Raffia tries again with smaller parts, and every finished part is saved right away. If summarizing still fails, the reason is shown and the older messages not yet summarized are let go from the model's memory so the conversation still fits, with a **✂️ Some older messages let go from the model's memory** marker (the history on screen stays complete). You can turn this off in the same place. When the provider reports real token counts, Raffia uses them to estimate the context use more accurately.
 
+Three choices in **Settings → Agent loop → Long conversations**: **Summarize**, **Drop the old ones** (free, no model call), or **Summarize then drop** (default). Set the trigger percentage yourself (50–95) and **Recent messages kept intact** (how many of the last turns are never touched; empty = automatic). **Ask first before summarizing or dropping** makes Raffia offer a card with a **Summarize now** button first instead of doing it right away.
+
+- **Pin a message:** the pin icon under your message keeps it from ever being summarized or dropped — it always reaches the model in full, also after a summary.
+- **Remember everything** on the marker sends the whole history to the model again (its memory is full again).
+- Each model's context size is known automatically: from the provider's model list, Raffia's built-in list, or learned from a provider error message — so switching to a smaller model is safe. You can force one number via **Context window model**.
+- Summarized or dropped messages are still stored and can be found again (see [search the chat](#edit-messages--search-the-chat)).
+
 ## Long tasks
 
 So it never loops forever, Raffia stops after a number of tool steps per message (20 by default). When it stops at that limit, a **Continue** button appears under the reply: one click and Raffia picks the task up with a fresh step budget. If the task turns out to be finished right at the limit, Raffia says so and only a small **Something missing? Continue** link appears, in case it judged wrong. Change the limit in **Settings → Plugins → Agent loop**.
+
+## Target (/goal)
+
+Type `/goal` followed by a goal, e.g. `/goal all tests pass` or `/goal fix the save button --tes`. Raffia keeps working until a **separate checker** (a tool-less model reading the work) agrees the goal is reached: every reply is checked; when it isn't there yet, a note of "what is still missing" is sent as the next round until it's done.
+
+- `--test` (or `--tes`) at the end makes the checker run the project's test command every round; failing tests are never "done".
+- The limits are in **Settings → Plugins → Agent loop → Target (/goal)**: max rounds (one round = one reply + one check) and a token limit.
+- A target bar under the chat shows the running rounds and the check status. When the goal pauses (a limit was reached, Stop was pressed, or the checker failed), **Continue** picks it up from the saved progress with a fresh budget. The × button removes the goal (a reply being written still finishes).
+- The goal is stored on its session, so it survives closing the app or opening another chat; continue any time.
 
 ## Subagents
 

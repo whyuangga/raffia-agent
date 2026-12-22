@@ -1,6 +1,11 @@
 import { Capacitor } from "@capacitor/core";
 import type {
   UsageReport,
+  ChatSearchResponse,
+  GoalContinueResponse,
+  WorktreeResponse,
+  GoalStart,
+  ContextWindowInfo,
   BackupConfig,
   BackupFileInfo,
   BackupInspectResult,
@@ -270,12 +275,27 @@ export const forkConversation = (id: string, upToTurn?: number, upToTurnId?: num
     body: JSON.stringify({ upToTurn, upToTurnId }),
   }).then(json<Conversation>);
 
-export const compactConversation = (id: string, model: string, providerId?: string) =>
+export const compactConversation = (id: string, model: string, providerId?: string, mode?: "drop") =>
   apiFetch(`/api/conversations/${id}/compact`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, providerId }),
+    body: JSON.stringify({ model, providerId, ...(mode ? { mode } : {}) }),
   }).then(json<CompactResponse>);
+/** "Sesi terpisah": the session's git worktree (status / make / merge back / discard) */
+export const getWorktree = (convId: string) => apiFetch(`/api/conversations/${convId}/worktree`).then(json<WorktreeResponse>);
+export const createWorktree = (convId: string) => apiFetch(`/api/conversations/${convId}/worktree`, jsonBody("POST", {})).then(json<WorktreeResponse>);
+export const mergeWorktree = (convId: string) => apiFetch(`/api/conversations/${convId}/worktree/merge`, jsonBody("POST", {})).then(json<WorktreeResponse>);
+export const discardWorktree = (convId: string) => apiFetch(`/api/conversations/${convId}/worktree`, { method: "DELETE" }).then(json<WorktreeResponse>);
+/** /goal: go on with a paused goal (returns the message for the next round) / stop it */
+export const continueGoal = (convId: string) => apiFetch(`/api/conversations/${convId}/goal/continue`, jsonBody("POST", {})).then(json<GoalContinueResponse>);
+export const stopGoal = (convId: string) => apiFetch(`/api/conversations/${convId}/goal`, { method: "DELETE" }).then(json<{ ok: boolean }>);
+/** "Ingat lagi semua": the model sees every message of the chat word for word again */
+export const uncompactConversation = (id: string) => apiFetch(`/api/conversations/${id}/uncompact`, jsonBody("POST", {})).then(json<{ ok: boolean }>);
+/** Pin a message so the model always keeps it (also after a summary) */
+export const pinMessage = (convId: string, messageId: number, pinned: boolean) =>
+  apiFetch(`/api/conversations/${convId}/messages/${messageId}/pin`, jsonBody("POST", { pinned })).then(json<{ ok: boolean }>);
+/** The chosen model's context window (for the ring in the composer) */
+export const getContextWindow = (model: string) => apiFetch(`/api/context-window?model=${encodeURIComponent(model)}`).then(json<ContextWindowInfo>);
 
 export const getCheckpoints = (id: string) =>
   apiFetch(`/api/conversations/${id}/checkpoints`).then(json<CheckpointTurn[]>);
@@ -685,6 +705,9 @@ const jsonBody = (method: string, body: unknown): RequestInit => ({
 });
 
 export const listProviders = () => apiFetch("/api/providers").then(json<ProviderInfo[]>);
+/** Sidebar search: messages in every session that have the words */
+export const searchChats = (q: string, signal?: AbortSignal) =>
+  apiFetch(`/api/search?q=${encodeURIComponent(q)}`, { signal }).then(json<ChatSearchResponse>);
 /** Settings → Pemakaian: tokens per day and model over the last `days` days */
 export const getUsage = (days: number) => apiFetch(`/api/usage?days=${days}`).then(json<UsageReport>);
 export const createProvider = (input: ProviderInput) =>
@@ -802,6 +825,8 @@ export interface ChatOptions {
   kanvasBuild?: KanvasBuild;
   /** How hard a reasoning model thinks; absent = the provider's default */
   thinking?: ThinkingLevel;
+  /** /goal: this message starts a goal */
+  goal?: GoalStart;
   signal?: AbortSignal;
 }
 

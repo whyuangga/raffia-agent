@@ -32,6 +32,12 @@ export interface ChatMessage {
   compactedBefore?: number;
   /** compactedBefore: summarizing failed, so some older messages were left out of the model's memory */
   compactDropped?: boolean;
+  /** compactedBefore: how many stored messages the model no longer sees word for word */
+  compactCount?: number;
+  /** compactedBefore: they were left out on purpose (mode "Buang yang lama"), not summarized */
+  compactDroppedAll?: boolean;
+  /** role === "user": pinned, so the model always keeps it, even after a summary */
+  pinned?: boolean;
   /** role === "assistant": the reply ended because the tool-step limit was reached (shows the "Continue" button) */
   stoppedAtLimit?: boolean;
   /** stoppedAtLimit: the model said the whole request was finished anyway (a quiet "Continue" link instead of the button) */
@@ -250,6 +256,71 @@ export interface Conversation {
   usage?: ConversationUsage;
   /** When the session was pinned to the top of its workspace (absent = not pinned) */
   pinnedAt?: number | null;
+  /** /goal: the target this session works toward (absent = none) */
+  goal?: GoalState;
+  /** "Sesi terpisah": the session works in its own git worktree (absent = the shared work folder) */
+  worktree?: WorktreeInfo;
+}
+
+/** /goal: Raffia keeps working until a separate checker agrees the goal is reached (or a limit stops it) */
+export interface GoalState {
+  text: string;
+  /** Run the workspace's test command ("Perintah tes") as part of every check */
+  check: boolean;
+  status: "running" | "done" | "paused" | "stopped";
+  /** Rounds since the start / the last "Lanjutkan" (one reply + one check) */
+  rounds: number;
+  maxRounds: number;
+  /** Session tokens when the goal (or the last "Lanjutkan") started, and the limit for it (null = none) */
+  tokensAtStart: number;
+  maxTokens: number | null;
+  /** First stored message of the goal (the checker reads from here) */
+  startId: number;
+  /** The checker's last word: why it is (not) done, and what is still missing */
+  verdict?: string;
+  missing?: string;
+  /** The last test command run by the checker */
+  checkCommand?: string;
+  checkOk?: boolean;
+  startedAt: number;
+  updatedAt: number;
+}
+
+/** Start a goal with a chat message (ChatRequest.goal) */
+export interface GoalStart {
+  text: string;
+  check?: boolean;
+}
+
+/** POST /api/conversations/:id/goal/continue */
+export interface GoalContinueResponse {
+  goal: GoalState;
+  /** The message to send for the next round */
+  prompt: string;
+}
+
+/** A session working in its own git worktree (branch raffia/<name>, folder <repo>/.raffia/worktrees/<name>) */
+export interface WorktreeInfo {
+  /** Absolute folder of the worktree */
+  path: string;
+  branch: string;
+  /** The branch it was made from (and is merged back into) */
+  baseBranch: string;
+  /** The main repository folder */
+  repoDir: string;
+  /** The session's own project folder before (code editor sessions); back to it after merging / discarding */
+  prevDir?: string;
+}
+
+/** /api/conversations/:id/worktree (GET status, POST create, POST …/merge, DELETE discard) */
+export interface WorktreeResponse {
+  conversation: Conversation;
+  /** Files changed in the worktree, commits ahead of the base branch (GET) */
+  changed?: number;
+  ahead?: number;
+  /** Merge: commits brought in; conflicts = nothing was merged, these files clash */
+  merged?: number;
+  conflicts?: string[];
 }
 
 /** Token use of one model call, as the provider reports it (or estimated from the text length). */
@@ -318,6 +389,34 @@ export interface ToolResult {
   view?: ToolView;
   /** subagent: how many steps it took and on which model (shown on its row) */
   sub?: SubagentProgress;
+  /** Settings changed from chat (manage_provider / change_setting): what the app applies or loads again */
+  config?: ConfigEffect;
+  /** Secrets the tool saved (an API key typed in chat): masked in the chat from now on. Server-side only. */
+  secrets?: string[];
+}
+
+/** A setting kept in the app (browser), changed from chat */
+export type ClientSettingChange =
+  | { key: "model"; providerId: string; model: string }
+  | { key: "language"; value: UiLang | "auto" }
+  | { key: "theme"; value: "light" | "dark" }
+  | { key: "accessMode"; value: AccessMode }
+  /** Open result files in the right panel automatically */
+  | { key: "autoOpen"; value: boolean }
+  /** Notifications when a reply is done / Raffia waits */
+  | { key: "notify"; value: boolean };
+
+export interface ConfigEffect {
+  /** Lists the app loads again */
+  refresh?: ("providers" | "settings" | "config")[];
+  /** App-side settings to apply */
+  client?: ClientSettingChange[];
+}
+
+/** A secret masked in the chat: the text `find` becomes `hint` */
+export interface MaskedSecret {
+  find: string;
+  hint: string;
 }
 
 /** Live picture of the page the browser tool works on ("Tonton langsung") */
@@ -442,6 +541,10 @@ export interface CompactResponse {
   compacted: boolean;
   fromTurnId?: number;
   summaryChars?: number;
+  /** Messages the model no longer sees word for word */
+  count?: number;
+  /** Left out without a summary (mode "drop") */
+  droppedAll?: boolean;
   /** Only part of the older messages could be summarized: why the rest failed */
   error?: string;
   /** The session's token totals including the summary call */
@@ -466,6 +569,8 @@ export type BtwEvent =
 
 // SSE events streamed from POST /api/chat
 export type ChatEvent =
+  /** /goal: the state after a turn (checking = the checker is reading it now); prompt = send it for the next round */
+  | { type: "goal"; goal: GoalState; checking?: boolean; prompt?: string; note?: string }
   | { type: "conversation"; conversation: Conversation }
   /** The user message was saved: its id identifies this turn (restore points) */
   | { type: "turn"; turnId: number }
@@ -474,7 +579,7 @@ export type ChatEvent =
   | { type: "message_start" }
   | { type: "token"; text: string }
   | { type: "tool_call"; name: string; args: Record<string, unknown>; callId?: string }
-  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[]; outcome?: ToolOutcome; sub?: SubagentProgress }
+  | { type: "tool_result"; name: string; output: string; callId?: string; images?: number; diffs?: FileDiff[]; outcome?: ToolOutcome; sub?: SubagentProgress; config?: ConfigEffect; masked?: MaskedSecret[] }
   | {
       type: "confirm_request";
       id: string;
@@ -499,7 +604,8 @@ export type ChatEvent =
   /** Older messages are being summarized (near the context limit) / were summarized */
   | {
       type: "compact";
-      status: "start" | "progress" | "done" | "skipped" | "failed";
+      /** ask: near the limit with "Tanya dulu" on: nothing done yet, the app offers "Ringkas sekarang" */
+      status: "start" | "progress" | "done" | "skipped" | "failed" | "ask";
       /** done: stored id of the first user message still sent word for word */
       fromTurnId?: number;
       summaryChars?: number;
@@ -508,6 +614,10 @@ export type ChatEvent =
       total?: number;
       /** done: older messages left out because summarizing them failed */
       dropped?: number;
+      /** done: messages the model no longer sees word for word (still stored and searchable) */
+      count?: number;
+      /** done: the older messages were left out on purpose (mode "drop"), not summarized */
+      droppedAll?: boolean;
       /** failed, or done with `dropped` / only partly: why summarizing failed */
       message?: string;
     }
@@ -542,9 +652,27 @@ export type ChatEvent =
   /** The model rejected the chosen thinking level: the reply was asked again without it */
   /** pc_stopped: Kendali PC was stopped with the shortcut (Ctrl+Alt+Shift+Backspace) or POST /api/pc/stop */
   | { type: "notice"; code: "thinking_unsupported" | "pc_stopped" }
+  /** A key hit its limit or was refused: the same model goes on with the provider's next key */
+  | { type: "notice"; code: "key_switched"; label: string }
   /** Project instruction files of the workspace (AGENTS.md, CLAUDE.md, …) followed in this reply */
   | { type: "instructions"; files: string[] }
   | { type: "error"; message: string };
+
+/** Search over all sessions (sidebar search): one message that has the words */
+export interface ChatSearchHit {
+  conversationId: string;
+  title: string;
+  folderId: string | null;
+  messageId: number;
+  role: "user" | "assistant";
+  /** A short piece of the message around the first match */
+  snippet: string;
+  createdAt: number;
+}
+
+export interface ChatSearchResponse {
+  hits: ChatSearchHit[];
+}
 
 // Accent theme identifiers (Primal pink default, Abyssal red, Chaos blue)
 export type AccentTheme = "abyssal" | "primal" | "chaos";
@@ -716,6 +844,8 @@ export interface ChatRequest {
    * can be brought back with "Undo" (restore-undo) until the next message.
    */
   edit?: { turnId: number; restoreFiles?: boolean };
+  /** /goal: this message starts a goal (the session keeps going until the checker agrees it is reached) */
+  goal?: GoalStart;
 }
 
 // ---------- Settings → Models (LLM providers) ----------
@@ -734,6 +864,12 @@ export interface ProviderInfo {
   hasApiKey: boolean;
   /** Masked hint such as "sk-…a1b2" */
   apiKeyHint: string;
+  /** Name of the main key ("" = Key 1) */
+  apiKeyLabel?: string;
+  /** Extra API keys for the same models (masked); used when a key is limited or refused, or in turns */
+  extraKeys?: ProviderKeyInfo[];
+  /** "order": the next key only when one is limited/refused · "round": the keys take turns */
+  keyMode?: ProviderKeyMode;
   models: string[];
   enabled: boolean;
   /** "env" provider is configured in .env and cannot be edited/deleted from the UI */
@@ -743,12 +879,34 @@ export interface ProviderInfo {
   checkedAt?: number;
 }
 
+export type ProviderKeyMode = "order" | "round";
+/** At most this many keys per provider (the main key included) */
+export const MAX_PROVIDER_KEYS = 20;
+
+export interface ProviderKeyInfo {
+  id: string;
+  label: string;
+  /** Masked, e.g. "sk-…a1b2" */
+  hint: string;
+}
+
+/** One extra key in a save: with `id` and no `key` = keep that saved key (label may change) */
+export interface ProviderKeyInput {
+  id?: string;
+  label?: string;
+  key?: string;
+}
+
 export interface ProviderInput {
   name?: string;
   kind?: ProviderKind;
   baseUrl?: string;
   /** undefined = keep existing key, "" = clear key */
   apiKey?: string;
+  apiKeyLabel?: string;
+  /** The full list of extra keys (replaces the saved list); undefined = keep */
+  extraKeys?: ProviderKeyInput[];
+  keyMode?: ProviderKeyMode;
   models?: string[];
   enabled?: boolean;
 }
@@ -758,6 +916,8 @@ export interface ProviderTestRequest {
   providerId?: string;
   baseUrl?: string;
   apiKey?: string;
+  /** Test one saved extra key of the provider */
+  keyId?: string;
 }
 
 export interface ProviderTestResult {
@@ -1098,10 +1258,25 @@ export interface AgentLoopSettings {
   autoCompact: boolean;
   /** Context use (% of the window) that triggers the summary / trimming of old tool output */
   compactAt: number;
-  /** Summarizing failed: leave the rest of the older messages out of the model's memory (with a marker) */
+  /** Summarizing failed: leave the rest of the older messages out of the model's memory (with a marker).
+   *  Kept in step with compactMode ("summarize_drop" = true). */
   compactDropOnFail: boolean;
-  /** Context window of the models in tokens; null = LLM_CONTEXT_WINDOW (.env, default 128 000) */
+  /** "Percakapan panjang": summarize the older messages, leave them out (free, no model call), or summarize and
+   *  leave out what could not be summarized */
+  compactMode: CompactMode;
+  /** Newest turns that always stay word for word; 0 = automatic (about 30% of the window) */
+  compactKeepTurns: number;
+  /** Ask before the older messages are summarized / left out (a card with "Ringkas sekarang") instead of doing it */
+  compactAsk: boolean;
+  /** Provider + model that writes the summaries; "" = the chat's own model (a cheaper one saves cost) */
+  compactProviderId: string;
+  compactModel: string;
+  /** Context window in tokens for every model; null = automatic per model (provider list, known models, errors) */
   contextWindow: number | null;
+  /** /goal: rounds (a reply + the checker) before it stops and offers "Lanjutkan" */
+  goalMaxRounds: number;
+  /** /goal: tokens one goal may use in total before it stops (null = no limit) */
+  goalMaxTokens: number | null;
   /** "Cek sekarang" under a reply that changed files: runs the project's tests; a failure goes back to the agent */
   testCheck: boolean;
   /** "Izinkan subagen": the agent may hand tasks to subagents (off = no subagent tool, running ones stop) */
@@ -1113,6 +1288,15 @@ export interface AgentLoopSettings {
   subagentModel: string;
   /** Max tool steps of one subagent */
   subagentMaxSteps: number;
+}
+
+export const COMPACT_MODES = ["summarize", "drop", "summarize_drop"] as const;
+export type CompactMode = (typeof COMPACT_MODES)[number];
+
+/** Where a model's context window comes from (Settings, .env, the provider/an error, the built-in list, fallback) */
+export interface ContextWindowInfo {
+  tokens: number;
+  source: "settings" | "env" | "provider" | "known" | "default";
 }
 
 // ---------- voice input (speech → text in the composer) ----------

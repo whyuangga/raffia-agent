@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   AgentLoopSettings,
+  CompactMode,
   BuiltinSettingsPatch,
   BuiltinSettingsPublic,
   InstalledPlugin,
@@ -1036,8 +1037,14 @@ function agentDraft(a: AgentLoopSettings) {
     maxImages: String(a.maxImages),
     autoCompact: a.autoCompact,
     compactAt: String(a.compactAt),
-    compactDropOnFail: a.compactDropOnFail,
+    compactMode: a.compactMode,
+    compactKeepTurns: a.compactKeepTurns ? String(a.compactKeepTurns) : "",
+    compactAsk: a.compactAsk,
+    compactProviderId: a.compactProviderId,
+    compactModel: a.compactModel,
     contextWindow: a.contextWindow === null ? "" : String(a.contextWindow),
+    goalMaxRounds: String(a.goalMaxRounds),
+    goalMaxTokens: a.goalMaxTokens === null ? "" : String(a.goalMaxTokens),
     testCheck: a.testCheck,
     subagents: a.subagents,
     subagentEdits: a.subagentEdits,
@@ -1062,6 +1069,8 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
   }, []);
   const ownModel = d.subagentModel.trim() !== "" || d.subagentProviderId !== "";
   const subProvider = providers.find((p) => p.id === d.subagentProviderId);
+  const ownSummarizer = d.compactModel.trim() !== "" || d.compactProviderId !== "";
+  const sumProvider = providers.find((p) => p.id === d.compactProviderId);
   return (
     <div className="pane">
       <Head
@@ -1113,23 +1122,94 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
       <section className="pane-card">
         <div className="pane-card-title">{t("Percakapan panjang")}</div>
         <Toggle
-          label={t("Ringkas otomatis saat hampir penuh")}
-          hint={t("Pesan lama diringkas oleh model yang sama supaya percakapan bisa terus berlanjut. Riwayat di layar tetap utuh; hanya ingatan model yang diringkas.")}
+          label={t("Atur otomatis saat hampir penuh")}
+          hint={t("Supaya sesi terasa tanpa batas. Riwayat di layar tetap utuh dan bisa dicari; yang berubah hanya ingatan model. Selalu ada tanda di chat.")}
           checked={d.autoCompact}
           onChange={(v) => set("autoCompact", v)}
         />
+        <div className="form-field">
+          <span>{t("Cara mengatur pesan lama")}</span>
+          <Seg<CompactMode>
+            value={d.compactMode}
+            options={[
+              ["summarize", t("Ringkas")],
+              ["drop", t("Buang yang lama")],
+              ["summarize_drop", t("Ringkas lalu buang")],
+            ]}
+            onChange={(v) => set("compactMode", v)}
+          />
+          <small>
+            {d.compactMode === "drop"
+              ? t("Gratis: pesan lama tidak lagi dikirim ke model, tanpa memanggil model. Raffia tetap bisa mencarinya kalau perlu.")
+              : d.compactMode === "summarize"
+                ? t("Pesan lama diringkas model. Kalau meringkas gagal, percakapan lanjut tanpa ringkasan (bisa ditolak karena terlalu panjang).")
+                : t("Pesan lama diringkas model; yang gagal diringkas dibuang dari ingatan model supaya percakapan tetap muat (bawaan).")}
+          </small>
+        </div>
         <Toggle
-          label={t("Kalau meringkas gagal, lepas pesan lama dari ingatan model")}
-          hint={t("Supaya percakapan tetap muat dan bisa lanjut. Selalu ada tanda di chat; riwayat di layar tetap utuh. Kalau dimatikan, percakapan lanjut tanpa ringkasan (bisa ditolak karena terlalu panjang).")}
-          checked={d.compactDropOnFail}
-          onChange={(v) => set("compactDropOnFail", v)}
+          label={t("Tanya dulu sebelum meringkas atau membuang")}
+          hint={t("Muncul kartu dengan tombol Ringkas sekarang / Buang yang lama. Mati = langsung dikerjakan.")}
+          checked={d.compactAsk}
+          onChange={(v) => set("compactAsk", v)}
         />
         <div className="field-grid">
-          <Field label={t("Ringkas saat konteks terpakai")} hint={t("Persen dari context window (50–95).")}>
+          <Field label={t("Mulai saat konteks terpakai")} hint={t("Persen dari context window (50–95).")}>
             <NumberField value={d.compactAt} min={50} max={95} suffix="%" onChange={(v) => set("compactAt", v)} />
           </Field>
-          <Field label={t("Context window model")} hint={t("Kosong = LLM_CONTEXT_WINDOW atau 128.000 token. Isi sesuai model yang kamu pakai.")}>
-            <NumberField value={d.contextWindow} min={4000} step={1000} placeholder={t("bawaan")} suffix={t("token")} onChange={(v) => set("contextWindow", v)} />
+          <Field label={t("Pesan terbaru yang tetap utuh")} hint={t("Jumlah giliran chat terakhir yang tidak diringkas. Kosong = otomatis.")}>
+            <NumberField value={d.compactKeepTurns} min={1} max={50} placeholder={t("otomatis")} suffix={t("giliran")} onChange={(v) => set("compactKeepTurns", v)} />
+          </Field>
+          <Field label={t("Context window model")} hint={t("Kosong = otomatis per model (dari daftar provider, daftar bawaan, atau pesan error). Isi untuk memaksa satu angka.")}>
+            <NumberField value={d.contextWindow} min={4000} step={1000} placeholder={t("otomatis")} suffix={t("token")} onChange={(v) => set("contextWindow", v)} />
+          </Field>
+        </div>
+        {d.compactMode !== "drop" && (
+          <div className="form-field">
+            <span>{t("Model peringkas")}</span>
+            <Seg
+              value={ownSummarizer ? "own" : "same"}
+              options={[
+                ["same", t("Ikuti model chat")],
+                ["own", t("Model sendiri")],
+              ]}
+              onChange={(v) => setD((p) => (v === "same" ? { ...p, compactProviderId: "", compactModel: "" } : { ...p, compactProviderId: p.compactProviderId || providers[0]?.id || "" }))}
+            />
+            <small>{t("Model yang lebih murah untuk meringkas menghemat biaya.")}</small>
+          </div>
+        )}
+        {d.compactMode !== "drop" && ownSummarizer && (
+          <div className="field-grid">
+            <Field label={t("Provider")}>
+              <select className="field" value={d.compactProviderId} onChange={(e) => set("compactProviderId", e.target.value)}>
+                {!sumProvider && <option value={d.compactProviderId}>{d.compactProviderId || "—"}</option>}
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("Model")} hint={!d.compactModel.trim() ? t("Isi nama modelnya, kalau kosong model chat yang meringkas.") : undefined}>
+              <input className="field mono-input" list="summarizer-models" value={d.compactModel} placeholder="model-id" onChange={(e) => set("compactModel", e.target.value)} />
+              <datalist id="summarizer-models">
+                {(sumProvider?.models ?? []).slice(0, 200).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </Field>
+          </div>
+        )}
+      </section>
+
+      <section className="pane-card">
+        <div className="pane-card-title">{t("Target (/goal)")}</div>
+        <p className="pane-card-sub">{t("Ketik /goal lalu targetnya: Raffia terus bekerja sampai pemeriksa terpisah setuju targetnya tercapai, atau sampai batas di bawah. Tambahkan --tes di akhir supaya pemeriksa juga menjalankan perintah tes proyek.")}</p>
+        <div className="field-grid">
+          <Field label={t("Maks putaran")} hint={t("Satu putaran = satu jawaban + pemeriksaan.")}>
+            <NumberField value={d.goalMaxRounds} min={1} max={30} suffix={t("putaran")} onChange={(v) => set("goalMaxRounds", v)} />
+          </Field>
+          <Field label={t("Batas token")} hint={t("Total token satu target. Kosong = tanpa batas.")}>
+            <NumberField value={d.goalMaxTokens} min={10000} step={10000} placeholder={t("tanpa batas")} suffix={t("token")} onChange={(v) => set("goalMaxTokens", v)} />
           </Field>
         </div>
       </section>
@@ -1260,8 +1340,14 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               maxImages: num(d.maxImages, a.maxImages),
               autoCompact: d.autoCompact,
               compactAt: num(d.compactAt, a.compactAt),
-              compactDropOnFail: d.compactDropOnFail,
+              compactMode: d.compactMode,
+              compactKeepTurns: d.compactKeepTurns.trim() ? num(d.compactKeepTurns, 0) : 0,
+              compactAsk: d.compactAsk,
+              compactProviderId: d.compactModel.trim() ? d.compactProviderId : "",
+              compactModel: d.compactModel.trim(),
               contextWindow: numOrNull(d.contextWindow),
+              goalMaxRounds: num(d.goalMaxRounds, a.goalMaxRounds),
+              goalMaxTokens: numOrNull(d.goalMaxTokens),
               testCheck: d.testCheck,
               subagents: d.subagents,
               subagentEdits: d.subagentEdits,

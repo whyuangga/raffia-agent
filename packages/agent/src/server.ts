@@ -43,7 +43,7 @@ import { checkShellCommand, normalizeAccessMode } from "./access.js";
 import { clearShellCache, resolveShell as resolveUserShell, shellsInfo, testShell } from "./shells.js";
 import { turnFileChanges } from "./turn_changes.js";
 import { getChangedFiles, getWorkspaceChanges, listWorkspaceDir, mimeOf, readWorkspaceFile, resultFiles, servableFile, snapshotFiles, type FileStamp } from "./workspace.js";
-import type { StreamChatFn } from "./llm.js";
+import type { LlmEndpoint, StreamChatFn } from "./llm.js";
 import {
   ProviderInputError,
   createProvider,
@@ -54,6 +54,8 @@ import {
   testProviderEndpoint,
   updateProvider,
   ENV_PROVIDER_ID,
+  endpointOf,
+  providerKeyById,
 } from "./providers.js";
 import { PluginError, PluginManager } from "./plugins.js";
 import { getSecrets, getSettings, loadSettings, normalizeShell, publicSettings, updateSettings, WEB_SEARCH_PROVIDERS } from "./settings.js";
@@ -65,7 +67,13 @@ import { getScheduler, ScheduleError, Scheduler, setScheduler, type ScheduleRunn
 import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames, getToolSchemas } from "./tools.js";
-import { compactConversation, contextWindow, shouldCompact, tokensOf, type CompactOptions } from "./compact.js";
+import { resetConfigUndo, setConfigToolStore } from "./config_tools.js";
+import { resetKeyPool } from "./key_pool.js";
+import { searchAllChats, setChatSearchStore } from "./chat_search.js";
+import { createWorktree, mergeWorktree, removeWorktree, worktreeStatus, WorktreeError } from "./worktree.js";
+import { afterCheck, checkGoal, goalPrompt, goalTokensUsed, nextRoundPrompt, pauseReason, resumeGoal, resumePrompt, startGoal, type GoalCheckInput } from "./goal.js";
+import { contextWindowInfo, learnFromError, setContextWindowStore } from "./context_windows.js";
+import { compactConversation, contextWindow, pinnedPrompt, shouldCompact, tokensOf, type CompactOptions } from "./compact.js";
 import { askBtw } from "./btw.js";
 import { setChatPluginManager } from "./plugin_tools.js";
 import { McpError, McpManager, oauthResultPage, setMcp } from "./mcp.js";
@@ -75,7 +83,7 @@ import { BackupError, BackupManager, cleanUi, getBackups, inspectBackup, setBack
 import { catalogEntry, MCP_CATALOG, searchRegistry } from "./mcp_catalog.js";
 import { networkInfo } from "./network.js";
 import { CHECK_COMMAND_MAX, getCheckCommand, guessCheckCommand, resolveCheckCommand, runCheck, setCheckCommand } from "./check.js";
-import type { McpServerInfo, McpTemplate, SharedFileWarning, UiLang } from "@raffia/shared";
+import type { ChatSearchResponse, ContextWindowInfo, Conversation, GoalContinueResponse, GoalState, WorktreeResponse, McpServerInfo, McpTemplate, SharedFileWarning, UiLang } from "@raffia/shared";
 import { KANVAS_DIR } from "@raffia/shared";
 import { buildSite, kanvasBuildNote, normalizeSite, sanitizeBuild, SiteError, siteErrorText } from "./kanvas_build.js";
 import { designWritable, isBoardPath, KANVAS_PREFIX, KANVAS_SHIM, libsFor, listKanvasProjects, rewriteHtmlVh, rewriteVh, sanitizeDesign } from "./kanvas.js";
@@ -185,6 +193,9 @@ export function createServer(deps: ServerDeps = {}) {
   setSearchStatusStore(store);
   setMemoryStore(store);
   setUpdateStore(store);
+  setConfigToolStore(store, deps.fetchImpl);
+  setChatSearchStore(store);
+  setContextWindowStore(store);
   setChatPluginManager(plugins);
   const mcp =
     deps.mcp !== undefined
@@ -447,6 +458,21 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(buildUsageReport(store.usageRows(since), days, (id) => names.get(id || ENV_PROVIDER_ID) ?? ""));
   });
 
+  // ---------- Context window of a model (the ring in the composer follows the chosen model) ----------
+  app.get("/api/context-window", (req: Request, res: Response) => {
+    const model = typeof req.query.model === "string" ? req.query.model.slice(0, 200) : "";
+    const body: ContextWindowInfo = contextWindowInfo(getSettings().agent, model || config.llmModel);
+    res.json(body);
+  });
+
+  // ---------- Search in every session (sidebar search) ----------
+  app.get("/api/search", (req: Request, res: Response) => {
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    const body: ChatSearchResponse = { hits: searchAllChats(store, q, limit) };
+    res.json(body);
+  });
+
   app.post("/api/providers", (req: Request, res: Response) => {
     try {
       res.status(201).json(createProvider(store, (req.body ?? {}) as ProviderInput));
@@ -494,11 +520,18 @@ export function createServer(deps: ServerDeps = {}) {
           return;
         }
         baseUrl = baseUrl || row.base_url;
-        apiKey = body.apiKey !== undefined && body.apiKey !== "" ? body.apiKey : row.api_key;
+        const keyId = typeof body.keyId === "string" ? body.keyId : "";
+        const saved = keyId ? providerKeyById(row, keyId) : row.api_key;
+        if (saved === undefined) {
+          res.status(404).json({ error: pick(reqLang(req), "Key tidak ditemukan.", "Key not found.") });
+          return;
+        }
+        apiKey = body.apiKey !== undefined && body.apiKey !== "" ? body.apiKey : saved;
       }
     }
     const result = await testProviderEndpoint(baseUrl, apiKey, deps.fetchImpl);
-    if (id && !body.baseUrl && (body.apiKey === undefined || body.apiKey === "")) {
+    // The status dot follows the main key
+    if (id && !body.baseUrl && !body.keyId && (body.apiKey === undefined || body.apiKey === "")) {
       recordProviderStatus(store, id, result);
     }
     res.json(result);
@@ -1123,6 +1156,9 @@ export function createServer(deps: ServerDeps = {}) {
       }
       await Promise.race([run.done, new Promise((r) => setTimeout(r, 5_000))]);
     }
+    // A session in its own worktree: the folder goes, its branch stays (the work is still in git)
+    const wt = store.getConversation(req.params.id)?.worktree;
+    if (wt) await removeWorktree(wt, "keep").catch(() => {});
     store.deleteConversation(req.params.id);
     res.json({ ok: true });
   });
@@ -1885,6 +1921,151 @@ export function createServer(deps: ServerDeps = {}) {
   });
 
   // ---------- Summarize now (older messages → summary) ----------
+  /** Who writes the summaries: Settings → "Model peringkas", else the chat's own model (sizes follow the chat's model) */
+  const summarizer = (
+    model: string,
+    providerId: string | undefined,
+    endpoint: LlmEndpoint | undefined
+  ): { model: string; providerId: string | undefined; endpoint?: LlmEndpoint; chatModel: string } => {
+    const a = getSettings().agent;
+    if (a.compactModel && !deps.streamFn) {
+      try {
+        const pid = a.compactProviderId || undefined;
+        return { model: a.compactModel, providerId: pid, endpoint: endpointOf(resolveProvider(store, pid)), chatModel: model };
+      } catch {
+        /* the chosen provider is gone: the chat's own model writes it */
+      }
+    } else if (a.compactModel) return { model: a.compactModel, providerId: a.compactProviderId || providerId, endpoint, chatModel: model };
+    return { model, providerId, endpoint, chatModel: model };
+  };
+
+  // Pin a message: it always reaches the model, even after a summary or when old messages are left out
+  app.post("/api/conversations/:id/messages/:mid/pin", (req: Request, res: Response) => {
+    const ok = store.setMessagePinned(req.params.id, Number(req.params.mid), req.body?.pinned !== false);
+    if (!ok) {
+      res.status(404).json({ error: pick(reqLang(req), "Pesan tidak ditemukan.", "Message not found.") });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // ---------- "Sesi terpisah": the session in its own git worktree ----------
+  const worktreeConv = (req: Request, res: Response): Conversation | null => {
+    const conv = store.getConversation(req.params.id);
+    if (!conv) {
+      res.status(404).json({ error: pick(reqLang(req), "Sesi tidak ditemukan.", "Session not found.") });
+      return null;
+    }
+    return conv;
+  };
+  const worktreeFail = (res: Response, e: unknown) =>
+    res.status(e instanceof WorktreeError ? 400 : 500).json({ error: (e as Error)?.message ?? String(e) });
+  app.get("/api/conversations/:id/worktree", async (req: Request, res: Response) => {
+    const conv = worktreeConv(req, res);
+    if (!conv) return;
+    const body: WorktreeResponse = { conversation: conv, ...(conv.worktree ? await worktreeStatus(conv.worktree).catch(() => ({})) : {}) };
+    res.json(body);
+  });
+  app.post("/api/conversations/:id/worktree", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const conv = worktreeConv(req, res);
+    if (!conv) return;
+    if (conv.worktree) {
+      res.json({ conversation: conv } satisfies WorktreeResponse);
+      return;
+    }
+    if (runningChats.has(conv.id)) {
+      res.status(409).json({ error: pick(lang, "Sesi ini masih berjalan. Tunggu selesai atau hentikan dulu.", "This session is still running. Wait for it or stop it first.") });
+      return;
+    }
+    try {
+      const workDir = conv.workspaceDir && isDirectory(conv.workspaceDir) ? conv.workspaceDir : config.workspaceDir;
+      const wt = await createWorktree(conv.id, workDir, config.worktreeDir, lang);
+      store.setWorktree(conv.id, { ...wt, ...(conv.workspaceDir ? { prevDir: conv.workspaceDir } : {}) });
+      res.json({ conversation: store.getConversation(conv.id)! } satisfies WorktreeResponse);
+    } catch (e) {
+      worktreeFail(res, e);
+    }
+  });
+  app.post("/api/conversations/:id/worktree/merge", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const conv = worktreeConv(req, res);
+    if (!conv) return;
+    if (!conv.worktree) {
+      res.status(400).json({ error: pick(lang, "Sesi ini tidak memakai sesi terpisah.", "This session doesn't use a separate worktree.") });
+      return;
+    }
+    if (runningChats.has(conv.id)) {
+      res.status(409).json({ error: pick(lang, "Sesi ini masih berjalan. Tunggu selesai atau hentikan dulu.", "This session is still running. Wait for it or stop it first.") });
+      return;
+    }
+    try {
+      const r = await mergeWorktree(conv.worktree, `Raffia: ${conv.title}`.slice(0, 200), lang);
+      if (!r.conflicts) store.setWorktree(conv.id, null, conv.worktree.prevDir ?? null);
+      res.json({ conversation: store.getConversation(conv.id)!, ...r } satisfies WorktreeResponse);
+    } catch (e) {
+      worktreeFail(res, e);
+    }
+  });
+  app.delete("/api/conversations/:id/worktree", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const conv = worktreeConv(req, res);
+    if (!conv) return;
+    if (!conv.worktree) {
+      res.json({ conversation: conv } satisfies WorktreeResponse);
+      return;
+    }
+    if (runningChats.has(conv.id)) {
+      res.status(409).json({ error: pick(lang, "Sesi ini masih berjalan. Tunggu selesai atau hentikan dulu.", "This session is still running. Wait for it or stop it first.") });
+      return;
+    }
+    try {
+      await removeWorktree(conv.worktree, "discard");
+      store.setWorktree(conv.id, null, conv.worktree.prevDir ?? null);
+      res.json({ conversation: store.getConversation(conv.id)! } satisfies WorktreeResponse);
+    } catch (e) {
+      worktreeFail(res, e);
+    }
+  });
+
+  // /goal: "Lanjutkan" on a paused goal (new rounds + token budget), and stopping a goal
+  app.post("/api/conversations/:id/goal/continue", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const conv = store.getConversation(req.params.id);
+    if (!conv?.goal || conv.goal.status === "done") {
+      res.status(404).json({ error: pick(lang, "Tidak ada target yang bisa dilanjutkan.", "There is no goal to continue.") });
+      return;
+    }
+    const goal = resumeGoal(conv.goal, goalTokensUsed(conv.usage), getSettings().agent);
+    store.setGoal(conv.id, goal);
+    const body: GoalContinueResponse = { goal, prompt: resumePrompt(goal, lang) };
+    res.json(body);
+  });
+  app.delete("/api/conversations/:id/goal", (req: Request, res: Response) => {
+    const conv = store.getConversation(req.params.id);
+    if (!conv) {
+      res.status(404).json({ error: pick(reqLang(req), "Sesi tidak ditemukan.", "Session not found.") });
+      return;
+    }
+    store.setGoal(conv.id, null);
+    res.json({ ok: true });
+  });
+
+  // "Ingat lagi semua": the summary goes away, the model sees every message word for word again
+  app.post("/api/conversations/:id/uncompact", (req: Request, res: Response) => {
+    const convId = req.params.id;
+    if (!store.getConversation(convId)) {
+      res.status(404).json({ error: pick(reqLang(req), "Percakapan tidak ditemukan.", "Conversation not found.") });
+      return;
+    }
+    if (runningChats.has(convId)) {
+      res.status(409).json({ error: pick(reqLang(req), "Sesi ini masih berjalan. Tunggu selesai atau hentikan dulu.", "This session is still running. Wait for it or stop it first.") });
+      return;
+    }
+    store.clearSummary(convId);
+    res.json({ ok: true });
+  });
+
   app.post("/api/conversations/:id/compact", async (req: Request, res: Response) => {
     const convId = req.params.id;
     if (!store.getConversation(convId)) {
@@ -1905,7 +2086,7 @@ export function createServer(deps: ServerDeps = {}) {
     if (!deps.streamFn || providerId) {
       try {
         const resolved = resolveProvider(store, providerId);
-        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+        endpoint = endpointOf(resolved);
       } catch (e) {
         if (!deps.streamFn) {
           res.status(400).json({ error: (e as Error).message });
@@ -1915,20 +2096,25 @@ export function createServer(deps: ServerDeps = {}) {
     }
     try {
       let usage: ConversationUsage | undefined;
+      const sum = summarizer(model, providerId, endpoint);
       const r = await compactConversation({
         store,
         convId,
-        model,
-        endpoint,
+        model: sum.model,
+        endpoint: sum.endpoint,
+        chatModel: sum.chatModel,
         streamFn: deps.streamFn,
         settings: getSettings().agent,
         force: true,
+        dropOnly: req.body?.mode === "drop",
         lang: reqLang(req),
         ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
-        onUsage: (u) => (usage = store.addConversationUsage(convId, u, { model, providerId }) ?? usage),
+        onUsage: (u) => (usage = store.addConversationUsage(convId, u, { model: sum.model, providerId: sum.providerId }) ?? usage),
       });
       const body: CompactResponse = {
-        ...(r ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars, ...(r.error ? { error: r.error } : {}) } : { compacted: false }),
+        ...(r
+          ? { compacted: true, fromTurnId: r.fromTurnId, summaryChars: r.summaryChars, count: r.count, ...(r.droppedAll ? { droppedAll: true } : {}), ...(r.error ? { error: r.error } : {}) }
+          : { compacted: false }),
         ...(usage ? { usage } : {}),
       };
       res.json(body);
@@ -1961,7 +2147,7 @@ export function createServer(deps: ServerDeps = {}) {
     if (!deps.streamFn || providerId) {
       try {
         const resolved = resolveProvider(store, providerId);
-        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+        endpoint = endpointOf(resolved);
       } catch (e) {
         if (!deps.streamFn) {
           res.status(400).json({ error: localize((e as Error).message, lang) });
@@ -2103,7 +2289,7 @@ export function createServer(deps: ServerDeps = {}) {
     if (!deps.streamFn || task.providerId) {
       try {
         const r = resolveProvider(store, task.providerId);
-        endpoint = { baseUrl: r.baseUrl, apiKey: r.apiKey };
+        endpoint = endpointOf(r);
       } catch (e) {
         if (!deps.streamFn) throw e;
       }
@@ -2136,7 +2322,7 @@ export function createServer(deps: ServerDeps = {}) {
       },
       resolveEndpoint: (id) => {
         const r = resolveProvider(store, id);
-        return { baseUrl: r.baseUrl, apiKey: r.apiKey };
+        return endpointOf(r);
       },
       onStep: persistStep(conv.id),
       checkpoint: (op) => recordCheckpoint(store, conv.id, turnId, op),
@@ -2161,6 +2347,9 @@ export function createServer(deps: ServerDeps = {}) {
     setSearchStatusStore(store);
     setMemoryStore(store);
     setUpdateStore(store);
+    setContextWindowStore(store);
+    resetKeyPool();
+    resetConfigUndo();
     getScheduler()?.reload();
     await mcp?.reload();
     if (plugins) await plugins.reloadAll();
@@ -2456,7 +2645,7 @@ export function createServer(deps: ServerDeps = {}) {
     if (!deps.streamFn || providerId) {
       try {
         const resolved = resolveProvider(store, providerId);
-        endpoint = { baseUrl: resolved.baseUrl, apiKey: resolved.apiKey };
+        endpoint = endpointOf(resolved);
       } catch (e) {
         // Keep the old .env behaviour for streamFn mocks; real requests fail early with a clear message.
         if (!deps.streamFn) {
@@ -2556,6 +2745,13 @@ export function createServer(deps: ServerDeps = {}) {
         send({ type: "edit", restored: cut.restored, failed: cut.failed });
       }
       const turnId = store.addMessage(conv.id, "user", composedUserMessage);
+      // /goal: this message starts a goal; the session keeps going until the checker agrees (or a limit stops it)
+      const goalText = typeof body.goal?.text === "string" ? body.goal.text.trim() : "";
+      if (goalText) {
+        const g = startGoal(goalText, body.goal?.check === true, turnId, goalTokensUsed(conv.usage), getSettings().agent);
+        store.setGoal(conv.id, g);
+        send({ type: "goal", goal: g });
+      }
       // A new message moves the chat on: the last restore can no longer be undone.
       // An edit is the exception: its "Undo" brings the old part back until the next message.
       if (editTurnId) store.markRestoreUndoEdit(conv.id, turnId);
@@ -2565,21 +2761,27 @@ export function createServer(deps: ServerDeps = {}) {
       runningChats.set(conv.id, running);
       // Near the context limit: summarize the older turns first, in pieces. If that fails, the older part not yet
       // summarized is left out with a marker (setting compactDropOnFail), or the chat goes on as it is.
+      const sum = summarizer(effectiveModel, providerId, endpoint);
       const compactOpts: CompactOptions = {
         store,
         convId: conv.id,
-        model: effectiveModel,
-        endpoint,
+        model: sum.model,
+        endpoint: sum.endpoint,
+        chatModel: sum.chatModel,
         streamFn: deps.streamFn,
         signal: abortController.signal,
         settings: getSettings().agent,
         overheadTokens: requestOverheadTokens(),
         lang,
         ...(tokenRatios.has(conv.id) ? { tokenRatio: tokenRatios.get(conv.id) } : {}),
-        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u, { model: effectiveModel, providerId }) }),
+        onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(conv.id, u, { model: sum.model, providerId: sum.providerId }) }),
         onProgress: (p) => send({ type: "compact", status: "progress", done: p.done, total: p.total }),
       };
-      if (shouldCompact(compactOpts)) {
+      const agentSettings = getSettings().agent;
+      if (agentSettings.compactAsk && agentSettings.autoCompact && shouldCompact(compactOpts)) {
+        // "Tanya dulu": nothing is summarized or left out yet; the app offers it (old tool output is still trimmed)
+        send({ type: "compact", status: "ask" });
+      } else if (shouldCompact(compactOpts)) {
         send({ type: "compact", status: "start" });
         try {
           const r = await compactConversation(compactOpts);
@@ -2592,6 +2794,8 @@ export function createServer(deps: ServerDeps = {}) {
                   summaryChars: r.summaryChars,
                   ...(r.dropped ? { dropped: r.dropped } : {}),
                   ...(r.error ? { message: r.error } : {}),
+                  count: r.count,
+                  ...(r.droppedAll ? { droppedAll: true } : {}),
                 }
               : { type: "compact", status: "skipped" }
           );
@@ -2601,7 +2805,10 @@ export function createServer(deps: ServerDeps = {}) {
         }
       }
       const history = store.getAgentMessages(conv.id);
-      const summary = store.getSummary(conv.id)?.content;
+      const storedSummary = store.getSummary(conv.id)?.content;
+      // Pinned messages from before the summary stay with the model word for word
+      const pins = storedSummary ? pinnedPrompt(store.pinnedBeforeSummary(conv.id)) : "";
+      const summary = storedSummary && pins ? `${storedSummary}\n\n${pins}` : storedSummary;
 
       const confirm = (
         tool: string,
@@ -2723,7 +2930,10 @@ export function createServer(deps: ServerDeps = {}) {
       const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
       // Jadikan website / Jadikan aplikasi (Kanvas): what was made / chosen goes along as a note for the model
       const build = sanitizeBuild(body.kanvasBuild);
-      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : ""].filter(Boolean).join("\n\n");
+      const activeGoal = store.getConversation(conv.id)?.goal;
+      const systemNote = [mentions?.note, build ? kanvasBuildNote(build) : "", activeGoal?.status === "running" ? goalPrompt(activeGoal) : ""]
+        .filter(Boolean)
+        .join("\n\n");
       const planTasks = planMode ? null : sanitizeTasks(body.planTasks);
       // Desain mode (Kanvas): the chosen libraries are made ready offline in desain/_lib first
       const designOpts = planMode || planTasks ? null : sanitizeDesign(body.design);
@@ -2770,6 +2980,9 @@ export function createServer(deps: ServerDeps = {}) {
         lang,
         ...(tokenRatios.has(convId) ? { tokenRatio: tokenRatios.get(convId) } : {}),
         onTokenRatio: (r) => tokenRatios.set(convId, r),
+        onMasked: (masked) => {
+          for (const m of masked) store.maskInConversation(convId, m.find, m.hint);
+        },
         onStep: (step) => {
           // Saved now, so no longer "being written"
           running.live = "";
@@ -2781,7 +2994,7 @@ export function createServer(deps: ServerDeps = {}) {
         resolveEndpoint: (id) => {
           if (deps.streamFn && !id) return undefined;
           const r = resolveProvider(store, id);
-          return { baseUrl: r.baseUrl, apiKey: r.apiKey };
+          return endpointOf(r);
         },
       });
       const workedMs = Math.max(0, Date.now() - turnStartedAt - waitedMs);
@@ -2802,11 +3015,60 @@ export function createServer(deps: ServerDeps = {}) {
         if (finalId !== undefined) store.mergeMessageMeta(finalId, { ...(files.length ? { files } : {}), ...(changes ? { fileChanges: changes } : {}) });
         send({ type: "files", files, ...(changes ? { changes } : {}) });
       }
+      // /goal: the separate checker reads the round; not done → the app sends the next round
+      const goalNow = store.getConversation(convId)?.goal;
+      if (goalNow?.status === "running" && !abortController.signal.aborted) {
+        send({ type: "goal", goal: goalNow, checking: true });
+        let test: GoalCheckInput["test"] = null;
+        if (goalNow.check) {
+          const cmd = resolveCheckCommand(store, conv.folderId, workDir);
+          if (cmd) {
+            const r = await runCheck(cmd.command, workDir, { shell: getSettings().shell, signal: abortController.signal, lang });
+            if (!r.cancelled) test = { command: cmd.command, ok: r.ok, exitCode: r.exitCode, output: r.output };
+          }
+        }
+        if (!abortController.signal.aborted) {
+          let next: GoalState;
+          let note: string | undefined;
+          try {
+            const verdict = await checkGoal({
+              store,
+              convId,
+              goal: goalNow,
+              model: effectiveModel,
+              endpoint,
+              streamFn: deps.streamFn,
+              signal: abortController.signal,
+              settings: getSettings().agent,
+              test,
+              lang,
+              onUsage: (u) => send({ type: "usage", ...u, total: store.addConversationUsage(convId, u, { model: effectiveModel, providerId }) }),
+            });
+            const used = goalTokensUsed(store.getConversation(convId)?.usage);
+            next = afterCheck(goalNow, verdict, used, test);
+            if (next.status === "paused") note = pauseReason(next, used, lang);
+          } catch (e) {
+            if (abortController.signal.aborted) throw e;
+            note = pick(lang, `Pemeriksa gagal: ${(e as Error)?.message ?? e}`, `The checker failed: ${(e as Error)?.message ?? e}`);
+            next = { ...goalNow, status: "paused", verdict: note, updatedAt: Date.now() };
+          }
+          store.setGoal(convId, next);
+          send({ type: "goal", goal: next, ...(note ? { note } : {}), ...(next.status === "running" ? { prompt: nextRoundPrompt(next, lang) } : {}) });
+        }
+      }
     } catch (e: unknown) {
       if (!abortController.signal.aborted) {
-        send({ type: "error", message: (e as Error)?.message ?? String(e) });
+        const message = (e as Error)?.message ?? String(e);
+        // "maximum context length is 131072 tokens": the model's size is remembered for next time
+        learnFromError(effectiveModel, message);
+        send({ type: "error", message });
       }
     } finally {
+      // Stopped in the middle of a goal: it pauses ("Lanjutkan" goes on from here)
+      if (abortController.signal.aborted && runningId) {
+        const g = store.getConversation(runningId)?.goal;
+        if (g?.status === "running") store.setGoal(runningId, { ...g, status: "paused", verdict: pick(lang, "Dihentikan.", "Stopped."), updatedAt: Date.now() });
+      }
       if (runningId) {
         runningChats.delete(runningId);
         endPcControl(runningId);

@@ -17,18 +17,24 @@ interface Props {
   onClose: () => void;
   /** Changes each time Ctrl+F is pressed again: the box takes the focus and selects its text */
   focusTick: number;
+  /** Words to find right away (opened from the sidebar search) */
+  seed?: string;
 }
 
 /** Small search box at the top right of the chat (Ctrl+F): marks the matches, ↑↓ / Enter go through them. */
-export default function ChatSearch({ scrollRef, onClose, focusTick }: Props) {
+export default function ChatSearch({ scrollRef, onClose, focusTick, seed }: Props) {
   useLang();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(seed ?? "");
   const [total, setTotal] = useState(0);
   const [current, setCurrent] = useState(-1);
   const rangesRef = useRef<Range[]>([]);
   const currentRef = useRef(-1);
   currentRef.current = current;
+
+  useEffect(() => {
+    if (seed) setQuery(seed);
+  }, [seed]);
 
   useEffect(() => {
     inputRef.current?.focus();

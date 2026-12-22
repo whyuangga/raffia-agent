@@ -1834,6 +1834,10 @@ body.is-resizing .sidebar {
   font-size: 12.5px;
 }
 
+.compact-marker-btn {
+  color: var(--accent);
+}
+
 .compact-marker::before,
 .compact-marker::after {
   content: "";
@@ -1894,6 +1898,17 @@ body.is-resizing .sidebar {
 .msg-user:hover .user-actions,
 .user-actions:focus-within {
   opacity: 1;
+}
+.user-actions .on,
+.user-pinned {
+  color: var(--accent);
+}
+.user-pinned {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  margin-top: 4px;
 }
 @media (hover: none) {
   .user-actions {

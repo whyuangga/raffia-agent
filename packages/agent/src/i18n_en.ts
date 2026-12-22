@@ -28,6 +28,9 @@ export const EN: Record<string, string> = {
   "Base URL tidak valid (harus http:// atau https://).": "Invalid base URL (must be http:// or https://).",
   "Provider .env hanya bisa diubah lewat file .env.": "The .env provider can only be changed in the .env file.",
   "Provider .env tidak bisa dihapus dari UI.": "The .env provider cannot be deleted from the UI.",
+  "API key kosong.": "The API key is empty.",
+  "Key ini sudah tersimpan di provider tersebut.": "This key is already saved in that provider.",
+  "Paling banyak {n} key per provider.": "At most {n} keys per provider.",
   "Belum ada provider. Tambahkan provider di Settings → Models, atau isi LLM_API_KEY di file .env.":
     "No provider yet. Add a provider in Settings → Models, or set LLM_API_KEY in the .env file.",
   "Provider tidak ditemukan. Pilih ulang model di composer.": "Provider not found. Pick the model again in the composer.",
