@@ -154,8 +154,9 @@
 .ce-gutter {
   width: 44px;
   flex-shrink: 0;
-  padding: 10px 6px 24px 0;
+  padding: 10px 8px 24px 0;
   text-align: right;
+  white-space: pre;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
   line-height: 1.55;
@@ -200,6 +201,10 @@
   overflow: hidden;
 }
 
+.ce-search-layer {
+  color: transparent;
+}
+
 .ce-textarea {
   resize: none;
   background: transparent;
@@ -215,14 +220,12 @@
 
 .tok-kw {
   color: var(--tok-kw);
-  font-weight: 600;
 }
 .tok-st {
   color: var(--tok-st);
 }
 .tok-cm {
   color: var(--tok-cm);
-  font-style: italic;
 }
 .tok-nm {
   color: var(--tok-nm);

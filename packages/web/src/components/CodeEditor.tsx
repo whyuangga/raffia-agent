@@ -392,7 +392,7 @@ export default function CodeEditor({
           {searchHtml && (
             <pre
               ref={searchLayerRef}
-              className="ce-layer"
+              className="ce-layer ce-search-layer"
               aria-hidden="true"
               dangerouslySetInnerHTML={{ __html: searchHtml }}
             />
