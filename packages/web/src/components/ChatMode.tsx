@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DESIGN_LIBS, type DesignKind, type DesignLib, type DesignOptions, type DesignTech } from "@raffia/shared";
 import { IconCheck, IconChevronDown, IconListChecks, IconPalette, IconSliders, IconZap } from "./icons";
+import { shortModelName } from "../format";
 import { t } from "../i18n";
 import { useBackLayer } from "../back";
 import {
@@ -47,21 +48,39 @@ function usePop() {
 }
 
 /** Agent / Rencana / Desain menu in the chat box (Shift+Tab cycles; a bottom sheet on phones) */
-export function ModePicker({ mode, onChange, placement = "up" }: { mode: ChatMode; onChange: (m: ChatMode) => void; placement?: "up" | "down" }) {
+export function ModePicker({
+  mode,
+  onChange,
+  planModel,
+  placement = "up",
+}: {
+  mode: ChatMode;
+  onChange: (m: ChatMode) => void;
+  planModel?: string;
+  placement?: "up" | "down";
+}) {
   const { open, setOpen, ref } = usePop();
+  const shortPlan = planModel?.trim() ? shortModelName(planModel.trim()) : "";
   return (
     <div className="access-wrap mode-wrap" ref={ref}>
       <button
         type="button"
         className={`access-trigger mode-trigger mode-${mode} ${open ? "open" : ""}`}
         onClick={() => setOpen((o) => !o)}
-        title={t("Mode: {mode} (Shift+Tab untuk ganti)", { mode: modeLabel(mode) })}
+        title={
+          mode === "plan" && shortPlan
+            ? t("Mode: {mode} · memakai {model} (Shift+Tab untuk ganti)", { mode: modeLabel(mode), model: shortPlan })
+            : t("Mode: {mode} (Shift+Tab untuk ganti)", { mode: modeLabel(mode) })
+        }
         aria-label={t("Mode: {mode} (Shift+Tab untuk ganti)", { mode: modeLabel(mode) })}
         aria-keyshortcuts="Shift+Tab"
         aria-expanded={open}
       >
         {MODE_ICON[mode](15)}
-        <span className="access-trigger-label">{modeLabel(mode)}</span>
+        <span className="access-trigger-label">
+          {modeLabel(mode)}
+          {mode === "plan" && shortPlan ? ` · ${shortPlan}` : ""}
+        </span>
         <IconChevronDown size={12} className="chip-caret" />
       </button>
       {open && (
@@ -81,7 +100,10 @@ export function ModePicker({ mode, onChange, placement = "up" }: { mode: ChatMod
             >
               <span className="access-item-icon">{MODE_ICON[m](15)}</span>
               <span>
-                <strong>{modeLabel(m)}</strong>
+                <strong>
+                  {modeLabel(m)}
+                  {m === "plan" && shortPlan ? ` · ${shortPlan}` : ""}
+                </strong>
                 <small>{modeDescription(m)}</small>
               </span>
               {m === mode ? <IconCheck size={14} /> : <span className="access-item-gap" />}

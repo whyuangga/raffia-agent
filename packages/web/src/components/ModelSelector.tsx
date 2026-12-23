@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import type { ProviderInfo, ThinkingLevel } from "@raffia/shared";
+import { modelSupportsTools, type ProviderInfo, type ThinkingLevel } from "@raffia/shared";
 import { shortModelName } from "../format";
 import { menuSide } from "../popover";
 import { IconCheck, IconChevronDown, IconSearch, IconSettings } from "./icons";
@@ -203,14 +203,21 @@ export default function ModelSelector(p: Props) {
                     ) : (
                       models.map((m) => {
                         const selected = m === model && sameProvider(prov.id, providerId);
+                        const noTool = !modelSupportsTools(m, prov.noTools);
                         return (
                           <button
                             key={`${prov.id}:${m}`}
                             type="button"
                             className={`menu-item ${selected ? "selected" : ""}`}
                             onClick={() => pick(m, prov.id)}
+                            title={
+                              noTool
+                                ? t("Model ini kemungkinan tidak bisa memakai alat (baca/edit file, perintah). Cocok untuk tanya jawab.")
+                                : undefined
+                            }
                           >
                             <span className="mono-sm">{m}</span>
+                            {noTool && <span className="model-thinking-badge">{t("Tanpa alat")}</span>}
                             {selected && <IconCheck size={14} />}
                           </button>
                         );

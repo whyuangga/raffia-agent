@@ -24,11 +24,16 @@ describe("slash commands", () => {
 
   it("matches names in both languages and keeps the menu order", () => {
     expect(matchCommands("", COMMAND_ORDER)).toEqual(COMMAND_ORDER);
-    expect(matchCommands("r", COMMAND_ORDER)).toEqual(["plan", "compact"]);
+    expect(matchCommands("r", COMMAND_ORDER)).toEqual(["plan", "review", "compact"]);
+    expect(matchCommands("pe", COMMAND_ORDER)).toEqual(["review", "settings"]);
     expect(matchCommands("co", COMMAND_ORDER)).toEqual(["compact", "continue"]);
     expect(matchCommands("ringkas", ["new"])).toEqual([]);
     expect(commandName("compact", "id")).toBe("/ringkas");
     expect(commandName("compact", "en")).toBe("/compact");
+    expect(commandName("review", "id")).toBe("/periksa");
+    expect(commandName("review", "en")).toBe("/review");
+    expect(exactCommand("/periksa", COMMAND_ORDER)).toBe("review");
+    expect(exactCommand("/REVIEW", COMMAND_ORDER)).toBe("review");
   });
 
   it("recognises a command typed in full", () => {

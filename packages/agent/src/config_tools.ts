@@ -108,8 +108,8 @@ export const configToolSchemas: ToolSchema[] = [
       description:
         "Read or change Raffia's settings from the chat. action: get = current values (no key = all); set = change one setting; undo = revert the last change made from this chat. " +
         "Server keys: <section>.<name>, sections agent/web/shell/voice/pc, e.g. agent.maxSteps, agent.autoCompact, agent.compactAt, agent.compactMode (summarize|drop|summarize_drop), agent.compactKeepTurns (0 = automatic), agent.compactAsk (ask first), " +
-        "agent.contextWindow (null = automatic per model), agent.compactProviderId + agent.compactModel (a separate summarizer model), agent.subagents, agent.subagentEdits, agent.goalMaxRounds, agent.goalMaxTokens (null = no limit), " +
-        "agent.testCheck, agent.parallelTools, agent.temperature, agent.maxTokens, " +
+        "agent.contextWindow (null = automatic per model), agent.compactProviderId + agent.compactModel (a separate summarizer model), agent.planProviderId + agent.planModel (a separate model for Mode Rencana), agent.subagents, agent.subagentEdits, agent.goalMaxRounds, agent.goalMaxTokens (null = no limit), " +
+        "agent.testCheck, agent.afterEditCommand (command run automatically after AI edits files, '' = off), agent.afterEditTest (run workspace tests automatically after AI edits files), agent.parallelTools, agent.temperature, agent.maxTokens, " +
         "web.searchProvider (duckduckgo|parallel|keenable|brave|tavily|exa|searxng), web.maxResults, shell.timeoutMs, shell.confirmEach, voice.language, pc.enabled, memory.enabled, memory.autoSave; " +
         "search API keys: web.braveApiKey/web.tavilyApiKey/web.exaApiKey/web.parallelApiKey/web.keenableApiKey, voice.groqApiKey. " +
         "App keys: model (value = model ID, provider = provider name; applies to the next message), language (id|en|auto), theme (light|dark), accessMode (read-only|workspace-write|danger-full-access), autoOpen (open result files automatically), notify (notifications). " +

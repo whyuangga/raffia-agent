@@ -1,11 +1,22 @@
-import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "./Markdown";
-import { SUBAGENT_TOOL, type ChatMessage, type FileChange, type PlanProgress, type ProposedPlan, type SharedFileWarning, type ToolActivity } from "@raffia/shared";
-import { formatDuration, toolLabel } from "../format";
+import { loadChunk } from "../lazyChunk";
+import {
+  SUBAGENT_TOOL,
+  type ChatMessage,
+  type FileChange,
+  type PlanProgress,
+  type ProposedPlan,
+  type ProviderInfo,
+  type SharedFileWarning,
+  type ToolActivity,
+} from "@raffia/shared";
+import { formatDuration, shortModelName, toolLabel } from "../format";
 import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
   IconCheck,
   IconCheckCircle,
+  IconChevronLeft,
   IconChevronRight,
   IconCircle,
   IconCopy,
@@ -19,6 +30,7 @@ import {
   IconPinOff,
   IconPlay,
   IconPlus,
+  IconRefresh,
   IconUndo,
   IconWrench,
   IconX,
@@ -27,6 +39,13 @@ import {
   IconBrain,
   IconShieldAlert,
 } from "./icons";
+
+const RetryMenu = lazy(
+  loadChunk(
+    () => import("./RetryMenu"),
+    () => ({ default: () => <></> })
+  )
+);
 import { t, useLang } from "../i18n";
 import { useSmoothText } from "../motion";
 import { DiffCounts, DiffView, diffTotals } from "./DiffView";
@@ -61,8 +80,13 @@ interface Props {
   editBox?: ReactNode;
   /** The latest reply changed files and "Cek tes" is on: "Cek sekarang" runs the project's tests */
   onCheck?: () => void;
-  /** The result of "Cek sekarang" for this reply */
+  /** The result of "Cek sekarang" / verification card (#29) for this reply */
   checkSlot?: ReactNode;
+  /** Retry this turn with another model (#30) without changing the chat's active model */
+  onRetry?: (model: string, providerId: string) => void;
+  providers?: ProviderInfo[];
+  currentModel?: string;
+  currentProviderId?: string;
 }
 
 function Message(props: Props) {
@@ -143,26 +167,85 @@ function UserText({ text, onOpenFile }: { text: string; onOpenFile?: (path: stri
   );
 }
 
-function AssistantMessage({ message, streaming, liveActivities, onFork, onRestore, onContinue, onOpenFile, onRunPlan, onPlanComment, onOpenChat, enter, onCheck, checkSlot }: Props) {
-  const live = Boolean(liveActivities && liveActivities.length > 0);
-  const activities = live ? liveActivities! : message.activities ?? [];
+function AssistantMessage({
+  message,
+  streaming,
+  liveActivities,
+  onFork,
+  onRestore,
+  onContinue,
+  onOpenFile,
+  onRunPlan,
+  onPlanComment,
+  onOpenChat,
+  enter,
+  onCheck,
+  checkSlot,
+  onRetry,
+  providers,
+  currentModel,
+  currentProviderId,
+}: Props) {
+  const alts = message.altReplies ?? [];
+  const [verIdx, setVerIdx] = useState(alts.length);
+  const [retryOpen, setRetryOpen] = useState(false);
+  useEffect(() => {
+    setVerIdx(alts.length);
+  }, [alts.length]);
+
+  const viewingAlt = !streaming && verIdx < alts.length ? alts[verIdx] : null;
+  const live = !viewingAlt && Boolean(liveActivities && liveActivities.length > 0);
+  const activities = viewingAlt ? [] : live ? liveActivities! : message.activities ?? [];
+  const rawContent = viewingAlt ? viewingAlt.content : message.content;
   // Streamed text is revealed smoothly instead of in network-sized jumps
-  const content = useSmoothText(message.content, Boolean(streaming));
+  const content = useSmoothText(rawContent, Boolean(streaming && !viewingAlt));
   const hasText = content.trim().length > 0;
+  const rawWorked = viewingAlt ? viewingAlt.workedMs : message.workedMs;
+  const rawThought = viewingAlt ? undefined : message.thoughtMs;
+  const activeModel = viewingAlt ? viewingAlt.model : message.replyModel;
   // Long tasks end with a "Ringkasan" card (what was done + the changed files); it also carries the work time
-  const summaryCard = !streaming && !live && activities.length > 0 && isLongTask(activities.length, message.workedMs);
-  const worked = !streaming && !summaryCard && showWorked(message.workedMs, activities.length) ? message.workedMs : undefined;
+  const summaryCard = !viewingAlt && !streaming && !live && activities.length > 0 && isLongTask(activities.length, rawWorked);
+  const worked = !streaming && !summaryCard && showWorked(rawWorked, activities.length) ? rawWorked : undefined;
   // Plan mode: the proposed plan (editable + "Jalankan" on the latest reply); carrying one out: its ticked tasks
-  const plan = streaming ? null : planOf(activities);
+  const plan = streaming || viewingAlt ? null : planOf(activities);
 
   return (
     <div className={`msg msg-assistant ${enter ? "enter" : ""}`}>
-      {message.planProgress && <PlanProgressCard progress={message.planProgress} live={Boolean(streaming)} />}
+      {!streaming && alts.length > 0 && (
+        <div className="msg-thought" role="group" aria-label={t("Versi jawaban")}>
+          <button
+            type="button"
+            className="ghost-icon sm"
+            disabled={verIdx <= 0}
+            onClick={() => setVerIdx((i) => Math.max(0, i - 1))}
+            title={t("Versi sebelumnya")}
+            aria-label={t("Versi sebelumnya")}
+          >
+            <IconChevronLeft size={13} />
+          </button>
+          <span>
+            {verIdx + 1}/{alts.length + 1}
+            {activeModel ? ` · ${shortModelName(activeModel)}` : ""}
+          </span>
+          <button
+            type="button"
+            className="ghost-icon sm"
+            disabled={verIdx >= alts.length}
+            onClick={() => setVerIdx((i) => Math.min(alts.length, i + 1))}
+            title={t("Versi berikutnya")}
+            aria-label={t("Versi berikutnya")}
+          >
+            <IconChevronRight size={13} />
+          </button>
+        </div>
+      )}
 
-      {typeof message.thoughtMs === "number" && message.thoughtMs >= 1000 && (
+      {!viewingAlt && message.planProgress && <PlanProgressCard progress={message.planProgress} live={Boolean(streaming)} />}
+
+      {typeof rawThought === "number" && rawThought >= 1000 && (
         <div className="msg-thought" title={t("Lama model berpikir sebelum menjawab (semua langkah dijumlah)")}>
           <IconBrain size={13} />
-          <span>{t("Berpikir {time}", { time: formatWorked(message.thoughtMs) })}</span>
+          <span>{t("Berpikir {time}", { time: formatWorked(rawThought) })}</span>
         </div>
       )}
 
@@ -204,32 +287,54 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
 
       {plan && <PlanCard plan={plan} onRun={onRunPlan} onComment={onPlanComment} />}
 
-      {message.sharedFiles && message.sharedFiles.length > 0 && <SharedFilesNote files={message.sharedFiles} onOpenChat={onOpenChat} />}
+      {!viewingAlt && message.sharedFiles && message.sharedFiles.length > 0 && <SharedFilesNote files={message.sharedFiles} onOpenChat={onOpenChat} />}
 
       {summaryCard && (
-        <SummaryCard activities={activities} files={message.files} changes={message.fileChanges} workedMs={message.workedMs} onOpen={onOpenFile} />
+        <SummaryCard activities={activities} files={message.files} changes={message.fileChanges} workedMs={rawWorked} onOpen={onOpenFile} />
       )}
 
-      {!streaming && !summaryCard && onOpenFile && message.files && message.files.length > 0 && (
+      {!viewingAlt && !streaming && !summaryCard && onOpenFile && message.files && message.files.length > 0 && (
         <ResultFiles files={message.files} onOpen={onOpenFile} />
       )}
 
-      {(hasText || onRestore || onCheck || worked !== undefined) && !streaming && (
-        <div className="msg-actions">
-          {hasText && <CopyButton value={message.content} />}
-          {onCheck && (
+      {(hasText || onRestore || onCheck || onRetry || worked !== undefined) && !streaming && (
+        <div className="msg-actions" style={{ position: "relative" }}>
+          {hasText && <CopyButton value={rawContent} />}
+          {onRetry && (
+            <button
+              type="button"
+              className="msg-restore"
+              onClick={() => setRetryOpen((v) => !v)}
+              title={t("Ulangi jawaban ini dengan model lain tanpa mengganti model chat")}
+            >
+              <IconRefresh size={13} />
+              <span>{t("Ulangi…")}</span>
+            </button>
+          )}
+          {retryOpen && onRetry && (
+            <Suspense fallback={null}>
+              <RetryMenu
+                providers={providers ?? []}
+                currentModel={message.replyModel ?? currentModel}
+                currentProviderId={currentProviderId}
+                onSelect={onRetry}
+                onClose={() => setRetryOpen(false)}
+              />
+            </Suspense>
+          )}
+          {!viewingAlt && onCheck && (
             <button type="button" className="msg-restore msg-check" onClick={onCheck} title={t("Jalankan tes proyek untuk perubahan ini")}>
               <IconFlask size={14} />
               <span>{t("Cek sekarang")}</span>
             </button>
           )}
-          {onRestore && (
+          {!viewingAlt && onRestore && (
             <button type="button" className="msg-restore" onClick={onRestore} title={t("Kembalikan file yang diubah sejak pesan ini")}>
               <IconUndo size={14} />
               <span>{t("Kembalikan")}</span>
             </button>
           )}
-          {onFork && (
+          {!viewingAlt && onFork && (
             <button type="button" className="ghost-icon sm" onClick={onFork} title={t("Fork sesi dari sini")}>
               <IconFork size={15} />
             </button>
@@ -242,7 +347,7 @@ function AssistantMessage({ message, streaming, liveActivities, onFork, onRestor
         </div>
       )}
 
-      {!streaming && checkSlot}
+      {!viewingAlt && !streaming && checkSlot}
 
       {onContinue && !streaming && message.limitDone && (
         <div className="msg-continue quiet">

@@ -1,7 +1,7 @@
 {
-  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light. Raised for the batch of several sessions, /goal, multi-key providers and long-chat memory: entryCss 27 (the pin label + summary-marker button), totalJs 415 (the new features; CI also embeds RAFFIA_APP_VERSION, a few bytes more than a local build).",
+  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light. entryJs (125) and entryCss (27) kept tight; totalJs raised to 430 for lazy CodeEditor (#23), RetryMenu (#30), CheckRow card (#29), local model discovery (#25), /periksa (#7), post-edit rules (#6), and separate Plan model (#31).",
   "entryJs": 125,
   "entryCss": 27,
   "chunkJs": 70,
-  "totalJs": 415
+  "totalJs": 430
 }

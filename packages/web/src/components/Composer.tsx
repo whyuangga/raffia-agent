@@ -2,7 +2,7 @@ import { looksBinary } from "../format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccessMode, Attachment, DesignOptions } from "@raffia/shared";
 import ModelSelector, { type ModelSelectorProps } from "./ModelSelector";
-import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconTarget, IconX } from "./icons";
+import { IconArchive, IconArrowUp, IconFile, IconFolder, IconListChecks, IconMessageQuestion, IconMic, IconPalette, IconPaperclip, IconPencil, IconPlay, IconSettings, IconSparkles, IconTarget, IconX } from "./icons";
 import { AccessModePicker } from "./AccessMode";
 import { DesignPicker, ModePicker } from "./ChatMode";
 import { nextMode, type ChatMode } from "../kanvas";
@@ -33,7 +33,7 @@ interface Props {
   /** The session already has a reply: the hint offers a follow-up ("Tambah lanjutan…") */
   followUp?: boolean;
   /** Agent / Rencana / Desain menu (Shift+Tab cycles); Desain shows its settings bar */
-  mode?: { value: ChatMode; onChange: (m: ChatMode) => void; design: DesignOptions; onDesign: (d: DesignOptions) => void };
+  mode?: { value: ChatMode; onChange: (m: ChatMode) => void; design: DesignOptions; onDesign: (d: DesignOptions) => void; planModel?: string };
   input: string;
   setInput: (v: string) => void;
   attachments: Attachment[];
@@ -67,6 +67,7 @@ const COMMAND_ICONS: Record<CommandId, typeof IconFile> = {
   plan: IconListChecks,
   design: IconPalette,
   goal: IconTarget,
+  review: IconSparkles,
   compact: IconArchive,
   continue: IconPlay,
   btw: IconMessageQuestion,
@@ -876,7 +877,7 @@ export default function Composer(p: Props) {
               )}
             </span>
           )}
-          {p.mode && <ModePicker mode={p.mode.value} onChange={p.mode.onChange} placement={p.variant === "hero" ? "down" : "up"} />}
+          {p.mode && <ModePicker mode={p.mode.value} onChange={p.mode.onChange} planModel={p.mode.planModel} placement={p.variant === "hero" ? "down" : "up"} />}
           {p.mode?.value === "design" && <DesignPicker value={p.mode.design} onChange={p.mode.onDesign} placement={p.variant === "hero" ? "down" : "up"} />}
           {p.accessMode && (
             <AccessModePicker

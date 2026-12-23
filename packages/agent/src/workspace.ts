@@ -1,14 +1,21 @@
-import { open, readdir, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
-import type { ChangedFile, WorkspaceChanges, WorkspaceEntry, WorkspaceFileContent } from "@raffia/shared";
+import type { ChangedFile, UiLang, WorkspaceChanges, WorkspaceEntry, WorkspaceFileContent, WorkspaceWriteResult } from "@raffia/shared";
 import { safeResolve } from "./fs_tools.js";
+import { pick } from "./i18n.js";
 
-// Read-only workspace browser used by the right-hand "Files" panel in the web UI.
+// Workspace browser & safe editor (#23) used by the right-hand "Files" panel in the web UI.
 
 const HIDDEN_NAMES = new Set([".git", "node_modules", ".DS_Store"]);
 const MAX_PREVIEW_BYTES = 200 * 1024;
+export const MAX_EDIT_BYTES = 512 * 1024;
 const MAX_ENTRIES = 500;
+
+function sha256(buf: Buffer | string): string {
+  return createHash("sha256").update(buf).digest("hex");
+}
 
 function toPosix(p: string): string {
   return p.split(path.sep).join("/");
@@ -19,6 +26,11 @@ export function isSecretPath(relPath: string): boolean {
   const base = path.basename(relPath);
   if (base === ".env.example" || base === ".env.sample") return false;
   return base === ".env" || base.startsWith(".env.") || /\.(pem|key)$/i.test(base);
+}
+
+/** Git internals (.git/config, .git/hooks/*, …) must not be read or modified via the UI file editor. */
+export function isGitInternalPath(relPath: string): boolean {
+  return relPath.split(/[\\/]/).some((seg) => seg.toLowerCase() === ".git");
 }
 
 export async function listWorkspaceDir(root: string, relPath = ""): Promise<WorkspaceEntry[]> {
@@ -53,7 +65,7 @@ export async function listWorkspaceDir(root: string, relPath = ""): Promise<Work
 }
 
 export async function readWorkspaceFile(root: string, relPath: string): Promise<WorkspaceFileContent> {
-  if (isSecretPath(relPath)) {
+  if (isSecretPath(relPath) || isGitInternalPath(relPath)) {
     throw new Error("File rahasia (.env / key) tidak ditampilkan di UI.");
   }
   const abs = safeResolve(root, relPath);
@@ -74,11 +86,72 @@ export async function readWorkspaceFile(root: string, relPath: string): Promise<
     await fh.close();
   }
   const binary = slice.includes(0);
+  const truncated = st.size > MAX_PREVIEW_BYTES;
   return {
     path: toPosix(path.relative(path.resolve(root), abs)),
     content: binary ? "" : slice.toString("utf8"),
-    truncated: st.size > MAX_PREVIEW_BYTES,
+    truncated,
     binary,
+    ...(!binary && !truncated ? { hash: sha256(slice), mtimeMs: st.mtimeMs } : {}),
+  };
+}
+
+export async function writeWorkspaceFile(
+  root: string,
+  relPath: string,
+  content: string,
+  opts: { expectedHash?: string; force?: boolean; lang?: UiLang } = {}
+): Promise<WorkspaceWriteResult> {
+  if (!relPath || !relPath.trim()) {
+    return { ok: false, error: pick(opts.lang, "Path file wajib diisi.", "File path is required.") };
+  }
+  if (isSecretPath(relPath) || isGitInternalPath(relPath)) {
+    return { ok: false, error: pick(opts.lang, "File rahasia (.env / key / .git) tidak bisa diedit di UI.", "Secret or .git files cannot be edited in the UI.") };
+  }
+  if (Buffer.byteLength(content, "utf8") > MAX_EDIT_BYTES) {
+    return { ok: false, error: pick(opts.lang, "Ukuran file melebihi batas editor bawaan (512 KB).", "File size exceeds the built-in editor limit (512 KB).") };
+  }
+  let abs: string;
+  try {
+    abs = safeResolve(root, relPath);
+  } catch (e) {
+    return { ok: false, error: (e as Error)?.message ?? String(e) };
+  }
+  let existing: Buffer | null = null;
+  try {
+    const st = await stat(abs);
+    if (st.isDirectory()) return { ok: false, error: pick(opts.lang, "Path adalah direktori.", "Path is a directory.") };
+    if (!st.isFile()) return { ok: false, error: pick(opts.lang, "Bukan file biasa.", "Not a regular file.") };
+    if (opts.expectedHash && !opts.force) {
+      existing = await readFile(abs);
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      return { ok: false, error: (e as Error)?.message ?? String(e) };
+    }
+  }
+  if (opts.expectedHash && !opts.force) {
+    const currentHash = existing ? sha256(existing) : "";
+    if (currentHash !== opts.expectedHash) {
+      return {
+        ok: false,
+        code: "changed",
+        hash: currentHash || undefined,
+        error: pick(
+          opts.lang,
+          "File ini sudah berubah di disk sejak dibuka. Muat ulang versi terbaru atau pilih Simpan tetap untuk menimpa.",
+          "This file changed on disk since it was opened. Reload the latest version or choose Save anyway to overwrite."
+        ),
+      };
+    }
+  }
+  await writeFile(abs, content, "utf8");
+  const st = await stat(abs);
+  return {
+    ok: true,
+    path: toPosix(path.relative(path.resolve(root), abs)),
+    hash: sha256(Buffer.from(content, "utf8")),
+    mtimeMs: st.mtimeMs,
   };
 }
 

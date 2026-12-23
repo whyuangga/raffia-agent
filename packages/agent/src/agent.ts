@@ -108,6 +108,8 @@ export interface RunOptions {
   checkpoint?: ToolContext["checkpoint"];
   /** Plan mode: research only (read/search/web/ask) + propose_plan; every other tool is refused */
   plan?: boolean;
+  /** Dedicated read-only pass (e.g. /periksa code review): offers only looking tools and refuses edits/shell */
+  readOnlyTools?: boolean;
   /** Carry out an approved plan: these tasks are ticked off with update_plan */
   planTasks?: string[];
   /** Desain mode (Kanvas): design prompt, writes only in desain/<project>/, design_check; ignored with plan/planTasks */
@@ -249,8 +251,8 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     modePrompt(mode, workspaceDir ?? config.workspaceDir),
     project.prompt,
     shellPrompt(resolveShell(getSettings().shell)),
-    // Plan / Desain mode and subagents don't offer the terminal tool
-    opts.plan || design || opts.subagent ? "" : terminalsPrompt(),
+    // Plan / Desain / read-only review mode and subagents don't offer the terminal tool
+    opts.plan || opts.readOnlyTools || design || opts.subagent ? "" : terminalsPrompt(),
     skillsIndex,
     memory,
     getMcp()?.prompt() ?? "",
@@ -273,9 +275,11 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
       ? getToolSchemas().filter((t) => (opts.subagent!.readOnly ? SUBAGENT_READ_TOOLS.has(t.function.name) : !SUBAGENT_EXCLUDED.has(t.function.name)))
       : opts.plan
         ? [...getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name)), PLAN_TOOL_SCHEMA]
-        : design
-          ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA, MOODBOARD_SCHEMA]
-          : [...getToolSchemas(), ...(planTasks ? [PROGRESS_TOOL_SCHEMA] : []), ...(subagentsOn() ? [SUBAGENT_SCHEMA] : [])];
+        : opts.readOnlyTools
+          ? getToolSchemas().filter((t) => PLAN_ALLOWED.has(t.function.name))
+          : design
+            ? [...getToolSchemas().filter((t) => DESIGN_ALLOWED.has(t.function.name)), DESIGN_CHECK_SCHEMA, MOODBOARD_SCHEMA]
+            : [...getToolSchemas(), ...(planTasks ? [PROGRESS_TOOL_SCHEMA] : []), ...(subagentsOn() ? [SUBAGENT_SCHEMA] : [])];
   const fixedTokens = tokensOf(systemExtra.length + 6_000) + tokensOf(JSON.stringify(toolSchemas()).length);
   // The ~4 characters per token guess is corrected with the provider's real counts (code and Indonesian text
   // often take more tokens than that), so trimming starts before the request really outgrows the window.
@@ -328,6 +332,9 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
         };
       }
       if (!PLAN_ALLOWED.has(call.name)) return { output: blockedInPlan(call.name, opts.lang) };
+    }
+    if (opts.readOnlyTools && !PLAN_ALLOWED.has(call.name)) {
+      return { output: blockedInPlan(call.name, opts.lang) };
     }
     // Desain mode: only looking + writing inside desain/<project>/ (checked before any tool runs)
     if (design) {

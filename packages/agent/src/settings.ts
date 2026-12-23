@@ -98,6 +98,10 @@ export const DEFAULT_SETTINGS: BuiltinSettings = {
     goalMaxRounds: 6,
     goalMaxTokens: null,
     testCheck: false,
+    afterEditCommand: "",
+    afterEditTest: false,
+    planProviderId: "",
+    planModel: "",
     subagents: true,
     subagentEdits: false,
     subagentProviderId: "",
@@ -285,6 +289,16 @@ export function normalizeAgent(
     goalMaxRounds: int(x.goalMaxRounds, base.goalMaxRounds, 1, 30),
     goalMaxTokens: nullableNum(x.goalMaxTokens, base.goalMaxTokens, 10_000, 100_000_000, true),
     testCheck: bool(x.testCheck, base.testCheck),
+    afterEditCommand:
+      x.afterEditCommand === null
+        ? ""
+        : typeof x.afterEditCommand === "string"
+          ? x.afterEditCommand.replace(/[\r\n]+/g, " ").trim().slice(0, 500)
+          : base.afterEditCommand,
+    afterEditTest: bool(x.afterEditTest, base.afterEditTest),
+    planProviderId:
+      x.planProviderId === null ? "" : typeof x.planProviderId === "string" ? x.planProviderId.trim().slice(0, 100) : base.planProviderId,
+    planModel: x.planModel === null ? "" : typeof x.planModel === "string" ? x.planModel.trim().slice(0, 200) : base.planModel,
     subagents: bool(x.subagents, base.subagents),
     subagentEdits: bool(x.subagentEdits, base.subagentEdits),
     subagentProviderId: typeof x.subagentProviderId === "string" ? x.subagentProviderId.trim().slice(0, 100) : base.subagentProviderId,

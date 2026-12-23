@@ -1046,6 +1046,10 @@ function agentDraft(a: AgentLoopSettings) {
     goalMaxRounds: String(a.goalMaxRounds),
     goalMaxTokens: a.goalMaxTokens === null ? "" : String(a.goalMaxTokens),
     testCheck: a.testCheck,
+    afterEditCommand: a.afterEditCommand,
+    afterEditTest: a.afterEditTest,
+    planProviderId: a.planProviderId,
+    planModel: a.planModel,
     subagents: a.subagents,
     subagentEdits: a.subagentEdits,
     subagentProviderId: a.subagentProviderId,
@@ -1071,6 +1075,8 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
   const subProvider = providers.find((p) => p.id === d.subagentProviderId);
   const ownSummarizer = d.compactModel.trim() !== "" || d.compactProviderId !== "";
   const sumProvider = providers.find((p) => p.id === d.compactProviderId);
+  const ownPlanner = d.planModel.trim() !== "" || d.planProviderId !== "";
+  const planProvider = providers.find((p) => p.id === d.planProviderId);
   return (
     <div className="pane">
       <Head
@@ -1215,6 +1221,48 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
       </section>
 
       <section className="pane-card">
+        <div className="pane-card-title">{t("Mode Rencana")}</div>
+        <div className="form-field">
+          <span>{t("Model untuk menyusun rencana")}</span>
+          <Seg
+            value={ownPlanner ? "own" : "same"}
+            options={[
+              ["same", t("Ikuti model chat")],
+              ["own", t("Model sendiri")],
+            ]}
+            onChange={(v) =>
+              setD((p) => (v === "same" ? { ...p, planProviderId: "", planModel: "" } : { ...p, planProviderId: p.planProviderId || providers[0]?.id || "" }))
+            }
+          />
+          <small>
+            {t("Misalnya pakai model yang lebih pintar untuk menyusun rencana di Mode Rencana, lalu model chat biasa (lebih cepat/hemat) yang mengerjakannya saat rencana disetujui.")}
+          </small>
+        </div>
+        {ownPlanner && (
+          <div className="field-grid">
+            <Field label={t("Provider")}>
+              <select className="field" value={d.planProviderId} onChange={(e) => set("planProviderId", e.target.value)}>
+                {!planProvider && <option value={d.planProviderId}>{d.planProviderId || "—"}</option>}
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("Model")} hint={!d.planModel.trim() ? t("Isi nama modelnya, kalau kosong Mode Rencana mengikuti model chat.") : undefined}>
+              <input className="field mono-input" list="planner-models" value={d.planModel} placeholder="model-id" onChange={(e) => set("planModel", e.target.value)} />
+              <datalist id="planner-models">
+                {(planProvider?.models ?? []).slice(0, 200).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </Field>
+          </div>
+        )}
+      </section>
+
+      <section className="pane-card">
         <div className="pane-card-title">{t("Subagen")}</div>
         <Toggle
           label={t("Izinkan subagen")}
@@ -1272,13 +1320,30 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
       </section>
 
       <section className="pane-card">
-        <div className="pane-card-title">{t("Cek tes")}</div>
+        <div className="pane-card-title">{t("Cek tes & aturan setelah edit")}</div>
         <Toggle
           label={t("Tombol \"Cek sekarang\" setelah agent mengubah file")}
           hint={t("Satu klik menjalankan tes proyekmu (npm test, pytest, cargo test, go test, … ditebak otomatis; bisa diganti lewat menu ⋯ workspace → Perintah tes). Kalau tesnya gagal, hasilnya langsung dikirim ke agent untuk diperbaiki.")}
           checked={d.testCheck}
           onChange={(v) => set("testCheck", v)}
         />
+        <Toggle
+          label={t("Jalankan tes proyek otomatis setiap kali AI selesai mengubah file")}
+          hint={t("Menjalankan perintah tes proyek secara otomatis di akhir giliran yang mengubah file, lalu menampilkan hasilnya di Kartu hasil cek.")}
+          checked={d.afterEditTest}
+          onChange={(v) => set("afterEditTest", v)}
+        />
+        <Field
+          label={t("Perintah otomatis setelah AI mengubah file")}
+          hint={t("Misalnya merapikan kode (npx prettier --write . atau npm run lint -- --fix). Kosong = tidak ada. Tidak dijalankan di mode Read-only.")}
+        >
+          <input
+            className="field mono-input"
+            value={d.afterEditCommand}
+            placeholder="npx prettier --write ."
+            onChange={(e) => set("afterEditCommand", e.target.value)}
+          />
+        </Field>
       </section>
 
       <section className="pane-card">
@@ -1349,6 +1414,10 @@ function AgentDetail({ settings, onBack, onSave }: DetailProps) {
               goalMaxRounds: num(d.goalMaxRounds, a.goalMaxRounds),
               goalMaxTokens: numOrNull(d.goalMaxTokens),
               testCheck: d.testCheck,
+              afterEditCommand: d.afterEditCommand.trim(),
+              afterEditTest: d.afterEditTest,
+              planProviderId: d.planModel.trim() ? d.planProviderId : "",
+              planModel: d.planModel.trim(),
               subagents: d.subagents,
               subagentEdits: d.subagentEdits,
               subagentProviderId: d.subagentModel.trim() ? d.subagentProviderId : "",

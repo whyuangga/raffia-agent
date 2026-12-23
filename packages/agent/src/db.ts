@@ -2,7 +2,8 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { parseFileChanges } from "./turn_changes.js";
-import { addUsage, type AccessMode, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type GoalState, type WorktreeInfo, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome } from "@raffia/shared";
+import { markChecksStale } from "./turn_checks.js";
+import { addUsage, type AccessMode, type AltReply, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type GoalState, type WorktreeInfo, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome, type TurnCheckItem, type TurnChecks } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -913,9 +914,19 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
             ...workedField(r.tool_meta),
             ...planProgressField(r.tool_meta),
             ...sharedFilesField(r.tool_meta),
+            ...checksField(r.tool_meta),
+            ...replyMetaField(r.tool_meta),
           });
           pendingActivities = [];
         }
+      }
+      // If a later turn modified files, earlier turns' check results are stale (#29)
+      let editedLater = false;
+      for (let i = display.length - 1; i >= 0; i--) {
+        const m = display[i]!;
+        if (m.role !== "assistant") continue;
+        if (editedLater && m.checks) m.checks = markChecksStale(m.checks);
+        if ((m.files && m.files.length > 0) || (m.fileChanges && m.fileChanges.length > 0)) editedLater = true;
       }
       return display;
     },
@@ -956,8 +967,8 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     maskInConversation(convId: string, find: string, hint: string): void {
       if (!find) return;
       db.prepare(
-        "UPDATE messages SET content = replace(content, ?, ?), tool_args = replace(tool_args, ?, ?) WHERE conversation_id = ? AND (instr(content, ?) > 0 OR instr(tool_args, ?) > 0)"
-      ).run(find, hint, find, hint, convId, find, find);
+        "UPDATE messages SET content = replace(content, ?, ?), tool_args = replace(tool_args, ?, ?), tool_meta = CASE WHEN tool_meta IS NOT NULL THEN replace(tool_meta, ?, ?) ELSE NULL END WHERE conversation_id = ? AND (instr(content, ?) > 0 OR instr(tool_args, ?) > 0 OR instr(coalesce(tool_meta, ''), ?) > 0)"
+      ).run(find, hint, find, hint, find, hint, convId, find, find, find);
       db.prepare("UPDATE conversations SET title = replace(title, ?, ?) WHERE id = ?").run(find, hint, convId);
     },
 
@@ -1238,6 +1249,69 @@ export function sharedFilesField(meta: string | null | undefined): { sharedFiles
       .slice(0, 50)
       .map((x) => ({ path: x.path, conversationId: x.conversationId, title: typeof x.title === "string" ? x.title : "", at: typeof x.at === "number" ? x.at : 0 }));
     return files.length ? { sharedFiles: files } : {};
+  } catch {
+    return {};
+  }
+}
+
+const CHECK_STATUSES: readonly string[] = ["passed", "failed", "unchecked"];
+
+/** Build/test check summary stored on a final reply (`tool_meta.checks`, #29). */
+export function checksField(meta: string | null | undefined): { checks?: TurnChecks } {
+  if (!meta) return {};
+  try {
+    const c = (JSON.parse(meta) as { checks?: { items?: unknown; suggestedCommand?: unknown; updatedAt?: unknown } }).checks;
+    if (!c || !Array.isArray(c.items)) return {};
+    const items: TurnCheckItem[] = [];
+    for (const raw of c.items.slice(0, 30)) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      if (typeof r.status !== "string" || !CHECK_STATUSES.includes(r.status)) continue;
+      items.push({
+        command: typeof r.command === "string" ? r.command : "",
+        status: r.status as TurnCheckItem["status"],
+        ...(r.exitCode === null || typeof r.exitCode === "number" ? { exitCode: r.exitCode as number | null } : {}),
+        ...(typeof r.durationMs === "number" && r.durationMs >= 0 ? { durationMs: r.durationMs } : {}),
+        ...(typeof r.output === "string" && r.output ? { output: r.output } : {}),
+        ...(r.stale === true ? { stale: true } : {}),
+        ...(r.origin === "agent" || r.origin === "auto" || r.origin === "manual" ? { origin: r.origin } : {}),
+      });
+    }
+    if (!items.length) return {};
+    return {
+      checks: {
+        items,
+        ...(typeof c.suggestedCommand === "string" && c.suggestedCommand ? { suggestedCommand: c.suggestedCommand } : {}),
+        ...(typeof c.updatedAt === "number" ? { updatedAt: c.updatedAt } : {}),
+      },
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Model id + older reply versions stored on a final reply (`tool_meta.replyModel`, `tool_meta.altReplies`, #30). */
+export function replyMetaField(meta: string | null | undefined): { replyModel?: string; altReplies?: AltReply[] } {
+  if (!meta) return {};
+  try {
+    const v = JSON.parse(meta) as { replyModel?: unknown; altReplies?: unknown };
+    const replyModel = typeof v.replyModel === "string" && v.replyModel.trim() ? v.replyModel.trim() : undefined;
+    const altReplies = Array.isArray(v.altReplies)
+      ? v.altReplies
+          .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as { content?: unknown }).content === "string")
+          .slice(0, 10)
+          .map((x) => ({
+            model: typeof x.model === "string" ? x.model : "",
+            ...(typeof x.providerId === "string" && x.providerId ? { providerId: x.providerId } : {}),
+            content: String(x.content),
+            ...(typeof x.workedMs === "number" && x.workedMs >= 0 ? { workedMs: x.workedMs } : {}),
+            createdAt: typeof x.createdAt === "number" ? x.createdAt : 0,
+          }))
+      : [];
+    return {
+      ...(replyModel ? { replyModel } : {}),
+      ...(altReplies.length ? { altReplies } : {}),
+    };
   } catch {
     return {};
   }

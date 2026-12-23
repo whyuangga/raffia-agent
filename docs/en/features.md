@@ -25,6 +25,7 @@ Under the Home chat box are a few example tasks. Click one to fill the chat box 
 - **Test connection & fetch models** reads the model list. Tick the ones that should appear in the model picker.
 - API keys are stored on the Raffia server and **never sent back to the browser**. You only see a hint like `sk-…abcd`.
 - **Several API keys per provider**: in Settings → Models one provider can hold several keys (**Extra keys**), each with its own name (e.g. "Work account") and its own test. When one key hits its rate limit or is refused, Raffia moves to the next key **on the same model** and the chat carries on (a short "Switched to key …" message appears). Choose **in order** (switch only on trouble) or **round robin** (spread evenly). Keys can also be added from the chat.
+- **Local models (auto-detected)**: in **Settings → Models**, Raffia automatically detects local model servers running on your PC (Ollama, LM Studio, llama.cpp / LocalAI, Jan, vLLM) with a one-click **Use now** button (or **Sync models** after downloading new models). Click **Scan home network** or enter another computer's IP on your Wi-Fi/LAN (e.g. `192.168.1.50`) to use models running on another PC at home. Models that do not support tool calls (such as embedding models or certain smaller checkpoints) are badged **No tools** so you know they are best suited for Q&A.
 - **Thinking level**: for models that can "think" first (OpenAI o-series and GPT-5, gpt-oss, Gemini 2.5 and later, and reasoning models on OpenRouter such as Claude, DeepSeek R1, Qwen3), open the model picker and choose **Automatic / Off / Low / Medium / High**. Higher means more careful answers, but slower and more tokens. The choice is remembered per model and shown small next to the model name. **Automatic** = the provider's default. **Off** only appears for models that can stop thinking. If the provider rejects the setting, Raffia asks again without it (the chat keeps going), tells you with a short message, and the choice goes back to Automatic.
 
 ## Providers & settings from the chat
@@ -71,6 +72,7 @@ For work folders that use git. Open the right panel → **Files** → **Changed*
 - **Restore** on a part or a whole file brings it back to the last commit. Click twice to confirm.
 - Click a line number to write a comment. **Send to Raffia** sends all comments as one message. While Raffia is working, the message goes into the chat box first.
 - **Commit all** saves all changes (the commit message may be empty; one is made for you). **Push** and **Open PR** appear when the repo has a remote. Without the GitHub CLI (`gh`), **Open PR** asks Raffia to do it through the chat.
+- **AI review** (or type `/review` in the chat): runs a dedicated read-only pass over all uncommitted changes looking strictly for real bugs, missed edge cases or security issues — without touching files or nitpicking style.
 - When a step fails, **Ask Raffia for help** sends its error message to the chat.
 
 ## Built-in terminal
@@ -90,6 +92,7 @@ Right panel → **Terminal**. A real terminal with your chosen shell (Settings �
 - After Raffia creates or changes files, the main one shows up in the right panel, and all result files appear as small buttons under the reply. Click one to open it again.
 - **Websites** (`.html` files) run live and refresh every time Raffia changes them. The `</>` button shows the code.
 - Markdown, text, code, pictures, audio and video show right in the panel.
+- **Edit directly in the right panel**: when viewing a text, code, Markdown or HTML file (up to 200 KB), click the pencil icon (**Edit file**) to edit it right inside Raffia — with syntax highlighting, line numbers, auto-indent, **Find & replace** (`Ctrl+F` / `Ctrl+H`), and quick save (`Ctrl+S`). The editor chunk loads only when you click Edit, keeping the app light. If the AI is working or just modified that file on disk, Raffia warns you before saving so your edits and the AI's don't overwrite each other.
 - **Excel, Word, PDF**: the PC app has an **Open in app** button; the browser and phone get a **Download** button.
 - **Open in file manager** (PC app): the folder button at the top of the right panel, or a workspace's **⋯** menu in the sidebar. All sidebar workspaces share the same working folder.
 - Turn it off in **Settings → General → Open result files automatically**. The file buttons under replies stay.
@@ -116,16 +119,20 @@ After a long task (5 steps or more, or 1 minute or more), the reply ends with a 
 ## Edit messages & search the chat
 
 - **Edit a message:** click the pencil icon under your message. The bubble becomes an edit box (**Enter** sends, **Esc** cancels). The chat is cut before that message and the new one is sent in its place. If Raffia changed files since then, there's an **Also restore the N file(s)** option (ticked). Edited by mistake? The **Message edited · Undo** bar brings the old conversation and files back, until you send the next message.
+- **Retry a reply with another model (`Retry…`):** not happy with one answer? Click **Retry…** under Raffia's reply and pick another model. Only that turn is re-run without changing the chat's active model, and the older answer is kept — switch between versions with **`‹ 1/2 · model-name ›`** above the reply.
 - **Search in chat:** press **Ctrl+F** (or the magnifier in the top bar, on a phone). Every match in messages, replies and code is highlighted, with a count like **3/12**. **Enter** / **Shift+Enter** go to the next / previous match, **Esc** closes.
 - **Search every session:** the magnifier in the sidebar searches your whole chat history (all sessions) and shows a list of snippets per session; click one to open the message. Raffia can search itself too with the `search_chats` tool: this session (including old messages that were summarized or let go from the model's memory) or every session, and read one message in full. Nothing is lost even after the model's memory was trimmed.
 
-## Check now (project tests)
+## Verification summary card & post-edit rules
 
-Turn it on in **Settings → Plugins → Agent loop → Test check** (off by default). After Raffia changes files, a **Check now** button appears under the last reply. One click runs your project's tests: the command is guessed (npm/pnpm/yarn/bun test, pytest, cargo test, go test, deno test, composer test, mvn test, gradlew test, make test) and can be changed per workspace via the workspace **⋯** menu → **Test command**.
+Whenever Raffia finishes changing files, a **Checks** card appears under its reply summarizing any build/test commands run:
 
-- The result shows in a small row: running (**Cancel**), **Tests passed**, or **Tests failed** with **Show output**.
-- When they fail, a fix request with the end of the output is sent to Raffia right away (or queued if Raffia is working).
-- Time limit: 10 minutes.
+- **Passed**, **Failed** (with the exit code and **Show output** / **Ask to fix** buttons), or **Unchecked** when no build/test command ran yet.
+- If files are modified again after a check passed (by the AI in a later step or by you), that check is automatically marked **Stale · files changed since** so it never misleads you. Click **Run check** right on the card to re-test.
+- In **Settings → Plugins → Agent loop → Test check & post-edit rules**, you can also configure:
+  - **The "Check now" button** under the latest reply (your project's test command is guessed automatically — npm/pnpm/yarn/bun test, pytest, cargo test, go test, etc. — and can be customized per workspace via the workspace **⋯** menu → **Test command**).
+  - **Run the project's tests automatically whenever the AI finishes changing files** — the result goes straight into the Checks card.
+  - **Auto-command after the AI changes files** — for example `npx prettier --write .` or `npm run lint -- --fix` so code stays tidy without reminding the AI every time (never runs in Read-only mode).
 
 ## Working modes: Agent, Plan, Design
 
@@ -143,6 +150,7 @@ The result is a **Plan** card: a short summary, the files it will touch, things 
 
 - **Comments on the plan:** hover the summary, a note or a task and click the comment icon. Want to comment on part of a sentence? Select that text first. Write as many comments as you need, then click **Send comments (n)**: they go out as one message and Raffia revises the plan (still in Plan mode, nothing changed yet). A task list you edited on the card is sent along.
 - **Approve and continue** starts the work: the mode goes back to Agent, Raffia works within the current access mode, and the tasks are ticked off one by one. If Raffia stops while tasks are still unticked, it is asked once to carry on (or to explain why a task can't be done). File changes can still be undone with **Restore**.
+- **Separate model for Plan mode:** in **Settings → Plugins → Agent loop → Plan mode**, you can pick a stronger model dedicated to drafting plans (shown as `Plan · model-name` on the mode button), while your regular faster/cheaper chat model executes the approved plan.
 
 ## Kanvas (design)
 
@@ -220,6 +228,7 @@ Type **/** at the start of the chat box for quick commands:
 | `/new` | Start a new session |
 | `/plan` | Turn Plan mode on / off |
 | `/design` | Switch to Design mode and open the Kanvas |
+| `/review` | Ask the AI to review uncommitted changes for bugs |
 | `/compact` | Summarize the conversation to save context |
 | `/continue` | Ask Raffia to carry on |
 | `/btw question` | Ask a side question without interrupting Raffia |

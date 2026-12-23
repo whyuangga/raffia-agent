@@ -9,9 +9,10 @@ import type {
   ProviderStatus,
   ProviderTestResult,
 } from "@raffia/shared";
-import { MAX_PROVIDER_KEYS } from "@raffia/shared";
+import { MAX_PROVIDER_KEYS, modelSupportsTools } from "@raffia/shared";
 import { config } from "./config.js";
 import type { ProviderRow, RaffiaStore } from "./db.js";
+import { readKnownNoTools } from "./local_models.js";
 
 /** Synthetic, read-only provider backed by LLM_API_KEY / LLM_BASE_URL in .env */
 export const ENV_PROVIDER_ID = "env";
@@ -132,8 +133,10 @@ function cleanModels(models: unknown): string[] {
   return out.slice(0, 500);
 }
 
-function rowToInfo(r: ProviderRow): ProviderInfo {
+function rowToInfo(r: ProviderRow, knownNoTools?: readonly string[]): ProviderInfo {
   const extra: ProviderKeyInfo[] = parseExtraKeys(r.extra_keys).map((k) => ({ id: k.id, label: k.label, hint: maskKey(k.key) }));
+  const models = parseModels(r.models);
+  const noTools = models.filter((m) => !modelSupportsTools(m, knownNoTools));
   return {
     id: r.id,
     name: r.name,
@@ -144,7 +147,8 @@ function rowToInfo(r: ProviderRow): ProviderInfo {
     apiKeyLabel: cleanLabel(r.key_label),
     extraKeys: extra,
     keyMode: keyMode(r.key_mode),
-    models: parseModels(r.models),
+    models,
+    ...(noTools.length ? { noTools } : {}),
     enabled: Boolean(r.enabled),
     readOnly: false,
     status: (r.status as ProviderStatus) || "unknown",
@@ -155,6 +159,8 @@ function rowToInfo(r: ProviderRow): ProviderInfo {
 
 function envProviderInfo(): ProviderInfo | null {
   if (!config.llmApiKey && !process.env.LLM_BASE_URL) return null;
+  const models = config.llmModel ? [config.llmModel] : [];
+  const noTools = models.filter((m) => !modelSupportsTools(m));
   return {
     id: ENV_PROVIDER_ID,
     name: "Environment (.env)",
@@ -162,7 +168,8 @@ function envProviderInfo(): ProviderInfo | null {
     baseUrl: config.llmBaseUrl,
     hasApiKey: Boolean(config.llmApiKey),
     apiKeyHint: maskKey(config.llmApiKey),
-    models: config.llmModel ? [config.llmModel] : [],
+    models,
+    ...(noTools.length ? { noTools } : {}),
     enabled: true,
     readOnly: true,
     status: config.llmApiKey ? "ok" : "unknown",
@@ -171,14 +178,15 @@ function envProviderInfo(): ProviderInfo | null {
 
 export function listProviders(store: RaffiaStore): ProviderInfo[] {
   const env = envProviderInfo();
-  const rows = store.listProviderRows().map(rowToInfo);
+  const known = readKnownNoTools(store);
+  const rows = store.listProviderRows().map((r) => rowToInfo(r, known));
   return env ? [env, ...rows] : rows;
 }
 
 export function getProviderInfo(store: RaffiaStore, id: string): ProviderInfo | undefined {
   if (id === ENV_PROVIDER_ID) return envProviderInfo() ?? undefined;
   const row = store.getProviderRow(id);
-  return row ? rowToInfo(row) : undefined;
+  return row ? rowToInfo(row, readKnownNoTools(store)) : undefined;
 }
 
 export class ProviderInputError extends Error {}
@@ -360,7 +368,8 @@ export async function testProviderEndpoint(
       /* endpoint answered but not with a model list — still reachable */
     }
     models.sort((a, b) => a.localeCompare(b));
-    return { ok: true, latencyMs, models };
+    const noTools = models.filter((m) => !modelSupportsTools(m));
+    return { ok: true, latencyMs, models, ...(noTools.length ? { noTools } : {}) };
   } catch (e) {
     const err = e as Error;
     const msg = err.name === "AbortError" ? "Timeout (12 detik) — endpoint tidak menjawab." : err.message;

@@ -4,7 +4,7 @@ import { commitReview, getReview, prReview, pushReview, revertReview } from "../
 import { hunkKey, lineNumbers, reviewMessage, type ReviewComment } from "../review";
 import { t } from "../i18n";
 import { DiffCounts } from "./DiffView";
-import { IconCheck, IconChevronRight, IconExternal, IconFile, IconMessage, IconRefresh, IconUndo, IconX } from "./icons";
+import { IconCheck, IconChevronRight, IconExternal, IconFile, IconMessage, IconRefresh, IconSparkles, IconUndo, IconX } from "./icons";
 import "./workbench.css";
 
 /** Hunks marked "Oke", open files and unsent comments (kept while the app is open, also while a file is viewed) */
@@ -18,11 +18,13 @@ interface Props {
   onOpenFile: (path: string) => void;
   /** Sends a message to the chat (or puts it in the chat box while the agent works) */
   onSendToChat?: (text: string) => void;
+  /** Runs a dedicated read-only AI review pass over uncommitted changes (#7) */
+  onAiReview?: () => void;
 }
 
 const badge = (f: ReviewFile) => (f.status === "??" ? "U" : f.status.charAt(0));
 
-export default function ReviewPane({ refreshToken, fileTick, query, onOpenFile, onSendToChat }: Props) {
+export default function ReviewPane({ refreshToken, fileTick, query, onOpenFile, onSendToChat, onAiReview }: Props) {
   const [state, setState] = useState<ReviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpenRaw] = useState<Set<string>>(() => kept.open ?? new Set());
@@ -168,6 +170,18 @@ export default function ReviewPane({ refreshToken, fileTick, query, onOpenFile, 
           <button type="button" className="btn-secondary" disabled={!state.files.length || Boolean(busy)} onClick={() => void act("commit", () => commitReview(message))}>
             {busy === "commit" ? t("Menyimpan…") : t("Commit semua")}
           </button>
+          {onAiReview && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!state.files.length || Boolean(busy)}
+              onClick={onAiReview}
+              title={t("Minta AI memeriksa bug pada semua perubahan yang belum di-commit (/periksa)")}
+            >
+              <IconSparkles size={13} />
+              <span>{t("Periksa ulang (AI)")}</span>
+            </button>
+          )}
           {state.remote && (
             <button type="button" className="btn-secondary" disabled={Boolean(busy) || state.ahead === 0} onClick={() => void act("push", pushReview)}>
               {busy === "push" ? t("Mengirim…") : t("Push")}

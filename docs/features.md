@@ -25,6 +25,7 @@ Di bawah kotak chat Home ada beberapa contoh tugas. Klik salah satu untuk mengis
 - **Tes koneksi & ambil model** membaca daftar model. Centang yang mau muncul di pemilih model.
 - API key disimpan di server Raffia dan **tidak pernah dikirim balik ke browser**. Yang tampil hanya petunjuk seperti `sk-…abcd`.
 - **Beberapa API key per provider**: di Settings → Models satu provider boleh punya banyak key (**Key tambahan**), masing-masing diberi nama (mis. "Akun kantor") dan bisa dites sendiri. Kalau satu key kena batas pemakaian atau ditolak, Raffia pindah ke key berikutnya **di model yang sama** lalu chat tetap jalan (muncul pesan singkat "Pindah ke key …"). Cara pakainya pilih **berurutan** (pindah hanya saat bermasalah) atau **bergiliran** (dibagi rata). Key juga bisa ditambah lewat chat.
+- **Model lokal (otomatis)**: di **Settings → Models**, Raffia langsung mendeteksi server lokal yang sedang jalan di PC kamu (Ollama, LM Studio, llama.cpp / LocalAI, Jan, vLLM) dan menampilkan tombol **Pakai langsung** (atau **Perbarui daftar model** kalau kamu baru mengunduh model baru). Klik **Pindai jaringan rumah** atau ketik IP komputer lain di rumah (mis. `192.168.1.50`) untuk memakai model dari PC lain di Wi-Fi/LAN yang sama. Model yang tidak mendukung pemakaian alat (seperti model embedding atau model kecil tertentu) diberi tanda **Tanpa alat** supaya kamu tahu model itu cocok untuk tanya jawab biasa.
 - **Tingkat berpikir**: untuk model yang bisa "berpikir" dulu (OpenAI o-series dan GPT-5, gpt-oss, Gemini 2.5 ke atas, dan model reasoning di OpenRouter seperti Claude, DeepSeek R1, Qwen3), buka pemilih model lalu pilih **Otomatis / Mati / Rendah / Menengah / Tinggi**. Makin tinggi, jawaban makin teliti tapi lebih lama dan lebih banyak token. Pilihannya diingat per model, dan tampil kecil di samping nama model. **Otomatis** = bawaan provider. **Mati** hanya muncul untuk model yang bisa berhenti berpikir. Kalau provider menolak pengaturan ini, Raffia mengirim ulang tanpa pengaturan itu (chat tetap jalan), memberi tahu lewat pesan singkat, dan pilihannya kembali ke Otomatis.
 
 ## Provider & pengaturan lewat chat
@@ -71,6 +72,7 @@ Untuk folder kerja yang memakai git. Buka panel kanan → **File** → **Berubah
 - **Kembalikan** di satu bagian atau di satu file mengembalikannya ke commit terakhir. Klik dua kali untuk memastikan.
 - Klik nomor baris untuk menulis komentar. **Kirim ke Raffia** mengirim semua komentar sebagai satu pesan. Kalau Raffia sedang bekerja, pesannya masuk ke kotak chat dulu.
 - **Commit semua** menyimpan semua perubahan (pesan commit boleh kosong, dibuat otomatis). **Push** dan **Buat PR** muncul kalau repo punya remote. Tanpa GitHub CLI (`gh`), **Buat PR** meminta Raffia membuatkannya lewat chat.
+- **Periksa ulang (AI)** (atau ketik `/periksa` di chat): meminta AI memeriksa semua perubahan yang belum di-commit hanya untuk mencari bug nyata, kasus pinggiran yang terlewat, atau masalah keamanan — tanpa mengubah file dan tanpa mengomentari gaya penulisan sepele.
 - Kalau ada langkah yang gagal, tombol **Minta Raffia membantu** mengirim pesan errornya ke chat.
 
 ## Terminal bawaan
@@ -90,6 +92,7 @@ Panel kanan → **Terminal**. Terminal sungguhan dengan shell pilihanmu (Setting
 - Setelah Raffia membuat atau mengubah file, file utamanya langsung tampil di panel kanan, dan semua file hasilnya muncul sebagai tombol kecil di bawah jawaban. Klik untuk membukanya lagi.
 - **Website** (file `.html`) tampil hidup dan ikut diperbarui setiap kali Raffia mengubahnya. Tombol `</>` menampilkan kodenya.
 - Markdown, teks, kode, gambar, audio, dan video tampil langsung di panel.
+- **Edit langsung di panel kanan**: saat membuka file teks, kode, Markdown, atau HTML (sampai 200 KB), klik ikon pensil (**Edit file**) untuk mengeditnya langsung di dalam Raffia — lengkap dengan warna sintaks, nomor baris, inden otomatis, **Cari & ganti** (`Ctrl+F` / `Ctrl+H`), dan simpan cepat (`Ctrl+S`). Komponen editor baru dimuat saat kamu menekan Edit, jadi aplikasi tetap ringan. Kalau AI sedang bekerja atau baru saja mengubah file itu di disk, Raffia memberi peringatan dulu supaya ketikanmu dan perubahan AI tidak saling menimpa.
 - **Excel, Word, PDF**: di aplikasi PC ada tombol **Buka di aplikasi**; di browser dan HP ada tombol **Unduh**.
 - **Buka di file manager** (aplikasi PC): lewat tombol folder di atas panel kanan atau menu **⋯** workspace di sidebar. Semua workspace di sidebar memakai folder kerja yang sama.
 - Matikan di **Settings → General → Buka file hasil otomatis**. Tombol file di bawah jawaban tetap ada.
@@ -116,16 +119,20 @@ Setelah tugas panjang (5 langkah atau lebih, atau 1 menit atau lebih), di bawah 
 ## Edit pesan & cari di chat
 
 - **Edit pesan:** klik ikon pensil di bawah pesanmu. Gelembungnya jadi kotak edit (**Enter** kirim, **Esc** batal). Chat dipotong sebelum pesan itu, lalu pesan barunya dikirim di tempatnya. Kalau Raffia sudah mengubah file sejak itu, ada pilihan **Kembalikan juga N file** (tercentang). Salah edit? Bar **Pesan diedit · Urungkan** mengembalikan percakapan dan file lama, sampai kamu mengirim pesan berikutnya.
+- **Ulangi jawaban dengan model lain (`Ulangi…`):** kurang puas dengan satu jawaban? Klik **Ulangi…** di bawah jawaban Raffia lalu pilih model lain. Hanya giliran itu yang diulang tanpa mengganti model aktif di kotak chat, dan jawaban lama tetap tersimpan — pindah antar versi lewat panah **`‹ 1/2 · nama-model ›`** di atas jawaban.
 - **Cari di chat:** tekan **Ctrl+F** (atau ikon kaca pembesar di bar atas, untuk HP). Semua hasil di pesan, jawaban, dan kode diberi warna, dengan hitungan seperti **3/12**. **Enter** / **Shift+Enter** pindah ke hasil berikutnya / sebelumnya, **Esc** menutup.
 - **Cari di semua sesi:** ikon kaca pembesar di sidebar mencari kata di seluruh riwayat chat (semua sesi) dan menampilkan daftar kutipan per sesi; klik untuk membuka pesannya. Raffia sendiri juga bisa mencari lewat tool `search_chats`: di sesi ini (termasuk pesan lama yang sudah diringkas atau dilepas dari ingatan model) atau di semua sesi, dan membaca satu pesan lengkap. Tidak ada yang hilang walau ingatan model sudah dipangkas.
 
-## Cek sekarang (tes proyek)
+## Kartu hasil cek & aturan setelah edit
 
-Nyalakan di **Settings → Plugins → Agent loop → Cek tes** (mati secara bawaan). Setelah Raffia mengubah file, tombol **Cek sekarang** muncul di bawah jawaban terakhir. Satu klik menjalankan tes proyekmu: perintahnya ditebak otomatis (npm/pnpm/yarn/bun test, pytest, cargo test, go test, deno test, composer test, mvn test, gradlew test, make test), dan bisa diganti per workspace lewat menu **⋯** workspace → **Perintah tes**.
+Setiap kali Raffia selesai mengubah file, di bawah jawabannya muncul **Kartu hasil cek** yang merangkum perintah build/tes yang dijalankan:
 
-- Hasilnya tampil di baris kecil: sedang berjalan (**Batalkan**), **Tes lulus**, atau **Tes gagal** dengan **Lihat output**.
-- Kalau gagal, permintaan perbaikan berisi bagian akhir output langsung dikirim ke Raffia (atau masuk antrean kalau Raffia sedang bekerja).
-- Batas waktu 10 menit.
+- **Lulus**, **Gagal** (beserta kode keluar dan tombol **Lihat output** / **Minta perbaiki**), atau **Belum dicek** kalau belum ada perintah build/tes yang dijalankan.
+- Kalau setelah tes lulus file diubah lagi (oleh AI di langkah berikutnya atau oleh kamu sendiri), status tes itu otomatis diberi tanda **Sudah tidak berlaku · file diubah lagi** supaya tidak mengecoh. Klik **Jalankan cek** langsung dari kartu untuk mengetes ulang.
+- Di **Settings → Plugins → Agent loop → Cek tes & aturan setelah edit**, kamu juga bisa mengatur:
+  - **Tombol "Cek sekarang"** di bawah jawaban terakhir (perintah tes proyek ditebak otomatis seperti npm/pnpm/yarn/bun test, pytest, cargo test, go test, dan bisa diganti per workspace lewat menu **⋯** workspace → **Perintah tes**).
+  - **Jalankan tes proyek otomatis setiap kali AI selesai mengubah file** — hasilnya langsung masuk ke Kartu hasil cek.
+  - **Perintah otomatis setelah AI mengubah file** — misalnya `npx prettier --write .` atau `npm run lint -- --fix` supaya kode selalu rapi tanpa perlu mengingatkan AI setiap kali (tidak dijalankan di mode Read-only).
 
 ## Mode kerja: Agent, Rencana, Desain
 
@@ -143,6 +150,7 @@ Hasilnya kartu **Rencana**: penjelasan singkat, file yang akan disentuh, hal yan
 
 - **Komentar di rencana:** arahkan kursor ke penjelasan, catatan, atau tugas, lalu klik ikon komentar. Mau mengomentari sebagian kalimat saja? Tandai teksnya dulu. Tulis komentar sebanyak yang perlu, lalu klik **Kirim komentar (n)**: semua komentar terkirim sebagai satu pesan, dan Raffia merevisi rencananya (tetap di mode Rencana, belum mengubah apa pun). Daftar tugas yang kamu ubah di kartu ikut terkirim.
 - **Setujui dan lanjutkan** memulai pekerjaannya: mode kembali ke Agent, Raffia bekerja sesuai mode akses yang aktif, dan tugas-tugasnya dicentang satu per satu. Kalau Raffia berhenti padahal masih ada tugas yang belum dicentang, Raffia diminta sekali untuk meneruskannya (atau menjelaskan kenapa tugas itu tidak bisa dikerjakan). Perubahan file tetap bisa dikembalikan dengan **Kembalikan**.
+- **Model sendiri untuk Mode Rencana:** di **Settings → Plugins → Agent loop → Mode Rencana**, kamu bisa memilih model yang lebih pintar khusus untuk menyusun rencana (ditampilkan sebagai `Rencana · nama-model` di tombol mode), sementara model chat biasa yang lebih cepat/hemat tetap dipakai saat mengerjakan rencana yang sudah disetujui.
 
 ## Kanvas (desain)
 
@@ -220,6 +228,7 @@ Ketik **/** di awal kotak chat untuk perintah cepat:
 | `/baru` | Mulai sesi baru |
 | `/rencana` | Nyalakan / matikan Mode Rencana |
 | `/desain` | Pindah ke mode Desain dan buka Kanvas |
+| `/periksa` | Minta AI memeriksa bug pada perubahan yang belum di-commit |
 | `/ringkas` | Ringkas percakapan supaya hemat konteks |
 | `/lanjutkan` | Minta Raffia melanjutkan pekerjaannya |
 | `/btw pertanyaan` | Tanya sambilan tanpa mengganggu Raffia |

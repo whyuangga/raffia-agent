@@ -19,6 +19,7 @@ import type {
   RestoreUndoInfo,
   ThinkingLevel,
   ToolActivity,
+  TurnCheckItem,
   UndoRestoreResult,
   UpdateInfo,
 } from "@raffia/shared";
@@ -90,8 +91,14 @@ import { preloadMarkdown } from "./components/Markdown";
 import ChunkError from "./components/ChunkError";
 import { loadChunk } from "./lazyChunk";
 import Composer from "./components/Composer";
-import RightPanel from "./components/RightPanel";
 import SessionStats from "./components/SessionStats";
+
+const RightPanel = lazy(
+  loadChunk(
+    () => import("./components/RightPanel").then((m) => ({ default: m.default })),
+    () => ({ default: () => <ChunkError /> })
+  )
+);
 import UpdateButton, { updateKind } from "./components/UpdateButton";
 import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
@@ -825,6 +832,10 @@ export default function App() {
       attachments?: Attachment[];
       /** "Edit" on a sent message: it replaces that turn */
       edit?: { turnId: number; restoreFiles: boolean };
+      /** #30: retry a turn with another model without changing the chat's active model */
+      retryTurn?: { turnId: number; model: string; providerId: string };
+      /** #7: dedicated read-only AI bug review pass over uncommitted changes */
+      codeReview?: boolean;
       /** Send in this mode (the chat box's mode was just switched and is not in this closure yet) */
       mode?: ChatMode;
       /** Kanvas Jadikan website / aplikasi: a note for the model */
@@ -834,10 +845,20 @@ export default function App() {
     }
   ) => {
     const fromComposer = override === undefined;
-    const text = (fromComposer ? input : override).trim();
+    const rawText = (fromComposer ? input : override).trim();
+    const reviewSlash = fromComposer ? /^\/(periksa|review)(?:\s+([\s\S]*))?$/i.exec(rawText) : null;
+    const isCodeReview = Boolean(extra?.codeReview || reviewSlash);
+    const text = reviewSlash
+      ? reviewSlash[2]?.trim()
+        ? `🔍 ${reviewSlash[2].trim()}`
+        : `🔍 ${t("Periksa ulang perubahan yang belum di-commit")}`
+      : rawText;
+    const retry = extra?.retryTurn;
+    const sendModel = (retry ? retry.model : model).trim();
+    const sendProviderId = retry ? retry.providerId : providerId;
     const currentAttachments = fromComposer ? [...attachments] : (extra?.attachments ?? []);
-    if (!text && currentAttachments.length === 0) return;
-    if (!model.trim()) return;
+    if (!retry && !text && currentAttachments.length === 0) return;
+    if (!sendModel) return;
 
     if (fromComposer) {
       setInput("");
@@ -868,6 +889,36 @@ export default function App() {
       text + (currentAttachments.length ? `\n\n📎 ${currentAttachments.map((a) => a.name).join(", ")}` : "");
     const edit = extra?.edit;
     setMessages((prev) => {
+      if (retry) {
+        const cut = prev.findIndex((m) => m.role === "user" && !m.steered && m.turnId === retry.turnId);
+        if (cut >= 0) {
+          const turnSlice = prev.slice(cut + 1);
+          const nextUser = turnSlice.findIndex((m) => m.role === "user" && !m.steered);
+          const turnMsgs = nextUser >= 0 ? turnSlice.slice(0, nextUser) : turnSlice;
+          const prevAsst = [...turnMsgs].reverse().find((m) => m.role === "assistant");
+          const priorAlts = prevAsst?.altReplies ?? [];
+          const altReplies = prevAsst?.content.trim()
+            ? [
+                ...priorAlts,
+                {
+                  content: prevAsst.content,
+                  model: prevAsst.replyModel ?? model.trim(),
+                  ...(typeof prevAsst.workedMs === "number" ? { workedMs: prevAsst.workedMs } : {}),
+                  createdAt: Date.now(),
+                },
+              ]
+            : priorAlts.length > 0
+              ? priorAlts
+              : undefined;
+          // Clear turnId on the retried user row so the SSE `turn` event stores the fresh DB row id
+          const userMsg = { ...prev[cut], turnId: undefined };
+          return [
+            ...prev.slice(0, cut),
+            userMsg,
+            { role: "assistant", content: "", replyModel: sendModel, ...(altReplies ? { altReplies } : {}) },
+          ];
+        }
+      }
       // An edited message takes the place of its turn: the chat from there on goes
       const cut = edit ? prev.findIndex((m) => m.role === "user" && !m.steered && m.turnId === edit.turnId) : -1;
       return [...(cut >= 0 ? prev.slice(0, cut) : prev), { role: "user", content: displayUserText.trim() }, { role: "assistant", content: "" }];
@@ -885,25 +936,28 @@ export default function App() {
 
     try {
       const stream = streamChat({
-        message: text,
-        model: model.trim(),
-        providerId: providerId || undefined,
+        message: text || "retry",
+        model: sendModel,
+        providerId: sendProviderId || undefined,
         conversationId: activeId ?? undefined,
         folderId: targetFolderId,
         accessMode,
         attachments: currentAttachments,
         // Plan mode researches and proposes a plan; "Jalankan" sends the approved tasks instead
-        ...(extra?.planTasks?.length
-          ? { planTasks: extra.planTasks }
-          : (extra?.mode ?? chatMode) === "plan"
-            ? { plan: true }
-            : (extra?.mode ?? chatMode) === "design"
-              ? { design: designRequest(design) }
-              : {}),
+        ...(isCodeReview
+          ? { codeReview: true }
+          : extra?.planTasks?.length
+            ? { planTasks: extra.planTasks }
+            : !retry && (extra?.mode ?? chatMode) === "plan"
+              ? { plan: true }
+              : !retry && (extra?.mode ?? chatMode) === "design"
+                ? { design: designRequest(design) }
+                : {}),
         ...(extra?.kanvasBuild ? { kanvasBuild: extra.kanvasBuild } : {}),
         ...(extra?.goal ? { goal: extra.goal } : {}),
-        ...(thinkingLevel !== "auto" ? { thinking: thinkingLevel } : {}),
+        ...(thinkingLevel !== "auto" && !retry ? { thinking: thinkingLevel } : {}),
         ...(edit ? { edit } : {}),
+        ...(retry ? { retryTurn: { turnId: retry.turnId } } : {}),
         signal: controller.signal,
       });
 
@@ -1091,7 +1145,11 @@ export default function App() {
           }
         } else if (ev.type === "files") {
           setMessages((prev) => {
-            const copy = [...prev];
+            const copy = prev.map((m, idx) =>
+              idx < prev.length - 1 && m.checks?.items.some((it) => !it.stale)
+                ? { ...m, checks: { ...m.checks, items: m.checks.items.map((it) => (it.stale ? it : { ...it, stale: true })) } }
+                : m
+            );
             const last = copy[copy.length - 1];
             if (last && last.role === "assistant")
               copy[copy.length - 1] = { ...last, ...(ev.files.length ? { files: ev.files } : {}), ...(ev.changes ? { fileChanges: ev.changes } : {}) };
@@ -1115,6 +1173,28 @@ export default function App() {
             const copy = [...prev];
             const last = copy[copy.length - 1];
             if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, workedMs: ev.ms };
+            return copy;
+          });
+        } else if (ev.type === "checks") {
+          // #29: verification summary card under the reply
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") copy[copy.length - 1] = { ...last, checks: ev.checks };
+            return copy;
+          });
+        } else if (ev.type === "reply_meta") {
+          // #30 / #31: record which model produced this reply (used by version switcher)
+          setMessages((prev) => {
+            const copy = [...prev];
+            const last = copy[copy.length - 1];
+            if (last && last.role === "assistant") {
+              copy[copy.length - 1] = {
+                ...last,
+                replyModel: ev.replyModel,
+                ...(ev.altReplies ? { altReplies: ev.altReplies } : {}),
+              };
+            }
             return copy;
           });
         } else if (ev.type === "thought") {
@@ -1634,7 +1714,7 @@ export default function App() {
   const checkLatest = useRef({ activeId, streaming, queues, send });
   checkLatest.current = { activeId, streaming, queues, send };
   const runCheckNow = useCallback(
-    async (turnId: number) => {
+    async (turnId: number, fromCard = false) => {
       const convId = activeId;
       if (!convId) return;
       checkAbort.current?.abort();
@@ -1643,9 +1723,17 @@ export default function App() {
       const at = { convId, turnId };
       setCheck({ ...at, phase: "running" });
       try {
-        const r = await runCheck(convId, ac.signal);
+        const r = await runCheck(convId, ac.signal, fromCard);
         if (ac.signal.aborted) return;
         if (r.status === "none") return setCheck({ ...at, phase: "none" }), releaseQueue(convId);
+        if (fromCard) {
+          // Reload stored TurnChecks (#29) so the card updates cleanly and offers "Minta perbaiki" if needed
+          const stored = await getConversationMessages(convId).catch(() => null);
+          if (stored && activeIdRef.current === convId) setMessages(stored);
+          setCheck(null);
+          releaseQueue(convId);
+          return;
+        }
         if (r.ok) return setCheck({ ...at, phase: "done", result: r, sent: null }), releaseQueue(convId);
         const text = fixMessage(r);
         const now = checkLatest.current;
@@ -1692,6 +1780,44 @@ export default function App() {
       void send(message, { edit: { turnId, restoreFiles } });
     },
     [streaming, activeId, send]
+  );
+
+  // #30: Retry a turn with another model without changing the chat's active model
+  const retryTurnWithModel = useCallback(
+    (turnId: number, nextModel: string, nextProviderId: string) => {
+      if (streaming || !activeId || !nextModel.trim()) return;
+      setCheck(null);
+      void send("retry", { retryTurn: { turnId, model: nextModel.trim(), providerId: nextProviderId } });
+    },
+    [streaming, activeId, send]
+  );
+
+  // #29: "Minta perbaiki" inside the verification card
+  const fixCardCheck = useCallback(
+    (item: TurnCheckItem) => {
+      if (streaming || !model.trim()) return;
+      const text = fixMessage({
+        status: "done",
+        command: item.command,
+        source: "guess",
+        ok: false,
+        exitCode: item.exitCode ?? 1,
+        durationMs: item.durationMs ?? 0,
+        output: item.output ?? "",
+      });
+      void send(text);
+    },
+    [streaming, model, send]
+  );
+
+  // #7: Dedicated read-only AI bug review pass over uncommitted changes
+  const startCodeReview = useCallback(
+    (note?: string) => {
+      if (streaming) return setToast(t("Tunggu jawaban yang sedang ditulis selesai."));
+      if (!model.trim()) return setToast(t("Belum terkirim: pilih model dulu."));
+      void send(note?.trim() ? `🔍 ${note.trim()}` : `🔍 ${t("Periksa ulang perubahan yang belum di-commit")}`, { codeReview: true });
+    },
+    [streaming, model, send]
   );
 
   const finishUndoRestore = useCallback(
@@ -1758,6 +1884,7 @@ export default function App() {
   useEffect(() => {
     if (!inSession || settingsOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector(".ce-root")) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         openSearch();
@@ -1973,10 +2100,12 @@ export default function App() {
     onSteer: steerFromComposer,
     onStop: stopStreaming,
     streaming,
-    mode: { value: chatMode, onChange: changeMode, design, onDesign: setDesign },
+    mode: { value: chatMode, onChange: changeMode, design, onDesign: setDesign, planModel: serverConfig?.planModel || undefined },
     conversationId: activeId,
     commands: {
-      available: (activeId ? ["new", "plan", "design", "goal", "compact", "continue", "btw", "settings"] : ["new", "plan", "design", "goal", "settings"]) as CommandId[],
+      available: (activeId
+        ? ["new", "plan", "design", "goal", "review", "compact", "continue", "btw", "settings"]
+        : ["new", "plan", "design", "goal", "review", "settings"]) as CommandId[],
       run: (id: CommandId) => {
         if (id === "new") newChat(activeConversation?.folderId ?? selectedFolderId ?? null);
         else if (id === "plan") changeMode(chatMode === "plan" ? "agent" : "plan");
@@ -1984,6 +2113,7 @@ export default function App() {
           changeMode("design");
           if (activeId) openKanvas();
         }
+        else if (id === "review") startCodeReview();
         else if (id === "compact") void handleCompactNow();
         else if (id === "continue") {
           if (!streaming) void send(t("Lanjutkan"));
@@ -2465,9 +2595,15 @@ export default function App() {
                 loadEditInfo={loadEditInfo}
                 onPin={activeId ? handlePin : undefined}
                 onUncompact={activeId && !streaming ? handleUncompact : undefined}
-                onCheck={serverConfig?.testCheck && activeId ? runCheckNow : undefined}
+                onCheck={serverConfig?.testCheck && activeId ? (tid) => void runCheckNow(tid, false) : undefined}
+                onRunCardCheck={activeId ? (tid) => void runCheckNow(tid, true) : undefined}
+                onFixCheck={activeId ? fixCardCheck : undefined}
                 check={check && check.convId === activeId ? check : null}
                 onCancelCheck={cancelCheck}
+                onRetryTurn={activeId ? retryTurnWithModel : undefined}
+                providers={providers}
+                currentModel={model}
+                currentProviderId={providerId}
               />
               <div className="thread-bottom">
                 {showUndoBar && restoreUndo && (
@@ -2624,43 +2760,57 @@ export default function App() {
             onResize={layout.setPanel}
           />
           )}
-          <RightPanel
-            closing={panelPresence.closing}
-            onOpenFolder={openWorkFolder}
-            workspaceName={workspaceName}
-            refreshToken={refreshToken}
-            shells={shells}
-            streaming={streaming}
-            model={model}
-            accessMode={accessMode}
-            browserView={browserView && browserView.conversationId === activeId ? browserView : null}
-            browserLive={streaming && streamingId === activeId}
-            onStop={stopStreaming}
-            onClose={toggleRight}
-            openRequest={panelFile}
-            fileTick={fileTick}
-            terminalRequest={terminalRequest}
-            onSendToChat={(text) => {
-              // While the agent works, the text waits in the chat box (Enter queues it)
-              if (streaming) {
+          <Suspense fallback={null}>
+            <RightPanel
+              closing={panelPresence.closing}
+              onOpenFolder={openWorkFolder}
+              workspaceName={workspaceName}
+              refreshToken={refreshToken}
+              shells={shells}
+              streaming={streaming}
+              model={model}
+              accessMode={accessMode}
+              browserView={browserView && browserView.conversationId === activeId ? browserView : null}
+              browserLive={streaming && streamingId === activeId}
+              onStop={stopStreaming}
+              onClose={toggleRight}
+              openRequest={panelFile}
+              fileTick={fileTick}
+              terminalRequest={terminalRequest}
+              conversationId={activeId ?? undefined}
+              onAiReview={!streaming && model.trim() ? () => startCodeReview() : undefined}
+              onUserSavedFile={() => {
+                setFileTick((n) => n + 1);
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.checks?.items.some((it) => !it.stale)
+                      ? { ...m, checks: { ...m.checks, items: m.checks.items.map((it) => (it.stale ? it : { ...it, stale: true })) } }
+                      : m
+                  )
+                );
+              }}
+              onSendToChat={(text) => {
+                // While the agent works, the text waits in the chat box (Enter queues it)
+                if (streaming) {
+                  setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+                  setToast(t("Ditambahkan ke kotak chat"));
+                } else void send(text);
+                if (window.innerWidth <= MOBILE_BP) toggleRight();
+              }}
+              onPutInChat={(text) => {
                 setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
-                setToast(t("Ditambahkan ke kotak chat"));
-              } else void send(text);
-              if (window.innerWidth <= MOBILE_BP) toggleRight();
-            }}
-            onPutInChat={(text) => {
-              setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
-              // Phones: the panel covers the chat box, so close it to show where the text went
-              if (window.innerWidth <= MOBILE_BP) toggleRight();
-              else setToast(t("Ditambahkan ke kotak chat"));
-            }}
-            onMention={(path) => {
-              setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
-              // Phones: the panel covers the chat box, so close it to show where the file went
-              if (window.innerWidth <= MOBILE_BP) toggleRight();
-              else setToast(t("Ditambahkan ke kotak chat"));
-            }}
-          />
+                // Phones: the panel covers the chat box, so close it to show where the text went
+                if (window.innerWidth <= MOBILE_BP) toggleRight();
+                else setToast(t("Ditambahkan ke kotak chat"));
+              }}
+              onMention={(path) => {
+                setInput((prev) => dropMention(prev, prev.length, prev.length, path).text);
+                // Phones: the panel covers the chat box, so close it to show where the file went
+                if (window.innerWidth <= MOBILE_BP) toggleRight();
+                else setToast(t("Ditambahkan ke kotak chat"));
+              }}
+            />
+          </Suspense>
         </>
       )}
 

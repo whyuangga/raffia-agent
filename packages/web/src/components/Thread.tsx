@@ -1,10 +1,11 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AskResponse, ChatMessage, ToolActivity } from "@raffia/shared";
+import type { AskResponse, ChatMessage, ProviderInfo, ToolActivity, TurnCheckItem } from "@raffia/shared";
 import type { AskPrompt } from "../App";
 
 import Message, { ToolSteps, WorkingIndicator } from "./Message";
 import { IconChevronDown, IconChevronUp } from "./icons";
 import { loadChunk } from "../lazyChunk";
+import type { EditInfo } from "./EditMessageBox";
 
 // The find-in-chat box: only loaded the first time it is opened
 const ChatSearch = lazy(
@@ -16,7 +17,7 @@ const ChatSearch = lazy(
   )
 );
 
-// The ask_user choice cards and the test row: only loaded when one shows up
+// The ask_user choice cards, edit-message box, and test/check card: only loaded when one shows up
 const AskCard = lazy(
   loadChunk(
     () => import("./AskCard").then((m) => ({ default: m.AskCard })),
@@ -26,10 +27,15 @@ const AskCard = lazy(
 const CheckRow = lazy(
   loadChunk(
     () => import("./CheckRow"),
-    () => ({ default: (_p: { state: CheckState; onCancel: () => void; onRetry?: () => void }) => <></> })
+    () => ({ default: () => <></> })
   )
 );
-import EditMessageBox, { type EditInfo } from "./EditMessageBox";
+const EditMessageBox = lazy(
+  loadChunk(
+    () => import("./EditMessageBox"),
+    () => ({ default: () => <></> })
+  )
+);
 import { t } from "../i18n";
 
 import { lastTurnChangedFiles, type CheckState } from "../check";
@@ -73,9 +79,18 @@ interface Props {
   loadEditInfo?: (turnId: number, opts: { files: boolean; content: boolean }) => Promise<EditInfo>;
   /** "Cek tes" is on: "Cek sekarang" under the latest reply that changed files */
   onCheck?: (turnId: number) => void;
+  /** "Jalankan cek" inside the verification card (#29) */
+  onRunCardCheck?: (turnId: number) => void;
+  /** "Minta perbaiki" inside the verification card (#29) */
+  onFixCheck?: (item: TurnCheckItem) => void;
   /** This session's "Cek sekarang" (shown under the reply of its turn) */
   check?: CheckState | null;
   onCancelCheck?: () => void;
+  /** Retry a turn with another model (#30) without changing the chat's active model */
+  onRetryTurn?: (turnId: number, model: string, providerId: string) => void;
+  providers?: ProviderInfo[];
+  currentModel?: string;
+  currentProviderId?: string;
 }
 
 export default function Thread({
@@ -102,8 +117,14 @@ export default function Thread({
   onEditMessage,
   loadEditInfo,
   onCheck,
+  onRunCardCheck,
+  onFixCheck,
   check,
   onCancelCheck,
+  onRetryTurn,
+  providers,
+  currentModel,
+  currentProviderId,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Messages at index >= enterFrom were added while watching (sent / streamed) → entrance animation.
@@ -242,30 +263,51 @@ export default function Thread({
                   onEdit={editable !== undefined && canFork && editingTurn === null ? () => setEditing({ turnId: editable, seq: loadSeq }) : undefined}
                   onPin={onPin && m.role === "user" && !m.steered && m.turnId !== undefined && !isEditing ? () => onPin(m.turnId!, !m.pinned) : undefined}
                   onCheck={
-                    lastChanged && idx === lastIdx && m.role === "assistant" && myTurnId !== undefined && check?.phase !== "running"
+                    lastChanged && idx === lastIdx && m.role === "assistant" && myTurnId !== undefined && check?.phase !== "running" && !m.checks?.items?.length
                       ? () => onCheck!(myTurnId)
                       : undefined
                   }
+                  onRetry={
+                    onRetryTurn && canFork && !streaming && m.role === "assistant" && lastOfTurn.has(idx) && myTurnId !== undefined
+                      ? (model, providerId) => onRetryTurn(myTurnId, model, providerId)
+                      : undefined
+                  }
+                  providers={providers}
+                  currentModel={currentModel}
+                  currentProviderId={currentProviderId}
                   checkSlot={
-                    check && m.role === "assistant" && lastOfTurn.has(idx) && myTurnId === check.turnId ? (
+                    m.role === "assistant" && lastOfTurn.has(idx) && ((check && myTurnId === check.turnId) || m.checks?.items?.length) ? (
                       <Suspense fallback={null}>
-                        <CheckRow state={check} onCancel={() => onCancelCheck?.()} onRetry={onCheck && !streaming ? () => onCheck(check.turnId) : undefined} />
+                        <CheckRow
+                          state={check && myTurnId === check.turnId ? check : undefined}
+                          checks={m.checks}
+                          onCancel={() => onCancelCheck?.()}
+                          onRetry={onCheck && !streaming && check ? () => onCheck(check.turnId) : undefined}
+                          onRunCheck={
+                            onRunCardCheck && !streaming && idx === lastIdx && myTurnId !== undefined && check?.phase !== "running"
+                              ? () => onRunCardCheck(myTurnId)
+                              : undefined
+                          }
+                          onFixCheck={onFixCheck && !streaming ? onFixCheck : undefined}
+                        />
                       </Suspense>
                     ) : undefined
                   }
                   editBox={
                     isEditing && editable !== undefined ? (
-                      <EditMessageBox
-                        content={m.content}
-                        filesChanged={[...(restoreTurns?.keys() ?? [])].some((id) => id >= editable)}
-                        load={(opts) => loadEditInfo!(editable, opts)}
-                        busy={streaming}
-                        onCancel={() => setEditing(null)}
-                        onSubmit={(message, restoreFiles) => {
-                          setEditing(null);
-                          onEditMessage!(editable, message, restoreFiles);
-                        }}
-                      />
+                      <Suspense fallback={null}>
+                        <EditMessageBox
+                          content={m.content}
+                          filesChanged={[...(restoreTurns?.keys() ?? [])].some((id) => id >= editable)}
+                          load={(opts) => loadEditInfo!(editable, opts)}
+                          busy={streaming}
+                          onCancel={() => setEditing(null)}
+                          onSubmit={(message, restoreFiles) => {
+                            setEditing(null);
+                            onEditMessage!(editable, message, restoreFiles);
+                          }}
+                        />
+                      </Suspense>
                     ) : undefined
                   }
                 />

@@ -1,0 +1,246 @@
+/* Built-in code editor (#23) — loaded lazily only when editing a file in the right panel. */
+
+.ce-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--code-bg);
+  border-top: 1px solid var(--line);
+  --tok-kw: #b4237a;
+  --tok-st: #117a37;
+  --tok-cm: #7a7a85;
+  --tok-nm: #b45309;
+  --tok-ty: #1d5bd6;
+}
+
+:root[data-theme="dark"] .ce-root {
+  --tok-kw: #f472b6;
+  --tok-st: #4ade80;
+  --tok-cm: #7b7c88;
+  --tok-nm: #fbbf24;
+  --tok-ty: #60a5fa;
+}
+
+.ce-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.ce-status {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ce-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--amber);
+  display: inline-block;
+}
+
+.ce-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--field-border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ce-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ce-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ce-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ce-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.ce-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(224, 161, 6, 0.12);
+  border-bottom: 1px solid rgba(224, 161, 6, 0.3);
+  color: var(--text);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.ce-warn svg {
+  color: var(--amber);
+  flex-shrink: 0;
+}
+
+.ce-warn-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ce-find {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.ce-find-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ce-find-input {
+  flex: 1;
+  min-width: 120px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--field-border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ce-find-count {
+  font-size: 11.5px;
+  color: var(--muted);
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ce-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.ce-gutter {
+  width: 44px;
+  flex-shrink: 0;
+  padding: 10px 8px 24px 0;
+  text-align: right;
+  white-space: pre;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--faint);
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  user-select: none;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.ce-editor-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ce-layer,
+.ce-textarea {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px 24px 12px;
+  width: 100%;
+  height: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  border: 0;
+  outline: none;
+}
+
+.ce-layer {
+  pointer-events: none;
+  color: var(--text);
+  background: transparent;
+  overflow: hidden;
+}
+
+.ce-search-layer {
+  color: transparent;
+}
+
+.ce-textarea {
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+  -webkit-text-fill-color: transparent;
+}
+
+.ce-textarea::selection {
+  background: rgba(244, 41, 146, 0.24);
+  -webkit-text-fill-color: transparent;
+}
+
+.tok-kw {
+  color: var(--tok-kw);
+}
+.tok-st {
+  color: var(--tok-st);
+}
+.tok-cm {
+  color: var(--tok-cm);
+}
+.tok-nm {
+  color: var(--tok-nm);
+}
+.tok-ty {
+  color: var(--tok-ty);
+}
+
+.ce-hit {
+  background: rgba(224, 161, 6, 0.32);
+  color: transparent;
+  border-radius: 2px;
+}
+
+.ce-hit.active {
+  background: rgba(244, 41, 146, 0.42);
+  outline: 1px solid var(--accent);
+}

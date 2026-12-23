@@ -68,6 +68,12 @@ interface Props {
   onSendToChat?: (text: string) => void;
   /** Puts text into the chat box without sending it (terminal output) */
   onPutInChat?: (text: string) => void;
+  /** Active conversation id (for worktree-aware file editing, #23) */
+  conversationId?: string;
+  /** Dedicated AI review pass over uncommitted changes (#7) */
+  onAiReview?: () => void;
+  /** Called when the user saves an edited file in CodeEditor (#23 / #29) */
+  onUserSavedFile?: () => void;
 }
 
 export default function RightPanel(props: Props) {
@@ -138,11 +144,15 @@ export default function RightPanel(props: Props) {
           workspaceName={props.workspaceName}
           refreshToken={props.refreshToken}
           fileTick={props.fileTick ?? 0}
+          conversationId={props.conversationId}
+          aiBusy={props.streaming}
           onMention={props.onMention}
           onOpenFolder={props.onOpenFolder}
           openPath={openPath}
           setOpenPath={setOpenPath}
           onSendToChat={props.onSendToChat}
+          onAiReview={props.onAiReview}
+          onUserSavedFile={props.onUserSavedFile}
         />
       )}
       {tab === "agents" && (
@@ -183,20 +193,28 @@ function FilesTab({
   workspaceName,
   refreshToken,
   fileTick,
+  conversationId,
+  aiBusy,
   openPath,
   setOpenPath,
   onMention,
   onOpenFolder: openFolder,
   onSendToChat,
+  onAiReview,
+  onUserSavedFile,
 }: {
   workspaceName: string;
   refreshToken: number;
   fileTick: number;
+  conversationId?: string;
+  aiBusy?: boolean;
   openPath: string | null;
   setOpenPath: (path: string | null) => void;
   onMention?: (path: string) => void;
   onOpenFolder?: () => void;
   onSendToChat?: (text: string) => void;
+  onAiReview?: () => void;
+  onUserSavedFile?: () => void;
 }) {
   // Back goes from an open file to the file list
   useBackLayer(Boolean(openPath), () => setOpenPath(null));
@@ -273,7 +291,18 @@ function FilesTab({
   if (openPath) {
     return (
       <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
-        <FileViewer path={openPath} reloadKey={`${refreshToken}:${fileTick}`} onBack={() => setOpenPath(null)} onMention={onMention} />
+        <FileViewer
+          path={openPath}
+          reloadKey={`${refreshToken}:${fileTick}`}
+          conversationId={conversationId}
+          aiBusy={aiBusy}
+          onBack={() => setOpenPath(null)}
+          onMention={onMention}
+          onSavedFile={() => {
+            void reload();
+            onUserSavedFile?.();
+          }}
+        />
       </Suspense>
     );
   }
@@ -328,7 +357,7 @@ function FilesTab({
 
       {mode === "changed" && (
         <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
-          <ReviewPane refreshToken={refreshToken} fileTick={fileTick} query={query} onOpenFile={openFile} onSendToChat={onSendToChat} />
+          <ReviewPane refreshToken={refreshToken} fileTick={fileTick} query={query} onOpenFile={openFile} onSendToChat={onSendToChat} onAiReview={onAiReview} />
         </Suspense>
       )}
       <div className="rp-tree" style={mode === "changed" ? { display: "none" } : undefined}>
