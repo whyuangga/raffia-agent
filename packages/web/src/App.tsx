@@ -896,9 +896,10 @@ export default function App() {
           const nextUser = turnSlice.findIndex((m) => m.role === "user" && !m.steered);
           const turnMsgs = nextUser >= 0 ? turnSlice.slice(0, nextUser) : turnSlice;
           const prevAsst = [...turnMsgs].reverse().find((m) => m.role === "assistant");
-          const altReplies = prevAsst
+          const priorAlts = prevAsst?.altReplies ?? [];
+          const altReplies = prevAsst?.content.trim()
             ? [
-                ...(prevAsst.altReplies ?? []),
+                ...priorAlts,
                 {
                   content: prevAsst.content,
                   model: prevAsst.replyModel ?? model.trim(),
@@ -906,9 +907,14 @@ export default function App() {
                   createdAt: Date.now(),
                 },
               ]
-            : undefined;
+            : priorAlts.length > 0
+              ? priorAlts
+              : undefined;
+          // Clear turnId on the retried user row so the SSE `turn` event stores the fresh DB row id
+          const userMsg = { ...prev[cut], turnId: undefined };
           return [
-            ...prev.slice(0, cut + 1),
+            ...prev.slice(0, cut),
+            userMsg,
             { role: "assistant", content: "", replyModel: sendModel, ...(altReplies ? { altReplies } : {}) },
           ];
         }
@@ -1139,7 +1145,11 @@ export default function App() {
           }
         } else if (ev.type === "files") {
           setMessages((prev) => {
-            const copy = [...prev];
+            const copy = prev.map((m, idx) =>
+              idx < prev.length - 1 && m.checks?.items.some((it) => !it.stale)
+                ? { ...m, checks: { ...m.checks, items: m.checks.items.map((it) => (it.stale ? it : { ...it, stale: true })) } }
+                : m
+            );
             const last = copy[copy.length - 1];
             if (last && last.role === "assistant")
               copy[copy.length - 1] = { ...last, ...(ev.files.length ? { files: ev.files } : {}), ...(ev.changes ? { fileChanges: ev.changes } : {}) };
@@ -1874,6 +1884,7 @@ export default function App() {
   useEffect(() => {
     if (!inSession || settingsOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector(".ce-root")) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         openSearch();
@@ -2768,6 +2779,16 @@ export default function App() {
               terminalRequest={terminalRequest}
               conversationId={activeId ?? undefined}
               onAiReview={!streaming && model.trim() ? () => startCodeReview() : undefined}
+              onUserSavedFile={() => {
+                setFileTick((n) => n + 1);
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.checks?.items.some((it) => !it.stale)
+                      ? { ...m, checks: { ...m.checks, items: m.checks.items.map((it) => (it.stale ? it : { ...it, stale: true })) } }
+                      : m
+                  )
+                );
+              }}
               onSendToChat={(text) => {
                 // While the agent works, the text waits in the chat box (Enter queues it)
                 if (streaming) {

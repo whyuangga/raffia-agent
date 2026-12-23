@@ -178,22 +178,27 @@ export default function CodeEditor({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "s") {
+      if (!mod || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
         e.preventDefault();
+        e.stopPropagation();
         void save(false);
-      } else if (mod && e.key.toLowerCase() === "f") {
+      } else if (key === "f") {
         e.preventDefault();
+        e.stopPropagation();
         setFindOpen(true);
         setTimeout(() => findInputRef.current?.focus(), 0);
-      } else if (mod && e.key.toLowerCase() === "h") {
+      } else if (key === "h") {
         e.preventDefault();
+        e.stopPropagation();
         setFindOpen(true);
         setReplaceOpen(true);
         setTimeout(() => findInputRef.current?.focus(), 0);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [save]);
 
   const onEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

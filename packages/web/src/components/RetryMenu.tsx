@@ -41,6 +41,7 @@ export default function RetryMenu({ providers, currentModel, currentProviderId, 
   const enabled = providers.filter((p) => p.enabled);
   const q = filter.trim().toLowerCase();
   const totalModels = enabled.reduce((n, p) => n + p.models.length, 0);
+  const currentListed = Boolean(currentModel && enabled.some((p) => p.models.includes(currentModel)));
 
   return (
     <div ref={ref} className="popover-menu retry-pop" role="dialog" aria-label={t("Ulangi dengan model lain")}>
@@ -57,7 +58,7 @@ export default function RetryMenu({ providers, currentModel, currentProviderId, 
         </div>
       )}
       <div className="retry-list">
-        {currentModel && (!q || currentModel.toLowerCase().includes(q)) && (
+        {currentModel && !currentListed && (!q || currentModel.toLowerCase().includes(q)) && (
           <button
             type="button"
             className="menu-item"

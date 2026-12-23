@@ -2917,7 +2917,7 @@ export function createServer(deps: ServerDeps = {}) {
             if (m.role === "assistant") prevReply = m;
           }
           if (prevReply?.altReplies?.length) priorAltReplies.push(...prevReply.altReplies);
-          if (prevReply && (prevReply.content.trim() || prevReply.activities?.length)) {
+          if (prevReply && prevReply.content.trim()) {
             priorAltReplies.push({
               model: prevReply.replyModel || config.llmModel || "model",
               content: prevReply.content,
@@ -3145,7 +3145,8 @@ export function createServer(deps: ServerDeps = {}) {
         send(e);
       };
       // Files mentioned with @ go along with this turn (current contents), so the model needn't look them up first
-      const mentions = rawMessage.includes("@") ? await resolveMentions(workDir, rawMessage, lang).catch(() => null) : null;
+      const mentionSource = retryUserRow ? composedUserMessage : rawMessage;
+      const mentions = mentionSource.includes("@") ? await resolveMentions(workDir, mentionSource, lang).catch(() => null) : null;
       // Jadikan website / Jadikan aplikasi (Kanvas): what was made / chosen goes along as a note for the model
       const build = sanitizeBuild(body.kanvasBuild);
       const activeGoal = store.getConversation(conv.id)?.goal;

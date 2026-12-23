@@ -25,13 +25,15 @@ interface Props {
   onBack: () => void;
   /** Puts this file's @mention in the chat box */
   onMention?: (path: string) => void;
+  /** Called when the user saves edits in CodeEditor (#23 / #29) */
+  onSavedFile?: () => void;
 }
 
 /**
  * One workspace file in the right panel: a web page runs live (sandboxed iframe), Markdown is rendered, pictures and
  * media play, text is shown as is, and text/code/Markdown/HTML files can be edited in place (#23).
  */
-export default function FileViewer({ path, reloadKey, conversationId, aiBusy, onBack, onMention }: Props) {
+export default function FileViewer({ path, reloadKey, conversationId, aiBusy, onBack, onMention, onSavedFile }: Props) {
   const kind = fileKind(path);
   const desktop = desktopBridge()?.files;
   // Rendered page / Markdown, or its source
@@ -220,6 +222,7 @@ export default function FileViewer({ path, reloadKey, conversationId, aiBusy, on
         text && !text.binary && !text.truncated ? (
           <Suspense fallback={<div className="rp-body" aria-busy="true" />}>
             <CodeEditor
+              key={`${conversationId ?? ""}:${path}`}
               path={path}
               initialContent={text.content}
               initialHash={text.hash}
@@ -229,6 +232,7 @@ export default function FileViewer({ path, reloadKey, conversationId, aiBusy, on
               onSaved={(content, hash) => {
                 setText((prev) => (prev ? { ...prev, content, ...(hash ? { hash } : {}) } : prev));
                 if (kind === "html") setManual((n) => n + 1);
+                onSavedFile?.();
               }}
               onClose={() => setEditing(false)}
             />

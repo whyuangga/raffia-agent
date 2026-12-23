@@ -28,6 +28,11 @@ export function isSecretPath(relPath: string): boolean {
   return base === ".env" || base.startsWith(".env.") || /\.(pem|key)$/i.test(base);
 }
 
+/** Git internals (.git/config, .git/hooks/*, …) must not be read or modified via the UI file editor. */
+export function isGitInternalPath(relPath: string): boolean {
+  return relPath.split(/[\\/]/).some((seg) => seg.toLowerCase() === ".git");
+}
+
 export async function listWorkspaceDir(root: string, relPath = ""): Promise<WorkspaceEntry[]> {
   const abs = safeResolve(root, relPath);
   const absRoot = path.resolve(root);
@@ -60,7 +65,7 @@ export async function listWorkspaceDir(root: string, relPath = ""): Promise<Work
 }
 
 export async function readWorkspaceFile(root: string, relPath: string): Promise<WorkspaceFileContent> {
-  if (isSecretPath(relPath)) {
+  if (isSecretPath(relPath) || isGitInternalPath(relPath)) {
     throw new Error("File rahasia (.env / key) tidak ditampilkan di UI.");
   }
   const abs = safeResolve(root, relPath);
@@ -100,8 +105,8 @@ export async function writeWorkspaceFile(
   if (!relPath || !relPath.trim()) {
     return { ok: false, error: pick(opts.lang, "Path file wajib diisi.", "File path is required.") };
   }
-  if (isSecretPath(relPath)) {
-    return { ok: false, error: pick(opts.lang, "File rahasia (.env / key) tidak bisa diedit di UI.", "Secret files (.env / key) cannot be edited in the UI.") };
+  if (isSecretPath(relPath) || isGitInternalPath(relPath)) {
+    return { ok: false, error: pick(opts.lang, "File rahasia (.env / key / .git) tidak bisa diedit di UI.", "Secret or .git files cannot be edited in the UI.") };
   }
   if (Buffer.byteLength(content, "utf8") > MAX_EDIT_BYTES) {
     return { ok: false, error: pick(opts.lang, "Ukuran file melebihi batas editor bawaan (512 KB).", "File size exceeds the built-in editor limit (512 KB).") };

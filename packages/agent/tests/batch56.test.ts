@@ -233,10 +233,13 @@ describe("Batch #56 backend features (#6, #7, #23, #25, #29, #30, #31)", () => {
   });
 
   // ---------- #30 Retry Reply With Another Model ----------
-  it("#30 retries a turn with another model while preserving the previous reply in altReplies", async () => {
-    const streamFn: StreamChatFn = async function* (_messages, _tools, model) {
-      const text = `Jawaban dari ${model}`;
-      yield { type: "text", text };
+  it("#30 retries a turn with another model while preserving @mentions, consecutive retries, and altReplies", async () => {
+    writeFileSync(path.join(ws, "catatan.md"), "ISI_PENTING_CATATAN\n", "utf8");
+    const seenPrompts: string[] = [];
+    const streamFn: StreamChatFn = async function* (messages, _tools, model) {
+      seenPrompts.push(messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"));
+      const text = model === "model-kosong" ? "" : `Jawaban dari ${model}`;
+      if (text) yield { type: "text", text };
       yield { type: "done", text };
     };
     const { store, base } = await startApp(streamFn);
@@ -245,7 +248,7 @@ describe("Batch #56 backend features (#6, #7, #23, #25, #29, #30, #31)", () => {
       await fetch(`${base}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Jelaskan fungsi ini", model: "model-pertama", workspaceDir: ws }),
+        body: JSON.stringify({ message: "Jelaskan @catatan.md ini", model: "model-pertama", workspaceDir: ws }),
       })
     ).text();
 
@@ -265,14 +268,50 @@ describe("Batch #56 backend features (#6, #7, #23, #25, #29, #30, #31)", () => {
     const retrySse = await retryRes.text();
     expect(retrySse).toContain(`"type":"reply_meta"`);
     expect(retrySse).toContain(`"replyModel":"model-kedua"`);
+    // @file mention context from the original user prompt must still be resolved on retry
+    expect(seenPrompts[1]).toContain("ISI_PENTING_CATATAN");
+
+    // Extract fresh turnId from SSE `turn` event and perform a second consecutive retry after an empty reply
+    const turnMatch = /"type":"turn","turnId":(\d+)/.exec(retrySse);
+    expect(turnMatch).toBeTruthy();
+    const secondTurnId = Number(turnMatch![1]);
+    expect(secondTurnId).not.toBe(firstTurnId);
+
+    const retryEmpty = await (
+      await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: "retry",
+          model: "model-kosong",
+          conversationId: convId,
+          retryTurn: { turnId: secondTurnId },
+        }),
+      })
+    ).text();
+    const thirdTurnId = Number(/"type":"turn","turnId":(\d+)/.exec(retryEmpty)![1]);
+
+    await (
+      await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: "retry",
+          model: "model-ketiga",
+          conversationId: convId,
+          retryTurn: { turnId: thirdTurnId },
+        }),
+      })
+    ).text();
 
     const msgs = store.getDisplayMessages(convId);
     expect(msgs.filter((m) => m.role === "user")).toHaveLength(1);
     const asst = msgs.find((m) => m.role === "assistant")!;
-    expect(asst.content).toBe("Jawaban dari model-kedua");
-    expect(asst.replyModel).toBe("model-kedua");
-    expect(asst.altReplies).toHaveLength(1);
-    expect(asst.altReplies![0]).toMatchObject({ model: "model-pertama", content: "Jawaban dari model-pertama" });
+    expect(asst.content).toBe("Jawaban dari model-ketiga");
+    expect(asst.replyModel).toBe("model-ketiga");
+    // Empty intermediate reply ("model-kosong") is not archived as a blank version
+    expect(asst.altReplies).toHaveLength(2);
+    expect(asst.altReplies!.map((a) => a.model)).toEqual(["model-pertama", "model-kedua"]);
   });
 
   // ---------- #31 Separate Plan vs Execution Models ----------

@@ -151,6 +151,8 @@ describe("Batch #56 web UI (#6, #7, #23, #25, #29, #30, #31)", () => {
       })
     );
     expect(menuHtml).toContain("Tanpa alat");
+    // Listed currentModel appears once under its provider rather than duplicated as a top "Sama" row
+    expect(menuHtml.split("qwen2.5-coder:7b").length - 1).toBe(1);
   });
 
   it("#31 ModePicker shows separate Plan model only in Plan mode", async () => {
