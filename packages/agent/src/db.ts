@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { parseFileChanges } from "./turn_changes.js";
 import { markChecksStale } from "./turn_checks.js";
-import { addUsage, type AccessMode, type AltReply, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type GoalState, type WorktreeInfo, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolOutcome, type TurnCheckItem, type TurnChecks } from "@raffia/shared";
+import { addUsage, type AccessMode, type AltReply, type CallUsage, type ChatMessage, type Conversation, type ConversationUsage, type FileChange, type FileDiff, type Folder, type GoalState, type WorktreeInfo, type PlanProgress, type SharedFileWarning, type SubagentProgress, type ToolActivity, type ToolImage, type ToolOutcome, type TurnCheckItem, type TurnChecks } from "@raffia/shared";
 
 export interface MessageRow {
   id: number;
@@ -73,7 +73,7 @@ export interface RaffiaStore {
   createConversation(folderId: string | null, title: string, accessMode?: AccessMode | null, workspaceDir?: string | null, id?: string, sshTargetId?: string | null): Conversation;
   updateConversation(
     id: string,
-    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean; sshTargetId?: string | null }
+    patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean; sshTargetId?: string | null; silent?: boolean }
   ): Conversation | undefined;
   deleteConversation(id: string): void;
   /** Adds one model call's tokens to the session's totals (returns the new totals); `by` also counts it on the usage page */
@@ -372,17 +372,19 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
   if (!convCols.has("worktree")) db.exec("ALTER TABLE conversations ADD COLUMN worktree TEXT");
   if (!convCols.has("goal")) db.exec("ALTER TABLE conversations ADD COLUMN goal TEXT");
   if (!convCols.has("ssh_target_id")) db.exec("ALTER TABLE conversations ADD COLUMN ssh_target_id TEXT");
+  if (!convCols.has("silent")) db.exec("ALTER TABLE conversations ADD COLUMN silent INTEGER NOT NULL DEFAULT 0");
   const undoCols = new Set((db.prepare("PRAGMA table_info(restore_undo)").all() as { name: string }[]).map((c) => c.name));
   if (!undoCols.has("edit_turn")) db.exec("ALTER TABLE restore_undo ADD COLUMN edit_turn INTEGER");
 
   const CONV_COLS =
-    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt, goal AS goalJson, worktree AS worktreeJson, ssh_target_id AS sshTargetId";
-  type ConvRow = Omit<Conversation, "usage" | "pinnedAt" | "goal" | "worktree" | "sshTargetId"> & {
+    "id, folder_id AS folderId, title, created_at AS createdAt, updated_at AS updatedAt, access_mode AS accessMode, workspace_dir AS workspaceDir, usage AS usageJson, pinned_at AS pinnedAt, goal AS goalJson, worktree AS worktreeJson, ssh_target_id AS sshTargetId, silent";
+  type ConvRow = Omit<Conversation, "usage" | "pinnedAt" | "goal" | "worktree" | "sshTargetId" | "silent"> & {
     usageJson: string | null;
     pinnedAt: number | null;
     goalJson: string | null;
     worktreeJson: string | null;
     sshTargetId: string | null;
+    silent: number | null;
   };
   const parseJson = <T>(raw: string | null): T | undefined => {
     if (!raw) return undefined;
@@ -394,7 +396,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
     }
   };
   const toFolder = ({ pinnedAt, ...f }: Folder & { pinnedAt: number | null }): Folder => (pinnedAt ? { ...f, pinnedAt } : f);
-  const toConversation = ({ usageJson, pinnedAt, goalJson, worktreeJson, sshTargetId, ...c }: ConvRow): Conversation => {
+  const toConversation = ({ usageJson, pinnedAt, goalJson, worktreeJson, sshTargetId, silent, ...c }: ConvRow): Conversation => {
     const usage = parseConversationUsage(usageJson);
     const goal = parseJson<GoalState>(goalJson);
     const worktree = parseJson<WorktreeInfo>(worktreeJson);
@@ -405,6 +407,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       ...(goal ? { goal } : {}),
       ...(worktree ? { worktree } : {}),
       ...(sshTargetId ? { sshTargetId } : {}),
+      ...(silent ? { silent: true } : {}),
     };
   };
 
@@ -546,7 +549,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
 
     updateConversation(
       id: string,
-      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean; sshTargetId?: string | null }
+      patch: { title?: string; folderId?: string | null; accessMode?: AccessMode | null; workspaceDir?: string | null; pinned?: boolean; sshTargetId?: string | null; silent?: boolean }
     ): Conversation | undefined {
       const existing = this.getConversation(id);
       if (!existing) return undefined;
@@ -555,19 +558,20 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
       const nextMode = patch.accessMode !== undefined ? patch.accessMode : existing.accessMode ?? null;
       const nextDir = patch.workspaceDir !== undefined ? patch.workspaceDir || null : existing.workspaceDir ?? null;
       const nextSsh = patch.sshTargetId !== undefined ? patch.sshTargetId || null : existing.sshTargetId ?? null;
+      const nextSilent = patch.silent !== undefined ? patch.silent : Boolean(existing.silent);
       // Pinning again keeps the original pin time (the order of pinned sessions stays put)
       const nextPin =
         patch.pinned === undefined ? existing.pinnedAt ?? null : patch.pinned ? existing.pinnedAt ?? Date.now() : null;
       // Renaming, moving to another workspace or pinning keeps the session's time (its place in the list and its
       // time group), so an undo puts it back exactly; only changes that come with chatting count as an update
       const tidyOnly = Object.entries(patch).every(
-        ([k, v]) => k === "title" || k === "folderId" || k === "pinned" || k === "sshTargetId" || v === undefined
+        ([k, v]) => k === "title" || k === "folderId" || k === "pinned" || k === "sshTargetId" || k === "silent" || v === undefined
       );
       const now = tidyOnly ? existing.updatedAt : Date.now();
       db.prepare(
-        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, pinned_at = ?, ssh_target_id = ?, updated_at = ? WHERE id = ?"
-      ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, nextPin, nextSsh, now, id);
-      const { pinnedAt: _old, sshTargetId: _oldSsh, ...rest } = existing;
+        "UPDATE conversations SET title = ?, folder_id = ?, access_mode = ?, workspace_dir = ?, pinned_at = ?, ssh_target_id = ?, silent = ?, updated_at = ? WHERE id = ?"
+      ).run(nextTitle, nextFolder ?? null, nextMode, nextDir, nextPin, nextSsh, nextSilent ? 1 : 0, now, id);
+      const { pinnedAt: _old, sshTargetId: _oldSsh, silent: _oldSilent, ...rest } = existing;
       return {
         ...rest,
         title: nextTitle,
@@ -577,6 +581,7 @@ export function createRaffiaDb(dbPath: string = config.dbPath): RaffiaStore {
         updatedAt: now,
         ...(nextPin ? { pinnedAt: nextPin } : {}),
         ...(nextSsh ? { sshTargetId: nextSsh } : {}),
+        ...(nextSilent ? { silent: true } : {}),
       };
     },
 
@@ -1362,6 +1367,26 @@ export function metaDiffs(meta: string | null | undefined): FileDiff[] | undefin
   }
 }
 
+/** User-attached images / extracted video frames stored in a user row's `tool_meta` (#21). */
+export function userImagesField(meta: string | null | undefined): ToolImage[] | undefined {
+  if (!meta) return undefined;
+  try {
+    const v = JSON.parse(meta) as { images?: unknown };
+    if (!Array.isArray(v.images)) return undefined;
+    const imgs = v.images.filter(
+      (x): x is ToolImage =>
+        Boolean(x) &&
+        typeof x === "object" &&
+        typeof (x as { mimeType?: unknown }).mimeType === "string" &&
+        typeof (x as { data?: unknown }).data === "string" &&
+        (x as { data: string }).data.length > 0
+    );
+    return imgs.length ? imgs.slice(0, 8) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function rowToAgentMessage(r: MessageRow): ChatMessage {
   if (r.role === "tool") {
     return {
@@ -1385,7 +1410,12 @@ export function rowToAgentMessage(r: MessageRow): ChatMessage {
       toolCallId: r.tool_call_id ?? undefined,
     };
   }
-  return { role: r.role as ChatMessage["role"], content: r.content };
+  const images = r.role === "user" ? userImagesField(r.tool_meta) : undefined;
+  return {
+    role: r.role as ChatMessage["role"],
+    content: r.content,
+    ...(images ? { images } : {}),
+  };
 }
 
 let defaultStore: RaffiaStore | null = null;

@@ -52,6 +52,7 @@ interface RaffiaDesktopBridge {
     setShortcut(combo: string): Promise<boolean>;
     hide(): Promise<boolean>;
     openConversation(convId?: string): Promise<boolean>;
+    startTask?(prompt: string): Promise<boolean>;
   };
 }
 

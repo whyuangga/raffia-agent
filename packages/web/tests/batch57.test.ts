@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SHORTCUTS } from "@raffia/shared";
-import { eventToCombo, loadShortcuts, matchShortcut, saveShortcuts } from "../src/shortcuts";
+import { eventToCombo, loadShortcuts, matchShortcut, saveShortcuts, shortcutReleased } from "../src/shortcuts";
 import { isImageFile, isVideoFile } from "../src/videoFrames";
 
 function storage() {
@@ -44,6 +44,26 @@ describe("Batch #57 web UI (#5, #8, #9, #16, #17, #18, #19, #21, #22)", () => {
 
     saveShortcuts({ ...DEFAULT_SHORTCUTS });
     expect(loadShortcuts().newChat).toBe(DEFAULT_SHORTCUTS.newChat);
+
+    // Custom push-to-talk keyup release detection (#8)
+    expect(
+      shortcutReleased(
+        { ctrlKey: true, metaKey: false, altKey: true, shiftKey: false, key: "v", code: "KeyV" },
+        "Alt+V"
+      )
+    ).toBe(true);
+    expect(
+      shortcutReleased(
+        { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, key: "Alt", code: "AltLeft" },
+        "Alt+V"
+      )
+    ).toBe(true);
+    expect(
+      shortcutReleased(
+        { ctrlKey: false, metaKey: false, altKey: true, shiftKey: false, key: "Shift", code: "ShiftLeft" },
+        "Alt+V"
+      )
+    ).toBe(false);
   });
 
   it("#21 detects video screen-recordings and image attachments accurately", () => {
@@ -151,5 +171,45 @@ describe("Batch #57 web UI (#5, #8, #9, #16, #17, #18, #19, #21, #22)", () => {
     );
     expect(enLauncher).toContain("Quick launcher");
     expect(enLauncher).toContain("Start a new task from anywhere");
+  });
+
+  it("#16 shows 'Jadikan skill' / 'Save as skill' on assistant replies with tool steps or long procedural answers", async () => {
+    storage();
+    const { setLangPref, i18nReady } = await import("../src/i18n");
+    await i18nReady();
+    const { default: Message } = await import("../src/components/Message");
+
+    setLangPref("id");
+    // Short conversational answer with zero tool steps -> does NOT clutter with Jadikan skill
+    const shortHtml = renderToStaticMarkup(
+      createElement(Message, {
+        message: { role: "assistant", content: "Halo! Ada yang bisa dibantu?" },
+        onSaveAsSkill: () => {},
+      })
+    );
+    expect(shortHtml).not.toContain("Jadikan skill");
+
+    // Procedural reply (>= 400 chars) without summaryCard -> DOES offer Jadikan skill
+    const proceduralHtml = renderToStaticMarkup(
+      createElement(Message, {
+        message: { role: "assistant", content: "Langkah migrasi database:\n" + "1. Backup skema produksi terlebih dahulu.\n".repeat(12) },
+        onSaveAsSkill: () => {},
+      })
+    );
+    expect(proceduralHtml).toContain("Jadikan skill");
+
+    // Reply with tool activities (even 1-2 steps, below summaryCard threshold) -> DOES offer Save as skill
+    setLangPref("en");
+    const stepHtml = renderToStaticMarkup(
+      createElement(Message, {
+        message: {
+          role: "assistant",
+          content: "Checked the config.",
+          activities: [{ name: "read_file", args: { path: "package.json" }, ok: true, output: "{}" }],
+        },
+        onSaveAsSkill: () => {},
+      })
+    );
+    expect(stepHtml).toContain("Save as skill");
   });
 });

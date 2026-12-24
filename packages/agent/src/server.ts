@@ -77,6 +77,7 @@ import { resetConfigUndo, setConfigToolStore } from "./config_tools.js";
 import { ScheduleInbox } from "./schedule_inbox.js";
 import {
   checkSshJob,
+  deleteSshJob,
   deleteSshTarget,
   getDefaultSshTarget,
   getSshTarget,
@@ -2538,7 +2539,7 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       failure = failure || ((e as Error)?.message ?? String(e));
     }
-    scheduleInbox.record({
+    const inboxItem = scheduleInbox.record({
       taskId: task.id,
       taskName: task.name,
       conversationId: conv.id,
@@ -2546,6 +2547,9 @@ export function createServer(deps: ServerDeps = {}) {
       changedFilesCount: changedFiles.size,
       hadError: Boolean(failure),
     });
+    if (inboxItem.autoArchived) {
+      store.updateConversation(conv.id, { silent: true });
+    }
     if (failure) {
       store.addMessage(conv.id, "assistant", `⚠️ Tugas terjadwal gagal: ${failure}`);
       throw new Error(failure);
@@ -2770,21 +2774,61 @@ export function createServer(deps: ServerDeps = {}) {
         lang
       );
       if (action === "discard") {
-        // Discarding removes the generated scheduled conversation so unwanted runs don't clutter history
+        // Discarding stops any running turn and removes the generated scheduled conversation so unwanted runs don't clutter history
         const conv = store.getConversation(item.conversationId);
-        if (conv && !runningChats.has(conv.id)) {
+        if (conv) {
+          const running = runningChats.get(conv.id);
+          if (running) {
+            running.abort();
+            await Promise.race([running.done, new Promise((r) => setTimeout(r, 3_000))]);
+          }
           store.deleteConversation(conv.id);
         }
       } else if (action === "revise" && feedback && req.body?.runFollowUp !== false) {
         const task = getScheduler()?.get(item.taskId);
         const conv = store.getConversation(item.conversationId);
-        if (conv && task && !runningChats.has(conv.id)) {
+        let fallbackModel = "";
+        if (!task && conv) {
+          for (const r of store.getMessageRows(conv.id).reverse()) {
+            if (r.role === "assistant" && r.tool_meta) {
+              try {
+                const parsed = JSON.parse(r.tool_meta) as { replyModel?: string };
+                if (parsed.replyModel) {
+                  fallbackModel = parsed.replyModel;
+                  break;
+                }
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        }
+        const revModel = task?.model || (typeof req.body?.model === "string" ? req.body.model.trim() : "") || fallbackModel;
+        const revProviderId = task?.providerId ?? (typeof req.body?.providerId === "string" ? req.body.providerId : undefined);
+        const revName = task?.name ?? item.taskName;
+        if (conv && revModel && !runningChats.has(conv.id)) {
+          store.updateConversation(conv.id, { silent: false });
+          const ac = new AbortController();
+          let finishRev = () => {};
+          const revRunning = {
+            signal: ac.signal,
+            done: new Promise<void>((r) => (finishRev = r)),
+            steer: [] as string[],
+            autoApprove: false,
+            live: "",
+            workDir: conv.workspaceDir || config.workspaceDir,
+            editedFiles: new Set<string>(),
+            abort: () => ac.abort(),
+          };
+          runningChats.set(conv.id, revRunning);
           void (async () => {
+            const startedAt = Date.now();
+            let finalId: number | undefined;
             try {
               let endpoint: { baseUrl: string; apiKey: string } | undefined;
-              if (!deps.streamFn || task.providerId) {
+              if (!deps.streamFn || revProviderId) {
                 try {
-                  endpoint = endpointOf(resolveProvider(store, task.providerId));
+                  endpoint = endpointOf(resolveProvider(store, revProviderId));
                 } catch {
                   /* fallback */
                 }
@@ -2794,33 +2838,49 @@ export function createServer(deps: ServerDeps = {}) {
               let errMsgText: string | null = null;
               const reply = await runAgent({
                 messages: store.getAgentMessages(conv.id),
-                model: task.model,
+                model: revModel,
                 endpoint,
-                mode: conv.accessMode ?? task.accessMode,
-                workspaceDir: config.workspaceDir,
+                mode: conv.accessMode ?? task?.accessMode ?? "workspace-write",
+                workspaceDir: conv.workspaceDir || config.workspaceDir,
+                signal: ac.signal,
+                ...(conv.sshTargetId ? { sshTargetId: conv.sshTargetId } : {}),
                 confirm: async () => false,
-                systemNote: `Follow-up revision requested by the user on scheduled task "${task.name}". Apply the requested changes clearly.`,
-                chat: { model: task.model, providerId: task.providerId, folderId: conv.folderId, conversationId: conv.id, scheduled: true },
+                systemNote: `Follow-up revision requested by the user on scheduled task "${revName}". Apply the requested changes clearly.`,
+                chat: { model: revModel, providerId: revProviderId, folderId: conv.folderId, conversationId: conv.id, scheduled: true },
                 streamFn: deps.streamFn,
+                resolveEndpoint: (id) => endpointOf(resolveProvider(store, id)),
                 onEvent: (ev) => {
                   if (ev.type === "error") errMsgText = ev.message;
+                  else if (ev.type === "usage") store.addConversationUsage(conv.id, ev, { model: ev.model ?? revModel, providerId: ev.model ? (ev.providerId ?? revProviderId) : revProviderId });
                   else if (ev.type === "tool_result" && ev.diffs?.length) {
-                    for (const d of ev.diffs) changed.add(d.path);
+                    for (const d of ev.diffs) {
+                      changed.add(d.path);
+                      revRunning.editedFiles.add(d.path);
+                    }
                   }
                 },
-                onStep: persistStep(conv.id),
+                onStep: persistStep(conv.id, (id) => (finalId = id)),
                 checkpoint: (op) => recordCheckpoint(store, conv.id, revTurn, op),
               });
-              scheduleInbox.record({
-                taskId: task.id,
-                taskName: `${task.name} (revisi)`,
+              if (finalId !== undefined) {
+                store.mergeMessageMeta(finalId, { workedMs: Math.max(0, Date.now() - startedAt), replyModel: revModel });
+              } else if (errMsgText) {
+                store.addMessage(conv.id, "assistant", `⚠️ ${errMsgText}`);
+              }
+              const revItem = scheduleInbox.record({
+                taskId: item.taskId,
+                taskName: `${revName} (revisi)`,
                 conversationId: conv.id,
                 replyText: errMsgText || reply,
                 changedFilesCount: changed.size,
                 hadError: Boolean(errMsgText),
               });
+              if (revItem.autoArchived) store.updateConversation(conv.id, { silent: true });
             } catch {
               /* recorded if reached */
+            } finally {
+              runningChats.delete(conv.id);
+              finishRev();
             }
           })();
         }
@@ -2885,6 +2945,16 @@ export function createServer(deps: ServerDeps = {}) {
     } catch (e) {
       res.status(404).json({ error: (e as Error).message });
     }
+  });
+
+  app.delete("/api/ssh/jobs/:jobId", (req: Request, res: Response) => {
+    deleteSshJob(store, req.params.jobId);
+    res.status(204).end();
+  });
+
+  app.delete("/api/ssh/jobs", (_req: Request, res: Response) => {
+    deleteSshJob(store);
+    res.status(204).end();
   });
 
   // ---------- #17 External Claude Code & Cursor skill/MCP discovery ----------
@@ -3153,14 +3223,16 @@ export function createServer(deps: ServerDeps = {}) {
         const retitle = NEW_CHAT_TITLES.has(conv.title) && store.getMessageRows(conv.id).length === 0;
         const moveDir = requestedDir !== null && conv.workspaceDir !== requestedDir;
         const moveSsh = requestedSsh !== undefined && (conv.sshTargetId ?? null) !== requestedSsh;
+        const unSilence = Boolean(conv.silent);
         const nextAccess = body.codeReview ? (conv.accessMode ?? accessMode) : accessMode;
-        if (retitle || conv.accessMode !== nextAccess || moveDir || moveSsh) {
+        if (retitle || conv.accessMode !== nextAccess || moveDir || moveSsh || unSilence) {
           conv =
             store.updateConversation(conv.id, {
               ...(retitle ? { title: titleSeed } : {}),
               accessMode: nextAccess,
               ...(moveDir ? { workspaceDir: requestedDir } : {}),
               ...(moveSsh ? { sshTargetId: requestedSsh } : {}),
+              ...(unSilence ? { silent: false } : {}),
             }) ?? conv;
         }
       }
@@ -3227,7 +3299,12 @@ export function createServer(deps: ServerDeps = {}) {
         const cut = await restoreFrom(store, conv.id, retryTurnId, { truncate: true, files: true, lang });
         if (!cut.truncated) throw new Error(pick(lang, "Jawaban yang mau diulang tidak ditemukan.", "The reply to retry was not found."));
       }
-      const turnId = store.addMessage(conv.id, "user", composedUserMessage);
+      const userMeta = retryUserRow
+        ? (retryUserRow.tool_meta ?? null)
+        : userImages.length > 0
+          ? JSON.stringify({ images: userImages })
+          : null;
+      const turnId = store.addMessage(conv.id, "user", composedUserMessage, null, null, null, null, userMeta);
       if (retryUserRow?.pinned) store.setMessagePinned(conv.id, turnId, true);
       // /goal: this message starts a goal; the session keeps going until the checker agrees (or a limit stops it)
       const goalText = typeof body.goal?.text === "string" ? body.goal.text.trim() : "";

@@ -38,4 +38,15 @@ describe("Quick Launcher shortcut & config (#8, #19)", () => {
     const disabled = normalizeConfig({ ...def, launcherShortcut: "" }, docs);
     expect(disabled.launcherShortcut).toBe("");
   });
+
+  it("wires PRELOAD (preload.js) and raffia:launcher:start-task IPC in Electron main & preload (#19)", () => {
+    const srcDir = path.resolve(__dirname, "../src");
+    const appSrc = fs.readFileSync(path.join(srcDir, "app.ts"), "utf8");
+    const preloadSrc = fs.readFileSync(path.join(srcDir, "preload.ts"), "utf8");
+
+    expect(appSrc).not.toContain("preload.cjs");
+    expect(appSrc).toContain("preload: PRELOAD");
+    expect(appSrc).toContain('ipcMain.handle("raffia:launcher:start-task"');
+    expect(preloadSrc).toContain('ipcRenderer.invoke("raffia:launcher:start-task"');
+  });
 });

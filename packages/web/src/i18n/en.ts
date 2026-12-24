@@ -2288,4 +2288,6 @@ export const en = {
   "Cek status": "Check status",
   "Masih berjalan di server": "Still running on server",
   "Selesai (kode keluar {code})": "Finished (exit code {code})",
+  "Bersihkan yang selesai": "Clear finished",
+  "Ya, hapus": "Yes, delete",
 } as const satisfies Record<string, string>;

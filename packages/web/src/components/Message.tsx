@@ -338,7 +338,10 @@ function AssistantMessage({
               <span>{t("Kembalikan")}</span>
             </button>
           )}
-          {!viewingAlt && summaryCard && onSaveAsSkill && !activities.some((a) => a.name === "save_skill" || a.name === "improve_skill") && (
+          {!viewingAlt &&
+            onSaveAsSkill &&
+            (Boolean(summaryCard) || activities.length > 0 || rawContent.trim().length >= 400) &&
+            !activities.some((a) => a.name === "save_skill" || a.name === "improve_skill") && (
             <button
               type="button"
               className="msg-restore"

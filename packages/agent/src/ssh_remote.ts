@@ -246,6 +246,9 @@ interface StoredJob {
   command: string;
   pid?: number;
   startedAt: number;
+  running?: boolean;
+  exitCode?: number | null;
+  outputTail?: string;
 }
 
 function loadJobs(store: RaffiaStore): StoredJob[] {
@@ -340,6 +343,11 @@ export async function checkSshJob(
   const running = m?.[1] === "RUNNING";
   const exitRaw = m?.[2]?.trim() ?? "";
   const exitCode = exitRaw !== "" && !Number.isNaN(Number(exitRaw)) ? Number(exitRaw) : null;
+  const outputTail = tail.trim();
+  const updatedJobs = loadJobs(store).map((j) =>
+    j.id === job.id ? { ...j, running, exitCode, outputTail: outputTail.slice(-4000) } : j
+  );
+  saveJobs(store, updatedJobs);
   return {
     id: job.id,
     targetId: job.targetId,
@@ -348,7 +356,7 @@ export async function checkSshJob(
     startedAt: job.startedAt,
     running,
     exitCode,
-    outputTail: tail.trim(),
+    outputTail,
   };
 }
 
@@ -359,8 +367,17 @@ export function listStoredSshJobs(store: RaffiaStore): SshJobInfo[] {
     command: j.command,
     ...(j.pid ? { pid: j.pid } : {}),
     startedAt: j.startedAt,
-    running: true,
+    running: j.running !== undefined ? j.running : true,
+    ...(j.exitCode !== undefined ? { exitCode: j.exitCode } : {}),
+    ...(j.outputTail !== undefined ? { outputTail: j.outputTail } : {}),
   }));
+}
+
+/** Removes a single tracked SSH background job, or clears all finished jobs when `jobId` is omitted. */
+export function deleteSshJob(store: RaffiaStore, jobId?: string): void {
+  const jobs = loadJobs(store);
+  const kept = jobId ? jobs.filter((j) => j.id !== jobId) : jobs.filter((j) => j.running !== false);
+  saveJobs(store, kept);
 }
 
 export const sshToolSchemas: ToolSchema[] = [
@@ -395,11 +412,13 @@ export async function runSshTool(
     return { output: L("Penyimpanan SSH belum siap.", "SSH store is not initialized.") };
   }
   const convTargetId =
-    sessionTargetId !== undefined
+    sessionTargetId !== undefined && sessionTargetId !== null
       ? sessionTargetId
-      : ctx.chat?.conversationId
-        ? store.getConversation(ctx.chat.conversationId)?.sshTargetId
-        : null;
+      : ctx.sshTargetId
+        ? ctx.sshTargetId
+        : ctx.chat?.conversationId
+          ? store.getConversation(ctx.chat.conversationId)?.sshTargetId
+          : null;
   const jobId = typeof args.job_id === "string" ? args.job_id.trim() : "";
   if (jobId) {
     try {
@@ -415,7 +434,13 @@ export async function runSshTool(
     }
   }
 
-  const targetId = typeof args.target_id === "string" && args.target_id.trim() ? args.target_id.trim() : convTargetId;
+  const argTarget =
+    typeof args.target_id === "string" && args.target_id.trim()
+      ? args.target_id.trim()
+      : typeof args.target === "string" && args.target.trim()
+        ? args.target.trim()
+        : "";
+  const targetId = argTarget || convTargetId;
   const target = (targetId ? getSshTarget(store, targetId) : undefined) ?? getDefaultSshTarget(store) ?? listSshTargets(store)[0];
   if (!target) {
     return {
@@ -454,7 +479,7 @@ export async function runSshTool(
         ),
       };
     }
-    const res = await runSshCommand(target, command, { signal: ctx.signal });
+    const res = await runSshCommand(target, command, { signal: ctx.signal, lang: ctx.lang });
     return {
       output: `[${target.user}@${target.host}:${target.remotePath} · exit ${res.exitCode}]\n${res.output || L("(tanpa output)", "(no output)")}`,
     };

@@ -1103,6 +1103,9 @@ export const deleteSshTarget = (id: string) => apiFetch(`/api/ssh/targets/${enco
 export const testSshTargetApi = (id: string) => apiFetch(`/api/ssh/targets/${encodeURIComponent(id)}/test`, { method: "POST" }).then(json<SshTestResult>);
 export const listSshJobs = () => apiFetch("/api/ssh/jobs").then(json<SshJobInfo[]>);
 export const getSshJobStatus = (jobId: string) => apiFetch(`/api/ssh/jobs/${encodeURIComponent(jobId)}`).then(json<SshJobInfo>);
+export const deleteSshJobApi = (jobId: string) =>
+  apiFetch(`/api/ssh/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }).then(() => undefined);
+export const clearFinishedSshJobs = () => apiFetch("/api/ssh/jobs", { method: "DELETE" }).then(() => undefined);
 
 // ---------- #17 Auto-discovered external Claude Code & Cursor skills/MCP ----------
 export const getExternalDiscovery = () => apiFetch("/api/discovery/external").then(json<ExternalDiscoveryResult>);
