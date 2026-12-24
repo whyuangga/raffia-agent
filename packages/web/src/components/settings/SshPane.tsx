@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { SshJobInfo, SshTarget, SshTestResult } from "@raffia/shared";
 import {
+  clearFinishedSshJobs,
   createSshTarget,
+  deleteSshJobApi,
   deleteSshTarget,
   getSshJobStatus,
   listSshJobs,
@@ -35,13 +37,14 @@ const emptyDraft = (): Draft => ({
   isDefault: true,
 });
 
-export default function SshPane() {
+export default function SshPane(p?: { onTargetsChanged?: () => void }) {
   const [targets, setTargets] = useState<SshTarget[] | null>(null);
   const [jobs, setJobs] = useState<SshJobInfo[]>([]);
   const [jobLog, setJobLog] = useState<Record<string, SshJobInfo>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, SshTestResult>>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -80,6 +83,7 @@ export default function SshPane() {
       setDraft(null);
       setNotice({ ok: true, text: t("Server SSH disimpan.") });
       await reload();
+      p?.onTargetsChanged?.();
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
     }
@@ -100,7 +104,9 @@ export default function SshPane() {
   const remove = async (target: SshTarget) => {
     try {
       await deleteSshTarget(target.id);
+      setConfirmDeleteId(null);
       await reload();
+      p?.onTargetsChanged?.();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     }
@@ -110,6 +116,30 @@ export default function SshPane() {
     try {
       const st = await getSshJobStatus(jobId);
       setJobLog((prev) => ({ ...prev, [jobId]: st }));
+      setJobs((prev) => prev.map((j) => (j.id === jobId ? st : j)));
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+  };
+
+  const removeJob = async (jobId: string) => {
+    try {
+      await deleteSshJobApi(jobId);
+      setJobs((prev) => prev.filter((j) => j.id !== jobId));
+      setJobLog((prev) => {
+        const next = { ...prev };
+        delete next[jobId];
+        return next;
+      });
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message });
+    }
+  };
+
+  const clearFinished = async () => {
+    try {
+      await clearFinishedSshJobs();
+      await reload();
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     }
@@ -268,9 +298,20 @@ export default function SshPane() {
                     >
                       <IconPencil size={14} />
                     </button>
-                    <button type="button" className="ghost-icon" title={t("Hapus")} onClick={() => void remove(srv)}>
-                      <IconTrash size={14} />
-                    </button>
+                    {confirmDeleteId === srv.id ? (
+                      <>
+                        <button type="button" className="btn-secondary" onClick={() => void remove(srv)}>
+                          {t("Ya, hapus")}
+                        </button>
+                        <button type="button" className="btn-secondary" onClick={() => setConfirmDeleteId(null)}>
+                          {t("Batal")}
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="ghost-icon" title={t("Hapus")} onClick={() => setConfirmDeleteId(srv.id)}>
+                        <IconTrash size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
                 {tr && (
@@ -286,19 +327,31 @@ export default function SshPane() {
 
       {jobs.length > 0 && (
         <section style={{ marginTop: 18 }}>
-          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 8 }}>{t("Tugas latar belakang di server")}</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>{t("Tugas latar belakang di server")}</div>
+            {jobs.some((j) => (jobLog[j.id]?.running ?? j.running) === false) && (
+              <button type="button" className="btn-secondary" onClick={() => void clearFinished()}>
+                {t("Bersihkan yang selesai")}
+              </button>
+            )}
+          </div>
           <div className="plugin-list">
             {jobs.slice(0, 8).map((j) => {
-              const live = jobLog[j.id];
+              const live = jobLog[j.id] ?? (!j.running ? j : undefined);
               return (
                 <div key={j.id} className="pane-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <code className="mono-xs" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {j.command}
                     </code>
-                    <button type="button" className="btn-secondary" onClick={() => void refreshJob(j.id)}>
-                      <IconRefresh size={12} /> {t("Cek status")}
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button type="button" className="btn-secondary" onClick={() => void refreshJob(j.id)}>
+                        <IconRefresh size={12} /> {t("Cek status")}
+                      </button>
+                      <button type="button" className="ghost-icon" title={t("Hapus")} onClick={() => void removeJob(j.id)}>
+                        <IconTrash size={13} />
+                      </button>
+                    </div>
                   </div>
                   {live && (
                     <pre className="mono-xs" style={{ margin: 0, padding: 8, borderRadius: 6, background: "var(--bg-elev)", maxHeight: 140, overflow: "auto", whiteSpace: "pre-wrap" }}>

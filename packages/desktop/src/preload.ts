@@ -64,5 +64,6 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     setShortcut: (combo: string): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:set-shortcut", combo),
     hide: (): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:hide"),
     openConversation: (convId?: string): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:open-conv", convId ?? ""),
+    startTask: (prompt: string): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:start-task", prompt),
   },
 });

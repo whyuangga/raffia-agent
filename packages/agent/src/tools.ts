@@ -61,6 +61,8 @@ export interface ToolContext {
   ask?: AskFn;
   /** Id of the agent reply (plugins clean up when it ends) */
   turnId?: string;
+  /** #9: SSH target profile id attached to this conversation */
+  sshTargetId?: string | null;
 }
 
 export const toolSchemas: ToolSchema[] = [
@@ -316,7 +318,7 @@ export async function runTool(
     case "improve_skill":
       return runSkillTool(name, args, ctx, availableToolNames());
     case "ssh_exec":
-      return runSshTool(null, args, ctx);
+      return runSshTool(null, args, ctx, ctx.sshTargetId);
     case "memory":
       return runMemoryTool(args, ctx.lang);
     case "ask_user":

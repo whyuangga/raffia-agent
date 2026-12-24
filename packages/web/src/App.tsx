@@ -101,7 +101,7 @@ const RightPanel = lazy(
     () => ({ default: () => <ChunkError /> })
   )
 );
-import UpdateButton, { updateKind } from "./components/UpdateButton";
+import UpdateButton from "./components/UpdateButton";
 import { ConfirmDelete, InlineRename } from "./components/InlineRename";
 import { PANEL_DEFAULT, PANEL_MIN, ResizeHandle, SIDEBAR_DEFAULT, SIDEBAR_MIN, usePanelLayout } from "./components/ResizeHandle";
 import type { SettingsTab } from "./components/Settings";
@@ -562,7 +562,7 @@ export default function App() {
       const known = knownIdsRef.current;
       if (known) {
         for (const conv of c) {
-          if (known.has(conv.id) || !conv.title.startsWith("⏰")) continue;
+          if (known.has(conv.id) || !conv.title.startsWith("⏰") || conv.silent) continue;
           setToast(t("Hasil tugas terjadwal: {title}", { title: conv.title.replace(/^⏰\s*/, "") }));
           notify({ title: t("Raffia · tugas terjadwal selesai"), body: conv.title.replace(/^⏰\s*/, ""), sessionId: conv.id, tag: conv.id });
         }
@@ -860,6 +860,8 @@ export default function App() {
       kanvasBuild?: KanvasBuild;
       /** /goal: this message starts a goal */
       goal?: GoalStart;
+      /** #19 Quick launcher: start a brand-new conversation regardless of current activeId */
+      freshSession?: boolean;
     }
   ) => {
     const fromComposer = override === undefined;
@@ -877,6 +879,16 @@ export default function App() {
     const currentAttachments = fromComposer ? [...attachments] : (extra?.attachments ?? []);
     if (!retry && !text && currentAttachments.length === 0) return;
     if (!sendModel) return;
+
+    const fresh = extra?.freshSession === true;
+    if (fresh) {
+      abortRef.current?.abort();
+      setGoalNext(null);
+      activeIdRef.current = null;
+      setActiveId(null);
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const baseActiveId = fresh ? null : activeId;
 
     if (fromComposer) {
       setInput("");
@@ -897,7 +909,7 @@ export default function App() {
       void requestNotifyPermission();
     }
 
-    const activeConv = conversations.find((c) => c.id === activeId);
+    const activeConv = baseActiveId ? conversations.find((c) => c.id === baseActiveId) : undefined;
     /** Chat title and the reply so far, for the "Raffia is done" notification */
     let convTitle = activeConv?.title ?? "";
     let replyText = "";
@@ -907,6 +919,9 @@ export default function App() {
       text + (currentAttachments.length ? `\n\n📎 ${currentAttachments.map((a) => a.name).join(", ")}` : "");
     const edit = extra?.edit;
     setMessages((prev) => {
+      if (fresh) {
+        return [{ role: "user", content: displayUserText.trim() }, { role: "assistant", content: "" }];
+      }
       if (retry) {
         const cut = prev.findIndex((m) => m.role === "user" && !m.steered && m.turnId === retry.turnId);
         if (cut >= 0) {
@@ -949,15 +964,15 @@ export default function App() {
     const turnActivities: ToolActivity[] = [];
     const startedAt: number[] = [];
     const callIds: (string | undefined)[] = [];
-    let convId: string | null = activeId;
-    setStreamingId(activeId);
+    let convId: string | null = baseActiveId;
+    setStreamingId(baseActiveId);
 
     try {
       const stream = streamChat({
         message: text || "retry",
         model: sendModel,
         providerId: sendProviderId || undefined,
-        conversationId: activeId ?? undefined,
+        conversationId: baseActiveId ?? undefined,
         folderId: targetFolderId,
         accessMode,
         attachments: currentAttachments,
@@ -985,7 +1000,7 @@ export default function App() {
           convTitle = ev.conversation.title;
           setStreamingId(convId);
           // Messages queued before a new chat had its session move along with it
-          if (activeId === null) {
+          if (baseActiveId === null) {
             const id = convId;
             setQueues((q) => moveQueue(q, NEW_CHAT_KEY, id));
           }
@@ -1902,6 +1917,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector(".ce-root")) return;
+      const el = e.target as HTMLElement | null;
+      const typing = Boolean(el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT"));
+      // Never swallow Shift+<letter/symbol> while typing in an input if the user bound a Shift-only shortcut
+      if (typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) return;
       const sc = loadShortcuts();
       if (matchShortcut(e, sc.quickLauncher)) {
         e.preventDefault();
@@ -1957,9 +1976,19 @@ export default function App() {
         void refresh().then(() => selectConversation(id));
       }
     };
+    const onStartTask = (ev: Event) => {
+      const prompt = (ev as CustomEvent<string>).detail;
+      if (typeof prompt === "string" && prompt.trim()) {
+        void send(prompt.trim(), { freshSession: true });
+      }
+    };
     window.addEventListener("raffia:open-conv", onOpenConv);
-    return () => window.removeEventListener("raffia:open-conv", onOpenConv);
-  }, [refresh, selectConversation]);
+    window.addEventListener("raffia:start-task", onStartTask);
+    return () => {
+      window.removeEventListener("raffia:open-conv", onOpenConv);
+      window.removeEventListener("raffia:start-task", onStartTask);
+    };
+  }, [refresh, selectConversation, send]);
 
   // Another session (or Home): the search box closes
   useEffect(() => {
@@ -1984,8 +2013,8 @@ export default function App() {
       if (c.id === activeId) continue;
       const seen = lastSeen[c.id];
       if (seen !== undefined && c.updatedAt > seen + 1500) set.add(c.id);
-      // Never opened and created in the background (scheduled task result)
-      else if (seen === undefined && c.title.startsWith("⏰")) set.add(c.id);
+      // Never opened and created in the background (scheduled task result with actual findings)
+      else if (seen === undefined && c.title.startsWith("⏰") && !c.silent) set.add(c.id);
     }
     return set;
   }, [conversations, lastSeen, activeId]);
@@ -2323,7 +2352,7 @@ export default function App() {
             {inSession && <span className="topbar-title">{activeConversation?.title ?? "New session"}</span>}
           </div>
 
-          {inSession && (!rightOpen || kanvasShown) && (
+          {inSession && (
             <div className="topbar-right">
               <button
                 type="button"
@@ -2499,7 +2528,7 @@ export default function App() {
                 )}
               </div>
               <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
-              {!kanvasShown && (
+              {!kanvasShown && !rightOpen && (
                 <button
                   type="button"
                   className="ghost-icon"
@@ -2509,17 +2538,6 @@ export default function App() {
                 >
                   <IconPanelRight size={18} />
                 </button>
-              )}
-            </div>
-          )}
-          {/* The right panel hides the bar's buttons; the Kanvas button and a new version still show from here */}
-          {inSession && rightOpen && !kanvasShown && (
-            <div className="topbar-right">
-              <button type="button" className="ghost-icon" onClick={openKanvas} title={t("Buka Kanvas (desain)")} aria-label={t("Buka Kanvas (desain)")}>
-                <IconKanvas size={18} />
-              </button>
-              {updateKind(deskUpdate, update, phone ? phoneDl : null) !== "idle" && (
-                <UpdateButton desk={deskUpdate} phoneDl={phone ? phoneDl : null} info={update} onInfo={setUpdate} onToast={setToast} />
               )}
             </div>
           )}
@@ -2990,10 +3008,7 @@ export default function App() {
             model={model}
             providerId={providerId}
             folderId={selectedFolderId}
-            onStartTask={(prompt) => {
-              newChat(selectedFolderId);
-              setTimeout(() => void send(prompt), 0);
-            }}
+            onStartTask={(prompt) => void send(prompt, { freshSession: true })}
             onOpenConversation={(cid) => void selectConversation(cid)}
             onClose={() => setLauncherOpen(false)}
           />

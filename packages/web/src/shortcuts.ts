@@ -63,3 +63,22 @@ export function matchShortcut(
   if (!got) return false;
   return got.toLowerCase() === combo.trim().toLowerCase();
 }
+
+/** True on `keyup` when any key or required modifier of `combo` has been released (#8 push-to-talk). */
+export function shortcutReleased(
+  e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
+  combo: string
+): boolean {
+  const trimmed = combo.trim();
+  if (!trimmed) return true;
+  const parts = trimmed.split("+").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return true;
+  const mainKey = parts[parts.length - 1]!.toLowerCase();
+  const mods = new Set(parts.slice(0, -1).map((m) => m.toLowerCase()));
+  const releasedKey = normKey(e.key, e.code).toLowerCase();
+  if (releasedKey && releasedKey === mainKey) return true;
+  if (mods.has("ctrl") && !(e.ctrlKey || e.metaKey)) return true;
+  if (mods.has("alt") && !e.altKey) return true;
+  if (mods.has("shift") && !e.shiftKey) return true;
+  return false;
+}

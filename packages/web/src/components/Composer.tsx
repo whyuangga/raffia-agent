@@ -26,7 +26,7 @@ import {
 } from "../commands";
 import type { WorkspaceMatch } from "@raffia/shared";
 import { isPttKey, pressKind, pttSendEnabled } from "../ptt";
-import { loadShortcuts, matchShortcut } from "../shortcuts";
+import { loadShortcuts, matchShortcut, shortcutReleased } from "../shortcuts";
 import { motionEnabled, useMotionEnabled } from "../motion";
 
 interface Props {
@@ -608,7 +608,7 @@ export default function Composer(p: Props) {
     };
     const up = (e: KeyboardEvent) => {
       if (pressRef.current?.source !== "key") return;
-      if (e.code === "Space" || e.key === "Control") pressRefs.current.endPress();
+      if (shortcutReleased(e, loadShortcuts().voicePtt)) pressRefs.current.endPress();
     };
     const blur = () => {
       if (pressRef.current?.source === "key") pressRefs.current.endPress(true);
@@ -794,8 +794,8 @@ export default function Composer(p: Props) {
         aria-expanded={menuItems.length > 0}
         aria-controls={menuKind ? "composer-menu" : undefined}
         onKeyDown={(e) => {
-          // The "/" or "@" menu is open: arrows move, Enter / Tab pick, Esc closes
-          if (menuItems.length > 0 && !e.nativeEvent.isComposing && !(e.key === "Tab" && e.shiftKey)) {
+          // The "/" or "@" menu is open: arrows move, Enter / Tab pick, Esc closes (unless cycling mode)
+          if (menuItems.length > 0 && !e.nativeEvent.isComposing && !matchShortcut(e.nativeEvent, loadShortcuts().cycleMode)) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               const n = menuItems.length;
@@ -852,7 +852,7 @@ export default function Composer(p: Props) {
             title={micTitle}
             aria-label={t("Input suara")}
             aria-pressed={voiceState === "recording" || voiceState === "listening"}
-            aria-keyshortcuts="Control+Space"
+            aria-keyshortcuts={loadShortcuts().voicePtt || "Control+Space"}
             disabled={voiceState === "transcribing"}
             onPointerDown={(e) => {
               if (e.button !== 0) return;

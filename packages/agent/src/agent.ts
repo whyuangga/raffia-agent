@@ -439,7 +439,18 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     arm();
     try {
       return await Promise.race([
-        runTool(call.name, call.args, { mode, workspaceDir, signal: sig, confirm: pausingConfirm, ask: pausingAsk, chat: opts.chat, lang: opts.lang, checkpoint: opts.checkpoint, turnId }),
+        runTool(call.name, call.args, {
+          mode,
+          workspaceDir,
+          signal: sig,
+          confirm: pausingConfirm,
+          ask: pausingAsk,
+          chat: opts.chat,
+          lang: opts.lang,
+          checkpoint: opts.checkpoint,
+          turnId,
+          sshTargetId: opts.sshTargetId,
+        }),
         timeout,
       ]);
     } finally {

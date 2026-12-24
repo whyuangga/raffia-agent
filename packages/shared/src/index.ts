@@ -299,6 +299,8 @@ export interface Conversation {
   worktree?: WorktreeInfo;
   /** #9: SSH target profile id when this session runs on a remote machine */
   sshTargetId?: string | null;
+  /** #5: Auto-archived scheduled run with no findings (does not trigger unread badge / toast) */
+  silent?: boolean;
 }
 
 /** /goal: Raffia keeps working until a separate checker agrees the goal is reached (or a limit stops it) */

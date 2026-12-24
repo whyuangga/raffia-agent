@@ -347,7 +347,8 @@ function createWindow(hidden: boolean): BrowserWindow {
   w.on("close", (e) => {
     rememberBounds();
     // Closing the window quits Raffia (no tray): ask first while an agent is working
-    if (!quitting && !(cfg.closeToTray && tray) && BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).length === 1) {
+    const mainWindows = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && x !== launcherWin);
+    if (!quitting && !(cfg.closeToTray && tray) && mainWindows.length === 1) {
       e.preventDefault();
       void quit();
       return;
@@ -364,6 +365,11 @@ function createWindow(hidden: boolean): BrowserWindow {
         cfg.trayHintShown = true;
         save();
       }
+      return;
+    }
+    if (launcherWin && !launcherWin.isDestroyed()) {
+      launcherWin.destroy();
+      launcherWin = null;
     }
   });
   w.webContents.on("did-finish-load", () => void syncLangFromWindow());
@@ -418,7 +424,7 @@ function toggleLauncherWindow(): void {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        preload: path.join(__dirname, "preload.cjs"),
+        preload: PRELOAD,
       },
     });
     launcherWin.setMenuBarVisibility(false);
@@ -903,7 +909,28 @@ ipcMain.handle("raffia:launcher:open-conv", (e, convId: unknown) => {
   showWindow();
   const id = typeof convId === "string" ? convId.trim() : "";
   if (id && win && !win.isDestroyed()) {
-    void win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("raffia:open-conv", { detail: ${JSON.stringify(id)} }))`).catch(() => {});
+    const js = `window.dispatchEvent(new CustomEvent("raffia:open-conv", { detail: ${JSON.stringify(id)} }))`;
+    if (win.webContents.isLoading()) {
+      win.webContents.once("did-finish-load", () => void win?.webContents.executeJavaScript(js).catch(() => {}));
+    } else {
+      void win.webContents.executeJavaScript(js).catch(() => {});
+    }
+  }
+  return true;
+});
+ipcMain.handle("raffia:launcher:start-task", (e, prompt: unknown) => {
+  if (!fromApp(e)) return false;
+  const text = typeof prompt === "string" ? prompt.trim() : "";
+  if (!text) return false;
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.hide();
+  showWindow();
+  if (win && !win.isDestroyed()) {
+    const js = `window.dispatchEvent(new CustomEvent("raffia:start-task", { detail: ${JSON.stringify(text)} }))`;
+    if (win.webContents.isLoading()) {
+      win.webContents.once("did-finish-load", () => void win?.webContents.executeJavaScript(js).catch(() => {}));
+    } else {
+      void win.webContents.executeJavaScript(js).catch(() => {});
+    }
   }
   return true;
 });

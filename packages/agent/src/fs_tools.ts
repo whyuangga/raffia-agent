@@ -43,14 +43,37 @@ function realNearest(abs: string): string {
 }
 
 const READ_MAX_CHARS = 12_000;
+const GLOBAL_SKILL_SUBDIRS = [".claude/skills", ".cursor/skills", ".agents/skills"] as const;
 
-/** Path for read_file: inside the workspace, or anywhere in Full access mode. */
+/** Allow read_file to read global skill folders (~/.claude/skills, ~/.cursor/skills, ~/.agents/skills) advertised in system prompt (#17). */
+function resolveAllowedGlobalSkillFile(targetPath: string): string | null {
+  let t = targetPath.trim();
+  if (!t) return null;
+  const home = process.env.RAFFIA_DISCOVERY_HOME ?? os.homedir();
+  if (!home) return null;
+  if (t === "~" || t.startsWith("~/") || t.startsWith("~\\")) t = path.join(home, t.slice(1));
+  if (!path.isAbsolute(t)) return null;
+  const abs = path.resolve(t);
+  for (const sub of GLOBAL_SKILL_SUBDIRS) {
+    const base = path.resolve(home, sub);
+    const rel = path.relative(base, abs);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    const realRel = path.relative(realNearest(base), realNearest(abs));
+    if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) continue;
+    return abs;
+  }
+  return null;
+}
+
+/** Path for read_file: inside the workspace, a global skill directory (#17), or anywhere in Full access mode. */
 function readTarget(root: string, targetPath: string, ctx: ToolContext): string {
   if (contextMode(ctx) === "danger-full-access") {
     let t = targetPath.trim();
     if (t === "~" || t.startsWith("~/") || t.startsWith("~\\")) t = path.join(os.homedir(), t.slice(1));
     return path.resolve(root, t || ".");
   }
+  const globalSkill = resolveAllowedGlobalSkillFile(targetPath);
+  if (globalSkill) return globalSkill;
   return safeResolve(root, targetPath);
 }
 

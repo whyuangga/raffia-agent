@@ -66,9 +66,19 @@ export default function QuickLauncher(p: Props) {
       p.onClose();
       return;
     }
-    // Standalone Electron floating launcher: start the session and jump to it in the main window
+    // Standalone Electron floating launcher: hand the task to the main window via IPC so the stream never aborts on hide
     setBusy(true);
     try {
+      const launcher = desktopBridge()?.launcher;
+      if (launcher?.startTask) {
+        const started = await launcher.startTask(prompt);
+        if (started) {
+          setBusy(false);
+          setText("");
+          return;
+        }
+      }
+      // Browser fallback (`/?launcher=1` opened directly in a tab without Electron IPC): navigate main hash once complete
       let createdId = "";
       for await (const ev of streamChat({
         message: prompt,
@@ -79,11 +89,14 @@ export default function QuickLauncher(p: Props) {
       })) {
         if (ev.type === "conversation" && ev.conversation?.id && !createdId) {
           createdId = ev.conversation.id;
-          void desktopBridge()?.launcher?.openConversation(createdId);
-          break;
         }
       }
-      if (!createdId) void desktopBridge()?.launcher?.openConversation();
+      if (createdId) {
+        if (launcher?.openConversation) void launcher.openConversation(createdId);
+        else window.location.assign(`/#/s/${createdId}`);
+      } else {
+        void launcher?.openConversation();
+      }
     } catch {
       void desktopBridge()?.launcher?.openConversation();
     }

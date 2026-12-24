@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { AccessMode, ChatMessage, Conversation } from "@raffia/shared";
-import { createConversation, getConversationMessages, streamChat } from "../api";
+import type { AccessMode, AskResponse, ChatMessage, Conversation } from "@raffia/shared";
+import type { AskPrompt, ConfirmPrompt } from "../App";
+import { cancelAutoApprove, createConversation, getConversationMessages, respondAsk, respondConfirmation, streamChat } from "../api";
 import { t } from "../i18n";
+import ApprovalBar from "./ApprovalBar";
+import { AskCard } from "./AskCard";
+import Markdown from "./Markdown";
 import { IconArrowUp, IconPlus, IconSquare, IconX } from "./icons";
 import "./split-chats.css";
 
@@ -40,6 +44,11 @@ function CompanionColumn(p: {
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [liveReply, setLiveReply] = useState("");
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [autoApproved, setAutoApproved] = useState<number | null>(null);
+  const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
+  const activeStreamConvRef = useRef<string>(p.convId);
+  activeStreamConvRef.current = p.convId;
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -62,7 +71,33 @@ function CompanionColumn(p: {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, liveReply]);
+  }, [messages.length, liveReply, confirmPrompt, askPrompt]);
+
+  const handleConfirm = async (id: string, approved: boolean, all = false, remember = false) => {
+    setConfirmPrompt(null);
+    if (all) setAutoApproved((n) => n ?? 0);
+    try {
+      await respondConfirmation(id, approved, all, remember);
+    } catch {
+      /* expired */
+    }
+  };
+
+  const handleCancelAuto = async () => {
+    setAutoApproved(null);
+    if (activeStreamConvRef.current) {
+      await cancelAutoApprove(activeStreamConvRef.current).catch(() => {});
+    }
+  };
+
+  const handleAsk = async (id: string, body: AskResponse) => {
+    setAskPrompt(null);
+    try {
+      await respondAsk(id, body);
+    } catch {
+      /* expired */
+    }
+  };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,6 +106,9 @@ function CompanionColumn(p: {
     setInput("");
     setStreaming(true);
     setLiveReply("");
+    setConfirmPrompt(null);
+    setAutoApproved(null);
+    setAskPrompt(null);
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -86,11 +124,29 @@ function CompanionColumn(p: {
         signal: ac.signal,
       })) {
         if (ev.type === "conversation" && ev.conversation?.id && ev.conversation.id !== p.convId) {
+          activeStreamConvRef.current = ev.conversation.id;
           p.onSelectConv(ev.conversation.id);
           p.onConversationsChanged();
         } else if (ev.type === "token" && ev.text) {
           acc += ev.text;
           setLiveReply(acc);
+        } else if (ev.type === "confirm_request") {
+          setConfirmPrompt({
+            id: ev.id,
+            tool: ev.tool,
+            action: ev.action,
+            args: ev.args,
+            reason: ev.reason,
+            diffs: ev.diffs,
+            remember: ev.remember,
+            yesNo: ev.yesNo,
+          });
+        } else if (ev.type === "confirm_auto") {
+          setAutoApproved((n) => (n ?? 0) + 1);
+        } else if (ev.type === "confirm_expired") {
+          setConfirmPrompt((cur) => (cur && cur.id === ev.id ? null : cur));
+        } else if (ev.type === "ask_request") {
+          setAskPrompt({ id: ev.id, questions: ev.questions });
         } else if (ev.type === "error") {
           acc = acc ? `${acc}\n\n⚠️ ${ev.message}` : `⚠️ ${ev.message}`;
           setLiveReply(acc);
@@ -104,6 +160,9 @@ function CompanionColumn(p: {
       /* aborted or failed */
     } finally {
       setLiveReply("");
+      setConfirmPrompt(null);
+      setAutoApproved(null);
+      setAskPrompt(null);
       setStreaming(false);
       abortRef.current = null;
       void loadMsgs();
@@ -169,13 +228,26 @@ function CompanionColumn(p: {
         ) : (
           messages.map((m, idx) => (
             <div key={idx} className={`split-msg ${m.role === "user" ? "user" : "assistant"}`}>
-              {m.content}
+              {m.role === "assistant" ? <Markdown>{m.content}</Markdown> : m.content}
             </div>
           ))
         )}
-        {liveReply && <div className="split-msg assistant">{liveReply}</div>}
+        {liveReply && (
+          <div className="split-msg assistant">
+            <Markdown>{liveReply}</Markdown>
+          </div>
+        )}
+        {askPrompt && <AskCard prompt={askPrompt} onSubmit={(body) => void handleAsk(askPrompt.id, body)} />}
         <div ref={endRef} />
       </div>
+
+      <ApprovalBar
+        prompt={confirmPrompt}
+        autoApproved={autoApproved}
+        streaming={streaming}
+        onAnswer={(id, approved, all, remember) => void handleConfirm(id, approved, all, remember)}
+        onCancelAuto={() => void handleCancelAuto()}
+      />
 
       <form className="split-form" onSubmit={send}>
         <input
