@@ -330,7 +330,29 @@ Taruh file **`AGENTS.md`** di folder kerja (format yang sama dengan Codex, OpenC
 - Saat pertama dipakai di sebuah chat, muncul tulisan kecil **Mengikuti petunjuk proyek: AGENTS.md**.
 - File yang sangat panjang dipotong supaya tidak memenuhi konteks (sekitar 12.000 huruf per file, 20.000 total). Raffia diberi tahu bagian mana yang terpotong dan bisa membaca sisanya sendiri.
 - Permintaanmu langsung di chat tetap didahulukan daripada isi file.
-- **Skill proyek** di folder `.claude/skills/<nama>/SKILL.md` atau `.agents/skills/<nama>/SKILL.md` (sama dengan Claude Code dan Codex) juga dikenali. Raffia hanya melihat nama dan deskripsinya, lalu membaca isi lengkapnya saat tugasnya cocok.
+- **Skill proyek & impor otomatis dari Claude Code / Cursor** di folder `.claude/skills/<nama>/SKILL.md`, `.cursor/skills/<nama>/SKILL.md`, `.cursor/rules/*.mdc`, atau `.agents/skills/<nama>/SKILL.md` langsung dikenali otomatis. Skill dan server MCP yang sudah pernah dipasang di Claude Code atau Cursor pada PC ini juga muncul di **Settings → Skills** dan **Settings → MCP** supaya bisa langsung diimpor ke Raffia dengan satu klik, selain memasang skill langsung dari link GitHub atau folder lokal.
+- **Tawaran skill baru & penyempurnaan skill (selalu dengan izin):** Setelah menyelesaikan tugas yang panjang dan rumit, Raffia bisa menawarkan untuk menyimpan langkah-langkahnya sebagai skill baru (atau kamu bisa klik **Jadikan skill** di bawah jawaban panjang). Kalau skill yang sudah ada menemukan langkah yang lebih rapi saat dipakai, Raffia juga bisa mengusulkan perbaikan — semua simpanan atau perubahan skill selalu meminta persetujuanmu dulu.
+
+## Kirim gambar & rekaman layar
+
+Selain file teks dan gambar tangkapan layar, kamu bisa melampirkan atau menempelkan **video singkat / rekaman layar** (`.mp4`, `.webm`, `.mov`) langsung di kotak chat — misalnya rekaman bug tampilan atau alur klik di aplikasi. Raffia mengambil serangkaian gambar kunci dari video itu secara otomatis sehingga model yang mendukung gambar (vision) bisa melihat urutan kejadian di layar dan menjawab berdasarkan apa yang terlihat.
+
+## Buka beberapa chat berdampingan
+
+Klik tombol **Buka chat berdampingan** di bagian atas layar (atau tekan **Ctrl+\\**) untuk menampilkan **2 sampai 4 sesi chat sekaligus** dalam satu jendela. Cocok untuk mengerjakan dua fitur terpisah atau memantau tugas yang sedang berjalan sambil lanjut mengobrol di sesi lain — setiap panel diperbarui langsung dan punya kotak kirim sendiri.
+
+## Peluncur cepat & pintasan keyboard
+
+- **Peluncur cepat dari mana saja:** Tekan **Ctrl+Shift+Space** kapan saja di aplikasi desktop (atau dari ikon tray) untuk memunculkan kotak kecil mengambang tanpa meninggalkan aplikasi yang sedang kamu buka. Ketik tugas baru untuk langsung dijalankan, atau klik sesi yang sedang berjalan untuk membukanya.
+- **Pintasan keyboard yang bisa diatur sendiri:** Semua pintasan di Raffia — mulai chat baru, cari di chat, buka chat berdampingan, peluncur cepat, buka/tutup panel, ganti mode kerja, sampai push-to-talk — bisa diubah sesuai kebiasaanmu di **Settings → Pintasan**, lengkap dengan deteksi bentrok otomatis dan tombol **Kembalikan semua ke bawaan**.
+
+## Bekerja di server lain lewat SSH
+
+Kalau laptopmu kurang kuat untuk build besar atau kamu ingin menjalankan pekerjaan di VPS/komputer lain, tambahkan server tujuan di **Settings → Server SSH** lalu pilih servernya di bagian atas chat (atau jadikan bawaan). Raffia menjalankan perintah langsung di folder kerja server tersebut lewat SSH — dan untuk pekerjaan panjang (build besar, training, server), tugas latar belakang tetap berjalan di server walau laptopmu ditutup, lalu status dan lognya bisa dicek lagi kapan saja.
+
+## Panel tambahan dari plugin
+
+Plugin Raffia tidak hanya menambah alat bagi AI — plugin juga bisa mendaftarkan **panel tampilan sendiri** (seperti grafik pemantauan, daftar tiket, atau tampilan khusus proyek) yang muncul sebagai tab baru di panel kanan dan terhubung langsung dengan aksi plugin tersebut.
 
 ## Notifikasi
 
@@ -346,6 +368,7 @@ Raffia mengingat fakta dan preferensi penting (misalnya "aku pakai Windows", "ja
 
 Minta lewat chat, misalnya *"setiap pagi jam 7 rangkum berita teknologi"*, atau atur di **Settings → Tugas terjadwal**: harian/mingguan, interval, atau sekali jalan. Setiap run menjadi chat baru "⏰ …" plus notifikasi (lihat [Notifikasi](#notifikasi)).
 
+- **Kotak hasil tugas terjadwal:** Hasil setiap tugas rutin masuk ke **Kotak hasil tugas terjadwal** di **Settings → Tugas terjadwal** supaya mudah diperiksa sekaligus: klik **Terima**, **Minta revisi** (dengan catatan tindak lanjut), atau **Buang** (menghapus chat hasil run yang tidak diperlukan). Kalau tugas pengecekan selesai tanpa temuan masalah baru, hasilnya **diarsipkan otomatis** supaya tidak memenuhi daftar yang perlu diperiksa.
 - Hanya jalan saat Raffia hidup. Run yang terlewat kurang dari 12 jam dijalankan sekali saat Raffia dibuka.
 - Tidak ada yang menjawab kartu izin, jadi kartu izin ditolak otomatis. Pilih mode akses yang cukup untuk tugasnya.
 

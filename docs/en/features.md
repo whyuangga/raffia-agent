@@ -330,7 +330,29 @@ Put an **`AGENTS.md`** file in the work folder (the same format Codex, OpenCode 
 - The first time it is used in a chat, a small note says **Following the project instructions: AGENTS.md**.
 - Very long files are cut so they don't fill the context (about 12,000 characters per file, 20,000 in total). Raffia is told where the cut is and can read the rest itself.
 - What you ask directly in the chat still comes first.
-- **Project skills** in `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` (the same as Claude Code and Codex) are recognised too. Raffia only sees their name and description, and reads the full instructions when a task matches.
+- **Project skills & automatic import from Claude Code / Cursor** in `.claude/skills/<name>/SKILL.md`, `.cursor/skills/<name>/SKILL.md`, `.cursor/rules/*.mdc`, or `.agents/skills/<name>/SKILL.md` are recognised automatically. Skills and MCP servers already installed for Claude Code or Cursor on this PC also show up in **Settings → Skills** and **Settings → MCP** for one-click import into Raffia, alongside installing skills directly from GitHub links or local folders.
+- **New skill suggestions & skill improvements (always with approval):** After finishing a long, multi-step task, Raffia can offer to save the workflow as a reusable skill (or you can click **Save as skill** under any multi-step reply). When an existing skill is used and a cleaner step is found, Raffia can suggest an update too — saving or modifying a skill always asks your permission first.
+
+## Send images & screen recordings
+
+Alongside text files and screenshots, you can attach or paste short **videos / screen recordings** (`.mp4`, `.webm`, `.mov`) straight into the chat box — for example a recording of a UI glitch or a sequence of clicks. Raffia automatically extracts key frames from the video so vision-capable models can see what happened step by step and answer from what's on screen.
+
+## Side-by-side chats
+
+Click **Split chat side by side** in the top bar (or press **Ctrl+\\**) to view **2 to 4 chat sessions at once** in a single window. Handy for working on two tasks in parallel or keeping an eye on a running job while chatting in another session — every pane updates live and has its own composer.
+
+## Quick launcher & customizable shortcuts
+
+- **Quick launcher from anywhere:** Press **Ctrl+Shift+Space** at any time in the desktop app (or from the tray menu) to open a compact floating launcher without leaving the app in front of you. Type a new task to start it right away, or click a running session to jump straight to it.
+- **Customizable keyboard shortcuts:** Every shortcut in Raffia — new chat, search in chat, split chats, quick launcher, sidebar/right-panel toggles, work mode cycle, and push-to-talk — can be customized in **Settings → Shortcuts**, with automatic conflict detection and a one-click **Reset all to defaults** button.
+
+## Work on another server over SSH
+
+If your laptop is light on resources or you want tasks to run on a VPS or another machine, add the server in **Settings → SSH Server** and pick it in the top bar of a chat (or make it the default). Raffia runs commands directly in your remote project folder over SSH — and for long builds, training runs, or servers, background jobs keep running on the remote machine even if you close your laptop, with status and logs ready whenever you reconnect.
+
+## Custom plugin panels
+
+Raffia plugins aren't limited to giving the AI new tools — plugins can also register their own **custom panels and views** (such as live metrics, issue boards, or project dashboards) that appear as tabs in the right-hand panel and talk directly to the plugin.
 
 ## Notifications
 
@@ -346,6 +368,7 @@ Raffia remembers important facts and preferences (for example "I use Windows", "
 
 Ask in the chat, for example *"every morning at 7 summarize tech news"*, or set it up in **Settings → Scheduled tasks**: daily/weekly, an interval, or once. Each run becomes a new "⏰ …" chat plus a notification (see [Notifications](#notifications)).
 
+- **Scheduled task results inbox:** Every scheduled run lands in the **Scheduled task results inbox** inside **Settings → Scheduled tasks** so you can review findings in one place: click **Accept**, **Request revision** (with follow-up notes), or **Discard** (which also removes the unwanted scheduled chat). Runs that finish with no new findings are **auto-archived** so your review list stays clean.
 - Tasks only run while Raffia is running. A run missed by less than 12 hours runs once when Raffia opens.
 - Nobody is there to answer permission cards, so they are declined automatically. Pick an access mode that is enough for the task.
 

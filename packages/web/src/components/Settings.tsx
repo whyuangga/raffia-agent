@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccentTheme, Folder, ProviderInfo, PublicConfig, UpdateInfo } from "@raffia/shared";
 import { tk, t, type TKey } from "../i18n";
-import { IconArchive, IconBook, IconBrain, IconClock, IconCode, IconDatabase, IconGauge, IconPhone, IconPlug, IconPuzzle, IconSettings, IconX } from "./icons";
+import { IconArchive, IconBook, IconBrain, IconClock, IconCode, IconDatabase, IconGauge, IconKey, IconPhone, IconPlug, IconPuzzle, IconSettings, IconTerminal, IconX } from "./icons";
 import { isNativeApp } from "../api";
 import { loadChunk } from "../lazyChunk";
 import ChunkError from "./ChunkError";
@@ -19,10 +19,12 @@ import EditorPane from "./settings/EditorPane";
 // Loaded on demand (catalog, forms and brand glyphs are only needed when the MCP tab is opened).
 const McpPane = lazy(loadChunk(() => import("./settings/McpPane"), () => ({ default: () => <ChunkError /> })));
 const UsagePane = lazy(loadChunk(() => import("./settings/UsagePane"), () => ({ default: () => <ChunkError /> })));
+const ShortcutsPane = lazy(loadChunk(() => import("./settings/ShortcutsPane"), () => ({ default: () => <ChunkError /> })));
+const SshPane = lazy(loadChunk(() => import("./settings/SshPane"), () => ({ default: () => <ChunkError /> })));
 
 export { ACCENTS } from "./settings/GeneralPane";
 
-export type SettingsTab = "general" | "phone" | "editor" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "usage" | "data";
+export type SettingsTab = "general" | "shortcuts" | "ssh" | "phone" | "editor" | "models" | "plugins" | "mcp" | "skills" | "memory" | "schedules" | "usage" | "data";
 
 interface Props {
   theme: "light" | "dark";
@@ -53,6 +55,8 @@ interface Props {
 
 const TABS: { id: SettingsTab; label: TKey; Icon: typeof IconSettings }[] = [
   { id: "general", label: tk("General"), Icon: IconSettings },
+  { id: "shortcuts", label: tk("Pintasan"), Icon: IconKey },
+  { id: "ssh", label: tk("Server SSH"), Icon: IconTerminal },
   { id: "phone", label: tk("Akses dari HP"), Icon: IconPhone },
   { id: "editor", label: tk("Editor kode"), Icon: IconCode },
   { id: "models", label: tk("Models"), Icon: IconDatabase },
@@ -128,6 +132,16 @@ export default function Settings(p: Props) {
               />
             )}
             {tab === "phone" && <PhonePane />}
+            {tab === "shortcuts" && (
+              <Suspense fallback={null}>
+                <ShortcutsPane />
+              </Suspense>
+            )}
+            {tab === "ssh" && (
+              <Suspense fallback={null}>
+                <SshPane />
+              </Suspense>
+            )}
             {tab === "editor" && <EditorPane />}
             {tab === "models" && <ModelsPane providers={p.providers} onChanged={p.onProvidersChanged} />}
             {tab === "plugins" && (

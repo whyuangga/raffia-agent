@@ -33,11 +33,12 @@ import type {
 import type { PluginRow, RaffiaStore } from "./db.js";
 import { addModuleFallback, cacheBustQuery, parseInstallSpec, type InstallSpec } from "./plugin_sources.js";
 import { externalTools, type ExternalToolContext } from "./external_tools.js";
+import { declarativePanelsFromPackageJson, pluginPanels, type PluginPanelRegistration } from "./plugin_panels.js";
 import { BUILTIN_TOOL_NAMES } from "./tools.js";
 import { errMsg, learn, pick } from "./i18n.js";
 
-/** Services Raffia offers to DSH plugins (Cordis itself provides the rest of this list). */
-export const PROVIDED_SERVICES = ["tools", "events", "logger", "reflect", "registry"];
+/** Services Raffia offers to DSH plugins (Cordis itself provides the rest of this list). #22 adds `panels`. */
+export const PROVIDED_SERVICES = ["tools", "panels", "events", "logger", "reflect", "registry"];
 
 /** Packages DSH plugins usually expect the host to provide (peer/dev deps). */
 const RUNTIME_PACKAGES = [
@@ -258,6 +259,7 @@ interface PackageMeta {
   patchFile?: string;
   peerDependencies: Record<string, string>;
   pkgDir: string;
+  rawPkg?: Record<string, unknown>;
 }
 
 function sanitizeConfig(raw: unknown): Record<string, unknown> {
@@ -446,6 +448,7 @@ export class PluginManager {
       patchFile: typeof patchFile === "string" ? patchFile : undefined,
       peerDependencies: raw.peerDependencies ?? {},
       pkgDir,
+      rawPkg: raw && typeof raw === "object" ? raw : undefined,
     };
   }
 
@@ -617,6 +620,22 @@ export class PluginManager {
     };
   }
 
+  private createPanelsService(owner: string, record: LoadedPlugin) {
+    return class RaffiaPanelsService extends Service {
+      constructor(ctx: Context) {
+        super(ctx, "panels");
+      }
+      register(def: Omit<PluginPanelRegistration, "pluginName">): () => void {
+        const unregister = pluginPanels.register({ ...def, pluginName: owner });
+        record.disposers.push(unregister);
+        return unregister;
+      }
+      list() {
+        return pluginPanels.list().filter((p) => p.pluginName === owner);
+      }
+    };
+  }
+
   async load(name: string): Promise<void> {
     await this.unload(name);
     const row = this.store.getPluginRow(name);
@@ -635,8 +654,20 @@ export class PluginManager {
       record.error = "Paket tidak ditemukan di folder plugin. Coba pasang ulang.";
       return;
     }
-    const rows = (await this.readPatchRows(meta)).filter((r) => !isRowDisabled(r));
-    if (!meta.patchFile || rows.length === 0) {
+    const declPanels = meta.rawPkg ? declarativePanelsFromPackageJson(name, meta.pkgDir, meta.rawPkg) : [];
+    for (const p of declPanels) {
+      record.disposers.push(pluginPanels.register(p));
+    }
+    const hasRaffiaField = Boolean(meta.rawPkg && typeof meta.rawPkg.raffia === "object" && meta.rawPkg.raffia);
+    let rows = (await this.readPatchRows(meta)).filter((r) => !isRowDisabled(r));
+    if ((!meta.patchFile || rows.length === 0) && hasRaffiaField && this.resolveEntry(name)) {
+      rows = [{ id: name, name, config: {} }];
+    }
+    if ((!meta.patchFile && !hasRaffiaField) || rows.length === 0) {
+      if (declPanels.length > 0) {
+        record.state = "active";
+        return;
+      }
       record.state = "invalid";
       record.error = "Bukan bundle DSH (package.json tidak punya dsh.bundle.patch yang memasang plugin).";
       return;
@@ -645,6 +676,7 @@ export class PluginManager {
     const userConfig = sanitizeConfig(safeJson(row.config));
     const ctx = new Context();
     record.fibers.push(ctx.plugin(this.createToolsService(name, record)) as unknown as Disposable);
+    record.fibers.push(ctx.plugin(this.createPanelsService(name, record)) as unknown as Disposable);
 
     const errors: string[] = [];
     const missing = new Set<string>();

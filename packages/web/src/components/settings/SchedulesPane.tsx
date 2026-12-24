@@ -8,10 +8,11 @@ import {
   type ProviderInfo,
   type ScheduledTask,
   type ScheduledTaskInput,
+  type ScheduleInboxItem,
   type ScheduleWhen,
 } from "@raffia/shared";
-import { createSchedule, deleteSchedule, listSchedules, runSchedule, updateSchedule } from "../../api";
-import { IconClock, IconMessage, IconPause, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons";
+import { actScheduleInbox, createSchedule, deleteSchedule, listScheduleInbox, listSchedules, runSchedule, updateSchedule } from "../../api";
+import { IconCheck, IconClock, IconInbox, IconMessage, IconPause, IconPencil, IconPlay, IconPlus, IconTrash } from "../icons";
 import { Field, NumberField, Seg } from "./BuiltinSettings";
 import { getLang, locale, t, tk, tx, type TKey } from "../../i18n";
 
@@ -122,6 +123,10 @@ function whenOf(d: Draft): ScheduleWhen {
 
 export default function SchedulesPane(p: Props) {
   const [tasks, setTasks] = useState<ScheduledTask[] | null>(null);
+  const [inbox, setInbox] = useState<ScheduleInboxItem[]>([]);
+  const [inboxTab, setInboxTab] = useState<"pending" | "archived" | "all">("pending");
+  const [revisingId, setRevisingId] = useState<string | null>(null);
+  const [revText, setRevText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -151,7 +156,9 @@ export default function SchedulesPane(p: Props) {
 
   const reload = useCallback(async () => {
     try {
-      setTasks(await listSchedules());
+      const [ts, ib] = await Promise.all([listSchedules(), listScheduleInbox().catch(() => [])]);
+      setTasks(ts);
+      setInbox(ib);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -237,6 +244,164 @@ export default function SchedulesPane(p: Props) {
 
       {notice && <div className={`pane-notice ${notice.ok ? "ok" : "err"}`}>{notice.text}</div>}
       {error && <div className="pane-notice err">{error}</div>}
+
+      {inbox.length > 0 && (
+        <section className="pane-card" style={{ marginBottom: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 600, fontSize: 13.5 }}>
+              <IconInbox size={15} />
+              <span>{t("Kotak hasil tugas terjadwal")}</span>
+            </div>
+            <div className="seg" style={{ margin: 0 }}>
+              <button
+                type="button"
+                className={`seg-btn ${inboxTab === "pending" ? "active" : ""}`}
+                onClick={() => setInboxTab("pending")}
+              >
+                {t("Perlu diperiksa")} ({inbox.filter((x) => x.status === "pending").length})
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${inboxTab === "archived" ? "active" : ""}`}
+                onClick={() => setInboxTab("archived")}
+              >
+                {t("Diarsipkan otomatis")} ({inbox.filter((x) => x.autoArchived).length})
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${inboxTab === "all" ? "active" : ""}`}
+                onClick={() => setInboxTab("all")}
+              >
+                {t("Semua")} ({inbox.length})
+              </button>
+            </div>
+          </div>
+          {(() => {
+            const visible = inbox.filter((it) =>
+              inboxTab === "pending" ? it.status === "pending" : inboxTab === "archived" ? Boolean(it.autoArchived) : true
+            );
+            if (visible.length === 0) {
+              return (
+                <div className="faint-text" style={{ fontSize: 12.5 }}>
+                  {inboxTab === "pending"
+                    ? t("Semua hasil tugas sudah diperiksa atau tidak ada temuan baru.")
+                    : t("Belum ada hasil yang diarsipkan otomatis.")}
+                </div>
+              );
+            }
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {visible.slice(0, 12).map((it) => (
+                  <div
+                    key={it.id}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <strong style={{ fontSize: 13 }}>{it.taskName}</strong>
+                      <span className="mono-xs faint-text">
+                        {new Date(it.createdAt).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                        {it.changedFilesCount > 0 ? ` · ${t("{n} file diubah", { n: it.changedFilesCount })}` : ""}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>{it.summary}</div>
+                    {revisingId === it.id ? (
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <input
+                          className="field"
+                          style={{ flex: 1 }}
+                          placeholder={t("Tulis catatan revisi…")}
+                          value={revText}
+                          onChange={(e) => setRevText(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={!revText.trim()}
+                          onClick={async () => {
+                            await actScheduleInbox(it.id, "revise", revText.trim());
+                            setRevisingId(null);
+                            setRevText("");
+                            setNotice({ ok: true, text: t("Permintaan revisi dikirim.") });
+                            await reload();
+                          }}
+                        >
+                          {t("Kirim revisi")}
+                        </button>
+                        <button type="button" className="btn-secondary" onClick={() => setRevisingId(null)}>
+                          {t("Batal")}
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {it.status !== "discarded" && (
+                          <button type="button" className="btn-secondary" onClick={() => p.onOpenConversation(it.conversationId)}>
+                            {t("Buka chat")}
+                          </button>
+                        )}
+                        {it.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              onClick={async () => {
+                                await actScheduleInbox(it.id, "accept");
+                                await reload();
+                              }}
+                            >
+                              <IconCheck size={13} /> {t("Terima")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                setRevisingId(it.id);
+                                setRevText("");
+                              }}
+                            >
+                              {t("Minta revisi")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={async () => {
+                                await actScheduleInbox(it.id, "discard");
+                                await reload();
+                              }}
+                            >
+                              <IconTrash size={13} /> {t("Buang")}
+                            </button>
+                          </>
+                        )}
+                        {it.status !== "pending" && (
+                          <span className="mono-xs faint-text">
+                            {it.autoArchived
+                              ? t("Diarsipkan otomatis (tidak ada temuan)")
+                              : it.status === "accepted"
+                                ? t("Diterima")
+                                : it.status === "revised"
+                                  ? t("Diminta revisi")
+                                  : it.status === "discarded"
+                                    ? t("Dibuang")
+                                    : t("Diarsipkan")}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </section>
+      )}
 
       {draft ? (
         <form className="pane-card schedule-form" onSubmit={save}>

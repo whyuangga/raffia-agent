@@ -28,9 +28,38 @@ export interface DesktopConfig {
   window?: WindowState;
   /** Language picked in the app (Settings → General); absent = Auto (follow Windows). Used for the tray and dialogs. */
   uiLang?: "id" | "en";
+  /** #19 Global shortcut for the Quick Launcher ("CommandOrControl+Shift+Space" by default; "" = disabled). */
+  launcherShortcut?: string;
 }
 
 export const DEFAULT_PORT = 8787;
+export const DEFAULT_LAUNCHER_SHORTCUT = "CommandOrControl+Shift+Space";
+
+/** Convert web shortcut notation ("Ctrl+Shift+Space") into an Electron accelerator ("CommandOrControl+Shift+Space"). */
+export function toElectronAccelerator(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "";
+  const parts = s
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const low = p.toLowerCase();
+      if (low === "mod" || low === "ctrl" || low === "control" || low === "cmd" || low === "meta" || low === "cmdorctrl" || low === "commandorcontrol") {
+        return "CommandOrControl";
+      }
+      if (low === "alt" || low === "option") return "Alt";
+      if (low === "shift") return "Shift";
+      if (low === " ") return "Space";
+      if (low.length === 1) return low.toUpperCase();
+      return p;
+    });
+  if (parts.length === 0) return "";
+  // Must have at least one non-modifier key
+  const mods = new Set(["CommandOrControl", "Alt", "Shift"]);
+  if (parts.every((p) => mods.has(p))) return "";
+  return parts.join("+");
+}
 
 export function defaultConfig(documentsDir: string): DesktopConfig {
   return {
@@ -60,6 +89,9 @@ export function normalizeConfig(raw: unknown, documentsDir: string): DesktopConf
     trayHintShown: typeof r.trayHintShown === "boolean" ? r.trayHintShown : base.trayHintShown,
   };
   if (r.uiLang === "id" || r.uiLang === "en") out.uiLang = r.uiLang;
+  if (typeof r.launcherShortcut === "string") {
+    out.launcherShortcut = r.launcherShortcut === "" ? "" : toElectronAccelerator(r.launcherShortcut) || DEFAULT_LAUNCHER_SHORTCUT;
+  }
   const w = r.window as Record<string, unknown> | undefined;
   const width = num(w?.width, 320, 10000);
   const height = num(w?.height, 320, 10000);

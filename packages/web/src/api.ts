@@ -27,6 +27,14 @@ import type {
   MemoryState,
   ScheduledTask,
   ScheduledTaskInput,
+  ScheduleInboxAction,
+  ScheduleInboxItem,
+  SshJobInfo,
+  SshTarget,
+  SshTargetInput,
+  SshTestResult,
+  ExternalDiscoveryResult,
+  PluginPanelInfo,
   UpdateInfo,
   AccessMode,
   ShellChoice,
@@ -259,7 +267,7 @@ export async function steerConversation(id: string, message: string): Promise<"o
 
 export const updateConversation = (
   id: string,
-  patch: { title?: string; folderId?: string | null; pinned?: boolean }
+  patch: { title?: string; folderId?: string | null; pinned?: boolean; sshTargetId?: string | null }
 ) =>
   apiFetch(`/api/conversations/${id}`, {
     method: "PATCH",
@@ -865,6 +873,8 @@ export interface ChatOptions {
   codeReview?: boolean;
   /** /goal: this message starts a goal */
   goal?: GoalStart;
+  /** #9: SSH target profile id */
+  sshTargetId?: string | null;
   signal?: AbortSignal;
 }
 
@@ -1078,3 +1088,42 @@ export async function* streamTerminal(id: string, signal: AbortSignal): AsyncGen
   }
   yield* readSse<TerminalEvent>(res.body);
 }
+
+// ---------- #5 Scheduled task result inbox ----------
+export const listScheduleInbox = () => apiFetch("/api/schedules/inbox").then(json<ScheduleInboxItem[]>);
+export const actScheduleInbox = (id: string, action: ScheduleInboxAction, feedback?: string, runFollowUp = true) =>
+  apiFetch(`/api/schedules/inbox/${encodeURIComponent(id)}/action`, jsonBody("POST", { action, feedback, runFollowUp })).then(json<ScheduleInboxItem>);
+
+// ---------- #9 Remote SSH server targets & background jobs ----------
+export const listSshTargets = () => apiFetch("/api/ssh/targets").then(json<SshTarget[]>);
+export const createSshTarget = (input: SshTargetInput) => apiFetch("/api/ssh/targets", jsonBody("POST", input)).then(json<SshTarget>);
+export const updateSshTarget = (id: string, input: Partial<SshTargetInput>) =>
+  apiFetch(`/api/ssh/targets/${encodeURIComponent(id)}`, jsonBody("PATCH", input)).then(json<SshTarget>);
+export const deleteSshTarget = (id: string) => apiFetch(`/api/ssh/targets/${encodeURIComponent(id)}`, { method: "DELETE" }).then(() => undefined);
+export const testSshTargetApi = (id: string) => apiFetch(`/api/ssh/targets/${encodeURIComponent(id)}/test`, { method: "POST" }).then(json<SshTestResult>);
+export const listSshJobs = () => apiFetch("/api/ssh/jobs").then(json<SshJobInfo[]>);
+export const getSshJobStatus = (jobId: string) => apiFetch(`/api/ssh/jobs/${encodeURIComponent(jobId)}`).then(json<SshJobInfo>);
+
+// ---------- #17 Auto-discovered external Claude Code & Cursor skills/MCP ----------
+export const getExternalDiscovery = () => apiFetch("/api/discovery/external").then(json<ExternalDiscoveryResult>);
+export const importExternalSkill = (id: string) =>
+  apiFetch("/api/discovery/import-skill", jsonBody("POST", { id })).then(json<{ importedId: string }>);
+export const importExternalMcp = (id: string) =>
+  apiFetch("/api/discovery/import-mcp", jsonBody("POST", { id })).then(json<{ serverId: string; name: string }>);
+
+// ---------- #22 Custom plugin panels ----------
+export const listPluginPanels = () => apiFetch("/api/plugins/panels").then(json<PluginPanelInfo[]>);
+export const renderPluginPanel = (panelId: string, conversationId?: string) =>
+  apiFetch(
+    `/api/plugins/panels/${encodeURIComponent(panelId)}/render${conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ""}`
+  ).then(json<{ html: string }>);
+export const dispatchPluginPanelAction = (
+  panelId: string,
+  action: string,
+  payload: Record<string, unknown>,
+  conversationId?: string
+) =>
+  apiFetch(`/api/plugins/panels/${encodeURIComponent(panelId)}/action`, jsonBody("POST", { action, payload, conversationId })).then(
+    json<{ result: unknown }>
+  );
+

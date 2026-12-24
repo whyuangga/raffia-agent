@@ -26,6 +26,7 @@ import { CONFIG_TOOL_NAMES, configToolConcurrencySafe, configToolSchemas, config
 import { TERMINAL_TOOL, terminalTool, terminalToolSchemas } from "./terminal_tool.js";
 import { getTerminals } from "./terminals.js";
 import { PC_TOOL, PC_TOOLS_CONCURRENCY_SAFE_ACTIONS, pcTool, pcToolEnabled, pcToolSchemas, pcToolSchemasNow } from "./pc_control.js";
+import { runSshTool, sshToolEnabled, sshToolSchemas } from "./ssh_remote.js";
 
 export interface ToolContext {
   /** Workspace access mode of the chat (default workspace-write) */
@@ -248,7 +249,7 @@ export function isConcurrencySafe(name: string, args: Record<string, unknown>): 
   }
 }
 
-export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas, ...terminalToolSchemas, ...configToolSchemas, searchChatsSchema].map((t) => t.function.name);
+export const BUILTIN_TOOL_NAMES = [...toolSchemas, ...askToolSchemas, ...skillToolSchemas, ...pluginToolSchemas, ...memoryToolSchemas, ...scheduleToolSchemas, ...mcpToolSchemas, ...pcToolSchemas, ...terminalToolSchemas, ...sshToolSchemas, ...configToolSchemas, searchChatsSchema].map((t) => t.function.name);
 
 /** Built-in tools, Agent Skills tools, plugin/MCP management tools (when on), plus tools from active plugins and MCP servers. */
 export function getToolSchemas(): ToolSchema[] {
@@ -263,6 +264,7 @@ export function getToolSchemas(): ToolSchema[] {
     ...(mcp ? mcpToolSchemas : []),
     ...(pcToolEnabled() ? pcToolSchemasNow() : []),
     ...(getTerminals() ? terminalToolSchemas : []),
+    ...(sshToolEnabled() ? sshToolSchemas : []),
     ...(configToolsEnabled() ? configToolSchemas : []),
     ...(chatSearchEnabled() ? [searchChatsSchema] : []),
     ...externalTools.schemas(),
@@ -311,7 +313,10 @@ export async function runTool(
     case "install_skill":
     case "set_skill":
     case "save_skill":
+    case "improve_skill":
       return runSkillTool(name, args, ctx, availableToolNames());
+    case "ssh_exec":
+      return runSshTool(null, args, ctx);
     case "memory":
       return runMemoryTool(args, ctx.lang);
     case "ask_user":
