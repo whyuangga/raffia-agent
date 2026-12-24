@@ -8,6 +8,7 @@ import { getSettings, modelSupportsVision } from "./settings.js";
 import { contextMode, modePrompt } from "./access.js";
 import { resolveShell, shellPrompt } from "./shells.js";
 import { terminalsPrompt } from "./terminal_tool.js";
+import { sshPrompt } from "./ssh_remote.js";
 import { config } from "./config.js";
 import { memoryPrompt } from "./memory.js";
 import { loadProjectInstructions } from "./instructions.js";
@@ -114,6 +115,8 @@ export interface RunOptions {
   planTasks?: string[];
   /** Desain mode (Kanvas): design prompt, writes only in desain/<project>/, design_check; ignored with plan/planTasks */
   design?: Omit<DesignRun, "vision">;
+  /** #9: SSH target profile id attached to this conversation */
+  sshTargetId?: string | null;
   /** How hard a reasoning model thinks (absent/"auto" = the provider's default) */
   thinking?: ThinkingLevel;
   /**
@@ -253,6 +256,7 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
     shellPrompt(resolveShell(getSettings().shell)),
     // Plan / Desain / read-only review mode and subagents don't offer the terminal tool
     opts.plan || opts.readOnlyTools || design || opts.subagent ? "" : terminalsPrompt(),
+    opts.plan || opts.readOnlyTools || design || opts.subagent ? "" : sshPrompt(opts.sshTargetId),
     skillsIndex,
     memory,
     getMcp()?.prompt() ?? "",
@@ -289,7 +293,13 @@ async function runAgentTurn(opts: RunOptions, turnId: string): Promise<string> {
   const toModel = (h: ChatMessage[]) => {
     const trimmed = trimToolOutput(h, Math.max(1_000, Math.floor(trimBudget(s, opts.model) / ratio) - fixedTokens), opts.lang);
     sentEstimate = estimateMessageTokens(trimmed) + fixedTokens;
-    return toOpenAIMessages(trimmed, { vision, maxImages: s.maxImages, systemExtra });
+    const userImgCount = trimmed.reduce((n, m) => n + (m.role === "user" ? (m.images?.length ?? 0) : 0), 0);
+    const allowUserVision = userImgCount > 0 && s.vision !== "never";
+    return toOpenAIMessages(trimmed, {
+      vision: vision || allowUserVision,
+      maxImages: Math.max(s.maxImages, Math.min(8, userImgCount)),
+      systemExtra,
+    });
   };
   const calibrate = (u: { input: number; estimated?: boolean }) => {
     if (u.estimated || !(u.input > 0) || sentEstimate < 2_000) return;

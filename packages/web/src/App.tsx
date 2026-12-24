@@ -17,6 +17,7 @@ import type {
   PublicConfig,
   RestoreResult,
   RestoreUndoInfo,
+  SshTarget,
   ThinkingLevel,
   ToolActivity,
   TurnCheckItem,
@@ -51,6 +52,7 @@ import {
   listConversations,
   listFolders,
   listProviders,
+  listSshTargets,
   respondAsk,
   respondConfirmation,
   cancelAutoApprove,
@@ -128,7 +130,10 @@ import {
   IconPanelRight,
   IconUndo,
   IconKanvas,
+  IconLayout,
+  IconZap,
 } from "./components/icons";
+import { loadShortcuts, matchShortcut } from "./shortcuts";
 import { locale, setLangPref, t, tx, useLang } from "./i18n";
 import { usePresence } from "./motion";
 import { pcControlling } from "./steps";
@@ -151,6 +156,8 @@ const Settings = lazy(
     () => ({ default: ({ onClose }: { onClose: () => void }) => <ChunkError overlay onClose={onClose} /> })
   )
 );
+const QuickLauncher = lazy(loadChunk(() => import("./components/QuickLauncher"), () => ({ default: () => <></> })));
+const SplitChats = lazy(loadChunk(() => import("./components/SplitChats"), () => ({ default: () => <></> })));
 
 // Kanvas (design canvas): only loaded when it is first opened
 const Kanvas = lazy(
@@ -726,6 +733,17 @@ export default function App() {
     history.replaceState(null, "", window.location.pathname + window.location.search);
     if (window.innerWidth <= MOBILE_BP) setSidebarOpen(false);
   }, []);
+
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const [splitPaneIds, setSplitPaneIds] = useState<string[]>([]);
+  const [sshTargets, setSshTargets] = useState<SshTarget[]>([]);
+  const isLauncherWindow = useMemo(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("launcher") === "1",
+    []
+  );
+  useEffect(() => {
+    listSshTargets().then(setSshTargets).catch(() => {});
+  }, [settingsOpen]);
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
@@ -1882,17 +1900,66 @@ export default function App() {
 
   // Ctrl/⌘+F inside a session: our search box (the chat isn't a plain page, and the desktop app has no find bar)
   useEffect(() => {
-    if (!inSession || settingsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector(".ce-root")) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      const sc = loadShortcuts();
+      if (matchShortcut(e, sc.quickLauncher)) {
+        e.preventDefault();
+        setLauncherOpen((v) => !v);
+        return;
+      }
+      if (settingsOpen) return;
+      if (inSession && matchShortcut(e, sc.searchChat)) {
         e.preventDefault();
         openSearch();
+        return;
+      }
+      if (matchShortcut(e, sc.newChat)) {
+        e.preventDefault();
+        newChat(selectedFolderId);
+        return;
+      }
+      if (inSession && matchShortcut(e, sc.splitChat)) {
+        e.preventDefault();
+        setSplitPaneIds((prev) => {
+          if (prev.length > 0) return [];
+          const other = conversations.find((c) => c.id !== activeId)?.id ?? "";
+          return [other];
+        });
+        return;
+      }
+      if (matchShortcut(e, sc.toggleSidebar)) {
+        e.preventDefault();
+        setSidebarOpen((o) => !o);
+        return;
+      }
+      if (matchShortcut(e, sc.toggleRightPanel)) {
+        e.preventDefault();
+        setRightOpen((o) => {
+          localStorage.setItem("raffia.rightPanel", o ? "closed" : "open");
+          return !o;
+        });
+        return;
+      }
+      if (matchShortcut(e, sc.openSettings)) {
+        e.preventDefault();
+        openSettings("general");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [inSession, settingsOpen, openSearch]);
+  }, [inSession, settingsOpen, openSearch, newChat, selectedFolderId, conversations, activeId, openSettings]);
+
+  useEffect(() => {
+    const onOpenConv = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail;
+      if (typeof id === "string" && id) {
+        void refresh().then(() => selectConversation(id));
+      }
+    };
+    window.addEventListener("raffia:open-conv", onOpenConv);
+    return () => window.removeEventListener("raffia:open-conv", onOpenConv);
+  }, [refresh, selectConversation]);
 
   // Another session (or Home): the search box closes
   useEffect(() => {
@@ -2138,6 +2205,22 @@ export default function App() {
     onVoiceSetup: () => openSettings("plugins", "voice"),
   };
 
+  if (isLauncherWindow) {
+    return (
+      <Suspense fallback={null}>
+        <QuickLauncher
+          standalone
+          runningIds={streamingId ? [streamingId] : []}
+          conversations={conversations}
+          model={model}
+          providerId={providerId}
+          folderId={selectedFolderId}
+          onClose={() => {}}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div
       className={`app ${inSession ? "in-session" : "at-home"} ${sidebarOpen ? "sb-open" : "sb-closed"} ${kanvasShown ? "kanvas-open" : ""}`}
@@ -2254,6 +2337,30 @@ export default function App() {
               </button>
               <button
                 type="button"
+                className={`ghost-icon ${splitPaneIds.length > 0 ? "active" : ""}`}
+                onClick={() =>
+                  setSplitPaneIds((prev) => {
+                    if (prev.length > 0) return [];
+                    const other = conversations.find((c) => c.id !== activeId)?.id ?? "";
+                    return [other];
+                  })
+                }
+                title={t("Buka chat berdampingan")}
+                aria-label={t("Buka chat berdampingan")}
+              >
+                <IconLayout size={18} />
+              </button>
+              <button
+                type="button"
+                className="ghost-icon"
+                onClick={() => setLauncherOpen(true)}
+                title={t("Peluncur cepat")}
+                aria-label={t("Peluncur cepat")}
+              >
+                <IconZap size={18} />
+              </button>
+              <button
+                type="button"
                 className={`ghost-icon ${searchOpen ? "active" : ""}`}
                 onClick={() => (searchOpen ? closeSearch() : openSearch())}
                 title={t("Cari di chat (Ctrl+F)")}
@@ -2307,6 +2414,28 @@ export default function App() {
                         <span>Host</span>
                         <span className="mono-xs">{serverConfig?.hostName ?? "—"}</span>
                       </div>
+                      {activeConversation && sshTargets.length > 0 && (
+                        <div className="kv">
+                          <span>SSH</span>
+                          <select
+                            className="mono-xs"
+                            style={{ maxWidth: 145, padding: "2px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)" }}
+                            value={activeConversation.sshTargetId ?? ""}
+                            onChange={async (e) => {
+                              const nextSsh = e.target.value || null;
+                              const updated = await updateConversation(activeConversation.id, { sshTargetId: nextSsh });
+                              setConversations((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+                            }}
+                          >
+                            <option value="">{t("PC ini (lokal)")}</option>
+                            {sshTargets.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       <div className="kv">
                         <span>{t("Pesan")}</span>
                         <span>{messages.filter((m) => m.role !== "tool").length}</span>
@@ -2601,6 +2730,16 @@ export default function App() {
                 check={check && check.convId === activeId ? check : null}
                 onCancelCheck={cancelCheck}
                 onRetryTurn={activeId ? retryTurnWithModel : undefined}
+                onSaveAsSkill={
+                  activeId && !streaming
+                    ? () =>
+                        void send(
+                          t(
+                            "Simpan cara pengerjaan tugas tadi sebagai skill baru dengan save_skill (proactive: true) agar saya bisa menyetujuinya."
+                          )
+                        )
+                    : undefined
+                }
                 providers={providers}
                 currentModel={model}
                 currentProviderId={providerId}
@@ -2709,6 +2848,35 @@ export default function App() {
               </div>
             </div>
 
+            {splitPaneIds.length > 0 && (
+              <Suspense fallback={null}>
+                <SplitChats
+                  paneIds={splitPaneIds}
+                  mainId={activeId}
+                  conversations={conversations}
+                  folderId={selectedFolderId}
+                  model={model}
+                  providerId={providerId}
+                  accessMode={accessMode}
+                  onChangePaneId={(idx, nextId) => setSplitPaneIds((prev) => prev.map((x, i) => (i === idx ? nextId : x)))}
+                  onClosePane={(idx) => setSplitPaneIds((prev) => prev.filter((_, i) => i !== idx))}
+                  onAddPane={() =>
+                    setSplitPaneIds((prev) => {
+                      if (prev.length >= 3) return prev;
+                      const used = new Set([activeId, ...prev]);
+                      const next = conversations.find((c) => !used.has(c.id))?.id ?? "";
+                      return [...prev, next];
+                    })
+                  }
+                  onPromoteToMain={(cid) => {
+                    const prevMain = activeId;
+                    void selectConversation(cid);
+                    setSplitPaneIds((prev) => prev.map((x) => (x === cid ? (prevMain ?? "") : x)));
+                  }}
+                  onConversationsChanged={() => void refresh()}
+                />
+              </Suspense>
+            )}
           </div>
         )}
       </main>
@@ -2812,6 +2980,24 @@ export default function App() {
             />
           </Suspense>
         </>
+      )}
+
+      {launcherOpen && (
+        <Suspense fallback={null}>
+          <QuickLauncher
+            runningIds={streamingId ? [streamingId] : []}
+            conversations={conversations}
+            model={model}
+            providerId={providerId}
+            folderId={selectedFolderId}
+            onStartTask={(prompt) => {
+              newChat(selectedFolderId);
+              setTimeout(() => void send(prompt), 0);
+            }}
+            onOpenConversation={(cid) => void selectConversation(cid)}
+            onClose={() => setLauncherOpen(false)}
+          />
+        </Suspense>
       )}
 
       {settingsPresence.mounted && (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   McpApproval,
+  DiscoveredExternalMcp,
   McpCatalogItem,
   McpConnectResult,
   McpKeyValue,
@@ -18,7 +19,9 @@ import {
   addMcpServer,
   connectMcpServer,
   exportMcpConfig,
+  getExternalDiscovery,
   getMcpCatalog,
+  importExternalMcp,
   importMcpConfig,
   listMcp,
   logoutMcpServer,
@@ -148,6 +151,7 @@ export default function McpPane({ enabled }: Props) {
   const [state, setState] = useState<McpState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<McpCatalogItem[] | null>(null);
+  const [externalMcp, setExternalMcp] = useState<DiscoveredExternalMcp[]>([]);
   const [view, setView] = useState<View>({ kind: "list" });
   // Back from a sub-page (add / edit) returns to the list before it closes Settings
   useBackLayer(view.kind !== "list", () => setView({ kind: "list" }));
@@ -160,8 +164,9 @@ export default function McpPane({ enabled }: Props) {
 
   const reload = useCallback(async () => {
     try {
-      const s = await listMcp();
+      const [s, ext] = await Promise.all([listMcp(), getExternalDiscovery().catch(() => ({ skills: [], mcpServers: [] }))]);
       setState(s);
+      setExternalMcp(ext.mcpServers);
       setLoadError(null);
       return s;
     } catch (e) {
@@ -362,6 +367,54 @@ export default function McpPane({ enabled }: Props) {
       </div>
 
       {showExport && <ExportBox onClose={() => setShowExport(false)} />}
+
+      {externalMcp.filter((m) => !m.alreadyAdded).length > 0 && (
+        <div className="pane-card" style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 13 }}>
+            {t("Server MCP terdeteksi dari Claude / Cursor ({n})", { n: externalMcp.filter((m) => !m.alreadyAdded).length })}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {externalMcp
+              .filter((m) => !m.alreadyAdded)
+              .slice(0, 8)
+              .map((m) => (
+                <div key={m.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 12.5 }}>{m.name}</strong>{" "}
+                    <span className="mono-xs faint-text">
+                      ({m.origin} · {m.transport})
+                    </span>
+                    <div className="mono-xs faint-text" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.summary}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={Boolean(busy[m.id])}
+                    onClick={async () => {
+                      setBusy((prev) => ({ ...prev, [m.id]: t("Mengimpor…") }));
+                      try {
+                        const r = await importExternalMcp(m.id);
+                        setNotice({ ok: true, text: t("Server MCP {name} diimpor ke Raffia.", { name: r.name }) });
+                        await reload();
+                      } catch (e) {
+                        setNotice({ ok: false, text: (e as Error).message });
+                      }
+                      setBusy((prev) => {
+                        const n = { ...prev };
+                        delete n[m.id];
+                        return n;
+                      });
+                    }}
+                  >
+                    {busy[m.id] || t("Pakai di Raffia")}
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {notice && <div className={`pane-notice ${notice.ok ? "ok" : "err"}`}>{notice.text}</div>}
       {loadError && <div className="pane-notice err">{loadError}</div>}

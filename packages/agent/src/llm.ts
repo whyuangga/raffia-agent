@@ -182,6 +182,17 @@ export function toOpenAIMessages(messages: ChatMessage[], opts: ToOpenAIOptions 
           },
         ],
       });
+    } else if (m.role === "user" && m.images?.length && keepImages.has(i)) {
+      out.push({
+        role: "user",
+        content: [
+          { type: "text", text: m.content },
+          ...m.images.map((img) => ({
+            type: "image_url" as const,
+            image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+          })),
+        ],
+      });
     } else {
       out.push({
         role: m.role === "user" ? "user" : "assistant",

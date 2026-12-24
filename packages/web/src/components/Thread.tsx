@@ -88,6 +88,8 @@ interface Props {
   onCancelCheck?: () => void;
   /** Retry a turn with another model (#30) without changing the chat's active model */
   onRetryTurn?: (turnId: number, model: string, providerId: string) => void;
+  /** #16: Offer saving a completed complex task as a reusable skill */
+  onSaveAsSkill?: () => void;
   providers?: ProviderInfo[];
   currentModel?: string;
   currentProviderId?: string;
@@ -122,6 +124,7 @@ export default function Thread({
   check,
   onCancelCheck,
   onRetryTurn,
+  onSaveAsSkill,
   providers,
   currentModel,
   currentProviderId,
@@ -272,6 +275,7 @@ export default function Thread({
                       ? (model, providerId) => onRetryTurn(myTurnId, model, providerId)
                       : undefined
                   }
+                  onSaveAsSkill={onSaveAsSkill && !streaming && idx === lastIdx && m.role === "assistant" ? onSaveAsSkill : undefined}
                   providers={providers}
                   currentModel={currentModel}
                   currentProviderId={currentProviderId}

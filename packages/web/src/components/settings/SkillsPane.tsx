@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { InstalledSkill, SkillCandidate, SkillDetail, SkillPreview, SkillSource } from "@raffia/shared";
+import type { DiscoveredExternalSkill, InstalledSkill, SkillCandidate, SkillDetail, SkillPreview, SkillSource } from "@raffia/shared";
 import {
   createSkill,
+  getExternalDiscovery,
   getSkill,
+  importExternalSkill,
   installSkills,
   listSkills,
   previewSkills,
@@ -68,13 +70,16 @@ function bytes(n?: number) {
 export default function SkillsPane() {
   const [tab, setTab] = useState<Tab>("installed");
   const [skills, setSkills] = useState<InstalledSkill[] | null>(null);
+  const [externalSkills, setExternalSkills] = useState<DiscoveredExternalSkill[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const reload = useCallback(async () => {
     try {
-      setSkills(await listSkills());
+      const [list, ext] = await Promise.all([listSkills(), getExternalDiscovery().catch(() => ({ skills: [], mcpServers: [] }))]);
+      setSkills(list);
+      setExternalSkills(ext.skills);
       setLoadError(null);
     } catch (e) {
       setLoadError((e as Error).message);
@@ -138,6 +143,49 @@ export default function SkillsPane() {
       </div>
 
       {notice && <div className={`pane-notice ${notice.ok ? "ok" : "err"}`}>{notice.text}</div>}
+
+      {externalSkills.length > 0 && (
+        <div className="pane-card" style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 13 }}>
+            {t("Terdeteksi dari Claude Code / Cursor ({n})", { n: externalSkills.length })}
+          </div>
+          <div className="faint-text" style={{ fontSize: 12 }}>
+            {t("Raffia mengenali skill di folder proyek otomatis; klik Pakai di Raffia untuk menyalinnya ke semua workspace.")}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {externalSkills.slice(0, 8).map((es) => (
+              <div key={es.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 12.5 }}>{es.name}</strong>{" "}
+                  <span className="mono-xs faint-text">
+                    ({es.origin} · {es.scope})
+                  </span>
+                  <div className="faint-text" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {es.description}
+                  </div>
+                </div>
+                {es.alreadyInstalled ? (
+                  <span className="mono-xs faint-text">{t("Sudah ada")}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={Boolean(busy[es.id])}
+                    onClick={() =>
+                      act(es.id, t("Mengimpor…"), async () => {
+                        const r = await importExternalSkill(es.id);
+                        return t("{id} diimpor ke Raffia.", { id: r.importedId });
+                      })
+                    }
+                  >
+                    {busy[es.id] || t("Pakai di Raffia")}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {tab === "installed" ? (
         <InstalledSkills

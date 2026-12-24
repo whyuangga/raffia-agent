@@ -26,6 +26,7 @@ import {
 } from "../commands";
 import type { WorkspaceMatch } from "@raffia/shared";
 import { isPttKey, pressKind, pttSendEnabled } from "../ptt";
+import { loadShortcuts, matchShortcut } from "../shortcuts";
 import { motionEnabled, useMotionEnabled } from "../motion";
 
 interface Props {
@@ -358,7 +359,29 @@ export default function Composer(p: Props) {
     const skipped: string[] = [];
     for (const file of Array.from(files)) {
       try {
-        // Only the start is used: never load a whole video/zip into memory
+        if (file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(file.name)) {
+          if (file.size > 120 * 1024 * 1024) {
+            skipped.push(file.name);
+            continue;
+          }
+          setVoiceNote({ text: t("Mengambil gambar dari video {name}…", { name: file.name }) });
+          const { extractVideoFrames } = await import("../videoFrames");
+          const { images, durationSec } = await extractVideoFrames(file);
+          if (!images.length) {
+            skipped.push(file.name);
+            continue;
+          }
+          loaded.push({ name: file.name, content: "", kind: "video", images, durationSec });
+          setVoiceNote(null);
+          continue;
+        }
+        if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+          const { extractImageAttachment } = await import("../videoFrames");
+          const img = await extractImageAttachment(file);
+          loaded.push({ name: file.name, content: "", kind: "image", images: [img] });
+          continue;
+        }
+        // Only the start is used: never load a whole archive/binary into memory
         const text = await file.slice(0, 80_000).text();
         if (looksBinary(text)) {
           skipped.push(file.name);
@@ -371,7 +394,7 @@ export default function Composer(p: Props) {
     }
     if (loaded.length) p.setAttachments((prev) => [...prev, ...loaded].slice(-MAX_ATTACHMENTS));
     if (skipped.length) {
-      setVoiceNote({ text: t("Hanya file teks yang bisa dilampirkan. Dilewati: {names}", { names: skipped.join(", ") }), err: true });
+      setVoiceNote({ text: t("File tidak terbaca atau terlalu besar. Dilewati: {names}", { names: skipped.join(", ") }), err: true });
     }
     if (fileRef.current) fileRef.current.value = "";
   };
@@ -575,7 +598,9 @@ export default function Composer(p: Props) {
   // Hold Ctrl+Space to talk (PC). Not while a dialog (Settings, …) is open.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (!isPttKey(e)) return;
+      const pttCombo = loadShortcuts().voicePtt;
+      const matched = pttCombo === "Ctrl+Space" ? isPttKey(e) : matchShortcut(e, pttCombo);
+      if (!matched) return;
       if (document.querySelector(".modal-backdrop")) return;
       e.preventDefault();
       if (e.repeat) return;
@@ -685,8 +710,11 @@ export default function Composer(p: Props) {
         <div className="composer-attachments">
           {p.attachments.map((att, idx) => (
             <span className="att-chip" key={`${att.name}-${idx}`}>
-              <IconPaperclip size={12} />
-              <span>{att.name}</span>
+              {att.kind === "video" ? <IconPlay size={12} /> : <IconPaperclip size={12} />}
+              <span>
+                {att.name}
+                {att.kind === "video" && att.images?.length ? ` (${t("{n} gambar", { n: att.images.length })})` : ""}
+              </span>
               <button
                 type="button"
                 onClick={() => p.setAttachments((prev) => prev.filter((_, i) => i !== idx))}
@@ -785,8 +813,8 @@ export default function Composer(p: Props) {
             setMenuClosedFor(p.input);
             return;
           }
-          // Shift+Tab cycles Agent → Rencana → Desain (like Cursor / Claude Code)
-          if (e.key === "Tab" && e.shiftKey && p.mode && !e.nativeEvent.isComposing) {
+          // Cycle Agent → Rencana → Desain (Shift+Tab by default, customizable in Settings → Pintasan)
+          if (p.mode && !e.nativeEvent.isComposing && matchShortcut(e.nativeEvent, loadShortcuts().cycleMode)) {
             e.preventDefault();
             p.mode.onChange(nextMode(p.mode.value));
             return;
@@ -811,7 +839,7 @@ export default function Composer(p: Props) {
           <button
             type="button"
             className="ghost-icon"
-            title={t("Lampirkan file teks / kode")}
+            title={t("Lampirkan file, gambar, atau video rekaman layar")}
             aria-label={t("Lampirkan file")}
             onClick={() => fileRef.current?.click()}
           >

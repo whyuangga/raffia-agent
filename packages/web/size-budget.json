@@ -1,7 +1,7 @@
 {
-  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light. entryJs (125) and entryCss (27) kept tight; totalJs raised to 430 for lazy CodeEditor (#23), RetryMenu (#30), CheckRow card (#29), local model discovery (#25), /periksa (#7), post-edit rules (#6), and separate Plan model (#31).",
+  "$comment": "Size limits of the built UI (gzip KB), checked in CI by scripts/size-check.mjs. Raise a limit only on purpose: the first screen should stay light. entryJs (125) and entryCss (27) kept tight; totalJs raised to 445 for lazy QuickLauncher (#19), SplitChats (#18), ShortcutsPane (#8), SshPane (#9), PluginPanelView (#22), videoFrames (#21), schedule inbox (#5), external discovery (#17), and skill proposals (#16).",
   "entryJs": 125,
   "entryCss": 27,
   "chunkJs": 70,
-  "totalJs": 430
+  "totalJs": 445
 }

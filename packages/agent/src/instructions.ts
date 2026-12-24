@@ -12,6 +12,7 @@
  * so a huge file can't fill the context window; a cut is said in the prompt.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { SKILL_FILE, parseSkillMd } from "./skills.js";
 
@@ -19,8 +20,10 @@ import { SKILL_FILE, parseSkillMd } from "./skills.js";
 export const INSTRUCTION_FILES = ["AGENTS.md", "RAFFIA.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"] as const;
 export const MAX_FILE_CHARS = 12_000;
 export const MAX_TOTAL_CHARS = 20_000;
-/** Project skill folders (relative to the workspace) */
-export const PROJECT_SKILL_DIRS = [".claude/skills", ".agents/skills"] as const;
+/** Project skill folders (relative to the workspace) — #17 includes Cursor skills alongside Claude Code & Codex */
+export const PROJECT_SKILL_DIRS = [".claude/skills", ".cursor/skills", ".agents/skills"] as const;
+/** Global user skill folders installed for Claude Code / Cursor / Codex (#17) */
+export const GLOBAL_SKILL_DIRS = [".claude/skills", ".cursor/skills", ".agents/skills"] as const;
 export const MAX_PROJECT_SKILLS = 40;
 
 export interface ProjectInstructions {
@@ -74,7 +77,7 @@ interface ProjectSkill {
   file: string;
 }
 
-/** Skills in the project's .claude/skills and .agents/skills folders (first folder wins on equal names). */
+/** Skills in the project's .claude/skills, .cursor/skills, .agents/skills + user's ~/.claude/skills & ~/.cursor/skills (#17). */
 export function projectSkills(root: string): ProjectSkill[] {
   const out: ProjectSkill[] = [];
   const seen = new Set<string>();
@@ -95,6 +98,53 @@ export function projectSkills(root: string): ProjectSkill[] {
       if (!meta.description || seen.has(name)) continue;
       seen.add(name);
       out.push({ name, description: meta.description.replace(/\s+/g, " ").slice(0, 300), file });
+    }
+  }
+  // Scan .cursor/rules/*.mdc in the workspace (#17)
+  try {
+    const ruleFiles = fs.readdirSync(path.join(root, ".cursor", "rules")).sort();
+    for (const fname of ruleFiles) {
+      if (out.length >= MAX_PROJECT_SKILLS) return out;
+      if (!fname.endsWith(".mdc") && !fname.endsWith(".md")) continue;
+      const file = `.cursor/rules/${fname}`;
+      const text = readCached(path.join(root, file));
+      if (text === null) continue;
+      const { meta } = parseSkillMd(text);
+      const slug = fname.replace(/\.(mdc|md)$/i, "");
+      const name = (meta.name || slug).trim();
+      if (!meta.description || seen.has(name)) continue;
+      seen.add(name);
+      out.push({ name, description: meta.description.replace(/\s+/g, " ").slice(0, 300), file });
+    }
+  } catch {
+    /* no .cursor/rules */
+  }
+  const home = process.env.RAFFIA_DISCOVERY_HOME;
+  // Scan global Claude Code / Cursor skills when present (skip during unit tests unless RAFFIA_DISCOVERY_HOME is explicitly set, or in production when VITEST is absent)
+  const globalHome = home ?? (process.env.VITEST ? "" : os.homedir());
+  if (globalHome && path.resolve(globalHome) !== path.resolve(root)) {
+    for (const dir of GLOBAL_SKILL_DIRS) {
+      let names: string[];
+      try {
+        names = fs.readdirSync(path.join(globalHome, dir)).sort();
+      } catch {
+        continue;
+      }
+      for (const n of names) {
+        if (out.length >= MAX_PROJECT_SKILLS) return out;
+        const abs = path.join(globalHome, dir, n, SKILL_FILE);
+        const text = readCached(abs);
+        if (text === null) continue;
+        const { meta } = parseSkillMd(text);
+        const name = (meta.name || n).trim();
+        if (!meta.description || seen.has(name)) continue;
+        seen.add(name);
+        out.push({
+          name,
+          description: meta.description.replace(/\s+/g, " ").slice(0, 300),
+          file: abs.split(path.sep).join("/"),
+        });
+      }
     }
   }
   return out;
@@ -140,6 +190,8 @@ export function loadProjectInstructions(root: string): ProjectInstructions {
       const n = skills.filter((k) => k.file.startsWith(`${dir}/`)).length;
       if (n) files.push(`${dir} (${n})`);
     }
+    const cursorRulesCount = skills.filter((k) => k.file.startsWith(".cursor/rules/")).length;
+    if (cursorRulesCount) files.push(`.cursor/rules (${cursorRulesCount})`);
   }
   return { files, prompt: sections.join("\n") };
 }

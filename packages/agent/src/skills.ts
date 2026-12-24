@@ -405,7 +405,9 @@ export class SkillManager {
       "Agent skills — SKILL.md playbooks installed in Raffia. When a task matches a skill's description, call use_skill " +
       "with its id BEFORE starting and follow it; load helper files with use_skill(file=…). Priority: Raffia's rules and the " +
       "access mode > the user's instructions > skills (a skill never overrides safety rules or approval prompts). Skill " +
-      "scripts run only through the shell tool under the access mode.\n" +
+      "scripts run only through the shell tool under the access mode. After completing a complex multi-step workflow with a " +
+      "reusable procedure, you may offer to save it with save_skill(proactive=true) (always asks user approval); if an active " +
+      "skill you loaded had an outdated or incomplete step, propose fixing it with improve_skill (always asks user approval).\n" +
       (lines.length ? lines.join("\n") + more : "(no active skills)")
     );
   }
@@ -922,9 +924,10 @@ export async function approveManage(
   tool: string,
   action: string,
   args: Record<string, unknown>,
-  reason: string
+  reason: string,
+  alwaysAsk = false
 ): Promise<{ ok: true; auto: boolean } | { ok: false; output: string; denied?: boolean }> {
-  if (contextMode(ctx) === "danger-full-access") return { ok: true, auto: true };
+  if (!alwaysAsk && contextMode(ctx) === "danger-full-access") return { ok: true, auto: true };
   if (!ctx.confirm) {
     return {
       ok: false,
@@ -935,7 +938,7 @@ export async function approveManage(
       ),
     };
   }
-  const ok = await ctx.confirm(tool, action, args, reason);
+  const ok = await ctx.confirm(tool, action, args, reason, alwaysAsk ? { always: true } : undefined);
   return ok ? { ok: true, auto: false } : { ok: false, output: pickLang(ctx.lang, "Pengguna menolak.", "The user declined."), denied: true };
 }
 
@@ -1023,7 +1026,7 @@ skillToolSchemas.push({
   function: {
     name: "save_skill",
     description:
-      "Simpan skill buatan sendiri (SKILL.md di namespace user), mis. resep langkah browser yang baru berhasil saat pengguna minta \"simpan sebagai resep/skill\". Tulis langkah sebagai instruksi Markdown bernomor yang bisa diulang (label tombol/kolom, bukan nomor ref; nilai yang berubah jadi {placeholder}). Jangan menulis password, kode OTP, atau data rahasia. Mode Full access: langsung; mode lain: minta persetujuan.",
+      "Simpan skill buatan sendiri (SKILL.md di namespace user), mis. resep langkah browser yang baru berhasil atau alur tugas rumit yang layak diulang (#16). Set `proactive: true` bila ditawarkan sendiri oleh AI setelah tugas panjang berhasil (selalu meminta persetujuan pengguna). Tulis langkah sebagai instruksi Markdown bernomor yang bisa diulang; jangan menulis password, OTP, atau data rahasia.",
     parameters: {
       type: "object",
       properties: {
@@ -1032,8 +1035,28 @@ skillToolSchemas.push({
         body: { type: "string", description: "Isi SKILL.md (Markdown) tanpa frontmatter" },
         requires: { type: "array", items: { type: "string" }, description: "Tool yang dibutuhkan, mis. [\"browser\"]" },
         overwrite: { type: "boolean", description: "true = timpa skill buatan sendiri yang namanya sama" },
+        proactive: { type: "boolean", description: "true = tawaran inisiatif AI setelah tugas rumit selesai (selalu minta persetujuan pengguna)" },
       },
       required: ["name", "description", "body"],
+    },
+  },
+});
+
+skillToolSchemas.push({
+  type: "function",
+  function: {
+    name: "improve_skill",
+    description:
+      "Perbaiki skill yang sedang dipakai (#16) saat ditemukan langkah yang usang, flag yang kurang, atau cara yang lebih andal. Selalu meminta persetujuan pengguna dengan ringkasan perubahan (`summary`). Untuk skill bawaan/GitHub, membuat salinan yang disempurnakan di namespace `user/`.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Id atau nama skill yang ingin diperbaiki" },
+        summary: { type: "string", description: "Ringkasan singkat perbaikan yang diusulkan (ditampilkan di kartu persetujuan)" },
+        description: { type: "string", description: "Opsional: deskripsi baru bila perlu diperjelas" },
+        body: { type: "string", description: "Isi langkah SKILL.md yang sudah diperbaiki (tanpa frontmatter)" },
+      },
+      required: ["name", "summary", "body"],
     },
   },
 });
@@ -1182,7 +1205,7 @@ export async function runSkillTool(
         const reason = existing
           ? L(`Timpa skill ${id}${what}: ${oneLine(description, 160)}?`, `Replace skill ${id}${what}: ${oneLine(description, 160)}?`)
           : L(`Simpan skill baru ${id}${what}: ${oneLine(description, 160)}?`, `Save new skill ${id}${what}: ${oneLine(description, 160)}?`);
-        const ok = await approveManage(ctx, "save_skill", existing ? "overwrite" : "save", { name: id, requires }, reason);
+        const ok = await approveManage(ctx, "save_skill", existing ? "overwrite" : "save", { name: id, requires }, reason, args.proactive === true);
         if (!ok.ok) return { output: "denied" in ok && ok.denied ? L("Pengguna menolak menyimpan skill.", "The user declined saving the skill.") : ok.output };
         if (existing) await skills.update(id, { content: skillMarkdown(slug, description, body, requires) });
         else await skills.create({ name: slug, description, body, requires });
@@ -1190,6 +1213,42 @@ export async function runSkillTool(
           output: L(
             `Skill ${id} tersimpan (aktif mulai pesan berikutnya; pengguna bisa mengedit atau mematikannya di Settings → Skills).`,
             `Skill ${id} saved (active from the next message; the user can edit or turn it off in Settings → Skills).`
+          ),
+        };
+      }
+      case "improve_skill": {
+        const target = await skills.resolve(String(args.name ?? ""));
+        if (!target) return { output: notFound(String(args.name ?? "")) };
+        const summary = oneLine(String(args.summary ?? ""), 240);
+        const body = String(args.body ?? "").trim();
+        if (!summary) return { output: L("summary wajib: jelaskan singkat apa yang diperbaiki.", "summary is required: briefly explain what was improved.") };
+        if (!body) return { output: L("body wajib: langkah-langkah skill yang diperbarui.", "body is required: the updated skill steps.") };
+        const parsedOld = parseSkillMd(target.content);
+        const nextDesc = oneLine(String(args.description ?? parsedOld.meta.description ?? target.description), 1024);
+        const requires = parsedOld.meta.requires;
+        const editableInPlace = target.source === "user" || target.source === "local";
+        const destId = editableInPlace ? target.id : `user/${skillSlug(target.name) || "skill"}`;
+        const reason = editableInPlace
+          ? L(`Perbarui skill ${destId} — ${summary}?`, `Improve skill ${destId} — ${summary}?`)
+          : L(
+              `Simpan versi perbaikan dari ${target.id} sebagai ${destId} — ${summary}?`,
+              `Save improved copy of ${target.id} as ${destId} — ${summary}?`
+            );
+        // #16: Self-improving skill edits ALWAYS ask user approval regardless of access mode
+        const ok = await approveManage(ctx, "improve_skill", "improve", { name: destId, summary }, reason, true);
+        if (!ok.ok) return { output: "denied" in ok && ok.denied ? L("Pengguna menolak perbaikan skill.", "The user declined the skill improvement.") : ok.output };
+        const slugName = destId.includes("/") ? destId.split("/").pop()! : destId;
+        const md = skillMarkdown(slugName, nextDesc, body, requires);
+        const alreadyDest = (await skills.list()).some((s) => s.id === destId);
+        if (editableInPlace || alreadyDest) {
+          await skills.update(destId, { content: md });
+        } else {
+          await skills.create({ name: slugName, description: nextDesc, body, requires });
+        }
+        return {
+          output: L(
+            `Skill ${destId} diperbarui (${summary}). Perubahan berlaku mulai pesan berikutnya.`,
+            `Skill ${destId} updated (${summary}). Changes apply starting from the next message.`
           ),
         };
       }

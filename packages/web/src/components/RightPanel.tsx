@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AccessMode, ChangedFile, ToolActivity, WorkspaceEntry } from "@raffia/shared";
+import type { AccessMode, ChangedFile, PluginPanelInfo, ToolActivity, WorkspaceEntry } from "@raffia/shared";
 import type { BrowserView } from "../App";
 import { ACCESS_MODE_INFO } from "./AccessMode";
 import ChunkError from "./ChunkError";
 import { loadChunk } from "../lazyChunk";
-import { listChangedFiles, listWorkspaceTree } from "../api";
+import { listChangedFiles, listPluginPanels, listWorkspaceTree } from "../api";
 import { PATH_DRAG_TYPE, mentionToken } from "../commands";
 import { formatBytes, formatDuration, shortModelName } from "../format";
 import {
@@ -16,6 +16,7 @@ import {
   IconFolderOpen,
   IconList,
   IconPanelRight,
+  IconPuzzle,
   IconRefresh,
   IconSearch,
   IconTerminal,
@@ -35,8 +36,9 @@ const FileViewer = lazy(
 // Review panel (File → Berubah) and the built-in terminal: loaded when first shown
 const ReviewPane = lazy(loadChunk(() => import("./ReviewPane"), () => ({ default: () => <ChunkError /> })));
 const TerminalPane = lazy(loadChunk(() => import("./TerminalPane"), () => ({ default: () => <ChunkError /> })));
+const PluginPanelView = lazy(loadChunk(() => import("./PluginPanelView"), () => ({ default: () => <ChunkError /> })));
 
-type Tab = "files" | "agents" | "shells";
+type Tab = "files" | "agents" | "shells" | `plugin:${string}`;
 
 interface Props {
   workspaceName: string;
@@ -79,8 +81,15 @@ interface Props {
 export default function RightPanel(props: Props) {
   const [tab, setTab] = useState<Tab>("files");
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [pluginPanels, setPluginPanels] = useState<PluginPanelInfo[]>([]);
   const { openRequest, browserView, browserLive, terminalRequest } = props;
   const [shellView, setShellView] = useState<"terminal" | "agent">("terminal");
+
+  useEffect(() => {
+    listPluginPanels()
+      .then((list) => setPluginPanels(list))
+      .catch(() => setPluginPanels([]));
+  }, [props.refreshToken]);
 
   useEffect(() => {
     if (!terminalRequest) return;
@@ -128,6 +137,15 @@ export default function RightPanel(props: Props) {
           <span>{t("Terminal")}</span>
           {props.shells.length > 0 && <span className="rp-badge">{props.shells.length}</span>}
         </button>
+        {pluginPanels.map((pp) => {
+          const pTab = `plugin:${pp.id}` as const;
+          return (
+            <button key={pp.id} type="button" className={`rp-tab ${tab === pTab ? "active" : ""}`} onClick={() => setTab(pTab)}>
+              <IconPuzzle size={15} />
+              <span>{pp.title}</span>
+            </button>
+          );
+        })}
         <button
           type="button"
           className="ghost-icon rp-close"
@@ -138,6 +156,15 @@ export default function RightPanel(props: Props) {
           <IconPanelRight size={18} />
         </button>
       </div>
+
+      {tab.startsWith("plugin:") && (() => {
+        const activePanel = pluginPanels.find((pp) => `plugin:${pp.id}` === tab);
+        return activePanel ? (
+          <Suspense fallback={null}>
+            <PluginPanelView panel={activePanel} conversationId={props.conversationId} />
+          </Suspense>
+        ) : null;
+      })()}
 
       {tab === "files" && (
         <FilesTab

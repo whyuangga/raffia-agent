@@ -46,6 +46,13 @@ interface RaffiaDesktopBridge {
     /** A folder of the work folder ("" = the work folder itself) in the file manager (absent in older builds) */
     openFolder?(rel: string): Promise<boolean>;
   };
+  /** #19 Global Quick Launcher */
+  launcher?: {
+    getShortcut(): Promise<string | null>;
+    setShortcut(combo: string): Promise<boolean>;
+    hide(): Promise<boolean>;
+    openConversation(convId?: string): Promise<boolean>;
+  };
 }
 
 /** The command a code editor runs to use Raffia as its ACP agent (`Raffia acp`). */

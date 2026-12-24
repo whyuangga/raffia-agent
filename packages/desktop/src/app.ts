@@ -30,7 +30,7 @@ import {
   utilityProcess,
   type MenuItemConstructorOptions,
 } from "electron";
-import { findFreePort, lanUrls, linuxAutostartEntry, linuxAutostartFile, loadConfig, newToken, saveConfig, type DesktopConfig } from "./config.js";
+import { DEFAULT_LAUNCHER_SHORTCUT, findFreePort, lanUrls, linuxAutostartEntry, linuxAutostartFile, loadConfig, newToken, saveConfig, toElectronAccelerator, type DesktopConfig } from "./config.js";
 import { DesktopUpdater, detectSupport, packageTypeOf, type UpdateFeed, type UpdaterLike } from "./updater.js";
 import type { DesktopBusy, DesktopUpdateState } from "@raffia/shared" with { "resolution-mode": "import" };
 import { errorPage, splashPage } from "./pages.js";
@@ -384,6 +384,87 @@ function showWindow(): void {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+// ---------- #19 Global Quick Launcher window ----------
+let launcherWin: BrowserWindow | null = null;
+let activeLauncherAccel = "";
+
+function toggleLauncherWindow(): void {
+  if (!origin) {
+    showWindow();
+    return;
+  }
+  if (launcherWin && !launcherWin.isDestroyed() && launcherWin.isVisible()) {
+    launcherWin.hide();
+    return;
+  }
+  const targetUrl = `${origin}/?launcher=1`;
+  if (!launcherWin || launcherWin.isDestroyed()) {
+    launcherWin = new BrowserWindow({
+      width: 580,
+      height: 410,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      show: false,
+      backgroundColor: dark() ? "#111214" : "#f7f7f5",
+      icon: icon("window"),
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: path.join(__dirname, "preload.cjs"),
+      },
+    });
+    launcherWin.setMenuBarVisibility(false);
+    launcherWin.on("blur", () => {
+      if (launcherWin && !launcherWin.isDestroyed() && launcherWin.isVisible()) {
+        launcherWin.hide();
+      }
+    });
+    launcherWin.on("closed", () => {
+      launcherWin = null;
+    });
+    void launcherWin.loadURL(targetUrl).then(() => {
+      if (launcherWin && !launcherWin.isDestroyed()) {
+        launcherWin.center();
+        launcherWin.show();
+        launcherWin.focus();
+      }
+    });
+    return;
+  }
+  if (!launcherWin.webContents.getURL().startsWith(targetUrl)) {
+    void launcherWin.loadURL(targetUrl);
+  }
+  launcherWin.center();
+  launcherWin.show();
+  launcherWin.focus();
+}
+
+function registerLauncherShortcut(combo?: string): boolean {
+  if (activeLauncherAccel) {
+    try {
+      globalShortcut.unregister(activeLauncherAccel);
+    } catch {
+      /* ignore */
+    }
+    activeLauncherAccel = "";
+  }
+  const wanted = combo !== undefined ? (combo === "" ? "" : toElectronAccelerator(combo)) : (cfg.launcherShortcut ?? DEFAULT_LAUNCHER_SHORTCUT);
+  if (!wanted) return true;
+  try {
+    const ok = globalShortcut.register(wanted, () => toggleLauncherWindow());
+    if (ok) activeLauncherAccel = wanted;
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 // ---------- phone / LAN ----------
@@ -797,6 +878,35 @@ ipcMain.handle("raffia:dialog:pick-folder", async (e, defaultPath: unknown) => {
 // Settings → General → Performance: start-up time + memory of every Raffia process
 ipcMain.handle("raffia:perf:get", (e) => (fromApp(e) ? summarizePerf(marks, app.getAppMetrics()) : null));
 ipcMain.handle("raffia:acp:info", (e) => (fromApp(e) ? { ...acpCommand(process.execPath, APPIMAGE), platform: process.platform, packaged: app.isPackaged } : null));
+ipcMain.handle("raffia:launcher:get-shortcut", (e) => (fromApp(e) ? (cfg.launcherShortcut ?? DEFAULT_LAUNCHER_SHORTCUT) : null));
+ipcMain.handle("raffia:launcher:set-shortcut", (e, combo: unknown) => {
+  if (!fromAppTop(e) || typeof combo !== "string") return false;
+  const trimmed = combo.trim();
+  const accel = trimmed === "" ? "" : toElectronAccelerator(trimmed);
+  if (trimmed !== "" && !accel) return false;
+  const ok = registerLauncherShortcut(accel);
+  if (ok) {
+    cfg.launcherShortcut = accel;
+    save();
+    buildTray();
+  }
+  return ok;
+});
+ipcMain.handle("raffia:launcher:hide", (e) => {
+  if (!fromApp(e)) return false;
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.hide();
+  return true;
+});
+ipcMain.handle("raffia:launcher:open-conv", (e, convId: unknown) => {
+  if (!fromApp(e)) return false;
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.hide();
+  showWindow();
+  const id = typeof convId === "string" ? convId.trim() : "";
+  if (id && win && !win.isDestroyed()) {
+    void win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("raffia:open-conv", { detail: ${JSON.stringify(id)} }))`).catch(() => {});
+  }
+  return true;
+});
 
 // ---------- tray & menu ----------
 /** The update in the tray menu: install it, or — while it waits for the agent to finish — that wait with "Cancel". */
@@ -826,6 +936,7 @@ function buildTray(): void {
     ...trayUpdateItems(updater.get()),
     { type: "separator" },
     { label: L("Buka Raffia", "Open Raffia"), click: showWindow },
+    { label: L("Peluncur cepat…", "Quick launcher…"), click: toggleLauncherWindow },
     { label: L("Buka di browser", "Open in browser"), enabled: Boolean(origin) && !activeToken, click: () => void shell.openExternal(`${origin}/`) },
     { type: "separator" },
     { label: L("Akses dari HP (LAN/Tailscale)", "Phone access (LAN/Tailscale)"), type: "checkbox", checked: cfg.lan, click: (item) => void setLan(item.checked) },
@@ -950,6 +1061,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === "win32" && !globalShortcut.register(PC_STOP_SHORTCUT, () => void stopPcControl())) {
       console.error(`Pintasan ${PC_STOP_SHORTCUT} sudah dipakai aplikasi lain.`);
     }
+    registerLauncherShortcut();
 
     createWindow(startHidden);
     await bootServer();

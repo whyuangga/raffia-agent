@@ -14,6 +14,7 @@ import {
 import { formatDuration, shortModelName, toolLabel } from "../format";
 import { changedFiles, formatWorked, isLongTask, planOf, showWorked, stepLabel, stepsSummary, type ChangedFile } from "../steps";
 import {
+  IconBook,
   IconCheck,
   IconCheckCircle,
   IconChevronLeft,
@@ -84,6 +85,8 @@ interface Props {
   checkSlot?: ReactNode;
   /** Retry this turn with another model (#30) without changing the chat's active model */
   onRetry?: (model: string, providerId: string) => void;
+  /** #16: Offer to save a completed multi-step workflow as a reusable skill (always asks user approval) */
+  onSaveAsSkill?: () => void;
   providers?: ProviderInfo[];
   currentModel?: string;
   currentProviderId?: string;
@@ -182,6 +185,7 @@ function AssistantMessage({
   onCheck,
   checkSlot,
   onRetry,
+  onSaveAsSkill,
   providers,
   currentModel,
   currentProviderId,
@@ -332,6 +336,17 @@ function AssistantMessage({
             <button type="button" className="msg-restore" onClick={onRestore} title={t("Kembalikan file yang diubah sejak pesan ini")}>
               <IconUndo size={14} />
               <span>{t("Kembalikan")}</span>
+            </button>
+          )}
+          {!viewingAlt && summaryCard && onSaveAsSkill && !activities.some((a) => a.name === "save_skill" || a.name === "improve_skill") && (
+            <button
+              type="button"
+              className="msg-restore"
+              onClick={onSaveAsSkill}
+              title={t("Simpan cara pengerjaan tugas ini sebagai skill (dengan persetujuan)")}
+            >
+              <IconBook size={13} />
+              <span>{t("Jadikan skill")}</span>
             </button>
           )}
           {!viewingAlt && onFork && (

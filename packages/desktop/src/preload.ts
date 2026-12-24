@@ -58,4 +58,11 @@ contextBridge.exposeInMainWorld("raffiaDesktop", {
     /** The command + args a code editor runs (`Raffia acp`); null outside the Raffia window */
     info: (): Promise<{ command: string; args: string[]; platform: string; packaged: boolean } | null> => ipcRenderer.invoke("raffia:acp:info"),
   },
+  /** #19 Quick launcher (Ctrl+Shift+Space from anywhere) */
+  launcher: {
+    getShortcut: (): Promise<string | null> => ipcRenderer.invoke("raffia:launcher:get-shortcut"),
+    setShortcut: (combo: string): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:set-shortcut", combo),
+    hide: (): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:hide"),
+    openConversation: (convId?: string): Promise<boolean> => ipcRenderer.invoke("raffia:launcher:open-conv", convId ?? ""),
+  },
 });

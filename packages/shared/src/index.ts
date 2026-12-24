@@ -297,6 +297,8 @@ export interface Conversation {
   goal?: GoalState;
   /** "Sesi terpisah": the session works in its own git worktree (absent = the shared work folder) */
   worktree?: WorktreeInfo;
+  /** #9: SSH target profile id when this session runs on a remote machine */
+  sshTargetId?: string | null;
 }
 
 /** /goal: Raffia keeps working until a separate checker agrees the goal is reached (or a limit stops it) */
@@ -476,6 +478,12 @@ export interface ConfirmRemember {
 export interface Attachment {
   name: string;
   content: string;
+  /** #21: text file (default), attached image, or short video whose frames were extracted */
+  kind?: "text" | "image" | "video";
+  /** #21: base64 keyframes extracted from a short video/screen recording or attached image */
+  images?: ToolImage[];
+  /** #21: video duration in seconds */
+  durationSec?: number;
 }
 
 // ---------- Checkpoints (undo file changes of a turn) ----------
@@ -888,6 +896,8 @@ export interface ChatRequest {
   folderId?: string | null;
   /** Workspace access mode; default workspace-write */
   accessMode?: AccessMode;
+  /** #9: SSH target profile id for this conversation */
+  sshTargetId?: string | null;
   /** @deprecated pre-1.x clients: true → workspace-write, false → read-only */
   trusted?: boolean;
   attachments?: Attachment[];
@@ -2181,3 +2191,134 @@ export interface UsageReport {
   models: UsageModel[];
   total: { input: number; output: number; cached: number; cacheBase: number; calls: number };
 }
+
+// ---------- #5 Scheduled task result inbox (GET /api/schedules/inbox) ----------
+
+export type ScheduleInboxStatus = "pending" | "accepted" | "revised" | "discarded" | "archived";
+
+export interface ScheduleInboxItem {
+  id: string;
+  taskId: string;
+  taskName: string;
+  conversationId: string;
+  createdAt: number;
+  status: ScheduleInboxStatus;
+  /** True when Raffia auto-archived because the run reported no findings & changed no files */
+  autoArchived?: boolean;
+  summary: string;
+  changedFilesCount: number;
+  hadError?: boolean;
+  revisionNote?: string;
+}
+
+export type ScheduleInboxAction = "accept" | "revise" | "discard" | "archive";
+
+// ---------- #8 Customizable keyboard shortcuts ----------
+
+export type ShortcutActionId =
+  | "quickLauncher"
+  | "newChat"
+  | "searchChat"
+  | "splitChat"
+  | "toggleSidebar"
+  | "toggleRightPanel"
+  | "openSettings"
+  | "cycleMode"
+  | "voicePtt";
+
+export type ShortcutMap = Record<ShortcutActionId, string>;
+
+export const DEFAULT_SHORTCUTS: ShortcutMap = {
+  quickLauncher: "Ctrl+Shift+Space",
+  newChat: "Ctrl+Shift+O",
+  searchChat: "Ctrl+F",
+  splitChat: "Ctrl+\\",
+  toggleSidebar: "Ctrl+B",
+  toggleRightPanel: "Ctrl+J",
+  openSettings: "Ctrl+,",
+  cycleMode: "Shift+Tab",
+  voicePtt: "Ctrl+Space",
+};
+
+// ---------- #9 Remote SSH server targets ----------
+
+export interface SshTarget {
+  id: string;
+  name: string;
+  host: string;
+  user: string;
+  port: number;
+  remotePath: string;
+  keyPath?: string;
+  /** Default target for new chats when enabled */
+  isDefault?: boolean;
+}
+
+export interface SshTargetInput {
+  name: string;
+  host: string;
+  user: string;
+  port?: number;
+  remotePath: string;
+  keyPath?: string;
+  isDefault?: boolean;
+}
+
+export interface SshTestResult {
+  ok: boolean;
+  message: string;
+  remoteOs?: string;
+  latencyMs?: number;
+}
+
+export interface SshJobInfo {
+  id: string;
+  targetId: string;
+  command: string;
+  pid?: number;
+  startedAt: number;
+  running: boolean;
+  outputTail?: string;
+  exitCode?: number | null;
+}
+
+// ---------- #17 Auto-discovered external Claude Code / Cursor skills & MCP ----------
+
+export type ExternalOrigin = "claude-code" | "cursor" | "claude-desktop" | "agents";
+
+export interface DiscoveredExternalSkill {
+  id: string;
+  name: string;
+  description: string;
+  origin: ExternalOrigin;
+  scope: "global" | "workspace";
+  dir: string;
+  alreadyInstalled: boolean;
+}
+
+export interface DiscoveredExternalMcp {
+  id: string;
+  name: string;
+  origin: ExternalOrigin;
+  scope: "global" | "workspace";
+  transport: McpTransport;
+  summary: string;
+  configPath: string;
+  alreadyAdded: boolean;
+}
+
+export interface ExternalDiscoveryResult {
+  skills: DiscoveredExternalSkill[];
+  mcpServers: DiscoveredExternalMcp[];
+}
+
+// ---------- #22 Custom plugin panels ----------
+
+export interface PluginPanelInfo {
+  id: string;
+  pluginName: string;
+  title: string;
+  description?: string;
+  icon?: string;
+}
+

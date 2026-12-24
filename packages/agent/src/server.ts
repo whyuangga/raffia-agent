@@ -74,6 +74,20 @@ import { MAX_AUDIO_BYTES, transcribe, TranscribeError } from "./transcribe.js";
 import { checkForUpdate, currentVersion, desktopFeed, desktopKeyMatches, setUpdateConfig, setUpdateStore, updateInfo } from "./update.js";
 import { availableToolNames, getToolSchemas } from "./tools.js";
 import { resetConfigUndo, setConfigToolStore } from "./config_tools.js";
+import { ScheduleInbox } from "./schedule_inbox.js";
+import {
+  checkSshJob,
+  deleteSshTarget,
+  getDefaultSshTarget,
+  getSshTarget,
+  listStoredSshJobs,
+  listSshTargets,
+  saveSshTarget,
+  setSshStore,
+  testSshTarget,
+} from "./ssh_remote.js";
+import { discoverExternalConfigs, importDiscoveredMcp, importDiscoveredSkill } from "./external_discovery.js";
+import { pluginPanels } from "./plugin_panels.js";
 import { resetKeyPool } from "./key_pool.js";
 import { searchAllChats, setChatSearchStore } from "./chat_search.js";
 import { createWorktree, mergeWorktree, removeWorktree, worktreeStatus, WorktreeError } from "./worktree.js";
@@ -200,6 +214,8 @@ export function createServer(deps: ServerDeps = {}) {
   setMemoryStore(store);
   setUpdateStore(store);
   setConfigToolStore(store, deps.fetchImpl);
+  setSshStore(store);
+  const scheduleInbox = new ScheduleInbox(store);
   setChatSearchStore(store);
   setContextWindowStore(store);
   setChatPluginManager(plugins);
@@ -233,7 +249,7 @@ export function createServer(deps: ServerDeps = {}) {
       exposedHeaders: ["X-Backup-Name", "Content-Disposition"],
     })
   );
-  app.use(express.json({ limit: "2mb" }));
+  app.use(express.json({ limit: "8mb" }));
   // Sandboxed pages (website previews, files opened from disk) send "Origin: null": they never get the API
   app.use("/api", (req: Request, res: Response, next: NextFunction) => {
     if (req.headers.origin === "null") {
@@ -703,6 +719,63 @@ export function createServer(deps: ServerDeps = {}) {
     res.json(searchStatus());
   });
 
+  // Plugins (the browser tool) and MCP connections start just after start-up, so the first screen is served
+  // before them (the MCP library alone takes a moment to load on a slow PC). A chat or scheduled task that
+  // starts earlier waits for them instead.
+  let background: Promise<void> | null = null;
+  const startBackground = (): Promise<void> => {
+    background ??= (async () => {
+      if (mcp && deps.mcp === undefined) mcp.start();
+      if (plugins) await plugins.loadAll().catch(() => undefined);
+    })();
+    return background;
+  };
+  if ((mcp && deps.mcp === undefined) || plugins) {
+    if (config.startupDeferMs > 0) setTimeout(() => void startBackground(), config.startupDeferMs).unref();
+    else void startBackground();
+  }
+
+  // ---------- #22 Custom plugin panels (registered before /api/plugins/* wildcard) ----------
+  app.get("/api/plugins/panels", async (_req: Request, res: Response) => {
+    if (plugins) await startBackground();
+    res.json(pluginPanels.list());
+  });
+
+  app.get("/api/plugins/panels/:panelId/render", async (req: Request, res: Response) => {
+    if (plugins) await startBackground();
+    const lang = reqLang(req);
+    const convId = typeof req.query.conversationId === "string" ? req.query.conversationId : undefined;
+    try {
+      const html = await pluginPanels.render(req.params.panelId, {
+        workspaceDir: workspaceRootFor(convId),
+        conversationId: convId,
+        lang,
+      });
+      res.json({ html });
+    } catch (e) {
+      res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/plugins/panels/:panelId/action", async (req: Request, res: Response) => {
+    if (plugins) await startBackground();
+    const lang = reqLang(req);
+    const body = req.body ?? {};
+    const action = typeof body.action === "string" ? body.action : "";
+    const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload) ? body.payload : {};
+    const convId = typeof body.conversationId === "string" ? body.conversationId : undefined;
+    try {
+      const result = await pluginPanels.dispatchAction(req.params.panelId, action, payload, {
+        workspaceDir: workspaceRootFor(convId),
+        conversationId: convId,
+        lang,
+      });
+      res.json({ result });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
   app.get("/api/plugins", async (_req: Request, res: Response) => {
     const pm = pluginGuard(res);
     if (!pm) return;
@@ -794,22 +867,6 @@ export function createServer(deps: ServerDeps = {}) {
       pluginError(res, e);
     }
   });
-
-  // Plugins (the browser tool) and MCP connections start just after start-up, so the first screen is served
-  // before them (the MCP library alone takes a moment to load on a slow PC). A chat or scheduled task that
-  // starts earlier waits for them instead.
-  let background: Promise<void> | null = null;
-  const startBackground = (): Promise<void> => {
-    background ??= (async () => {
-      if (mcp && deps.mcp === undefined) mcp.start();
-      if (plugins) await plugins.loadAll().catch(() => undefined);
-    })();
-    return background;
-  };
-  if ((mcp && deps.mcp === undefined) || plugins) {
-    if (config.startupDeferMs > 0) setTimeout(() => void startBackground(), config.startupDeferMs).unref();
-    else void startBackground();
-  }
 
   // ---------- Settings → MCP servers ----------
   const mcpGuard = (res: Response): McpManager | null => {
@@ -1212,6 +1269,9 @@ export function createServer(deps: ServerDeps = {}) {
       folderId: req.body?.folderId,
       pinned: req.body?.pinned,
       ...(req.body?.accessMode !== undefined ? { accessMode: normalizeAccessMode(req.body.accessMode) } : {}),
+      ...(req.body?.sshTargetId !== undefined
+        ? { sshTargetId: typeof req.body.sshTargetId === "string" && req.body.sshTargetId.trim() ? req.body.sshTargetId.trim() : null }
+        : {}),
     });
     if (!updated) {
       res.status(404).json({ error: "Conversation not found" });
@@ -2442,32 +2502,49 @@ export function createServer(deps: ServerDeps = {}) {
     const conv = store.createConversation(folderId, `⏰ ${task.name} · ${stamp}`.slice(0, 90), task.accessMode);
     const turnId = store.addMessage(conv.id, "user", task.prompt);
     let failure: string | null = null;
-    await runAgent({
-      messages: store.getAgentMessages(conv.id),
-      model: task.model,
-      endpoint,
-      mode: task.accessMode,
-      workspaceDir: config.workspaceDir,
-      signal,
-      // Nobody is watching: anything that needs approval is refused, and the model is told so.
-      confirm: async () => false,
-      systemNote:
-        `This is an unattended scheduled task ("${task.name}"), not a live chat: nobody can answer questions or approve actions right now ` +
-        "(approval requests are refused automatically). Do the task with the tools you may use, then write the result as a clear, self-contained report. " +
-        "Do not ask follow-up questions.",
-      chat: { model: task.model, providerId: task.providerId, folderId, conversationId: conv.id, scheduled: true },
-      streamFn: deps.streamFn,
-      onEvent: (e) => {
-        if (e.type === "error") failure = e.message;
-        else if (e.type === "usage") store.addConversationUsage(conv.id, e, { model: e.model ?? task.model, providerId: e.model ? (e.providerId ?? task.providerId) : task.providerId });
-        else if (e.type === "tool_result" && e.diffs?.length) sharedEdits.note(conv.id, config.workspaceDir, e.diffs);
-      },
-      resolveEndpoint: (id) => {
-        const r = resolveProvider(store, id);
-        return endpointOf(r);
-      },
-      onStep: persistStep(conv.id),
-      checkpoint: (op) => recordCheckpoint(store, conv.id, turnId, op),
+    const changedFiles = new Set<string>();
+    let replyText = "";
+    try {
+      replyText = await runAgent({
+        messages: store.getAgentMessages(conv.id),
+        model: task.model,
+        endpoint,
+        mode: task.accessMode,
+        workspaceDir: config.workspaceDir,
+        signal,
+        // Nobody is watching: anything that needs approval is refused, and the model is told so.
+        confirm: async () => false,
+        systemNote:
+          `This is an unattended scheduled task ("${task.name}"), not a live chat: nobody can answer questions or approve actions right now ` +
+          "(approval requests are refused automatically). Do the task with the tools you may use, then write the result as a clear, self-contained report. " +
+          "If there are genuinely no findings, issues, or changes to report, end your reply with [NO_FINDINGS]. Do not ask follow-up questions.",
+        chat: { model: task.model, providerId: task.providerId, folderId, conversationId: conv.id, scheduled: true },
+        streamFn: deps.streamFn,
+        onEvent: (e) => {
+          if (e.type === "error") failure = e.message;
+          else if (e.type === "usage") store.addConversationUsage(conv.id, e, { model: e.model ?? task.model, providerId: e.model ? (e.providerId ?? task.providerId) : task.providerId });
+          else if (e.type === "tool_result" && e.diffs?.length) {
+            for (const d of e.diffs) changedFiles.add(d.path);
+            sharedEdits.note(conv.id, config.workspaceDir, e.diffs);
+          }
+        },
+        resolveEndpoint: (id) => {
+          const r = resolveProvider(store, id);
+          return endpointOf(r);
+        },
+        onStep: persistStep(conv.id),
+        checkpoint: (op) => recordCheckpoint(store, conv.id, turnId, op),
+      });
+    } catch (e) {
+      failure = failure || ((e as Error)?.message ?? String(e));
+    }
+    scheduleInbox.record({
+      taskId: task.id,
+      taskName: task.name,
+      conversationId: conv.id,
+      replyText: failure || replyText,
+      changedFilesCount: changedFiles.size,
+      hadError: Boolean(failure),
     });
     if (failure) {
       store.addMessage(conv.id, "assistant", `⚠️ Tugas terjadwal gagal: ${failure}`);
@@ -2492,6 +2569,8 @@ export function createServer(deps: ServerDeps = {}) {
     setContextWindowStore(store);
     resetKeyPool();
     resetConfigUndo();
+    setSshStore(store);
+    scheduleInbox.load();
     getScheduler()?.reload();
     await mcp?.reload();
     if (plugins) await plugins.reloadAll();
@@ -2670,6 +2749,189 @@ export function createServer(deps: ServerDeps = {}) {
     }
   });
 
+  // ---------- #5 Scheduled task result inbox ----------
+  app.get("/api/schedules/inbox", (_req: Request, res: Response) => {
+    res.json(scheduleInbox.list());
+  });
+
+  app.post("/api/schedules/inbox/:id/action", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const action = String(req.body?.action ?? "");
+    if (!["accept", "revise", "discard", "archive"].includes(action)) {
+      res.status(400).json({ error: pick(lang, "Aksi tidak dikenal.", "Unknown action.") });
+      return;
+    }
+    const feedback = typeof req.body?.feedback === "string" ? req.body.feedback.trim() : "";
+    try {
+      const item = scheduleInbox.act(
+        req.params.id,
+        action as "accept" | "revise" | "discard" | "archive",
+        feedback,
+        lang
+      );
+      if (action === "discard") {
+        // Discarding removes the generated scheduled conversation so unwanted runs don't clutter history
+        const conv = store.getConversation(item.conversationId);
+        if (conv && !runningChats.has(conv.id)) {
+          store.deleteConversation(conv.id);
+        }
+      } else if (action === "revise" && feedback && req.body?.runFollowUp !== false) {
+        const task = getScheduler()?.get(item.taskId);
+        const conv = store.getConversation(item.conversationId);
+        if (conv && task && !runningChats.has(conv.id)) {
+          void (async () => {
+            try {
+              let endpoint: { baseUrl: string; apiKey: string } | undefined;
+              if (!deps.streamFn || task.providerId) {
+                try {
+                  endpoint = endpointOf(resolveProvider(store, task.providerId));
+                } catch {
+                  /* fallback */
+                }
+              }
+              const revTurn = store.addMessage(conv.id, "user", feedback);
+              const changed = new Set<string>();
+              let errMsgText: string | null = null;
+              const reply = await runAgent({
+                messages: store.getAgentMessages(conv.id),
+                model: task.model,
+                endpoint,
+                mode: conv.accessMode ?? task.accessMode,
+                workspaceDir: config.workspaceDir,
+                confirm: async () => false,
+                systemNote: `Follow-up revision requested by the user on scheduled task "${task.name}". Apply the requested changes clearly.`,
+                chat: { model: task.model, providerId: task.providerId, folderId: conv.folderId, conversationId: conv.id, scheduled: true },
+                streamFn: deps.streamFn,
+                onEvent: (ev) => {
+                  if (ev.type === "error") errMsgText = ev.message;
+                  else if (ev.type === "tool_result" && ev.diffs?.length) {
+                    for (const d of ev.diffs) changed.add(d.path);
+                  }
+                },
+                onStep: persistStep(conv.id),
+                checkpoint: (op) => recordCheckpoint(store, conv.id, revTurn, op),
+              });
+              scheduleInbox.record({
+                taskId: task.id,
+                taskName: `${task.name} (revisi)`,
+                conversationId: conv.id,
+                replyText: errMsgText || reply,
+                changedFilesCount: changed.size,
+                hadError: Boolean(errMsgText),
+              });
+            } catch {
+              /* recorded if reached */
+            }
+          })();
+        }
+      }
+      res.json(item);
+    } catch (e) {
+      res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  // ---------- #9 Remote SSH server targets & background jobs ----------
+  app.get("/api/ssh/targets", (_req: Request, res: Response) => {
+    res.json(listSshTargets(store));
+  });
+
+  app.post("/api/ssh/targets", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    try {
+      res.status(201).json(saveSshTarget(store, req.body ?? {}, undefined, lang));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.patch("/api/ssh/targets/:id", (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const existing = getSshTarget(store, req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: pick(lang, "Server SSH tidak ditemukan.", "SSH server not found.") });
+      return;
+    }
+    try {
+      res.json(saveSshTarget(store, { ...existing, ...(req.body ?? {}) }, req.params.id, lang));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.delete("/api/ssh/targets/:id", (req: Request, res: Response) => {
+    deleteSshTarget(store, req.params.id);
+    res.status(204).end();
+  });
+
+  app.post("/api/ssh/targets/:id/test", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const target = getSshTarget(store, req.params.id);
+    if (!target) {
+      res.status(404).json({ error: pick(lang, "Server SSH tidak ditemukan.", "SSH server not found.") });
+      return;
+    }
+    res.json(await testSshTarget(target, lang));
+  });
+
+  app.get("/api/ssh/jobs", (_req: Request, res: Response) => {
+    res.json(listStoredSshJobs(store));
+  });
+
+  app.get("/api/ssh/jobs/:jobId", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    try {
+      res.json(await checkSshJob(store, req.params.jobId, lang));
+    } catch (e) {
+      res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  // ---------- #17 External Claude Code & Cursor skill/MCP discovery ----------
+  app.get("/api/discovery/external", async (_req: Request, res: Response) => {
+    const installedSkills = (await getSkills().list().catch(() => [])).map((s) => s.id);
+    const existingMcp = mcp ? mcp.state().servers.map((s) => s.name) : [];
+    res.json(
+      discoverExternalConfigs({
+        workspaceDir: config.workspaceDir,
+        installedSkillIds: installedSkills,
+        existingMcpNames: existingMcp,
+      })
+    );
+  });
+
+  app.post("/api/discovery/import-skill", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const id = String(req.body?.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: pick(lang, "id wajib diisi.", "id is required.") });
+      return;
+    }
+    try {
+      res.json(await importDiscoveredSkill(id, { workspaceDir: config.workspaceDir, skills: getSkills(), lang }));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/discovery/import-mcp", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    if (!mcp) {
+      res.status(503).json({ error: pick(lang, "MCP tidak aktif.", "MCP is disabled.") });
+      return;
+    }
+    const id = String(req.body?.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: pick(lang, "id wajib diisi.", "id is required.") });
+      return;
+    }
+    try {
+      res.json(await importDiscoveredMcp(id, { workspaceDir: config.workspaceDir, mcp, lang }));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
   // ---------- App updates (desktop: GitHub Releases) ----------
   app.get("/api/update", async (req: Request, res: Response) => {
     try {
@@ -2834,10 +3096,37 @@ export function createServer(deps: ServerDeps = {}) {
     };
 
     try {
+      const ALLOWED_IMG_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+      const userImages: { mimeType: string; data: string }[] = [];
+      for (const a of attachments) {
+        if (!Array.isArray(a?.images)) continue;
+        for (const img of a.images) {
+          if (userImages.length >= 8) break;
+          if (
+            img &&
+            typeof img.mimeType === "string" &&
+            ALLOWED_IMG_MIMES.has(img.mimeType) &&
+            typeof img.data === "string" &&
+            img.data.length > 0 &&
+            img.data.length <= 2_500_000
+          ) {
+            userImages.push({ mimeType: img.mimeType, data: img.data });
+          }
+        }
+      }
       const attachmentBlock = attachments.length
         ? "\n\n" +
           attachments
-            .map((a) => `--- File: ${a.name} ---\n${String(a.content ?? "").slice(0, 12_000)}`)
+            .map((a) => {
+              if (a.kind === "video" && a.images?.length) {
+                const dur = typeof a.durationSec === "number" && a.durationSec > 0 ? `, ${Math.round(a.durationSec)}s` : "";
+                return `--- Video: ${a.name} (${a.images.length} frames extracted${dur}) ---`;
+              }
+              if (a.kind === "image" && a.images?.length) {
+                return `--- Image: ${a.name} ---`;
+              }
+              return `--- File: ${a.name} ---\n${String(a.content ?? "").slice(0, 12_000)}`;
+            })
             .join("\n\n")
         : "";
       const defaultPrompt = body.codeReview
@@ -2849,20 +3138,29 @@ export function createServer(deps: ServerDeps = {}) {
       const titleSeed = (rawMessage || defaultPrompt || attachments[0]?.name || pick(lang, "Percakapan baru", "New conversation")).slice(0, 48);
 
       const accessMode = normalizeAccessMode(body.accessMode, body.trusted);
+      const requestedSsh =
+        body.sshTargetId !== undefined
+          ? typeof body.sshTargetId === "string" && body.sshTargetId.trim()
+            ? body.sshTargetId.trim()
+            : null
+          : undefined;
       let conv = body.conversationId ? store.getConversation(body.conversationId) : undefined;
       if (!conv) {
         // An unknown UUID keeps its id: code editors (ACP) pick the session id before the first message
-        conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode, requestedDir, body.conversationId);
+        const initialSsh = requestedSsh !== undefined ? requestedSsh : getDefaultSshTarget(store)?.id ?? null;
+        conv = store.createConversation(body.folderId ?? null, titleSeed, accessMode, requestedDir, body.conversationId, initialSsh);
       } else {
         const retitle = NEW_CHAT_TITLES.has(conv.title) && store.getMessageRows(conv.id).length === 0;
         const moveDir = requestedDir !== null && conv.workspaceDir !== requestedDir;
+        const moveSsh = requestedSsh !== undefined && (conv.sshTargetId ?? null) !== requestedSsh;
         const nextAccess = body.codeReview ? (conv.accessMode ?? accessMode) : accessMode;
-        if (retitle || conv.accessMode !== nextAccess || moveDir) {
+        if (retitle || conv.accessMode !== nextAccess || moveDir || moveSsh) {
           conv =
             store.updateConversation(conv.id, {
               ...(retitle ? { title: titleSeed } : {}),
               accessMode: nextAccess,
               ...(moveDir ? { workspaceDir: requestedDir } : {}),
+              ...(moveSsh ? { sshTargetId: requestedSsh } : {}),
             }) ?? conv;
         }
       }
@@ -2991,6 +3289,12 @@ export function createServer(deps: ServerDeps = {}) {
         }
       }
       const history = store.getAgentMessages(conv.id);
+      if (userImages.length > 0 && history.length > 0) {
+        const last = history[history.length - 1]!;
+        if (last.role === "user") {
+          history[history.length - 1] = { ...last, images: userImages };
+        }
+      }
       const storedSummary = store.getSummary(conv.id)?.content;
       // Pinned messages from before the summary stay with the model word for word
       const pins = storedSummary ? pinnedPrompt(store.pinnedBeforeSummary(conv.id)) : "";
@@ -3185,6 +3489,7 @@ export function createServer(deps: ServerDeps = {}) {
           : {}),
         ...(systemNote ? { systemNote } : {}),
         ...(isThinkingLevel(body.thinking) && body.thinking !== "auto" ? { thinking: body.thinking } : {}),
+        ...(conv.sshTargetId ? { sshTargetId: conv.sshTargetId } : {}),
         messages: history,
         model: activeRun.model,
         endpoint: activeRun.endpoint,
