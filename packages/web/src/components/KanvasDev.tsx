@@ -1,14 +1,32 @@
 // Kanvas stage 6b: open an existing website project (React + Vite, Next.js, plain HTML) and edit it visually.
 // Raffia runs the project's own dev server in the background (hot reload); the board shows it through Raffia's
 // local proxy, which adds a small picker script to the pages (never to the files). Clicking an element tells
-// which file and line it comes from; text, colours and font size are written straight into the source.
+// which file and line it comes from; text, colours, font size, spacing and order are written straight into the source.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AccessMode, KanvasDevProject, KanvasDevStatus } from "@raffia/shared";
-import { DevApproval, devEdit, devStatus, devUndo, listDevProjects, startDev, stopDev, workspacePreviewUrl } from "../api";
+import type { AccessMode, KanvasDevLayerNode, KanvasDevProject, KanvasDevStatus } from "@raffia/shared";
+import { DevApproval, devEdit, devInspect, devStatus, devUndo, listDevProjects, startDev, stopDev, workspacePreviewUrl, type DevEditOp } from "../api";
 import { t } from "../i18n";
 import { mentionToken } from "../commands";
 import { DEVICES, DEVICE_SIZE, type Device } from "../kanvas";
-import { IconChevronLeft, IconCode, IconFolderOpen, IconMessage, IconMonitor, IconPhone, IconPointer, IconRefresh, IconSquare, IconTablet, IconUndo, IconX } from "./icons";
+import {
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronUp,
+  IconCode,
+  IconEye,
+  IconEyeOff,
+  IconFolderOpen,
+  IconLayers,
+  IconMessage,
+  IconMonitor,
+  IconPhone,
+  IconPointer,
+  IconRefresh,
+  IconSquare,
+  IconTablet,
+  IconUndo,
+  IconX,
+} from "./icons";
 
 const DEVICE_ICON: Record<Device, typeof IconMonitor> = { pc: IconMonitor, tablet: IconTablet, hp: IconPhone };
 
@@ -19,6 +37,12 @@ interface Picked {
   color: string | null;
   background: string | null;
   fontSize: number;
+  padding?: number;
+  margin?: number;
+  gap?: number;
+  hidden?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   className: string;
 }
 
@@ -81,6 +105,9 @@ export default function KanvasDev(p: Props) {
   const [device, setDevice] = useState<Device>("pc");
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Picked | null>(null);
+  const [staticText, setStaticText] = useState<boolean>(true);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [layers, setLayers] = useState<KanvasDevLayerNode[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [markers, setMarkers] = useState<boolean | null>(null);
   const [undoLeft, setUndoLeft] = useState(0);
@@ -104,6 +131,7 @@ export default function KanvasDev(p: Props) {
       setAsk(null);
       setFailure(null);
       setPicked(null);
+      setLayers([]);
       setIssues([]);
       setMarkers(null);
       if (pr.kind === "static") {
@@ -144,11 +172,13 @@ export default function KanvasDev(p: Props) {
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
-      const d = e.data as { raffiaDev?: number; type?: string } & Partial<Picked> & Partial<Issue> & { none?: boolean; markers?: boolean };
+      const d = e.data as { raffiaDev?: number; type?: string } & Partial<Picked> & Partial<Issue> & { none?: boolean; markers?: boolean; layers?: KanvasDevLayerNode[] };
       if (!d || d.raffiaDev !== 1) return;
       if (d.type === "ready") {
         setMarkers(!!d.markers);
         if (picking) post({ type: "pick", on: true });
+      } else if (d.type === "layers" && Array.isArray(d.layers)) {
+        setLayers(d.layers);
       } else if (d.type === "picked") {
         if (d.none) {
           setPicked(null);
@@ -165,10 +195,29 @@ export default function KanvasDev(p: Props) {
     return () => window.removeEventListener("message", onMsg);
   }, [picking, post, p]);
 
+  // Check right away whether a picked element's text is plain static JSX or dynamic {…}
+  useEffect(() => {
+    if (!project || !picked || !picked.text) {
+      setStaticText(false);
+      return;
+    }
+    let alive = true;
+    devInspect({ dir: project.dir, src: picked.src, tag: picked.tag, text: picked.text })
+      .then((r) => alive && setStaticText(r.staticText))
+      .catch(() => alive && setStaticText(false));
+    return () => {
+      alive = false;
+    };
+  }, [project, picked?.src, picked?.tag, picked?.text]);
+
   useEffect(() => {
     post({ type: "pick", on: picking });
-    if (!picking) setPicked(null);
-  }, [picking, post]);
+    if (!picking && !layersOpen) setPicked(null);
+  }, [picking, layersOpen, post]);
+
+  useEffect(() => {
+    if (layersOpen) post({ type: "layers" });
+  }, [layersOpen, post]);
 
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -185,10 +234,11 @@ export default function KanvasDev(p: Props) {
       if (e.key !== "Escape" || (e.target as HTMLElement)?.closest?.("input, textarea")) return;
       if (picked) setPicked(null);
       else if (picking) setPicking(false);
+      else if (layersOpen) setLayersOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picked, picking]);
+  }, [picked, picking, layersOpen]);
 
   const stop = async () => {
     if (!project) return;
@@ -197,18 +247,30 @@ export default function KanvasDev(p: Props) {
     setStatus(null);
     setStaticUrl(null);
     setPicking(false);
+    setLayersOpen(false);
+    setLayers([]);
     setPicked(null);
   };
 
-  const apply = async (op: "text" | "color" | "background" | "fontSize", value: string) => {
-    if (!project || !picked) return;
+  const apply = async (op: DevEditOp, value: string, targetOverride?: { src: string; tag: string; text?: string }) => {
+    if (!project) return;
+    const target = targetOverride ?? picked;
+    if (!target) return;
     setBusy(true);
     try {
-      const r = await devEdit({ dir: project.dir, src: picked.src, tag: picked.tag, op, value, old: op === "text" ? picked.text : undefined, mode: p.accessMode });
+      const r = await devEdit({
+        dir: project.dir,
+        src: target.src,
+        tag: target.tag,
+        op,
+        value,
+        old: op === "text" ? target.text : undefined,
+        mode: p.accessMode,
+      });
       setUndoLeft(r.undo);
       if (r.changed) {
         p.onToast(t("Tersimpan di {file}", { file: r.file }));
-        // The dev server reloads the part; then the same element is read again
+        // The dev server reloads the part; then the same element and layers are read again
         setTimeout(() => post({ type: "refresh" }), 700);
         setTimeout(() => post({ type: "refresh" }), 1800);
       }
@@ -269,10 +331,16 @@ export default function KanvasDev(p: Props) {
         {project && (
           <div className="kv-bar-mid">
             {canPick && (
-              <button type="button" className={`kv-btn${picking ? " on" : ""}`} aria-pressed={picking} onClick={() => setPicking((v) => !v)} title={t("Klik bagian halaman untuk mengubahnya (Esc untuk berhenti)")}>
-                <IconPointer size={13} />
-                <span className="kv-btn-text">{t("Pilih bagian")}</span>
-              </button>
+              <>
+                <button type="button" className={`kv-btn${picking ? " on" : ""}`} aria-pressed={picking} onClick={() => setPicking((v) => !v)} title={t("Klik bagian halaman untuk mengubahnya (Esc untuk berhenti)")}>
+                  <IconPointer size={13} />
+                  <span className="kv-btn-text">{t("Pilih bagian")}</span>
+                </button>
+                <button type="button" className={`kv-btn${layersOpen ? " on" : ""}`} aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)} title={t("Layer: lihat susunan elemen, geser urutan, atau sembunyikan")}>
+                  <IconLayers size={13} />
+                  <span className="kv-btn-text">{t("Layer")}</span>
+                </button>
+              </>
             )}
             <div className="kv-group" role="radiogroup" aria-label={t("Ukuran layar")}>
               {DEVICES.map((d) => {
@@ -402,21 +470,33 @@ export default function KanvasDev(p: Props) {
             <p className="kv-dev-hint">{t("Proyek ini belum bisa menunjukkan file tiap bagian. Klik tetap bisa dicoba; kalau tidak ketemu, ubah lewat chat.")}</p>
           )}
           <div className="kv-dev-stage" ref={boxRef}>
+            {layersOpen && (
+              <DevLayersPanel
+                nodes={layers}
+                pickedSrc={picked?.src ?? null}
+                busy={busy || p.accessMode === "read-only"}
+                onPick={(src) => post({ type: "selectSrc", src })}
+                onMove={(node, dir) => void apply("move", dir, node)}
+                onToggleHide={(node) => void apply("display", node.hidden ? "" : "none", node)}
+                onClose={() => setLayersOpen(false)}
+              />
+            )}
             <div className="kv-dev-device" style={{ width: W * scale, height: H * scale }}>
               <iframe key={`${url}#${seq}`} ref={frame} src={url} title={project.name} style={{ width: W, height: H, transform: `scale(${scale})` }} />
             </div>
-          {picked && (
-            <DevEditPanel
-              key={picked.src + (picked.text ?? "")}
-              picked={picked}
-              file={at ? `${at.file}:${at.line}` : picked.src}
-              busy={busy}
-              readOnly={p.accessMode === "read-only"}
-              onApply={(op, v) => void apply(op, v)}
-              onAskAi={askAi}
-              onClose={() => setPicked(null)}
-            />
-          )}
+            {picked && (
+              <DevEditPanel
+                key={`${picked.src}:${picked.text ?? ""}:${picked.padding ?? 0}:${picked.margin ?? 0}:${picked.gap ?? 0}`}
+                picked={picked}
+                staticText={staticText}
+                file={at ? `${at.file}:${at.line}` : picked.src}
+                busy={busy}
+                readOnly={p.accessMode === "read-only"}
+                onApply={(op, v) => void apply(op, v)}
+                onAskAi={askAi}
+                onClose={() => setPicked(null)}
+              />
+            )}
           </div>
         </div>
       )}
@@ -424,17 +504,88 @@ export default function KanvasDev(p: Props) {
   );
 }
 
+function DevLayersPanel(p: {
+  nodes: KanvasDevLayerNode[];
+  pickedSrc: string | null;
+  busy: boolean;
+  onPick: (src: string) => void;
+  onMove: (node: KanvasDevLayerNode, dir: "up" | "down") => void;
+  onToggleHide: (node: KanvasDevLayerNode) => void;
+  onClose: () => void;
+}) {
+  const renderNode = (node: KanvasDevLayerNode, depth: number) => (
+    <div key={node.src}>
+      <div className={`kv-layer-row ${p.pickedSrc === node.src ? "on" : ""} ${node.hidden ? "dim" : ""}`} style={{ paddingLeft: 4 + depth * 12 }}>
+        <button type="button" className="kv-layer-pick" onClick={() => p.onPick(node.src)} title={`<${node.tag}> ${node.label}`}>
+          <span className="kv-layer-tag">{node.tag}</span>
+          <span className="kv-layer-label">{node.label}</span>
+        </button>
+        <span className="kv-layer-btns">
+          <button
+            type="button"
+            className="ghost-icon"
+            disabled={p.busy || !node.canMoveUp}
+            onClick={() => p.onMove(node, "up")}
+            title={t("Geser ke atas")}
+            aria-label={t("Geser ke atas")}
+          >
+            <IconChevronUp size={12} />
+          </button>
+          <button
+            type="button"
+            className="ghost-icon"
+            disabled={p.busy || !node.canMoveDown}
+            onClick={() => p.onMove(node, "down")}
+            title={t("Geser ke bawah")}
+            aria-label={t("Geser ke bawah")}
+          >
+            <IconChevronDown size={12} />
+          </button>
+          <button
+            type="button"
+            className="ghost-icon"
+            disabled={p.busy}
+            onClick={() => p.onToggleHide(node)}
+            title={node.hidden ? t("Tampilkan elemen") : t("Sembunyikan elemen")}
+            aria-label={node.hidden ? t("Tampilkan elemen") : t("Sembunyikan elemen")}
+          >
+            {node.hidden ? <IconEyeOff size={12} /> : <IconEye size={12} />}
+          </button>
+        </span>
+      </div>
+      {node.children?.map((c) => renderNode(c, depth + 1))}
+    </div>
+  );
+  return (
+    <aside className="kv-layers" aria-label={t("Layer")}>
+      <div className="kv-layers-head">
+        <strong>{t("Layer")}</strong>
+        <button type="button" className="ghost-icon" onClick={p.onClose} aria-label={t("Tutup")}>
+          <IconX size={13} />
+        </button>
+      </div>
+      <div className="kv-layers-list">
+        {p.nodes.length === 0 ? <div className="menu-foot">{t("Belum ada elemen terlacak di halaman ini.")}</div> : p.nodes.map((n) => renderNode(n, 0))}
+      </div>
+    </aside>
+  );
+}
+
 function DevEditPanel(p: {
   picked: Picked;
+  staticText: boolean;
   file: string;
   busy: boolean;
   readOnly: boolean;
-  onApply: (op: "text" | "color" | "background" | "fontSize", value: string) => void;
+  onApply: (op: DevEditOp, value: string) => void;
   onAskAi: () => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState(p.picked.text);
   const [size, setSize] = useState(String(Math.round(p.picked.fontSize)));
+  const [pad, setPad] = useState(String(Math.round(p.picked.padding ?? 0)));
+  const [mar, setMar] = useState(String(Math.round(p.picked.margin ?? 0)));
+  const [gap, setGap] = useState(String(Math.round(p.picked.gap ?? 0)));
   const color = useRef<ReturnType<typeof setTimeout>>(undefined);
   const later = (op: "color" | "background", v: string) => {
     clearTimeout(color.current);
@@ -446,20 +597,34 @@ function DevEditPanel(p: {
       <div className="kv-dev-edit-head">
         <strong>&lt;{p.picked.tag}&gt;</strong>
         <code title={p.file}>{p.file}</code>
+        {(p.picked.canMoveUp || p.picked.canMoveDown) && (
+          <span className="kv-layer-btns">
+            <button type="button" className="ghost-icon" disabled={off || !p.picked.canMoveUp} onClick={() => p.onApply("move", "up")} title={t("Geser ke atas")} aria-label={t("Geser ke atas")}>
+              <IconChevronUp size={13} />
+            </button>
+            <button type="button" className="ghost-icon" disabled={off || !p.picked.canMoveDown} onClick={() => p.onApply("move", "down")} title={t("Geser ke bawah")} aria-label={t("Geser ke bawah")}>
+              <IconChevronDown size={13} />
+            </button>
+          </span>
+        )}
         <button type="button" className="ghost-icon" onClick={p.onClose} aria-label={t("Tutup")}>
           <IconX size={13} />
         </button>
       </div>
       {p.readOnly && <p className="kv-dev-muted">{t("Mode Baca saja: ganti mode akses ke Workspace untuk mengubah file.")}</p>}
-      {p.picked.text && (
-        <label>
-          {t("Teks")}
-          <textarea value={text} rows={3} onChange={(e) => setText(e.target.value)} disabled={off} />
-          <button type="button" className="kv-btn" disabled={off || text === p.picked.text || !text.trim()} onClick={() => p.onApply("text", text)}>
-            {t("Simpan teks")}
-          </button>
-        </label>
-      )}
+      {p.picked.text ? (
+        p.staticText ? (
+          <label>
+            {t("Teks")}
+            <textarea value={text} rows={3} onChange={(e) => setText(e.target.value)} disabled={off} />
+            <button type="button" className="kv-btn" disabled={off || text === p.picked.text || !text.trim()} onClick={() => p.onApply("text", text)}>
+              {t("Simpan teks")}
+            </button>
+          </label>
+        ) : (
+          <p className="kv-dev-muted">{t("Teks ini diisi kode/variabel — ubah lewat Minta AI.")}</p>
+        )
+      ) : null}
       <div className="kv-dev-edit-row">
         <label>
           {t("Warna teks")}
@@ -480,6 +645,47 @@ function DevEditPanel(p: {
             onChange={(e) => setSize(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && p.onApply("fontSize", size)}
             onBlur={() => size !== String(Math.round(p.picked.fontSize)) && p.onApply("fontSize", size)}
+          />
+        </label>
+      </div>
+      <div className="kv-dev-edit-row">
+        <label>
+          {t("Ruang dalam")}
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={pad}
+            disabled={off}
+            onChange={(e) => setPad(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && p.onApply("padding", pad)}
+            onBlur={() => pad !== String(Math.round(p.picked.padding ?? 0)) && p.onApply("padding", pad)}
+          />
+        </label>
+        <label>
+          {t("Jarak luar")}
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={mar}
+            disabled={off}
+            onChange={(e) => setMar(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && p.onApply("margin", mar)}
+            onBlur={() => mar !== String(Math.round(p.picked.margin ?? 0)) && p.onApply("margin", mar)}
+          />
+        </label>
+        <label>
+          {t("Jarak isi")}
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={gap}
+            disabled={off}
+            onChange={(e) => setGap(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && p.onApply("gap", gap)}
+            onBlur={() => gap !== String(Math.round(p.picked.gap ?? 0)) && p.onApply("gap", gap)}
           />
         </label>
       </div>

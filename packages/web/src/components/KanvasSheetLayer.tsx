@@ -7,7 +7,7 @@ import { useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEve
 import { KANVAS_NOTE_COLORS, type KanvasMoodItem, type KanvasNote, type KanvasSheet } from "@raffia/shared";
 import { t } from "../i18n";
 import { NOTE_BG, strokeBox, strokePath } from "../kanvas";
-import { IconImage, IconPalette, IconPencil, IconSparkles, IconSticky, IconTrash, IconType } from "./icons";
+import { IconGlobe, IconImage, IconPalette, IconPencil, IconSparkles, IconSticky, IconTrash, IconType } from "./icons";
 
 interface Props {
   sheet: KanvasSheet;
@@ -252,6 +252,7 @@ export function KanvasMoodBar(p: {
   name: string;
   busy: boolean;
   onPictures: (files: File[]) => void;
+  onUrl: (url: string) => Promise<void> | void;
   onColor: () => void;
   onLabel: () => void;
   onNote: () => void;
@@ -261,6 +262,8 @@ export function KanvasMoodBar(p: {
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [urlOpen, setUrlOpen] = useState(false);
+  const [urlText, setUrlText] = useState("");
   const [sure, setSure] = useState(false);
   return (
     <div className="kv-mood-bar" onPointerDown={(e) => e.stopPropagation()}>
@@ -289,6 +292,40 @@ export function KanvasMoodBar(p: {
         <IconImage size={14} />
         <span className="kv-btn-text">{t("Gambar")}</span>
       </button>
+      {urlOpen ? (
+        <form
+          className="kv-mood-url"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const target = urlText.trim();
+            if (!target) return;
+            await p.onUrl(target);
+            setUrlText("");
+            setUrlOpen(false);
+          }}
+        >
+          <input
+            autoFocus
+            value={urlText}
+            disabled={p.busy}
+            placeholder="https://example.com"
+            aria-label={t("Alamat website referensi")}
+            onChange={(e) => setUrlText(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setUrlOpen(false)}
+          />
+          <button type="submit" className="kv-btn primary" disabled={p.busy || !urlText.trim()}>
+            {p.busy ? t("Mengambil…") : t("Ambil")}
+          </button>
+          <button type="button" className="kv-btn" disabled={p.busy} onClick={() => setUrlOpen(false)}>
+            {t("Batal")}
+          </button>
+        </form>
+      ) : (
+        <button type="button" className="kv-btn" disabled={p.busy} onClick={() => setUrlOpen(true)} title={t("Ambil referensi tampilan, warna, dan font dari link website")}>
+          <IconGlobe size={14} />
+          <span className="kv-btn-text">{t("Link web")}</span>
+        </button>
+      )}
       <button type="button" className="kv-btn" onClick={p.onColor} title={t("Tambah contoh warna")}>
         <IconPalette size={14} />
         <span className="kv-btn-text">{t("Warna")}</span>

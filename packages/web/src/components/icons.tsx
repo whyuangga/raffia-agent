@@ -820,3 +820,12 @@ export const IconMoodboard = (p: IconProps) => (
     <rect x="3" y="16" width="7" height="5" rx="1" />
   </Icon>
 );
+
+/** Stacked layers (Kanvas Layer panel) */
+export const IconLayers = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m12 2 10 5-10 5L2 7Z" />
+    <path d="m2 12 10 5 10-5" />
+    <path d="m2 17 10 5 10-5" />
+  </Icon>
+);

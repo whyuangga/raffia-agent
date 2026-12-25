@@ -74,6 +74,7 @@ export type BoardEdit =
   | { op: "delete"; id: number; tag: string }
   | { op: "duplicate"; id: number; tag: string }
   | { op: "move"; id: number; tag: string; before?: number; after?: number }
+  | { op: "reorder"; id: number; tag: string; dir: -1 | 1 }
   | { op: "height"; id: number; tag: string; mode: HeightMode; px?: number }
   | { op: "space"; after?: number; px: number; name: string }
   /** A free element at x/y (px) inside a section (into = its data-kv; -1 = the page itself, e.g. a graphic) */
@@ -120,6 +121,20 @@ export const EDIT_STYLE_PROPS = new Set([
   "overflow",
   "opacity",
   "border-radius",
+  "padding",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "margin",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "gap",
+  "row-gap",
+  "column-gap",
+  "display",
 ]);
 
 /** A value that cannot leave its declaration or load anything */
@@ -454,6 +469,16 @@ export function applyBoardEdit(html: string, edit: BoardEdit, lang?: UiLang): { 
       }
       throw new BoardEditError("invalid");
     }
+    case "reorder": {
+      const e = find(els, edit.id, edit.tag);
+      const siblings = els.filter((x) => x.el.parentNode === e.el.parentNode && !RAW_TEXT.has(x.el.tagName));
+      const idx = siblings.indexOf(e);
+      const targetIdx = idx + (edit.dir < 0 ? -1 : 1);
+      if (idx < 0 || targetIdx < 0 || targetIdx >= siblings.length) throw new BoardEditError("siblings");
+      const ref = siblings[targetIdx]!;
+      const refKv = els.indexOf(ref);
+      return applyBoardEdit(html, edit.dir < 0 ? { op: "move", id: edit.id, tag: edit.tag, before: refKv } : { op: "move", id: edit.id, tag: edit.tag, after: refKv }, lang);
+    }
     case "space": {
       const px = Math.round(Math.min(4000, Math.max(16, Number(edit.px) || 0)));
       const name = String(edit.name || "Space").slice(0, 40);
@@ -504,6 +529,8 @@ export function sanitizeBoardEdit(raw: unknown): BoardEdit | null {
       const after = num(o.after);
       return hasEl && (before !== undefined) !== (after !== undefined) ? { op: "move", id, tag, ...(before !== undefined ? { before } : { after }) } : null;
     }
+    case "reorder":
+      return hasEl && (o.dir === -1 || o.dir === 1) ? { op: "reorder", id, tag, dir: o.dir } : null;
     case "height":
       return hasEl && (o.mode === "auto" || o.mode === "full" || o.mode === "fixed")
         ? { op: "height", id, tag, mode: o.mode, ...(typeof o.px === "number" && Number.isFinite(o.px) ? { px: o.px } : {}) }

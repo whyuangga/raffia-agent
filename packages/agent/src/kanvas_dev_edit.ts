@@ -1,18 +1,26 @@
 /**
- * Kanvas stage 6b: direct edits on an existing React project, written to its source. The element is found from its
- * marker (file:line:col) and its tag; then:
+ * Kanvas stage 6b: direct edits on an existing React / Next.js project, written to its source. The element is found
+ * from its marker (file:line:col) and its tag; then:
  *  - text: the plain text right inside the element (only when it is static text that matches what the page shows);
- *  - colour / background / font size: Tailwind classes when the project uses Tailwind and the element has a plain
- *    className="…", else the element's style={{ … }} (added when missing).
- * Anything else (text from variables, className from code) is refused with a reason, so the user asks the AI.
+ *  - colour / background / font size / spacing / display: Tailwind classes when the project uses Tailwind and the
+ *    element has a plain className="…", else the element's style={{ … }} (added when missing);
+ *  - move ("up" / "down"): swaps the JSX element with its previous or next static JSX sibling.
+ * Anything else (text from variables, className from code, dynamic siblings) is refused with a reason, so the user asks the AI.
  */
 
-export type DevEditOp = "text" | "color" | "background" | "fontSize";
+export type DevEditOp = "text" | "color" | "background" | "fontSize" | "padding" | "margin" | "gap" | "display" | "move";
 
 export class DevEditError extends Error {
   constructor(public code: "notfound" | "dynamic" | "value" | "selfclosing") {
     super(code);
   }
+}
+
+function tagPattern(tag: string): string {
+  const clean = tag.replace(/[^a-z0-9-]/gi, "").toLowerCase();
+  if (clean === "a") return "(?:a|Link)";
+  if (clean === "img") return "(?:img|Image)";
+  return clean;
 }
 
 /** Where the element's opening tag starts: the <tag on that line closest to the column */
@@ -22,7 +30,9 @@ export function findTag(src: string, line: number, col: number, tag: string): nu
   let base = 0;
   for (let i = 0; i < line - 1; i++) base += lines[i]!.length + 1;
   const text = lines[line - 1]!;
-  const re = new RegExp(`<${tag.replace(/[^a-z0-9-]/gi, "")}(?=[\\s>/])`, "g");
+  const pat = tagPattern(tag);
+  if (!pat) throw new DevEditError("notfound");
+  const re = new RegExp(`<${pat}(?=[\\s>/])`, "g");
   let best = -1;
   let dist = Infinity;
   for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {
@@ -36,21 +46,48 @@ export function findTag(src: string, line: number, col: number, tag: string): nu
   return base + best;
 }
 
+function skipString(src: string, start: number): number {
+  const quote = src[start]!;
+  for (let i = start + 1; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === "\\") {
+      i++;
+      continue;
+    }
+    if (quote === "`" && c === "$" && src[i + 1] === "{") {
+      i = skipJsExpr(src, i + 1) - 1;
+      continue;
+    }
+    if (c === quote) return i + 1;
+  }
+  return src.length;
+}
+
+function skipJsExpr(src: string, start: number): number {
+  let depth = 0;
+  for (let i = start; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === '"' || c === "'" || c === "`") {
+      i = skipString(src, i) - 1;
+      continue;
+    }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth <= 0) return i + 1;
+    }
+  }
+  return src.length;
+}
+
 /** End of the opening tag (index of its ">"), skipping strings and {…} expressions; self-closing → "/>" index */
 export function openingEnd(src: string, start: number): { end: number; selfClosing: boolean } {
+  if (src[start] === "<" && src[start + 1] === ">") return { end: start + 1, selfClosing: false };
   let depth = 0;
   for (let i = start + 1; i < src.length; i++) {
     const c = src[i]!;
-    if (depth === 0 && (c === '"' || c === "'")) {
-      const close = src.indexOf(c, i + 1);
-      if (close < 0) break;
-      i = close;
-      continue;
-    }
-    if (c === "`") {
-      const close = src.indexOf("`", i + 1);
-      if (close < 0) break;
-      i = close;
+    if (c === '"' || c === "'" || c === "`") {
+      i = skipString(src, i) - 1;
       continue;
     }
     if (c === "{") depth++;
@@ -61,6 +98,23 @@ export function openingEnd(src: string, start: number): { end: number; selfClosi
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Checks whether the picked JSX element contains plain static text that can be edited without AI */
+export function inspectDevElement(src: string, req: { line: number; col: number; tag: string; old: string }): { staticText: boolean } {
+  try {
+    const start = findTag(src, req.line, req.col, req.tag);
+    const { end, selfClosing } = openingEnd(src, start);
+    if (selfClosing) return { staticText: false };
+    let stop = end + 1;
+    while (stop < src.length && src[stop] !== "<" && src[stop] !== "{") stop++;
+    const inner = src.slice(end + 1, stop);
+    if (src[stop] === "{" || !inner.trim()) return { staticText: false };
+    if (req.old && norm(inner) !== norm(req.old)) return { staticText: false };
+    return { staticText: true };
+  } catch {
+    return { staticText: false };
+  }
+}
 
 function editText(src: string, start: number, value: string, old: string): string {
   const { end, selfClosing } = openingEnd(src, start);
@@ -81,19 +135,59 @@ function editText(src: string, start: number, value: string, old: string): strin
 const HEX = /^#[0-9a-f]{6}$/i;
 const TW_COLORS = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const TW_SIZE = /^text-(xs|sm|base|lg|[2-9]?xl|\[[\d.]+(px|rem|em)\])$/;
+const TW_PAD = /^p[xytrbl]?-(?:\d+(?:\.\d+)?|px|\[[^\]]+\])$/;
+const TW_MAR = /^-?m[xytrbl]?-(?:\d+(?:\.\d+)?|px|auto|\[[^\]]+\])$/;
+const TW_GAP = /^gap(?:-[xy])?-(?:\d+(?:\.\d+)?|px|\[[^\]]+\])$/;
 const twColor = (prefix: string) => new RegExp(`^${prefix}-((${TW_COLORS})-\\d{2,3}(\\/\\d+)?|black|white|transparent|current|inherit|\\[#[0-9a-fA-F]{3,8}\\](\\/\\d+)?)$`);
 
+type LookOp = Exclude<DevEditOp, "text" | "move">;
+
 /** Tailwind: swap the plain (no md:/hover:) class of that kind for an exact one */
-export function twClasses(classes: string, op: Exclude<DevEditOp, "text">, value: string): string {
-  const drop = op === "color" ? twColor("text") : op === "background" ? twColor("bg") : TW_SIZE;
-  const add = op === "color" ? `text-[${value}]` : op === "background" ? `bg-[${value}]` : `text-[${value}]`;
-  const kept = classes.split(/\s+/).filter((c) => c && !drop.test(c));
+export function twClasses(classes: string, op: LookOp, value: string): string {
+  const list = classes.split(/\s+/).filter(Boolean);
+  if (op === "display") {
+    const kept = list.filter((c) => c !== "hidden");
+    return value === "none" ? [...kept, "hidden"].join(" ") : kept.join(" ");
+  }
+  const drop =
+    op === "color"
+      ? twColor("text")
+      : op === "background"
+        ? twColor("bg")
+        : op === "fontSize"
+          ? TW_SIZE
+          : op === "padding"
+            ? TW_PAD
+            : op === "margin"
+              ? TW_MAR
+              : TW_GAP;
+  const add =
+    op === "color"
+      ? `text-[${value}]`
+      : op === "background"
+        ? `bg-[${value}]`
+        : op === "fontSize"
+          ? `text-[${value}]`
+          : op === "padding"
+            ? `p-[${value}]`
+            : op === "margin"
+              ? `m-[${value}]`
+              : `gap-[${value}]`;
+  const kept = list.filter((c) => !drop.test(c));
   return [...kept, add].join(" ");
 }
 
-const STYLE_KEY: Record<Exclude<DevEditOp, "text">, string> = { color: "color", background: "backgroundColor", fontSize: "fontSize" };
+const STYLE_KEY: Record<LookOp, string> = {
+  color: "color",
+  background: "backgroundColor",
+  fontSize: "fontSize",
+  padding: "padding",
+  margin: "margin",
+  gap: "gap",
+  display: "display",
+};
 
-function editLook(src: string, start: number, op: Exclude<DevEditOp, "text">, value: string, tailwind: boolean): string {
+function editLook(src: string, start: number, op: LookOp, value: string, tailwind: boolean): string {
   const { end } = openingEnd(src, start);
   const open = src.slice(start, end);
   if (tailwind) {
@@ -101,8 +195,13 @@ function editLook(src: string, start: number, op: Exclude<DevEditOp, "text">, va
     if (cls) {
       const at = start + cls.index;
       const whole = cls[0];
-      const next = whole.replace(cls[2]!, twClasses(cls[2]!, op, value));
+      const nextCls = twClasses(cls[2]!, op, value);
+      const next = `${whole.slice(0, whole.indexOf(cls[1]!) + 1)}${nextCls}${cls[1]!}`;
       return src.slice(0, at) + next + src.slice(at + whole.length);
+    }
+    if (op === "display" && value === "none" && !/\sclassName=/.test(open)) {
+      const name = /^<[A-Za-z][A-Za-z0-9-]*/.exec(open)![0];
+      return src.slice(0, start + name.length) + ` className="hidden"` + src.slice(start + name.length);
     }
   }
   const key = STYLE_KEY[op];
@@ -110,25 +209,129 @@ function editLook(src: string, start: number, op: Exclude<DevEditOp, "text">, va
   if (style) {
     const body = style[1]!.trim().replace(/,\s*$/, "");
     const prop = new RegExp(`(^|,)\\s*${key}\\s*:\\s*(?:"[^"]*"|'[^']*'|[^,]+)`);
+    if (op === "display" && !value) {
+      const cleaned = body
+        .replace(prop, "")
+        .replace(/^\s*,\s*/, "")
+        .replace(/,\s*,/g, ",")
+        .trim();
+      const at = start + style.index;
+      return src.slice(0, at) + (cleaned ? ` style={{ ${cleaned} }}` : "") + src.slice(at + style[0].length);
+    }
     const entry = `${key}: "${value}"`;
     const next = !body ? entry : prop.test(body) ? body.replace(prop, (_m, p1: string) => `${p1}${p1 ? " " : ""}${entry}`) : `${body}, ${entry}`;
     const at = start + style.index;
     return src.slice(0, at) + ` style={{ ${next} }}` + src.slice(at + style[0].length);
   }
   if (/\sstyle=\{/.test(open)) throw new DevEditError("dynamic");
+  if (op === "display" && !value) return src;
   // No style yet: added right after the tag name
-  const name = /^<[a-z][a-z0-9-]*/i.exec(open)![0];
+  const name = /^<[A-Za-z][A-Za-z0-9-]*/.exec(open)![0];
   return src.slice(0, start + name.length) + ` style={{ ${key}: "${value}" }}` + src.slice(start + name.length);
+}
+
+interface JsxNode {
+  start: number;
+  end: number;
+  children: JsxNode[];
+}
+
+function scanJsxNode(masked: string, start: number): JsxNode {
+  const { end, selfClosing } = openingEnd(masked, start);
+  if (selfClosing) return { start, end: end + 1, children: [] };
+  const children: JsxNode[] = [];
+  let i = end + 1;
+  while (i < masked.length) {
+    const c = masked[i]!;
+    if (c === "{") {
+      i = skipJsExpr(masked, i);
+      continue;
+    }
+    if (c === "<") {
+      if (masked[i + 1] === "/") {
+        const close = masked.indexOf(">", i + 2);
+        if (close < 0) throw new DevEditError("notfound");
+        return { start, end: close + 1, children };
+      }
+      if (/^<(?:[A-Za-z_$][\w$.-]*|>)/.test(masked.slice(i))) {
+        const child = scanJsxNode(masked, i);
+        children.push(child);
+        i = child.end;
+        continue;
+      }
+    }
+    i++;
+  }
+  throw new DevEditError("notfound");
+}
+
+function findParentChildren(masked: string, targetStart: number): JsxNode[] | null {
+  const OPENERS = "(,=?:&|>{}[;";
+  const visit = (node: JsxNode): JsxNode[] | null => {
+    if (node.children.some((c) => c.start === targetStart)) return node.children;
+    for (const c of node.children) {
+      if (targetStart >= c.start && targetStart < c.end) return visit(c);
+    }
+    return null;
+  };
+  const re = /<(?:[A-Za-z_$][\w$.-]*(?=[\s>/])|>)/g;
+  for (let m: RegExpExecArray | null; (m = re.exec(masked)); ) {
+    const at = m.index;
+    if (at > targetStart) break;
+    let j = at - 1;
+    while (j >= 0 && /\s/.test(masked[j]!)) j--;
+    const prev = j >= 0 ? masked[j]! : "(";
+    const ok = OPENERS.includes(prev) || (/[a-z]/.test(prev) && /(^|[^\w$])return$/.test(masked.slice(Math.max(0, j - 7), j + 1)));
+    if (!ok) continue;
+    try {
+      const root = scanJsxNode(masked, at);
+      if (targetStart >= root.start && targetStart < root.end) {
+        const found = visit(root);
+        if (found) return found;
+      }
+      re.lastIndex = root.end;
+    } catch {
+      // keep scanning
+    }
+  }
+  return null;
+}
+
+function moveJsxElement(src: string, start: number, dir: "up" | "down"): string {
+  const masked = src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
+  const siblings = findParentChildren(masked, start);
+  if (!siblings) throw new DevEditError("dynamic");
+  const idx = siblings.findIndex((s) => s.start === start);
+  if (idx < 0) throw new DevEditError("notfound");
+  const otherIdx = dir === "up" ? idx - 1 : idx + 1;
+  if (otherIdx < 0 || otherIdx >= siblings.length) throw new DevEditError("value");
+  const first = siblings[Math.min(idx, otherIdx)]!;
+  const second = siblings[Math.max(idx, otherIdx)]!;
+  const between = masked.slice(first.end, second.start);
+  if (!/^\s*$/.test(between)) throw new DevEditError("dynamic");
+  return src.slice(0, first.start) + src.slice(second.start, second.end) + src.slice(first.end, second.start) + src.slice(first.start, first.end) + src.slice(second.end);
 }
 
 export function applyDevEdit(src: string, req: { line: number; col: number; tag: string; op: DevEditOp; value: string; old?: string; tailwind: boolean }): string {
   const start = findTag(src, req.line, req.col, req.tag);
   if (req.op === "text") return editText(src, start, req.value, req.old ?? "");
+  if (req.op === "move") {
+    if (req.value !== "up" && req.value !== "down") throw new DevEditError("value");
+    return moveJsxElement(src, start, req.value);
+  }
   let value = req.value.trim();
+  if (req.op === "display") {
+    if (value !== "none" && value !== "") throw new DevEditError("value");
+    return editLook(src, start, "display", value, req.tailwind);
+  }
   if (req.op === "fontSize") {
     const px = Number(value.replace(/px$/, ""));
     if (!(px >= 6 && px <= 400)) throw new DevEditError("value");
     value = `${Math.round(px * 10) / 10}px`;
+  } else if (req.op === "padding" || req.op === "margin" || req.op === "gap") {
+    const px = Number(value.replace(/px$/, ""));
+    if (!Number.isFinite(px) || px < 0 || px > 400) throw new DevEditError("value");
+    value = `${Math.round(px)}px`;
   } else if (!HEX.test(value)) throw new DevEditError("value");
   else value = value.toLowerCase();
   return editLook(src, start, req.op, value, req.tailwind);

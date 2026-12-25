@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import { addMarkers } from "../src/kanvas_dev_markers.js";
-import { DevEditError, applyDevEdit, twClasses } from "../src/kanvas_dev_edit.js";
-import { classifyLog, devCommand, devDir, findDevProjects, inspectDevProject, startProxy, writeViteShim } from "../src/kanvas_dev.js";
+import { DevEditError, applyDevEdit, inspectDevElement, twClasses } from "../src/kanvas_dev_edit.js";
+import { classifyLog, devCommand, devDir, findDevProjects, inspectDevProject, startProxy, writeNextShim, writeViteShim } from "../src/kanvas_dev.js";
 
 let ws: string;
 const closers: (() => void)[] = [];
@@ -188,5 +188,99 @@ describe("preview proxy", () => {
     expect(await (await fetch(`http://127.0.0.1:${pport}/main.js`)).text()).toBe("console.log(1)");
     const go = await fetch(`http://127.0.0.1:${pport}/go`, { redirect: "manual" });
     expect(go.headers.get("location")).toBe("/");
+  });
+});
+
+describe("Kanvas polish: dynamic text inspection, Next.js shim, spacing & JSX reorder", () => {
+  it("detects static vs dynamic JSX text before showing the text input", () => {
+    const src = [
+      "export function Card({ title }: { title: string }) {",
+      "  return (",
+      "    <div>",
+      "      <h2>Judul Tetap</h2>",
+      "      <p>{title}</p>",
+      "      <span>Harga: {title}</span>",
+      "      <img src='/a.png' />",
+      "    </div>",
+      "  );",
+      "}",
+    ].join("\n");
+    expect(inspectDevElement(src, { line: 4, col: 7, tag: "h2", old: "Judul Tetap" })).toEqual({ staticText: true });
+    expect(inspectDevElement(src, { line: 5, col: 7, tag: "p", old: "Apa saja" })).toEqual({ staticText: false });
+    expect(inspectDevElement(src, { line: 6, col: 7, tag: "span", old: "Harga: X" })).toEqual({ staticText: false });
+    expect(inspectDevElement(src, { line: 7, col: 7, tag: "img", old: "" })).toEqual({ staticText: false });
+  });
+
+  it("supports Next.js <Link> & <Image> markers and writes non-destructive .raffia Next.js shim", async () => {
+    const nextPage = [
+      '"use client";',
+      'import Link from "next/link";',
+      'import Image from "next/image";',
+      "export default function Page() {",
+      "  return (",
+      '    <main className="p-6">',
+      '      <Link href="/about" className="text-blue-600">Tentang Kami</Link>',
+      '      <Image src="/hero.png" alt="Hero" width={200} height={100} />',
+      "    </main>",
+      "  );",
+      "}",
+    ].join("\n");
+    const marked = addMarkers(nextPage, "app/page.tsx");
+    expect(marked.split("\n")[0]).toBe('"use client";');
+    expect(marked).toContain('<Link data-raffia-src="app/page.tsx:7:7" href="/about"');
+    expect(marked).toContain('<Image data-raffia-src="app/page.tsx:8:7" src="/hero.png"');
+
+    // Editing a Next.js <Link> via DOM tag "a" updates <Link> in source
+    const editedLink = applyDevEdit(nextPage, {
+      line: 7,
+      col: 7,
+      tag: "a",
+      op: "text",
+      value: "Hubungi Kami",
+      old: "Tentang Kami",
+      tailwind: true,
+    });
+    expect(editedLink).toContain('<Link href="/about" className="text-blue-600">Hubungi Kami</Link>');
+
+    // Next.js .raffia loader + hook
+    const projDir = path.join(ws, "next-app");
+    mkdirSync(projDir, { recursive: true });
+    writeFileSync(path.join(projDir, "package.json"), JSON.stringify({ name: "next-app", scripts: { dev: "next dev --turbopack" }, dependencies: { next: "15.2.0", react: "19.0.0" } }));
+    const nextShim = await writeNextShim(projDir);
+    expect(nextShim).toBe(".raffia/next-hook.cjs");
+    expect(readFileSync(path.join(projDir, ".raffia", ".gitignore"), "utf8")).toBe("*\n");
+    const p = (await inspectDevProject(ws, projDir))!;
+    expect(devCommand(p, "next dev --turbopack", 3055, nextShim)).toEqual({
+      command: "npm run dev -- -p 3055",
+      markers: true,
+    });
+  });
+
+  it("edits spacing (padding, margin, gap), visibility, and reorders static JSX siblings", () => {
+    const src = [
+      "export function Sections() {",
+      "  return (",
+      '    <main className="flex flex-col gap-4 p-6 m-2">',
+      '      <section className="py-8"><h1>Pertama</h1></section>',
+      '      <section className="py-12"><h2>Kedua</h2></section>',
+      "    </main>",
+      "  );",
+      "}",
+    ].join("\n");
+
+    const padded = applyDevEdit(src, { line: 3, col: 5, tag: "main", op: "padding", value: "32", tailwind: true });
+    expect(padded).toContain('className="flex flex-col gap-4 m-2 p-[32px]"');
+    const gapped = applyDevEdit(padded, { line: 3, col: 5, tag: "main", op: "gap", value: "24", tailwind: true });
+    expect(gapped).toContain("gap-[24px]");
+    const margined = applyDevEdit(gapped, { line: 3, col: 5, tag: "main", op: "margin", value: "12", tailwind: true });
+    expect(margined).toContain("m-[12px]");
+
+    const hidden = applyDevEdit(src, { line: 4, col: 7, tag: "section", op: "display", value: "none", tailwind: true });
+    expect(hidden).toContain('<section className="py-8 hidden">');
+    const shown = applyDevEdit(hidden, { line: 4, col: 7, tag: "section", op: "display", value: "", tailwind: true });
+    expect(shown).toContain('<section className="py-8">');
+
+    const movedDown = applyDevEdit(src, { line: 4, col: 7, tag: "section", op: "move", value: "down", tailwind: true });
+    expect(movedDown.indexOf("<h2>Kedua</h2>")).toBeLessThan(movedDown.indexOf("<h1>Pertama</h1>"));
   });
 });

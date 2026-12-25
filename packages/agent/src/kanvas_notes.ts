@@ -5,9 +5,10 @@
  * desain/<project>/moodboard/ so the AI can use them. The AI sees a moodboard through the moodboard_view tool
  * (Desain mode): notes, colours and the pictures themselves for models that see images.
  */
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { findBrowser } from "@raffia/dsh-browser";
 import {
   KANVAS_DIR,
   KANVAS_NOTE_COLORS,
@@ -16,6 +17,7 @@ import {
   type KanvasNote,
   type KanvasNoteColor,
   type KanvasNotes,
+  type KanvasProjectStyle,
   type KanvasSheet,
   type KanvasStroke,
   type ToolResult,
@@ -23,10 +25,15 @@ import {
 } from "@raffia/shared";
 import { pick } from "./i18n.js";
 import { designWritable } from "./kanvas.js";
+import { cleanProjectStyle, parseColor, toHex, withProjectStyle } from "./kanvas_motion.js";
 import { assetName, slugify } from "./kanvas_parts.js";
 import { LIB_DIR } from "./kanvas_lib.js";
+import { getSettings } from "./settings.js";
+import { isPrivateHost } from "./web_fetch.js";
+import { decodeEntities, hostBlocked } from "./web_search.js";
 
 export const NOTES_FILE = ".kanvas/catatan.json";
+export const STYLE_FILE = ".kanvas/gaya.json";
 export const MOODBOARD_DIR = "moodboard";
 export const MOODBOARD_TOOL = "moodboard_view";
 
@@ -40,7 +47,7 @@ const MAX_COORD = 200_000;
 const MAX_FILE = 1_900_000;
 
 export class NotesError extends Error {
-  constructor(public code: "project" | "image" | "moodboard" | "big") {
+  constructor(public code: "project" | "image" | "moodboard" | "big" | "url" | "blocked" | "fetch") {
     super(code);
   }
 }
@@ -300,3 +307,362 @@ export async function moodboardTool(args: Record<string, unknown>, root: string,
     .join("\n");
   return { output: out, ...(images.length ? { images } : {}) };
 }
+
+// ---------------------------------------------------------------- project-wide style (Gaya Proyek)
+
+export async function projectStyleOnDisk(projectAbs: string): Promise<KanvasProjectStyle | undefined> {
+  try {
+    const raw = await readFile(path.join(projectAbs, STYLE_FILE), "utf8");
+    const clean = cleanProjectStyle(JSON.parse(raw));
+    return Object.keys(clean).length ? clean : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readProjectStyle(root: string, slug: string): Promise<KanvasProjectStyle> {
+  const dir = await projectDir(root, slug);
+  return (await projectStyleOnDisk(dir)) ?? {};
+}
+
+async function projectBoardFiles(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  const top = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const e of top) {
+    if (e.name.startsWith(".") || e.name === "node_modules" || e.name === LIB_DIR || e.name === MOODBOARD_DIR) continue;
+    const abs = path.join(dir, e.name);
+    if (e.isFile() && /\.html?$/i.test(e.name)) out.push(abs);
+    else if (e.isDirectory()) {
+      const sub = await readdir(abs, { withFileTypes: true }).catch(() => []);
+      for (const s of sub) if (s.isFile() && /\.html?$/i.test(s.name)) out.push(path.join(abs, s.name));
+    }
+  }
+  return out;
+}
+
+export async function applyProjectStyle(
+  root: string,
+  slug: string,
+  rawStyle: unknown
+): Promise<{ style: KanvasProjectStyle; updatedBoards: number }> {
+  const dir = await projectDir(root, slug);
+  const style = cleanProjectStyle(rawStyle);
+  await mkdir(path.join(dir, ".kanvas"), { recursive: true });
+  const file = path.join(dir, STYLE_FILE);
+  await writeFile(`${file}.tmp`, JSON.stringify(style, null, 2) + "\n", "utf8");
+  await rename(`${file}.tmp`, file);
+  const boards = await projectBoardFiles(dir);
+  let updatedBoards = 0;
+  for (const board of boards) {
+    const cur = await readFile(board, "utf8").catch(() => null);
+    if (cur === null || cur.length > 4 * 1024 * 1024) continue;
+    const next = withProjectStyle(cur, style);
+    if (next !== cur) {
+      await writeFile(board, next, "utf8");
+      updatedBoards++;
+    }
+  }
+  return { style, updatedBoards };
+}
+
+// ---------------------------------------------------------------- website reference capture (Moodboard)
+
+const GENERIC_FONTS = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-sans-serif",
+  "ui-serif",
+  "ui-monospace",
+  "-apple-system",
+  "blinkmacsystemfont",
+  "segoe ui",
+  "arial",
+  "helvetica",
+  "inherit",
+  "initial",
+  "unset",
+]);
+
+export function extractReferenceFromHtml(html: string, cssText = "", baseUrl?: string): {
+  title: string;
+  ogImage: string | null;
+  colors: string[];
+  fonts: string[];
+} {
+  const title = decodeEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim()).slice(0, 100);
+  let ogImage: string | null = null;
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\b(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']/i.test(tag)) continue;
+    const content = /\bcontent\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(tag);
+    const raw = (content?.[1] ?? content?.[2] ?? "").trim();
+    if (raw) {
+      try {
+        ogImage = baseUrl ? new URL(raw, baseUrl).href : raw;
+        break;
+      } catch {
+        // ignore invalid URL
+      }
+    }
+  }
+  // Theme-color meta gets priority if present
+  const counts = new Map<string, number>();
+  for (const m of html.matchAll(/<meta\b[^>]*\bname\s*=\s*["']theme-color["'][^>]*>/gi)) {
+    const c = /\bcontent\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(m[0]);
+    const parsed = parseColor(c?.[1] ?? c?.[2] ?? "");
+    if (parsed && parsed.a > 0.2) counts.set(toHex(parsed), 50);
+  }
+  const combined = `${html.slice(0, 200_000)}\n${cssText.slice(0, 300_000)}`;
+  for (const m of combined.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*[\d.]+)?\s*\)/g)) {
+    const parsed = parseColor(m[0]);
+    if (!parsed || parsed.a < 0.3) continue;
+    const hex = toHex(parsed);
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  // Prefer distinct colours (accent/brand first, plus dark/light surface)
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([hex]) => hex);
+  const vivid = sorted.filter((h) => {
+    const c = parseColor(h)!;
+    const max = Math.max(c.r, c.g, c.b);
+    const min = Math.min(c.r, c.g, c.b);
+    return max - min >= 24;
+  });
+  const neutrals = sorted.filter((h) => !vivid.includes(h));
+  const colors = [...vivid.slice(0, 4), ...neutrals.slice(0, 2)].slice(0, 5);
+
+  const fontSet: string[] = [];
+  const addFont = (raw: string) => {
+    for (const part of raw.split(",")) {
+      const clean = part.replace(/\s*!important\b/gi, "").replace(/["']/g, "").trim();
+      if (!clean || clean.startsWith("var(") || clean.length > 48) continue;
+      if (GENERIC_FONTS.has(clean.toLowerCase())) continue;
+      if (!/^[A-Za-z][A-Za-z0-9 _-]*$/.test(clean)) continue;
+      if (!fontSet.some((f) => f.toLowerCase() === clean.toLowerCase()) && fontSet.length < 4) fontSet.push(clean);
+      break;
+    }
+  };
+  for (const m of html.matchAll(/fonts\.googleapis\.com\/css2\?([^"'<>]+)/gi)) {
+    for (const fm of m[1]!.matchAll(/family=([^&:]+)/gi)) {
+      addFont(decodeURIComponent(fm[1]!.replace(/\+/g, " ")));
+    }
+  }
+  for (const m of combined.matchAll(/font-family\s*:\s*([^;}{<>]+)/gi)) addFont(m[1]!);
+  return { title, ogImage, colors, fonts: fontSet };
+}
+
+function checkPublicUrl(rawUrl: string): URL {
+  const trimmed = rawUrl.trim();
+  const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withProto);
+  } catch {
+    throw new NotesError("url");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new NotesError("url");
+  const blocked = getSettings().web.blockedDomains;
+  if (isPrivateHost(parsed.hostname) || hostBlocked(parsed.href, blocked)) throw new NotesError("blocked");
+  return parsed;
+}
+
+async function safePublicFetch(targetUrl: string, fetchImpl: typeof fetch, maxBytes: number): Promise<{ url: string; contentType: string; buf: Buffer }> {
+  let current = checkPublicUrl(targetUrl).href;
+  for (let hop = 0; hop < 4; hop++) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 12_000);
+    try {
+      const res = await fetchImpl(current, {
+        redirect: "manual",
+        signal: ac.signal,
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; RaffiaKanvas/1.0)", Accept: "text/html,text/css,image/*,*/*;q=0.8" },
+      });
+      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+        current = checkPublicUrl(new URL(res.headers.get("location")!, current).href).href;
+        continue;
+      }
+      if (!res.ok) throw new NotesError("fetch");
+      const ab = await res.arrayBuffer();
+      const buf = Buffer.from(ab.byteLength > maxBytes ? ab.slice(0, maxBytes) : ab);
+      return { url: current, contentType: res.headers.get("content-type") ?? "", buf };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new NotesError("fetch");
+}
+
+async function captureWithBrowser(url: string): Promise<{ shot: Buffer; title: string; colors: string[]; fonts: string[] } | null> {
+  const exe = findBrowser("auto", process.env.RAFFIA_KANVAS_BROWSER || undefined);
+  if (!exe) return null;
+  const blocked = getSettings().web.blockedDomains;
+  let browser: import("playwright-core").Browser | null = null;
+  try {
+    const { chromium } = await import("playwright-core");
+    browser = await chromium.launch({
+      executablePath: exe,
+      headless: true,
+      args: ["--hide-scrollbars", "--mute-audio"],
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    await page.route("**/*", (route) => {
+      try {
+        const u = new URL(route.request().url());
+        if ((u.protocol !== "http:" && u.protocol !== "https:") || isPrivateHost(u.hostname) || hostBlocked(u.href, blocked)) {
+          return route.abort();
+        }
+        return route.continue();
+      } catch {
+        return route.abort();
+      }
+    });
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await page.waitForTimeout(800);
+    const shot = Buffer.from(await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: 1440, height: 900 } }));
+    const meta = await page.evaluate(() => {
+      const g = globalThis as unknown as { document: { title?: string; querySelectorAll: (q: string) => ArrayLike<unknown> }; getComputedStyle: (e: unknown) => { backgroundColor?: string; color?: string; fontFamily?: string } };
+      const rawColors: string[] = [];
+      const rawFonts: string[] = [];
+      const qs = ["body", "header", "main", "section", "h1", "h2", "p", "button", "a", "[class*='btn']", "[class*='card']"];
+      for (const q of qs) {
+        const els = Array.from(g.document.querySelectorAll(q)).slice(0, 12);
+        for (const el of els) {
+          const cs = g.getComputedStyle(el);
+          if (cs.backgroundColor) rawColors.push(cs.backgroundColor);
+          if (cs.color) rawColors.push(cs.color);
+          if (cs.fontFamily) rawFonts.push(cs.fontFamily);
+        }
+      }
+      return { title: g.document.title || "", rawColors, rawFonts };
+    });
+    const extracted = extractReferenceFromHtml(
+      `<title>${meta.title}</title>`,
+      `${meta.rawColors.join(" ")}\n${meta.rawFonts.map((f) => `font-family: ${f};`).join("\n")}`
+    );
+    await ctx.close();
+    return { shot, title: extracted.title, colors: extracted.colors, fonts: extracted.fonts };
+  } catch {
+    return null;
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+export async function captureWebsiteReference(
+  root: string,
+  opts: { project: string; moodboardId: string; url: string; lang?: UiLang },
+  deps?: { fetchImpl?: typeof fetch; skipBrowser?: boolean }
+): Promise<{ notes: KanvasNotes; host: string; title: string; colors: string[]; fonts: string[]; image: string | null }> {
+  const parsed = checkPublicUrl(opts.url);
+  const notes = await readNotes(root, opts.project);
+  const mb = notes.moodboards.find((m) => m.id === opts.moodboardId) ?? notes.moodboards[0];
+  if (!mb) throw new NotesError("moodboard");
+
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  let title = "";
+  let colors: string[] = [];
+  let fonts: string[] = [];
+  let imageRel: string | null = null;
+
+  const browserRes = deps?.skipBrowser ? null : await captureWithBrowser(parsed.href);
+  if (browserRes) {
+    title = browserRes.title;
+    colors = browserRes.colors;
+    fonts = browserRes.fonts;
+    imageRel = await saveMoodImage(root, opts.project, browserRes.shot, `${parsed.hostname}.png`).catch(() => null);
+  } else {
+    const pageRes = await safePublicFetch(parsed.href, fetchImpl, 512 * 1024);
+    const html = pageRes.buf.toString("utf8");
+    const cssUrls: string[] = [];
+    for (const m of html.matchAll(/<link\b[^>]*rel\s*=\s*["']?stylesheet\b[^>]*>/gi)) {
+      const href = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(m[0]);
+      const raw = href?.[1] ?? href?.[2];
+      if (raw && cssUrls.length < 2) {
+        try {
+          cssUrls.push(new URL(raw, pageRes.url).href);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    let cssText = "";
+    for (const cu of cssUrls) {
+      const cssRes = await safePublicFetch(cu, fetchImpl, 256 * 1024).catch(() => null);
+      if (cssRes) cssText += "\n" + cssRes.buf.toString("utf8");
+    }
+    const ext = extractReferenceFromHtml(html, cssText, pageRes.url);
+    title = ext.title;
+    colors = ext.colors;
+    fonts = ext.fonts;
+    if (ext.ogImage) {
+      const imgRes = await safePublicFetch(ext.ogImage, fetchImpl, 4 * 1024 * 1024).catch(() => null);
+      if (imgRes && imageExt(imgRes.buf)) {
+        imageRel = await saveMoodImage(root, opts.project, imgRes.buf, `${parsed.hostname}-ref`).catch(() => null);
+      }
+    }
+  }
+
+  const existingItems = mb.sheet.items ?? [];
+  const existingNotes = mb.sheet.notes ?? [];
+  const maxBottom = Math.max(
+    40,
+    ...existingItems.map((i) => i.y + i.h + 40),
+    ...existingNotes.map((n) => n.y + n.h + 40)
+  );
+  let curX = 60;
+  const items = [...existingItems];
+  if (imageRel && items.length < MAX_ITEMS) {
+    items.push({
+      id: randomUUID().slice(0, 12),
+      kind: "image",
+      x: curX,
+      y: maxBottom,
+      w: 360,
+      h: 225,
+      src: imageRel,
+      text: `${title || parsed.hostname} (${parsed.href})`.slice(0, 200),
+    });
+    curX += 384;
+  }
+  colors.forEach((hex, idx) => {
+    if (items.length >= MAX_ITEMS) return;
+    items.push({
+      id: randomUUID().slice(0, 12),
+      kind: "color",
+      x: curX + idx * 124,
+      y: maxBottom,
+      w: 110,
+      h: 120,
+      color: hex,
+      text: parsed.hostname.slice(0, 40),
+    });
+  });
+  const summaryLines = [
+    pick(opts.lang, `Referensi web: ${title || parsed.hostname}`, `Web reference: ${title || parsed.hostname}`),
+    `URL: ${parsed.href}`,
+    fonts.length ? `Font: ${fonts.join(", ")}` : "",
+    colors.length ? `${pick(opts.lang, "Palet", "Palette")}: ${colors.join(", ")}` : "",
+  ].filter(Boolean);
+  if (mb.sheet.notes.length < MAX_NOTES) {
+    mb.sheet.notes.push({
+      id: randomUUID().slice(0, 12),
+      x: curX,
+      y: maxBottom + (colors.length ? 136 : 0),
+      w: 300,
+      h: 150,
+      color: "blue",
+      text: summaryLines.join("\n").slice(0, MAX_TEXT),
+    });
+  }
+  mb.sheet.items = items;
+  const saved = await writeNotes(root, opts.project, notes);
+  return { notes: saved, host: parsed.hostname, title: title || parsed.hostname, colors, fonts, image: imageRel };
+}
+

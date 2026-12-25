@@ -26,7 +26,7 @@ import {
 import { pick } from "./i18n.js";
 import { resolveTarget } from "./edit_tools.js";
 import { LIB_DIR, type KanvasLib } from "./kanvas_lib.js";
-import { moodboardNames, MOODBOARD_TOOL } from "./kanvas_notes.js";
+import { moodboardNames, MOODBOARD_TOOL, projectStyleOnDisk } from "./kanvas_notes.js";
 
 /** Tools allowed in Desain mode (write tools only inside desain/<project>/, see blockedInDesign) */
 export const DESIGN_ALLOWED = new Set([
@@ -336,6 +336,7 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
       }));
     return { name: named.get(file.toLowerCase()) || file.replace(/\.html?$/i, ""), boards };
   });
+  const style = await projectStyleOnDisk(dir);
   return {
     slug,
     name: cleanText(manifest.name, 80) || slug,
@@ -344,6 +345,7 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
     pages,
     updatedAt: Math.round(Math.max(0, ...found.newest.values())),
     ...(moodboards.length ? { moodboards } : {}),
+    ...(style ? { style } : {}),
   };
 }
 

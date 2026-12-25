@@ -88,5 +88,15 @@ export function useKanvasNotes(slug: string | null, onToast: (text: string) => v
 
   const setMoodSheet = useCallback((id: string, sheet: KanvasSheet) => update((n) => ({ ...n, moodboards: n.moodboards.map((m) => (m.id === id ? { ...m, sheet } : m)) })), [update]);
 
-  return { notes, update, setPageSheet, setMoodSheet, flush };
+  const replace = useCallback(
+    (data: KanvasNotes) => {
+      if (!slug) return;
+      clearTimeout(timer.current);
+      pending.current = null;
+      setState({ slug, data });
+    },
+    [slug]
+  );
+
+  return { notes, update, replace, setPageSheet, setMoodSheet, flush };
 }

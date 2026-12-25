@@ -473,10 +473,60 @@ function kanvasEditor(this: void) {
     } catch (e) {}
     return seen;
   };
+  const siblingMoves = (el: HTMLElement) => {
+    const p = el.parentElement;
+    if (!p) return { canMoveUp: false, canMoveDown: false };
+    const kids = (Array.from(p.children as ArrayLike<any>) as any[]).filter((c) => c.hasAttribute("data-kv") && !c.hasAttribute("data-kv-ui") && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(c.tagName));
+    const idx = kids.indexOf(el);
+    return { canMoveUp: idx > 0, canMoveDown: idx >= 0 && idx < kids.length - 1 };
+  };
+  const layerLabel = (el: HTMLElement) => {
+    const sec = el.getAttribute("data-section");
+    if (sec) return sec.slice(0, 36);
+    const txt = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 32);
+    if (txt) return txt;
+    if (el.id) return "#" + el.id.slice(0, 24);
+    const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
+    return cls ? "." + cls.slice(0, 24) : "<" + el.tagName.toLowerCase() + ">";
+  };
+  const layers = () => {
+    if (!document.body) return [];
+    let count = 0;
+    const walk = (root: Element, depth: number): any[] => {
+      if (count >= 160 || depth > 5) return [];
+      const out: any[] = [];
+      for (const child of Array.from(root.children)) {
+        if (count >= 160) break;
+        const h = child as HTMLElement;
+        if (h.hasAttribute("data-kv-ui") || /^(SCRIPT|STYLE|NOSCRIPT|LINK|META|TEMPLATE)$/i.test(h.tagName)) continue;
+        if (h.hasAttribute("data-kv")) {
+          count++;
+          const cs = getComputedStyle(h);
+          const mv = siblingMoves(h);
+          const kids = walk(h, depth + 1);
+          out.push({
+            kv: +h.getAttribute("data-kv")!,
+            tag: h.tagName.toLowerCase(),
+            label: layerLabel(h),
+            hidden: cs.display === "none",
+            section: h.hasAttribute("data-section") || root === document.body,
+            canMoveUp: mv.canMoveUp,
+            canMoveDown: mv.canMoveDown,
+            ...(kids.length ? { children: kids } : {}),
+          });
+        } else {
+          out.push(...walk(h, depth));
+        }
+      }
+      return out;
+    };
+    return walk(document.body, 0);
+  };
   const info = (el: HTMLElement) => {
     const cs = getComputedStyle(el);
     const s = sectionOf(el);
     const r = el.getBoundingClientRect();
+    const mv = siblingMoves(el);
     return {
       type: "select",
       kv: +el.getAttribute("data-kv")!,
@@ -486,6 +536,9 @@ function kanvasEditor(this: void) {
       text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120),
       textOnly: textOnly(el),
       free: isFree(el),
+      hidden: cs.display === "none",
+      canMoveUp: mv.canMoveUp,
+      canMoveDown: mv.canMoveDown,
       anim: (el.getAttribute("data-kv-anim") || "").slice(0, 20),
       cross: el.hasAttribute("data-kv-cross"),
       section: s && s.hasAttribute("data-kv") ? { kv: +s.getAttribute("data-kv")!, name: (s.getAttribute("data-section") || s.id || s.tagName.toLowerCase()).slice(0, 40) } : null,
@@ -497,6 +550,9 @@ function kanvasEditor(this: void) {
         fontSize: parseFloat(cs.fontSize) || 16,
         fontWeight: cs.fontWeight,
         textAlign: cs.textAlign,
+        padding: Math.max(0, Math.round(parseFloat(cs.paddingTop) || 0)),
+        margin: Math.max(0, Math.round(parseFloat(cs.marginTop) || 0)),
+        gap: Math.max(0, Math.round(parseFloat(cs.gap || cs.rowGap) || 0)),
       },
       fonts: fonts(),
     };
@@ -754,6 +810,7 @@ function kanvasEditor(this: void) {
         }, 400);
         const el = typeof d.sel === "number" ? find(d.sel) : null;
         select(el, typeof d.sel === "number");
+        post({ type: "layers", tree: layers() });
       } else {
         clearInterval(tick);
         if (editing) finish(false);
@@ -763,6 +820,16 @@ function kanvasEditor(this: void) {
         hideGuides();
         select(null, false);
       }
+    } else if (d.type === "layers") {
+      post({ type: "layers", tree: layers() });
+    } else if (d.type === "selectKv" && typeof d.kv === "number") {
+      if (!on) {
+        on = true;
+        make();
+        paint();
+      }
+      const el = find(d.kv);
+      select(el, true);
     } else if (d.type === "motion") {
       setPaused(!!d.paused);
     } else if (d.type === "look") {

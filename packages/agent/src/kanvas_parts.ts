@@ -16,6 +16,7 @@ import path from "node:path";
 import { KANVAS_DIR, type UiLang } from "@raffia/shared";
 import { pick } from "./i18n.js";
 import { LIB_DIR } from "./kanvas_lib.js";
+import { cleanProjectStyle, withProjectStyle } from "./kanvas_motion.js";
 
 export const FREE_KINDS = ["text", "heading", "button", "image", "box", "circle", "card"] as const;
 export const BLOCK_KINDS = ["navbar", "gallery", "form", "testimonials", "footer"] as const;
@@ -431,6 +432,10 @@ export async function createFrame(root: string, req: FrameRequest): Promise<{ pa
   kind = manifest?.kind === "app" || manifest?.kind === "graphic" || manifest?.kind === "web" ? manifest.kind : projSize ? "graphic" : "web";
   const pages = Array.isArray(manifest?.pages) ? (manifest!.pages as Record<string, unknown>[]).filter((p) => p && typeof p === "object") : [];
 
+  const pstyle = await readFile(path.join(pdir, ".kanvas", "gaya.json"), "utf8")
+    .then((raw) => cleanProjectStyle(JSON.parse(raw)))
+    .catch(() => null);
+
   if (req.target === "direction") {
     file = String(req.page ?? "");
     if (!SEG.test(file) || !/\.html?$/i.test(file) || !allFiles.has(file.toLowerCase())) throw new FrameError("page");
@@ -441,7 +446,11 @@ export async function createFrame(root: string, req: FrameRequest): Promise<{ pa
     const pw = Math.round(Number(es?.w));
     const ph = Math.round(Number(es?.h));
     const size = pw >= 16 && ph >= 16 ? { w: pw, h: ph } : (projSize ?? { w, h });
-    await writeFile(path.join(pdir, dir, file), frameHtml({ name: name || file.replace(/\.html?$/i, ""), kind, w: size.w, h: kind === "graphic" ? size.h : h, lang: req.lang }), "utf8");
+    const html = withProjectStyle(
+      frameHtml({ name: name || file.replace(/\.html?$/i, ""), kind, w: size.w, h: kind === "graphic" ? size.h : h, lang: req.lang }),
+      pstyle
+    );
+    await writeFile(path.join(pdir, dir, file), html, "utf8");
     return { path: [KANVAS_DIR, slug, dir, file].join("/"), slug };
   }
 
@@ -454,7 +463,8 @@ export async function createFrame(root: string, req: FrameRequest): Promise<{ pa
   // Same look as the direction's other pages (their stylesheets and fonts)
   const sibling = (files.get(dir) ?? []).sort((a, b) => (/^index\.html?$/i.test(a) ? -1 : /^index\.html?$/i.test(b) ? 1 : a.localeCompare(b)))[0];
   const links = sibling ? headLinks(await readFile(path.join(pdir, dir, sibling), "utf8").catch(() => "")) : [];
-  await writeFile(path.join(pdir, dir, file), frameHtml({ name: name || stem, kind, w, h, lang: req.lang, links }), "utf8");
+  const html = withProjectStyle(frameHtml({ name: name || stem, kind, w, h, lang: req.lang, links }), pstyle);
+  await writeFile(path.join(pdir, dir, file), html, "utf8");
   // Page list: keep what is there (the AI's names and order) and add this page at the end
   const next: Manifest = manifest ? { ...manifest } : { name: slug, kind };
   const list = Array.isArray(next.pages) ? [...(next.pages as unknown[])] : [];

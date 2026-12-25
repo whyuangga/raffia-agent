@@ -2,7 +2,10 @@
  * Kanvas stage 6b: the script Raffia's preview proxy adds to an existing project's pages (never to its files).
  * It talks to the Kanvas with postMessage:
  *  - "pick" on/off from the Kanvas: hovering outlines the element, a click sends back where it is written
- *    (data-raffia-src from the .raffia Vite config, or React's own dev info), its tag, text, colours and font size;
+ *    (data-raffia-src from the .raffia Vite / Next.js config, or React's own dev info), its tag, text, colours,
+ *    font size, spacing (padding / margin / gap), and sibling move flags;
+ *  - "layers": builds the live layer tree of [data-raffia-src] elements so the Layer panel can select, reorder,
+ *    or hide/show sections and elements;
  *  - "issue": page errors, and API calls that fail or need a login, so the Kanvas can explain them;
  *  - "ready" when the page has loaded (and whether it carries markers).
  */
@@ -12,13 +15,16 @@ export const DEV_CLIENT_JS = String.raw`(() => {
   const send = (m) => { try { parent.postMessage(Object.assign({ raffiaDev: 1 }, m), "*"); } catch (e) {} };
   let picking = false, hover = null, chosen = null;
   const box = document.createElement("div");
+  box.setAttribute("data-raffia-ui", "1");
   box.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #b4692e;border-radius:3px;display:none;box-sizing:border-box";
   const sel = document.createElement("div");
+  sel.setAttribute("data-raffia-ui", "1");
   sel.style.cssText = box.style.cssText + ";border-color:#e5484d";
   const mount = () => { if (!box.isConnected && document.body) document.body.append(box, sel); };
   const place = (el, b) => {
     if (!el || !el.isConnected) { b.style.display = "none"; return; }
     const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) { b.style.display = "none"; return; }
     Object.assign(b.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
   };
   const fiberSource = (el) => {
@@ -30,9 +36,11 @@ export const DEV_CLIENT_JS = String.raw`(() => {
     }
     return null;
   };
+  const srcOf = (el) => (el && el.nodeType === 1 && !el.hasAttribute("data-raffia-ui")) ? (el.getAttribute("data-raffia-src") || fiberSource(el)) : null;
   const target = (el) => {
     for (let e = el; e && e.nodeType === 1 && e !== document.documentElement; e = e.parentElement) {
-      const src = e.getAttribute("data-raffia-src") || fiberSource(e);
+      if (e.hasAttribute("data-raffia-ui")) return null;
+      const src = srcOf(e);
       if (src) return { el: e, src };
     }
     return null;
@@ -42,9 +50,29 @@ export const DEV_CLIENT_JS = String.raw`(() => {
     if (!m || m[4] === "0") return null;
     return "#" + [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, "0")).join("");
   };
+  const pxNum = (v) => {
+    const n = parseFloat(v || "0");
+    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  };
+  const siblingMoves = (el) => {
+    const p = el && el.parentElement;
+    if (!p) return { canMoveUp: false, canMoveDown: false };
+    const kids = Array.from(p.children).filter((c) => !c.hasAttribute("data-raffia-ui"));
+    const idx = kids.indexOf(el);
+    return { canMoveUp: idx > 0, canMoveDown: idx >= 0 && idx < kids.length - 1 };
+  };
+  const labelOf = (el) => {
+    const tag = el.tagName.toLowerCase();
+    const txt = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 32);
+    if (txt) return txt;
+    if (el.id) return "#" + el.id.slice(0, 24);
+    const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
+    return cls ? "." + cls.slice(0, 24) : "<" + tag + ">";
+  };
   const info = (t) => {
     const el = t.el, cs = getComputedStyle(el);
     const onlyText = el.children.length === 0;
+    const mv = siblingMoves(el);
     return {
       src: t.src,
       tag: el.tagName.toLowerCase(),
@@ -52,9 +80,48 @@ export const DEV_CLIENT_JS = String.raw`(() => {
       color: hex(cs.color),
       background: hex(cs.backgroundColor),
       fontSize: Math.round(parseFloat(cs.fontSize) * 10) / 10,
+      padding: pxNum(cs.paddingTop),
+      margin: pxNum(cs.marginTop),
+      gap: pxNum(cs.gap || cs.rowGap),
+      hidden: cs.display === "none",
+      canMoveUp: mv.canMoveUp,
+      canMoveDown: mv.canMoveDown,
       className: typeof el.className === "string" ? el.className.slice(0, 300) : "",
     };
   };
+  const buildLayers = () => {
+    if (!document.body) return [];
+    let count = 0;
+    const walk = (root, depth) => {
+      if (count >= 120 || depth > 5) return [];
+      const out = [];
+      for (const child of Array.from(root.children)) {
+        if (count >= 120) break;
+        if (child.hasAttribute("data-raffia-ui") || /^(SCRIPT|STYLE|NOSCRIPT|LINK|META)$/.test(child.tagName)) continue;
+        const src = srcOf(child);
+        if (src) {
+          count++;
+          const cs = getComputedStyle(child);
+          const mv = siblingMoves(child);
+          const kids = walk(child, depth + 1);
+          out.push({
+            src,
+            tag: child.tagName.toLowerCase(),
+            label: labelOf(child),
+            hidden: cs.display === "none",
+            canMoveUp: mv.canMoveUp,
+            canMoveDown: mv.canMoveDown,
+            ...(kids.length ? { children: kids } : {}),
+          });
+        } else {
+          out.push(...walk(child, depth));
+        }
+      }
+      return out;
+    };
+    return walk(document.body, 0);
+  };
+  const sendLayers = () => send({ type: "layers", layers: buildLayers() });
   addEventListener("mousemove", (e) => {
     if (!picking) return;
     const t = target(e.target);
@@ -83,11 +150,25 @@ export const DEV_CLIENT_JS = String.raw`(() => {
     if (d.type === "pick") {
       picking = !!d.on;
       if (!picking) { hover = null; chosen = null; place(null, box); place(null, sel); }
-    } else if (d.type === "refresh" && chosen) {
-      // After a hot update: the same element again (by its marker), with its new look
-      const src = chosen.getAttribute && chosen.getAttribute("data-raffia-src");
-      const again = src ? document.querySelector('[data-raffia-src="' + CSS.escape(src) + '"]') : chosen.isConnected ? chosen : null;
-      if (again) { chosen = again; place(chosen, sel); send(Object.assign({ type: "picked", refresh: true }, info({ el: again, src: src || fiberSource(again) || "" }))); }
+    } else if (d.type === "layers") {
+      sendLayers();
+    } else if (d.type === "selectSrc" && d.src) {
+      const el = document.querySelector('[data-raffia-src="' + CSS.escape(d.src) + '"]');
+      if (el) {
+        chosen = el;
+        mount();
+        try { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (err) {}
+        place(chosen, sel);
+        send(Object.assign({ type: "picked" }, info({ el, src: d.src })));
+      }
+    } else if (d.type === "refresh") {
+      sendLayers();
+      if (chosen) {
+        // After a hot update: the same element again (by its marker), with its new look
+        const src = chosen.getAttribute && chosen.getAttribute("data-raffia-src");
+        const again = src ? document.querySelector('[data-raffia-src="' + CSS.escape(src) + '"]') : chosen.isConnected ? chosen : null;
+        if (again) { chosen = again; place(chosen, sel); send(Object.assign({ type: "picked", refresh: true }, info({ el: again, src: src || fiberSource(again) || "" }))); }
+      }
     }
   });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && picking) send({ type: "escape" }); }, true);
@@ -105,7 +186,10 @@ export const DEV_CLIENT_JS = String.raw`(() => {
       return r;
     }, (err) => { issue("backend", url + " — " + ((err && err.message) || err)); throw err; });
   };
-  const ready = () => send({ type: "ready", markers: !!document.querySelector("[data-raffia-src]"), title: document.title });
+  const ready = () => {
+    send({ type: "ready", markers: !!document.querySelector("[data-raffia-src]"), title: document.title });
+    sendLayers();
+  };
   addEventListener("load", () => setTimeout(ready, 600));
   if (document.readyState === "complete") setTimeout(ready, 600);
 })();`;

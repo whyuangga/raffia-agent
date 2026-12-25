@@ -5,12 +5,14 @@
  */
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import type { AccessMode, KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasMoodItem, KanvasNote, KanvasProject, KanvasSheet } from "@raffia/shared";
+import type { AccessMode, KanvasBoard, KanvasBuild as KanvasBuildNote, KanvasLayerNode, KanvasMoodItem, KanvasNote, KanvasProject, KanvasProjectStyle, KanvasSheet } from "@raffia/shared";
 import {
   KanvasEditError,
+  captureMoodboardUrl,
   createKanvasFrame,
   createKanvasMoodboard,
   downloadKanvas,
+  saveKanvasProjectStyle,
   uploadMoodImage,
   kanvasSectionCode,
   editKanvasBoard,
@@ -108,6 +110,8 @@ import {
   IconCircle,
   IconCopy,
   IconDownload,
+  IconEye,
+  IconEyeOff,
   IconFit,
   IconFolderOpen,
   IconFrame,
@@ -116,6 +120,7 @@ import {
   IconHeading,
   IconHeight,
   IconImage,
+  IconLayers,
   IconLayout,
   IconMaximize,
   IconMessage,
@@ -276,6 +281,10 @@ export default function Kanvas(p: Props) {
   const [tweaksOpen, setTweaksOpen] = useState(false);
   const tweaksRef = useRef(tweaksOpen);
   tweaksRef.current = tweaksOpen;
+  const [layersOpen, setLayersOpen] = useState(false);
+  const layersRef = useRef(layersOpen);
+  layersRef.current = layersOpen;
+  const [layersByBoard, setLayersByBoard] = useState<Record<string, KanvasLayerNode[]>>({});
   const [looks, setLooks] = useState<Record<string, BoardLook>>({});
   const uploadRef = useRef<HTMLInputElement>(null);
   // A board just made with Bingkai: shown (page + focus) once the project list has it
@@ -778,6 +787,7 @@ export default function Kanvas(p: Props) {
     const win = frames.current.get(path)?.contentWindow;
     if (pausedRef.current[path]) win?.postMessage({ kanvas: 1, type: "motion", paused: true }, "*");
     if (tweaksRef.current) win?.postMessage({ kanvas: 1, type: "look" }, "*");
+    if (layersRef.current) win?.postMessage({ kanvas: 1, type: "layers" }, "*");
   };
 
   /** Play / pause the motion of one board (CSS animations, videos, three.js / GSAP loops) */
@@ -883,6 +893,9 @@ export default function Kanvas(p: Props) {
           text: String(d.text ?? "").slice(0, 120),
           textOnly: d.textOnly === true,
           free: d.free === true,
+          hidden: d.hidden === true,
+          canMoveUp: d.canMoveUp === true,
+          canMoveDown: d.canMoveDown === true,
           anim: isAnimPreset(d.anim) ? d.anim : "",
           cross: d.cross === true,
           section: sec && typeof sec.kv === "number" ? { kv: sec.kv, name: String(sec.name ?? "").slice(0, 40) } : null,
@@ -894,6 +907,9 @@ export default function Kanvas(p: Props) {
             fontSize: num(st.fontSize) || 16,
             fontWeight: String(st.fontWeight ?? ""),
             textAlign: String(st.textAlign ?? ""),
+            padding: num(st.padding),
+            margin: num(st.margin),
+            gap: num(st.gap),
           },
           fonts: Array.isArray(d.fonts) ? d.fonts.filter((f): f is string => typeof f === "string").map((f) => f.slice(0, 60)).slice(0, 12) : [],
         });
@@ -945,6 +961,9 @@ export default function Kanvas(p: Props) {
       }
       case "look":
         setLooks((m) => ({ ...m, [path]: readLook(d) }));
+        return;
+      case "layers":
+        if (Array.isArray(d.tree)) setLayersByBoard((m) => ({ ...m, [path]: d.tree as KanvasLayerNode[] }));
         return;
     }
   };
@@ -1222,6 +1241,21 @@ export default function Kanvas(p: Props) {
     p.onDesignMode();
     p.onCompose(`${t("Buat desain dari moodboard \"{name}\" di proyek {slug} (lihat dulu moodboard-nya).", { name: moodboard.name, slug: project.slug })} `);
   };
+  const captureUrl = async (url: string) => {
+    if (!project || !moodId) return;
+    setMoodBusy(true);
+    p.onToast(t("Mengambil referensi website…"));
+    try {
+      await sheetStore.flush();
+      const res = await captureMoodboardUrl({ project: project.slug, moodboardId: moodId, url });
+      sheetStore.replace(res.notes);
+      p.onToast(t("Referensi dari {host} ditambahkan", { host: res.host }));
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal mengambil referensi website"));
+    } finally {
+      setMoodBusy(false);
+    }
+  };
 
   // Bottom edge of a board: drag down to add empty space (one "Ruang kosong" section at the end)
   const onGrowDown = (e: RPointerEvent<HTMLDivElement>, path: string) => {
@@ -1282,10 +1316,33 @@ export default function Kanvas(p: Props) {
     if (!tweaksOpen || !tweakBoard) return;
     frames.current.get(tweakBoard.path)?.contentWindow?.postMessage({ kanvas: 1, type: "look" }, "*");
   }, [tweaksOpen, tweakBoard?.path]);
+  useEffect(() => {
+    if (!layersOpen || !tweakBoard) return;
+    frames.current.get(tweakBoard.path)?.contentWindow?.postMessage({ kanvas: 1, type: "layers" }, "*");
+  }, [layersOpen, tweakBoard?.path]);
   const recolor = async (path: string, from: string, to: string) => {
     const r = await runEdit(path, { op: "recolor", from, to });
     if (r && !r.changed) p.onToast(t("Warna ini tidak ada di kode papan (mungkin dibuat oleh skrip). Minta AI mengubahnya."));
     return !!r?.changed;
+  };
+  const applyProjectTheme = async (style: KanvasProjectStyle) => {
+    if (!project) return;
+    try {
+      const res = await saveKanvasProjectStyle(project.slug, style);
+      setReloadSeq((prev) => {
+        const next = { ...prev };
+        for (const pg of project.pages) for (const b of pg.boards) next[b.path] = (next[b.path] ?? 0) + 1;
+        return next;
+      });
+      load();
+      p.onToast(
+        Object.keys(res.style).length
+          ? t("Gaya proyek diterapkan ke {n} papan", { n: res.updatedBoards })
+          : t("Gaya proyek direset")
+      );
+    } catch (e) {
+      p.onToast((e as Error)?.message || t("Gagal menyimpan gaya proyek"));
+    }
   };
 
   // ---------------------------------------------------------------- render
@@ -1373,6 +1430,18 @@ export default function Kanvas(p: Props) {
               <IconPencil size={14} />
               <span className="kv-btn-text">{t("Edit")}</span>
             </button>
+            <button
+              type="button"
+              hidden={!!moodId}
+              className={`kv-btn kv-desk-only ${layersOpen ? "on" : ""}`}
+              aria-pressed={layersOpen}
+              disabled={!boards.length}
+              onClick={() => setLayersOpen((v) => !v)}
+              title={t("Layer: lihat susunan section dan elemen, geser urutan, atau sembunyikan")}
+            >
+              <IconLayers size={14} />
+              <span className="kv-btn-text">{t("Layer")}</span>
+            </button>
             <div className="kv-add-wrap kv-desk-only" hidden={!!moodId}>
               <button type="button" className={`kv-btn ${addOpen || placing ? "on" : ""}`} aria-expanded={addOpen} aria-haspopup="menu" onClick={() => (setTweaksOpen(false), setAddOpen((v) => !v))} title={t("Tambah elemen atau section ke papan")} aria-label={t("Tambah")} disabled={!boards.length}>
                 <IconPlus size={14} />
@@ -1440,8 +1509,10 @@ export default function Kanvas(p: Props) {
                   name={boardLabel(tweakBoard.title)}
                   look={looks[tweakBoard.path] ?? null}
                   graphic={graphic}
+                  projectStyle={project.style}
                   onRecolor={(from, to) => recolor(tweakBoard.path, from, to)}
                   onFlow={(f) => void runEdit(tweakBoard.path, { op: "flow", ...f })}
+                  onProjectStyle={(s) => void applyProjectTheme(s)}
                   onClose={() => setTweaksOpen(false)}
                 />
               )}
@@ -1996,12 +2067,28 @@ export default function Kanvas(p: Props) {
                   : t("Pena: lingkari bagian papan, lalu minta AI mengubahnya · Esc untuk selesai")}
             </div>
           )}
+          {layersOpen && !moodId && tweakBoard && (
+            <LayersPanel
+              boardName={boardLabel(tweakBoard.title)}
+              nodes={layersByBoard[tweakBoard.path] ?? []}
+              pickedKv={picked?.path === tweakBoard.path ? picked.kv : null}
+              onPick={(kv) => {
+                setSelected(tweakBoard.path);
+                if (!edit) setEdit(true);
+                setTimeout(() => frames.current.get(tweakBoard.path)?.contentWindow?.postMessage({ kanvas: 1, type: "selectKv", kv }, "*"), edit ? 0 : 80);
+              }}
+              onReorder={(node, dir) => void runEdit(tweakBoard.path, { op: "reorder", id: node.kv, tag: node.tag, dir })}
+              onToggleHide={(node) => void runEdit(tweakBoard.path, { op: "style", id: node.kv, tag: node.tag, styles: { display: node.hidden ? null : "none" } })}
+              onClose={() => setLayersOpen(false)}
+            />
+          )}
           {moodId && moodboard && tool !== "note" && tool !== "pen" && (
             <KanvasMoodBar
               key={moodboard.id}
               name={moodboard.name}
               busy={moodBusy}
               onPictures={(f) => void addPictures(f)}
+              onUrl={(u) => captureUrl(u)}
               onColor={() => {
                 const c = viewCenter();
                 const w = Math.round(Math.min(4000, 150 / cam.z));
@@ -2252,6 +2339,9 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
   const [color, setColor] = useState(cssColorHex(part.style.color) ?? "#000000");
   const [bg, setBg] = useState(cssColorHex(part.style.background));
   const [size, setSize] = useState(String(Math.round(part.style.fontSize)));
+  const [pad, setPad] = useState(String(Math.round(part.style.padding ?? 0)));
+  const [mar, setMar] = useState(String(Math.round(part.style.margin ?? 0)));
+  const [gap, setGap] = useState(String(Math.round(part.style.gap ?? 0)));
   const [font, setFont] = useState(firstFont(part.style.fontFamily));
   const [align, setAlign] = useState(part.style.textAlign === "start" ? "left" : part.style.textAlign === "end" ? "right" : part.style.textAlign);
   const fonts = useMemo(() => fontChoices(part.fonts, part.style.fontFamily), [part.fonts, part.style.fontFamily]);
@@ -2352,6 +2442,76 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
         ))}
       </div>
       <span className="kv-inspect-sep" />
+      <div className="kv-space-group" role="group" aria-label={t("Jarak (px)")}>
+        <label className="kv-space-field" title={t("Ruang dalam (padding, px)")}>
+          <span>P</span>
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={pad}
+            aria-label={t("Ruang dalam (padding, px)")}
+            onChange={(e) => {
+              setPad(e.target.value);
+              const n = Number(e.target.value);
+              if (Number.isFinite(n) && n >= 0 && n <= 400) onStyle({ padding: `${Math.round(n)}px` });
+            }}
+          />
+        </label>
+        <label className="kv-space-field" title={t("Jarak luar (margin, px)")}>
+          <span>M</span>
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={mar}
+            aria-label={t("Jarak luar (margin, px)")}
+            onChange={(e) => {
+              setMar(e.target.value);
+              const n = Number(e.target.value);
+              if (Number.isFinite(n) && n >= 0 && n <= 400) onStyle({ margin: `${Math.round(n)}px` });
+            }}
+          />
+        </label>
+        <label className="kv-space-field" title={t("Jarak antar isi (gap, px)")}>
+          <span>G</span>
+          <input
+            type="number"
+            min={0}
+            max={400}
+            value={gap}
+            aria-label={t("Jarak antar isi (gap, px)")}
+            onChange={(e) => {
+              setGap(e.target.value);
+              const n = Number(e.target.value);
+              if (Number.isFinite(n) && n >= 0 && n <= 400) onStyle({ gap: `${Math.round(n)}px` });
+            }}
+          />
+        </label>
+      </div>
+      {(part.canMoveUp || part.canMoveDown) && (
+        <div className="kv-group" role="group" aria-label={t("Urutan elemen")}>
+          <button
+            type="button"
+            disabled={!part.canMoveUp}
+            onClick={() => onEdit({ op: "reorder", id: part.kv, tag: part.tag, dir: -1 })}
+            title={t("Geser ke atas")}
+            aria-label={t("Geser ke atas")}
+          >
+            <IconChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            disabled={!part.canMoveDown}
+            onClick={() => onEdit({ op: "reorder", id: part.kv, tag: part.tag, dir: 1 })}
+            title={t("Geser ke bawah")}
+            aria-label={t("Geser ke bawah")}
+          >
+            <IconChevronDown size={14} />
+          </button>
+        </div>
+      )}
+      <span className="kv-inspect-sep" />
       <select
         className="kv-select kv-anim"
         value={anim}
@@ -2398,27 +2558,140 @@ function InspectorFor({ part, onStyle, onEdit, onText, onAsk, onClose }: Paramet
   );
 }
 
-/** Tweaks (like the video's panel): swap one colour of the design everywhere, and one background for the whole page */
+const PROJECT_FONT_OPTIONS = [
+  "",
+  "Plus Jakarta Sans",
+  "Inter",
+  "DM Sans",
+  "Space Grotesk",
+  "Sora",
+  "Outfit",
+  "Playfair Display",
+  "Fraunces",
+  "Lora",
+  "Merriweather",
+  "JetBrains Mono",
+] as const;
+
+const PROJECT_RADII = [
+  ["", "Asli"],
+  ["0px", "Tajam"],
+  ["6px", "Halus"],
+  ["12px", "Sedang"],
+  ["20px", "Bulat"],
+  ["999px", "Kapsul"],
+] as const;
+
+/** Layer panel: hierarchical view of sections and elements on the active board */
+function LayersPanel({
+  boardName,
+  nodes,
+  pickedKv,
+  onPick,
+  onReorder,
+  onToggleHide,
+  onClose,
+}: {
+  boardName: string;
+  nodes: KanvasLayerNode[];
+  pickedKv: number | null;
+  onPick: (kv: number) => void;
+  onReorder: (node: KanvasLayerNode, dir: -1 | 1) => void;
+  onToggleHide: (node: KanvasLayerNode) => void;
+  onClose: () => void;
+}) {
+  const renderNode = (node: KanvasLayerNode, depth: number) => (
+    <div key={node.kv}>
+      <div className={`kv-layer-row ${pickedKv === node.kv ? "on" : ""} ${node.hidden ? "dim" : ""}`} style={{ paddingLeft: 4 + depth * 12 }}>
+        <button type="button" className="kv-layer-pick" onClick={() => onPick(node.kv)} title={`<${node.tag}> ${node.label}`}>
+          <span className="kv-layer-tag">{node.tag}</span>
+          <span className="kv-layer-label">{node.label}</span>
+        </button>
+        <span className="kv-layer-btns">
+          <button
+            type="button"
+            className="ghost-icon"
+            disabled={!node.canMoveUp}
+            onClick={() => onReorder(node, -1)}
+            title={t("Geser ke atas")}
+            aria-label={t("Geser ke atas")}
+          >
+            <IconChevronUp size={12} />
+          </button>
+          <button
+            type="button"
+            className="ghost-icon"
+            disabled={!node.canMoveDown}
+            onClick={() => onReorder(node, 1)}
+            title={t("Geser ke bawah")}
+            aria-label={t("Geser ke bawah")}
+          >
+            <IconChevronDown size={12} />
+          </button>
+          <button
+            type="button"
+            className="ghost-icon"
+            onClick={() => onToggleHide(node)}
+            title={node.hidden ? t("Tampilkan elemen") : t("Sembunyikan elemen")}
+            aria-label={node.hidden ? t("Tampilkan elemen") : t("Sembunyikan elemen")}
+          >
+            {node.hidden ? <IconEyeOff size={12} /> : <IconEye size={12} />}
+          </button>
+        </span>
+      </div>
+      {node.children?.map((c) => renderNode(c, depth + 1))}
+    </div>
+  );
+  return (
+    <aside className="kv-layers" aria-label={t("Layer")} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="kv-layers-head">
+        <strong>{t("Layer")}</strong>
+        <small title={boardName}>{boardName}</small>
+        <button type="button" className="ghost-icon" onClick={onClose} title={t("Tutup")} aria-label={t("Tutup")}>
+          <IconX size={13} />
+        </button>
+      </div>
+      <div className="kv-layers-list">
+        {nodes.length === 0 ? <div className="menu-foot">{t("Belum ada elemen di papan ini.")}</div> : nodes.map((n) => renderNode(n, 0))}
+      </div>
+    </aside>
+  );
+}
+
+/** Tweaks: board-specific colour swap / flowing background, plus project-wide theme across all boards */
 function TweaksPanel({
   name,
   look,
   graphic,
+  projectStyle,
   onRecolor,
   onFlow,
+  onProjectStyle,
   onClose,
 }: {
   name: string;
   look: BoardLook | null;
   graphic: boolean;
+  projectStyle?: KanvasProjectStyle;
   onRecolor: (from: string, to: string) => Promise<boolean>;
   onFlow: (f: { mode: "off" | "solid" | "gradient"; a?: string; b?: string }) => void;
+  onProjectStyle: (style: KanvasProjectStyle) => void;
   onClose: () => void;
 }) {
+  const [tab, setTab] = useState<"board" | "project">("board");
   const [from, setFrom] = useState<string | null>(null);
   const [custom, setCustom] = useState("#3a86ff");
   const [flowMode, setFlowMode] = useState<"off" | "solid" | "gradient">("off");
   const [fa, setFa] = useState("#ffffff");
   const [fb, setFb] = useState("#ffffff");
+  const [pPrimary, setPPrimary] = useState(projectStyle?.primary ?? "#b4692e");
+  const [pAccent, setPAccent] = useState(projectStyle?.accent ?? "#3a86ff");
+  const [pBg, setPBg] = useState(projectStyle?.bg ?? "#ffffff");
+  const [pText, setPText] = useState(projectStyle?.text ?? "#1a1917");
+  const [useColors, setUseColors] = useState(!!(projectStyle?.primary || projectStyle?.accent || projectStyle?.bg || projectStyle?.text));
+  const [headFont, setHeadFont] = useState(projectStyle?.headingFont ?? "");
+  const [bodyFont, setBodyFont] = useState(projectStyle?.bodyFont ?? "");
+  const [radius, setRadius] = useState(projectStyle?.radius ?? "");
   const seeded = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // First look from the board: the most used colour is picked, the background fields start from the page
@@ -2443,77 +2716,175 @@ function TweaksPanel({
     if (wait) timer.current = setTimeout(go, 450);
     else go();
   };
+  const saveProject = () => {
+    onProjectStyle({
+      ...(useColors ? { primary: pPrimary, accent: pAccent, bg: pBg, text: pText } : {}),
+      ...(headFont ? { headingFont: headFont } : {}),
+      ...(bodyFont ? { bodyFont } : {}),
+      ...(radius ? { radius } : {}),
+    });
+  };
+  const resetProject = () => {
+    setUseColors(false);
+    setHeadFont("");
+    setBodyFont("");
+    setRadius("");
+    onProjectStyle({});
+  };
   const colors = look?.colors ?? [];
   return (
     <div className="menu-pop kv-menu kv-add-menu kv-tweaks" role="dialog" aria-label={t("Tweaks")} onPointerDown={(e) => e.stopPropagation()}>
       <div className="kv-tweaks-head">
         <strong>{t("Tweaks")}</strong>
-        <small title={name}>{name}</small>
+        <small title={name}>{tab === "board" ? name : t("Semua papan")}</small>
         <button type="button" className="ghost-icon" onClick={onClose} title={t("Tutup")} aria-label={t("Tutup")}>
           <IconX size={14} />
         </button>
       </div>
-      <div className="menu-label">{t("Warna di desain ini")}</div>
-      {look === null ? (
-        <div className="menu-foot">{t("Membaca warna papan…")}</div>
-      ) : colors.length === 0 ? (
-        <div className="menu-foot">{t("Belum ada warna menonjol di papan ini (hanya hitam, putih, atau abu-abu).")}</div>
-      ) : (
-        <div className="kv-tweak-row" role="radiogroup" aria-label={t("Warna di desain ini")}>
-          {colors.map((c) => (
-            <button key={c} type="button" role="radio" aria-checked={from === c} className={`kv-dot ${from === c ? "on" : ""}`} style={{ background: c }} title={c} aria-label={c} onClick={() => setFrom(c)} />
-          ))}
+      <div className="kv-tweaks-tabs">
+        <div className="dbar-seg" role="tablist" aria-label={t("Cakupan gaya")}>
+          <button type="button" role="tab" aria-selected={tab === "board"} className={tab === "board" ? "on" : ""} onClick={() => setTab("board")}>
+            {t("Papan ini")}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "project"} className={tab === "project" ? "on" : ""} onClick={() => setTab("project")}>
+            {t("Seluruh proyek")}
+          </button>
         </div>
-      )}
-      {colors.length > 0 && (
+      </div>
+      {tab === "project" ? (
         <>
-          <div className="menu-label">{t("Ganti jadi")}</div>
-          <div className="kv-tweak-row">
-            {ACCENT_SWATCHES.map((c) => (
-              <button key={c} type="button" className="kv-dot" style={{ background: c }} title={c} aria-label={t("Ganti jadi {color}", { color: c })} disabled={!from} onClick={() => void swap(c)} />
-            ))}
-            <label className="kv-dot kv-dot-custom" title={t("Warna lain…")}>
-              <IconPalette size={13} />
-              <input type="color" value={custom} aria-label={t("Warna lain…")} onChange={(e) => setCustom(e.target.value)} onBlur={() => void swap(custom)} />
+          <label className="kv-export-check">
+            <input type="checkbox" checked={useColors} onChange={(e) => setUseColors(e.target.checked)} />
+            <span>{t("Seragamkan palet warna proyek")}</span>
+          </label>
+          {useColors && (
+            <div className="kv-pstyle-grid">
+              <label className="kv-pstyle-color">
+                <span>{t("Utama")}</span>
+                <input type="color" value={pPrimary} onChange={(e) => setPPrimary(e.target.value)} aria-label={t("Warna utama proyek")} />
+              </label>
+              <label className="kv-pstyle-color">
+                <span>{t("Aksen")}</span>
+                <input type="color" value={pAccent} onChange={(e) => setPAccent(e.target.value)} aria-label={t("Warna aksen proyek")} />
+              </label>
+              <label className="kv-pstyle-color">
+                <span>{t("Latar")}</span>
+                <input type="color" value={pBg} onChange={(e) => setPBg(e.target.value)} aria-label={t("Warna latar proyek")} />
+              </label>
+              <label className="kv-pstyle-color">
+                <span>{t("Teks")}</span>
+                <input type="color" value={pText} onChange={(e) => setPText(e.target.value)} aria-label={t("Warna teks proyek")} />
+              </label>
+            </div>
+          )}
+          <div className="menu-sep" />
+          <div className="kv-pstyle-selects">
+            <label>
+              <span>{t("Font judul")}</span>
+              <select className="kv-select" value={headFont} onChange={(e) => setHeadFont(e.target.value)} aria-label={t("Font judul")}>
+                {PROJECT_FONT_OPTIONS.map((f) => (
+                  <option key={f || "orig"} value={f}>
+                    {f || t("Ikuti papan")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{t("Font isi")}</span>
+              <select className="kv-select" value={bodyFont} onChange={(e) => setBodyFont(e.target.value)} aria-label={t("Font isi")}>
+                {PROJECT_FONT_OPTIONS.map((f) => (
+                  <option key={f || "orig"} value={f}>
+                    {f || t("Ikuti papan")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{t("Sudut")}</span>
+              <select className="kv-select" value={radius} onChange={(e) => setRadius(e.target.value)} aria-label={t("Sudut")}>
+                {PROJECT_RADII.map(([val, label]) => (
+                  <option key={val || "orig"} value={val}>
+                    {t(label)}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
-          <div className="menu-foot">{t("Pilih warna di atas, lalu warna barunya. Semua tempat yang memakai warna itu ikut berganti.")}</div>
+          <div className="kv-pstyle-actions">
+            <button type="button" className="kv-btn primary" onClick={saveProject}>
+              {t("Terapkan ke proyek")}
+            </button>
+            <button type="button" className="kv-btn" onClick={resetProject}>
+              {t("Reset")}
+            </button>
+          </div>
+          <div className="menu-foot">{t("Berlaku untuk semua papan dan halaman di proyek ini sekaligus.")}</div>
         </>
-      )}
-      {!graphic && (
+      ) : (
         <>
-          <div className="menu-sep" />
-          <div className="menu-label">{t("Latar menyambung")}</div>
-          <div className="kv-tweak-flow">
-            <div className="dbar-seg" role="radiogroup" aria-label={t("Latar menyambung")}>
-              {(
-                [
-                  ["off", t("Mati")],
-                  ["solid", t("Satu warna")],
-                  ["gradient", t("Gradasi")],
-                ] as const
-              ).map(([m, label]) => (
-                <button key={m} type="button" role="radio" aria-checked={flowMode === m} className={flowMode === m ? "on" : ""} onClick={() => flow(m)}>
-                  {label}
-                </button>
+          <div className="menu-label">{t("Warna di desain ini")}</div>
+          {look === null ? (
+            <div className="menu-foot">{t("Membaca warna papan…")}</div>
+          ) : colors.length === 0 ? (
+            <div className="menu-foot">{t("Belum ada warna menonjol di papan ini (hanya hitam, putih, atau abu-abu).")}</div>
+          ) : (
+            <div className="kv-tweak-row" role="radiogroup" aria-label={t("Warna di desain ini")}>
+              {colors.map((c) => (
+                <button key={c} type="button" role="radio" aria-checked={from === c} className={`kv-dot ${from === c ? "on" : ""}`} style={{ background: c }} title={c} aria-label={c} onClick={() => setFrom(c)} />
               ))}
             </div>
-            {flowMode !== "off" && (
+          )}
+          {colors.length > 0 && (
+            <>
+              <div className="menu-label">{t("Ganti jadi")}</div>
               <div className="kv-tweak-row">
-                <label className="kv-swatch" title={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")}>
-                  <span className="kv-swatch-bg" style={{ background: fa }} />
-                  <input type="color" value={fa} aria-label={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")} onChange={(e) => (setFa(e.target.value), flow(flowMode, e.target.value, fb, true))} />
+                {ACCENT_SWATCHES.map((c) => (
+                  <button key={c} type="button" className="kv-dot" style={{ background: c }} title={c} aria-label={t("Ganti jadi {color}", { color: c })} disabled={!from} onClick={() => void swap(c)} />
+                ))}
+                <label className="kv-dot kv-dot-custom" title={t("Warna lain…")}>
+                  <IconPalette size={13} />
+                  <input type="color" value={custom} aria-label={t("Warna lain…")} onChange={(e) => setCustom(e.target.value)} onBlur={() => void swap(custom)} />
                 </label>
-                {flowMode === "gradient" && (
-                  <label className="kv-swatch" title={t("Warna bawah")}>
-                    <span className="kv-swatch-bg" style={{ background: fb }} />
-                    <input type="color" value={fb} aria-label={t("Warna bawah")} onChange={(e) => (setFb(e.target.value), flow(flowMode, fa, e.target.value, true))} />
-                  </label>
+              </div>
+              <div className="menu-foot">{t("Pilih warna di atas, lalu warna barunya. Semua tempat yang memakai warna itu ikut berganti.")}</div>
+            </>
+          )}
+          {!graphic && (
+            <>
+              <div className="menu-sep" />
+              <div className="menu-label">{t("Latar menyambung")}</div>
+              <div className="kv-tweak-flow">
+                <div className="dbar-seg" role="radiogroup" aria-label={t("Latar menyambung")}>
+                  {(
+                    [
+                      ["off", t("Mati")],
+                      ["solid", t("Satu warna")],
+                      ["gradient", t("Gradasi")],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button key={m} type="button" role="radio" aria-checked={flowMode === m} className={flowMode === m ? "on" : ""} onClick={() => flow(m)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {flowMode !== "off" && (
+                  <div className="kv-tweak-row">
+                    <label className="kv-swatch" title={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")}>
+                      <span className="kv-swatch-bg" style={{ background: fa }} />
+                      <input type="color" value={fa} aria-label={flowMode === "gradient" ? t("Warna atas") : t("Warna latar")} onChange={(e) => (setFa(e.target.value), flow(flowMode, e.target.value, fb, true))} />
+                    </label>
+                    {flowMode === "gradient" && (
+                      <label className="kv-swatch" title={t("Warna bawah")}>
+                        <span className="kv-swatch-bg" style={{ background: fb }} />
+                        <input type="color" value={fb} aria-label={t("Warna bawah")} onChange={(e) => (setFb(e.target.value), flow(flowMode, fa, e.target.value, true))} />
+                      </label>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-          <div className="menu-foot">{t("Satu latar untuk seluruh halaman: latar tiap section jadi transparan, jadi tampilannya menyambung tanpa garis.")}</div>
+              <div className="menu-foot">{t("Satu latar untuk seluruh halaman: latar tiap section jadi transparan, jadi tampilannya menyambung tanpa garis.")}</div>
+            </>
+          )}
         </>
       )}
     </div>
