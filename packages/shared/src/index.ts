@@ -2149,6 +2149,44 @@ export interface KanvasDevStatus {
   log?: string;
 }
 
+export interface KanvasProjectStyle {
+  /** Primary brand / button colour (#rrggbb) */
+  primary?: string;
+  /** Secondary accent / link colour (#rrggbb) */
+  accent?: string;
+  /** Page background colour (#rrggbb) */
+  bg?: string;
+  /** Body text colour (#rrggbb) */
+  text?: string;
+  /** Heading font family name (e.g. "Playfair Display", "Plus Jakarta Sans") */
+  headingFont?: string;
+  /** Body font family name (e.g. "Inter", "DM Sans") */
+  bodyFont?: string;
+  /** Corner radius preset across buttons, inputs, cards ("0px" | "6px" | "12px" | "20px" | "999px") */
+  radius?: string;
+}
+
+export interface KanvasLayerNode {
+  kv: number;
+  tag: string;
+  label: string;
+  hidden: boolean;
+  section?: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  children?: KanvasLayerNode[];
+}
+
+export interface KanvasDevLayerNode {
+  src: string;
+  tag: string;
+  label: string;
+  hidden: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  children?: KanvasDevLayerNode[];
+}
+
 export interface KanvasProject {
   /** Folder name under desain/ */
   slug: string;
@@ -2160,6 +2198,8 @@ export interface KanvasProject {
   updatedAt: number;
   /** Stage 6a: the project's moodboards (id + name) */
   moodboards?: { id: string; name: string }[];
+  /** Project-wide theme (colours, font pairing, corner radius) applied across all boards */
+  style?: KanvasProjectStyle;
 }
 
 // ---------- Usage page (Settings → Pemakaian, GET /api/usage) ----------

@@ -115,9 +115,9 @@ import { FrameError, assetName, createFrame } from "./kanvas_parts.js";
 import { localStylesheets, parseColor, recolorCss } from "./kanvas_motion.js";
 import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot.js";
 import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
-import { addMoodboard, NotesError, readNotes, saveMoodImage, writeNotes } from "./kanvas_notes.js";
+import { addMoodboard, applyProjectStyle, captureWebsiteReference, NotesError, readNotes, readProjectStyle, saveMoodImage, writeNotes } from "./kanvas_notes.js";
 import { DevError, DevServers, devDir, findDevProjects, inspectDevProject } from "./kanvas_dev.js";
-import { DevEditError, applyDevEdit, type DevEditOp } from "./kanvas_dev_edit.js";
+import { DevEditError, applyDevEditDetailed, inspectDevElement, type DevEditOp } from "./kanvas_dev_edit.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 import { crossSiteReason } from "./origin_guard.js";
@@ -1894,10 +1894,32 @@ export function createServer(deps: ServerDeps = {}) {
       if (e.code === "project") return { status: 404, error: pick(lang, "Proyek Kanvas tidak ditemukan.", "Kanvas project not found.") };
       if (e.code === "image") return { status: 400, error: pick(lang, "Pilih gambar PNG, JPG, WebP, GIF, atau AVIF.", "Pick a PNG, JPG, WebP, GIF or AVIF picture.") };
       if (e.code === "moodboard") return { status: 400, error: pick(lang, "Paling banyak 20 moodboard per proyek.", "At most 20 moodboards per project.") };
+      if (e.code === "url") return { status: 400, error: pick(lang, "Masukkan alamat website yang valid (misalnya https://linear.app).", "Enter a valid website address (for example https://linear.app).") };
+      if (e.code === "blocked") return { status: 403, error: pick(lang, "Alamat lokal atau domain yang diblokir tidak bisa diambil.", "Local addresses or blocked domains cannot be fetched.") };
+      if (e.code === "fetch") return { status: 502, error: pick(lang, "Website ini belum bisa diambil. Periksa alamatnya atau koneksi internet.", "Could not fetch this website. Check the address or internet connection.") };
       return { status: 413, error: pick(lang, "Catatan dan coretan terlalu banyak. Hapus sebagian dulu.", "Too many notes and strokes. Delete some first.") };
     }
     return { status: 500, error: pick(lang, `Gagal menyimpan: ${(e as Error)?.message ?? e}`, `Could not save: ${(e as Error)?.message ?? e}`) };
   };
+  app.get("/api/kanvas/project-style", async (req: Request, res: Response) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await readProjectStyle(config.workspaceDir, String(req.query.project ?? "")));
+    } catch (e) {
+      const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/project-style", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      res.json(await applyProjectStyle(config.workspaceDir, String(b.project ?? ""), b.style ?? {}));
+    } catch (e) {
+      const { status, error } = notesError(lang, e);
+      res.status(status).json({ error });
+    }
+  });
   app.get("/api/kanvas/notes", async (req: Request, res: Response) => {
     try {
       res.setHeader("Cache-Control", "no-store");
@@ -1938,6 +1960,23 @@ export function createServer(deps: ServerDeps = {}) {
       res.json({ src: await saveMoodImage(config.workspaceDir, String(req.query.project ?? ""), data, String(req.query.name ?? "")) });
     } catch (e) {
       const { status, error } = notesError(reqLang(req), e);
+      res.status(status).json({ error });
+    }
+  });
+  app.post("/api/kanvas/moodboard/url", async (req: Request, res: Response) => {
+    const lang = reqLang(req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      res.json(
+        await captureWebsiteReference(config.workspaceDir, {
+          project: String(b.project ?? ""),
+          moodboardId: String(b.moodboardId ?? ""),
+          url: String(b.url ?? ""),
+          lang,
+        })
+      );
+    } catch (e) {
+      const { status, error } = notesError(lang, e);
       res.status(status).json({ error });
     }
   });
@@ -2018,6 +2057,36 @@ export function createServer(deps: ServerDeps = {}) {
       devFail(res, reqLang(req), e);
     }
   });
+  app.get("/api/kanvas/dev/inspect", async (req: Request, res: Response) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const p = await devProject(req.query.dir);
+      const projAbs = path.resolve(config.workspaceDir, p.dir);
+      const m = /^(.+):(\d+):(\d+)$/.exec(String(req.query.src ?? ""));
+      if (!m) {
+        res.json({ staticText: false });
+        return;
+      }
+      const file = path.isAbsolute(m[1]!) ? path.resolve(m[1]!) : path.resolve(projAbs, m[1]!);
+      const real = await fs.promises.realpath(file).catch(() => null);
+      const realProj = await fs.promises.realpath(projAbs);
+      if (!real || !real.startsWith(realProj + path.sep) || /[\\/]node_modules[\\/]/.test(real) || !/\.(jsx|tsx|js|ts)$/.test(real)) {
+        res.json({ staticText: false });
+        return;
+      }
+      const source = await fs.promises.readFile(real, "utf8");
+      res.json(
+        inspectDevElement(source, {
+          line: Number(m[2]),
+          col: Number(m[3]),
+          tag: String(req.query.tag ?? ""),
+          old: typeof req.query.text === "string" ? req.query.text : "",
+        })
+      );
+    } catch {
+      res.json({ staticText: false });
+    }
+  });
   app.post("/api/kanvas/dev/edit", async (req: Request, res: Response) => {
     const lang = reqLang(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -2030,13 +2099,13 @@ export function createServer(deps: ServerDeps = {}) {
       const projAbs = path.resolve(config.workspaceDir, p.dir);
       const m = /^(.+):(\d+):(\d+)$/.exec(String(b.src ?? ""));
       const op = String(b.op) as DevEditOp;
-      if (!m || !["text", "color", "background", "fontSize"].includes(op)) throw new DevEditError("value");
+      if (!m || !["text", "color", "background", "fontSize", "padding", "margin", "gap", "display", "move"].includes(op)) throw new DevEditError("value");
       const file = path.isAbsolute(m[1]!) ? path.resolve(m[1]!) : path.resolve(projAbs, m[1]!);
       const real = await fs.promises.realpath(file).catch(() => null);
       const realProj = await fs.promises.realpath(projAbs);
       if (!real || !real.startsWith(realProj + path.sep) || /[\\/]node_modules[\\/]/.test(real) || !/\.(jsx|tsx|js|ts)$/.test(real)) throw new DevEditError("notfound");
       const before = await fs.promises.readFile(real, "utf8");
-      const after = applyDevEdit(before, {
+      const detail = applyDevEditDetailed(before, {
         line: Number(m[2]),
         col: Number(m[3]),
         tag: String(b.tag ?? ""),
@@ -2045,13 +2114,20 @@ export function createServer(deps: ServerDeps = {}) {
         old: typeof b.old === "string" ? b.old : "",
         tailwind: p.tailwind,
       });
+      const after = detail.code;
       if (after !== before) {
         await fs.promises.writeFile(real, after, "utf8");
         const stack = devUndo.get(p.dir) ?? [];
         stack.push({ file: real, before, after });
         devUndo.set(p.dir, stack.slice(-20));
       }
-      res.json({ changed: after !== before, file: path.relative(config.workspaceDir, real).split(path.sep).join("/"), undo: devUndo.get(p.dir)?.length ?? 0 });
+      const newSrc = detail.newPos ? `${m[1]!}:${detail.newPos.line}:${detail.newPos.col}` : undefined;
+      res.json({
+        changed: after !== before,
+        file: path.relative(config.workspaceDir, real).split(path.sep).join("/"),
+        undo: devUndo.get(p.dir)?.length ?? 0,
+        ...(newSrc ? { newSrc } : {}),
+      });
     } catch (e) {
       devFail(res, lang, e);
     }

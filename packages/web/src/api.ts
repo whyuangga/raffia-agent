@@ -92,6 +92,7 @@ import type {
   KanvasDevStatus,
   KanvasNotes,
   KanvasProject,
+  KanvasProjectStyle,
   KanvasSiteResult,
   DesignOptions,
   KanvasBuild,
@@ -391,6 +392,7 @@ export type KanvasEdit =
   | { op: "style"; id: number; tag: string; styles: Record<string, string | null> }
   | { op: "delete" | "duplicate"; id: number; tag: string }
   | { op: "move"; id: number; tag: string; before?: number; after?: number }
+  | { op: "reorder"; id: number; tag: string; dir: -1 | 1 }
   | { op: "height"; id: number; tag: string; mode: "auto" | "full" | "fixed"; px?: number }
   | { op: "space"; after?: number; px: number; name: string }
   | { op: "insert"; kind: string; into: number; intoTag?: string; x: number; y: number; w?: number; h?: number; relative?: boolean; theme: Record<string, string>; src?: string }
@@ -611,20 +613,29 @@ export async function stopDev(dir: string): Promise<void> {
   if (!res.ok) throw await failOf(res);
 }
 
+export type DevEditOp = "text" | "color" | "background" | "fontSize" | "padding" | "margin" | "gap" | "display" | "move";
+
 export interface DevEdit {
   dir: string;
   src: string;
   tag: string;
-  op: "text" | "color" | "background" | "fontSize";
+  op: DevEditOp;
   value: string;
   old?: string;
   mode: AccessMode;
 }
 
-export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number }> {
+export async function devInspect(params: { dir: string; src: string; tag: string; text: string }): Promise<{ staticText: boolean }> {
+  const q = new URLSearchParams(params);
+  const res = await apiFetch(`/api/kanvas/dev/inspect?${q}`);
+  if (!res.ok) return { staticText: false };
+  return (await res.json()) as { staticText: boolean };
+}
+
+export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number; newSrc?: string }> {
   const res = await apiFetch("/api/kanvas/dev/edit", jsonBody("POST", e));
   if (!res.ok) throw await failOf(res);
-  return (await res.json()) as { changed: boolean; file: string; undo: number };
+  return (await res.json()) as { changed: boolean; file: string; undo: number; newSrc?: string };
 }
 
 export async function devUndo(dir: string): Promise<{ undone: boolean; undo: number }> {
@@ -658,6 +669,30 @@ export async function uploadMoodImage(project: string, file: Blob, name: string)
   const res = await apiFetch(`/api/kanvas/moodboard/image?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
   if (!res.ok) throw await failOf(res);
   return String(((await res.json()) as { src?: string }).src ?? "");
+}
+
+/** Captures screenshot/OG preview, colours, and fonts from a website URL onto a moodboard */
+export async function captureMoodboardUrl(body: {
+  project: string;
+  moodboardId: string;
+  url: string;
+}): Promise<{ notes: KanvasNotes; host: string; title: string; colors: string[]; fonts: string[]; image: string | null }> {
+  const res = await apiFetch("/api/kanvas/moodboard/url", jsonBody("POST", body));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { notes: KanvasNotes; host: string; title: string; colors: string[]; fonts: string[]; image: string | null };
+}
+
+/** Project-wide theme (colours, fonts, corner radius) applied across all boards of desain/<project>/ */
+export async function getKanvasProjectStyle(project: string): Promise<KanvasProjectStyle> {
+  const res = await apiFetch(`/api/kanvas/project-style?project=${encodeURIComponent(project)}`);
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as KanvasProjectStyle;
+}
+
+export async function saveKanvasProjectStyle(project: string, style: KanvasProjectStyle): Promise<{ style: KanvasProjectStyle; updatedBoards: number }> {
+  const res = await apiFetch("/api/kanvas/project-style", jsonBody("POST", { project, style }));
+  if (!res.ok) throw await failOf(res);
+  return (await res.json()) as { style: KanvasProjectStyle; updatedBoards: number };
 }
 
 /** Salin kode: a section's HTML with the CSS that styles it, ready to paste */

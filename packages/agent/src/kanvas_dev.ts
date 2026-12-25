@@ -176,13 +176,160 @@ export default async (env) => {
   return ".raffia/vite.config.mjs";
 }
 
-/** The dev command: npm's own script, with the port (and for Vite the .raffia config) when the script allows it */
-export function devCommand(p: KanvasDevProject, script: string, port: number, viteConfig: string | null): { command: string; markers: boolean } {
-  const run = p.script === "start" ? "npm run start" : "npm run dev";
-  if (p.kind === "vite" && /^\s*vite(\s+(dev|serve))?(\s|$)/.test(script) && !/--config|\s-c\s/.test(script) && viteConfig) {
-    return { command: `${run} -- --config ${viteConfig} --port ${port}`, markers: true };
+/** <project>/.raffia/: the Next.js preload + JSX marker loader (adds data-raffia-src without touching project files) */
+export async function writeNextShim(abs: string): Promise<string> {
+  const dir = path.join(abs, ".raffia");
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, ".gitignore"), "*\n", "utf8");
+  const gitExclude = path.join(abs, ".git", "info", "exclude");
+  try {
+    const cur = await readFile(gitExclude, "utf8");
+    if (!cur.split(/\r?\n/).some((l) => l.trim() === ".raffia" || l.trim() === ".raffia/")) {
+      await writeFile(gitExclude, `${cur.replace(/\s*$/, "")}\n.raffia/\n`, "utf8");
+    }
+  } catch {
+    // No local .git/info/exclude here (e.g. monorepo subfolder or non-git project); .raffia/.gitignore handles it.
   }
-  if (p.kind === "next" && /^\s*next\s+dev(\s|$)/.test(script) && !/(\s-p\s|--port)/.test(script)) return { command: `${run} -- -p ${port}`, markers: false };
+  const loader = `// Made by Raffia for the Kanvas preview only. Safe to delete.
+const path = require("node:path");
+${addMarkers.toString()}
+module.exports = function raffiaJsxLoader(source) {
+  try {
+    const file = (this && this.resourcePath) ? String(this.resourcePath).split("?")[0] : "";
+    if (!file || !/\\.(jsx|tsx)$/.test(file) || /[\\\\/](node_modules|\\.next)[\\\\/]/.test(file)) return source;
+    const rel = path.relative(process.cwd(), file).split(path.sep).join("/");
+    if (!rel || rel.startsWith("..")) return source;
+    return addMarkers(source, rel);
+  } catch {
+    return source;
+  }
+};
+`;
+  await writeFile(path.join(dir, "raffia-jsx-loader.cjs"), loader, "utf8");
+  const hook = `// Made by Raffia for the Kanvas preview only. Safe to delete; your own Next.js config is used as is.
+const Module = require("node:module");
+const path = require("node:path");
+const loaderPath = path.join(__dirname, "raffia-jsx-loader.cjs");
+const patchedConfigs = new WeakSet();
+const hookedModules = new WeakSet();
+
+function patchNextConfig(cfg) {
+  try {
+    if (!cfg || typeof cfg !== "object" || patchedConfigs.has(cfg)) return cfg;
+    const outCfg = Object.isExtensible(cfg) ? cfg : Object.assign({}, cfg);
+    patchedConfigs.add(cfg);
+    patchedConfigs.add(outCfg);
+    const prevWebpack = outCfg.webpack;
+    outCfg.webpack = function raffiaWebpack(config, ctx) {
+      const out = typeof prevWebpack === "function" ? (prevWebpack(config, ctx) || config) : config;
+      try {
+        out.module = out.module || {};
+        out.module.rules = [
+          {
+            test: /\\.(jsx|tsx)$/,
+            enforce: "pre",
+            exclude: /[\\\\/](node_modules|\\.next)[\\\\/]/,
+            use: [{ loader: loaderPath }],
+          },
+          ...(out.module.rules || []),
+        ];
+      } catch {}
+      return out;
+    };
+    const isTurbopack = Boolean(
+      outCfg.turbopack ||
+      (outCfg.experimental && outCfg.experimental.turbo) ||
+      process.env.TURBOPACK ||
+      (Array.isArray(process.argv) && process.argv.some((a) => a === "--turbo" || a === "--turbopack"))
+    );
+    if (isTurbopack) {
+      const rule = { loaders: [loaderPath] };
+      if (outCfg.turbopack && typeof outCfg.turbopack === "object") {
+        outCfg.turbopack = Object.assign({}, outCfg.turbopack, {
+          rules: Object.assign({ "*.tsx": rule, "*.jsx": rule }, outCfg.turbopack.rules || {}),
+        });
+      } else if (outCfg.experimental && outCfg.experimental.turbo && typeof outCfg.experimental.turbo === "object") {
+        outCfg.experimental = Object.assign({}, outCfg.experimental, {
+          turbo: Object.assign({}, outCfg.experimental.turbo, {
+            rules: Object.assign({ "*.tsx": rule, "*.jsx": rule }, outCfg.experimental.turbo.rules || {}),
+          }),
+        });
+      } else {
+        outCfg.turbopack = { rules: { "*.tsx": rule, "*.jsx": rule } };
+      }
+    }
+    return outCfg;
+  } catch {
+    return cfg;
+  }
+}
+
+function patchJsxRuntime(mod) {
+  if (!mod || typeof mod !== "object" || mod.__raffiaJsxPatched || typeof mod.jsxDEV !== "function") return mod;
+  try {
+    const orig = mod.jsxDEV;
+    const wrapped = function raffiaJsxDEV(type, props, key, isStatic, source, self) {
+      try {
+        if (props && typeof props === "object" && !props["data-raffia-src"] && source && source.fileName && typeof type === "string") {
+          const rel = path.relative(process.cwd(), String(source.fileName)).split(path.sep).join("/");
+          if (rel && !rel.startsWith("..") && !rel.includes("node_modules/")) {
+            props = Object.assign({}, props, { "data-raffia-src": rel + ":" + (source.lineNumber || 1) + ":" + (source.columnNumber || 1) });
+          }
+        }
+      } catch {}
+      return orig.call(this, type, props, key, isStatic, source, self);
+    };
+    const next = Object.assign({}, mod, { jsxDEV: wrapped });
+    Object.defineProperty(next, "__raffiaJsxPatched", { value: true, enumerable: false });
+    return next;
+  } catch {
+    return mod;
+  }
+}
+
+const origLoad = Module._load;
+Module._load = function raffiaLoad(request, parent, isMain) {
+  const loaded = origLoad.apply(this, arguments);
+  try {
+    const req = String(request || "");
+    if ((req.endsWith("server/config") || req.endsWith("server/config.js") || req === "next/dist/server/config") && loaded && (typeof loaded === "object" || typeof loaded === "function") && !hookedModules.has(loaded)) {
+      const wrapFn = (fn) => async function (...args) {
+        const res = await fn.apply(this, args);
+        return patchNextConfig(res);
+      };
+      if (typeof loaded === "function") {
+        const wrapped = wrapFn(loaded);
+        hookedModules.add(loaded);
+        hookedModules.add(wrapped);
+        return wrapped;
+      }
+      if (Object.isExtensible(loaded)) {
+        if (typeof loaded.default === "function") loaded.default = wrapFn(loaded.default);
+        if (typeof loaded.loadConfig === "function") loaded.loadConfig = wrapFn(loaded.loadConfig);
+      }
+      hookedModules.add(loaded);
+    } else if (req === "react/jsx-dev-runtime" || req.endsWith("/jsx-dev-runtime") || req.endsWith("/jsx-dev-runtime.js")) {
+      return patchJsxRuntime(loaded);
+    }
+  } catch {}
+  return loaded;
+};
+`;
+  await writeFile(path.join(dir, "next-hook.cjs"), hook, "utf8");
+  return ".raffia/next-hook.cjs";
+}
+
+/** The dev command: npm's own script, with the port (and for Vite / Next.js the .raffia shim) when the script allows it */
+export function devCommand(p: KanvasDevProject, script: string, port: number, shim: string | null): { command: string; markers: boolean } {
+  const run = p.script === "start" ? "npm run start" : "npm run dev";
+  if (p.kind === "vite" && /^\s*vite(\s+(dev|serve))?(\s|$)/.test(script) && !/--config|\s-c\s/.test(script) && shim) {
+    return { command: `${run} -- --config ${shim} --port ${port}`, markers: true };
+  }
+  if (p.kind === "next") {
+    const markers = !!shim;
+    if (/(?:^|\s)next\s+dev(\s|$)/.test(script) && !/(\s-p\s|--port)/.test(script)) return { command: `${run} -- -p ${port}`, markers };
+    return { command: run, markers };
+  }
   return { command: run, markers: false };
 }
 
@@ -294,10 +441,21 @@ export class DevServers {
     const port = await freePort();
     const pkg = JSON.parse(await readFile(path.join(run.abs, "package.json"), "utf8")) as Pkg;
     const script = pkg.scripts?.[p.script ?? "dev"] ?? "";
-    const shim = p.kind === "vite" ? await writeViteShim(run.abs, port).catch(() => null) : null;
+    const shim =
+      p.kind === "vite"
+        ? await writeViteShim(run.abs, port).catch(() => null)
+        : p.kind === "next"
+          ? await writeNextShim(run.abs).catch(() => null)
+          : null;
     const { command, markers } = devCommand(p, script, port, shim);
+    const extraEnv: Record<string, string> = { PORT: String(port) };
+    if (p.kind === "next" && shim) {
+      const hookAbs = path.join(run.abs, shim).replace(/\\/g, "/");
+      const reqOpt = hookAbs.includes(" ") ? `--require "${hookAbs}"` : `--require ${hookAbs}`;
+      extraEnv.NODE_OPTIONS = process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ${reqOpt}` : reqOpt;
+    }
     this.append(run, `$ ${command}\n`);
-    const child = this.spawn(run, command, { PORT: String(port) });
+    const child = this.spawn(run, command, extraEnv);
     let exited = false;
     child.once("exit", (code) => {
       exited = true;

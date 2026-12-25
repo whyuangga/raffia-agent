@@ -12,6 +12,8 @@
  *   colour attributes and the board's own stylesheets), keeping each place's transparency.
  */
 
+import type { KanvasProjectStyle } from "@raffia/shared";
+
 export const ANIM_PRESETS = ["fade", "rise", "left", "right", "zoom", "hover", "float", "parallax"] as const;
 export const SCROLL_PRESETS = ["pin", "parallax", "color", "reveal"] as const;
 export type AnimPreset = (typeof ANIM_PRESETS)[number];
@@ -269,3 +271,117 @@ export function withFlow(html: string, flow: Flow): string {
     `  </style>\n`;
   return intoHead(bare, block);
 }
+
+// ---------------------------------------------------------------- project-wide style (Gaya Proyek)
+
+const PROJECT_STYLE_BLOCK_RE = /[ \t]*<style\b[^>]*\bdata-kv-project-style\b[^>]*>[\s\S]*?<\/style\s*>[ \t]*\r?\n?|[ \t]*<link\b[^>]*\bdata-kv-project-fonts\b[^>]*>[ \t]*\r?\n?/gi;
+const GOOGLE_FONTS = new Set([
+  "Plus Jakarta Sans",
+  "Inter",
+  "DM Sans",
+  "Space Grotesk",
+  "Sora",
+  "Outfit",
+  "Playfair Display",
+  "Fraunces",
+  "Lora",
+  "Merriweather",
+  "JetBrains Mono",
+]);
+
+function cleanHex(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const c = parseColor(v.trim());
+  return c ? toHex(c) : undefined;
+}
+
+function cleanFontName(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.replace(/\s+/g, " ").trim().slice(0, 48);
+  return /^[A-Za-z][A-Za-z0-9 _-]*$/.test(s) ? s : undefined;
+}
+
+function cleanRadius(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.trim();
+  return /^\d{1,3}px$/.test(s) ? s : undefined;
+}
+
+export function cleanProjectStyle(raw: unknown): KanvasProjectStyle {
+  if (!raw || typeof raw !== "object") return {};
+  const o = raw as Record<string, unknown>;
+  const primary = cleanHex(o.primary);
+  const accent = cleanHex(o.accent);
+  const bg = cleanHex(o.bg);
+  const text = cleanHex(o.text);
+  const headingFont = cleanFontName(o.headingFont);
+  const bodyFont = cleanFontName(o.bodyFont);
+  const radius = cleanRadius(o.radius);
+  return {
+    ...(primary ? { primary } : {}),
+    ...(accent ? { accent } : {}),
+    ...(bg ? { bg } : {}),
+    ...(text ? { text } : {}),
+    ...(headingFont ? { headingFont } : {}),
+    ...(bodyFont ? { bodyFont } : {}),
+    ...(radius ? { radius } : {}),
+  };
+}
+
+export function hasProjectStyle(s: KanvasProjectStyle | undefined | null): boolean {
+  return !!s && Object.keys(cleanProjectStyle(s)).length > 0;
+}
+
+/** Applies (or removes when empty) the project-wide theme block inside <head> of an HTML board */
+export function withProjectStyle(html: string, raw: KanvasProjectStyle | null | undefined): string {
+  const bare = html.replace(PROJECT_STYLE_BLOCK_RE, "");
+  const s = cleanProjectStyle(raw);
+  if (!Object.keys(s).length) return bare;
+  const vars: string[] = [];
+  const rules: string[] = [];
+  if (s.primary) {
+    vars.push(`--primary: ${s.primary}; --color-primary: ${s.primary};`);
+    rules.push(`button:not([data-kv-ui] *):not(.ghost), .btn, .cta, [class*="btn-primary"] { background-color: ${s.primary} !important; border-color: ${s.primary} !important; }`);
+  }
+  if (s.accent) {
+    vars.push(`--accent: ${s.accent}; --color-accent: ${s.accent};`);
+    rules.push(`a:not([class*="btn"]):not(.cta) { color: ${s.accent}; }`);
+  }
+  if (s.bg) {
+    vars.push(`--bg: ${s.bg}; --background: ${s.bg};`);
+    rules.push(`body { background-color: ${s.bg} !important; }`);
+  }
+  if (s.text) {
+    vars.push(`--fg: ${s.text}; --text: ${s.text};`);
+    rules.push(`body { color: ${s.text} !important; }`);
+  }
+  if (s.headingFont) {
+    const stack = `"${s.headingFont}", ui-sans-serif, system-ui, sans-serif`;
+    vars.push(`--font-heading: ${stack};`);
+    rules.push(`h1, h2, h3, h4, h5, h6 { font-family: ${stack} !important; }`);
+  }
+  if (s.bodyFont) {
+    const stack = `"${s.bodyFont}", ui-sans-serif, system-ui, sans-serif`;
+    vars.push(`--font-body: ${stack};`);
+    rules.push(`body, p, li, input, select, textarea, button, a { font-family: ${stack} !important; }`);
+  }
+  if (s.radius) {
+    const cardRadius = s.radius === "999px" ? "24px" : s.radius;
+    vars.push(`--radius: ${s.radius};`);
+    rules.push(`button:not([data-kv-ui] *), input, select, textarea, .btn, .cta, [class*="btn"] { border-radius: ${s.radius} !important; }`);
+    rules.push(`.card, [class*="card"], article { border-radius: ${cardRadius} !important; }`);
+  }
+  const gfonts = [...new Set([s.headingFont, s.bodyFont].filter((f): f is string => !!f && GOOGLE_FONTS.has(f)))];
+  const fontLink = gfonts.length
+    ? `  <link data-kv-project-fonts rel="stylesheet" href="https://fonts.googleapis.com/css2?${gfonts.map((f) => `family=${encodeURIComponent(f)}:wght@400;500;600;700`).join("&")}&display=swap">\n`
+    : "";
+  const block =
+    fontLink +
+    `  <style data-kv-project-style>\n` +
+    `    /* Kanvas: project-wide style */\n` +
+    (vars.length ? `    :root { ${vars.join(" ")} }\n` : "") +
+    rules.map((r) => `    ${r}\n`).join("") +
+    `  </style>\n`;
+  return intoHead(bare, block);
+}
+

@@ -33,15 +33,26 @@ export function htmlToText(html: string): { title: string; text: string } {
 
 /** Hosts only reachable from this machine / LAN: never handed to an outside reader. */
 export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".internal") || h.endsWith(".ts.net")) return true;
+  let h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".internal") || h.endsWith(".ts.net")) return true;
+  if (h.startsWith("::ffff:")) {
+    const tail = h.slice(7);
+    const hexV4 = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    if (hexV4) {
+      const hi = parseInt(hexV4[1]!, 16);
+      const lo = parseInt(hexV4[2]!, 16);
+      h = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    } else {
+      h = tail;
+    }
+  }
   if (!h.includes(".") && !h.includes(":")) return true; // single-label intranet name
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
     return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
   }
-  return h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80");
+  return h === "::" || h === "::1" || /^0(?::0){0,6}:0*1$/.test(h) || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80");
 }
 
 export async function webFetchTool(

@@ -405,12 +405,25 @@ export interface PickedPart {
   textOnly: boolean;
   /** Placed by hand (data-kv-free): can be dragged, resized and nudged */
   free?: boolean;
+  hidden?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   /** Stage 3b: animation preset (data-kv-anim, "" = none) and whether a free element may show over its section edge */
   anim?: string;
   cross?: boolean;
   section: { kv: number; name: string } | null;
   rect: { x: number; y: number; w: number; h: number };
-  style: { color: string; background: string; fontFamily: string; fontSize: number; fontWeight: string; textAlign: string };
+  style: {
+    color: string;
+    background: string;
+    fontFamily: string;
+    fontSize: number;
+    fontWeight: string;
+    textAlign: string;
+    padding?: number;
+    margin?: number;
+    gap?: number;
+  };
   fonts: string[];
 }
 

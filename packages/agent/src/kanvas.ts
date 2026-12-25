@@ -26,7 +26,7 @@ import {
 import { pick } from "./i18n.js";
 import { resolveTarget } from "./edit_tools.js";
 import { LIB_DIR, type KanvasLib } from "./kanvas_lib.js";
-import { moodboardNames, MOODBOARD_TOOL } from "./kanvas_notes.js";
+import { moodboardNames, MOODBOARD_TOOL, projectStyleOnDisk } from "./kanvas_notes.js";
 
 /** Tools allowed in Desain mode (write tools only inside desain/<project>/, see blockedInDesign) */
 export const DESIGN_ALLOWED = new Set([
@@ -194,7 +194,7 @@ export function designModePrompt(run: DesignRun): string {
     `- Graphics: every board is exactly ${size || "the chosen size"}: html, body { margin: 0; width/height = that size; overflow: hidden }. RGB colours. A carousel = slide-1.html, slide-2.html… in each direction.`,
     "- Images: no stock photos from the internet; use tasteful placeholders drawn in code (gradients, shapes, inline SVG) and say the user can upload real images later.",
     "- Motion is allowed inside designs (hover, reveal, scroll effects, live 3D) when it fits the request.",
-    '- KANVAS PRESETS (the user can also set them by hand; keep them unless asked): data-kv-anim="fade|rise|left|right|zoom|hover|float|parallax" on any element (appears on scroll, grows on hover, floats gently, scroll parallax) and data-kv-scroll="pin|parallax|color|reveal" on a section (stays pinned while the next section slides over it, its content drifts on scroll, the page background turns to this section\'s colour, fades in). You may use them too. They run on a small runtime in <head> (<style data-kv-motion> and <script data-kv-motion>): never edit or remove those blocks while a preset is used; for other motion write your own CSS/JS. <style data-kv-flow> is the continuous background the user chose for the page, and data-kv-cross marks a free element that shows over the edge of its section: keep both.',
+    '- KANVAS PRESETS (the user can also set them by hand; keep them unless asked): data-kv-anim="fade|rise|left|right|zoom|hover|float|parallax" on any element (appears on scroll, grows on hover, floats gently, scroll parallax) and data-kv-scroll="pin|parallax|color|reveal" on a section (stays pinned while the next section slides over it, its content drifts on scroll, the page background turns to this section\'s colour, fades in). You may use them too. They run on a small runtime in <head> (<style data-kv-motion> and <script data-kv-motion>): never edit or remove those blocks while a preset is used; for other motion write your own CSS/JS. <style data-kv-flow> is the continuous background the user chose for the page, <style data-kv-project-style> / <link data-kv-project-fonts> are the project-wide colours, fonts and corner radius the user chose, and data-kv-cross marks a free element that shows over the edge of its section: keep them all.',
     "- Write the main accent colour once as a CSS variable (:root { --accent: …; }) and use var(--accent) everywhere, so the Tweaks panel can change it in one go.",
     usable.length
       ? `LIBRARIES (${autoLibs ? "AUTO: use only what the design needs; each is fetched and kept offline the first time a file refers to it" : "chosen by the user, ready offline"}; paths are relative to a direction folder):\n${usable.map((l) => `- ${LIB_TEXT[l]}`).join("\n")}`
@@ -336,6 +336,7 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
       }));
     return { name: named.get(file.toLowerCase()) || file.replace(/\.html?$/i, ""), boards };
   });
+  const style = await projectStyleOnDisk(dir);
   return {
     slug,
     name: cleanText(manifest.name, 80) || slug,
@@ -344,6 +345,7 @@ async function readProject(root: string, slug: string): Promise<KanvasProject | 
     pages,
     updatedAt: Math.round(Math.max(0, ...found.newest.values())),
     ...(moodboards.length ? { moodboards } : {}),
+    ...(style ? { style } : {}),
   };
 }
 
