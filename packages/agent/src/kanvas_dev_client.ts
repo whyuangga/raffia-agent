@@ -56,10 +56,16 @@ export const DEV_CLIENT_JS = String.raw`(() => {
   };
   const siblingMoves = (el) => {
     const p = el && el.parentElement;
-    if (!p) return { canMoveUp: false, canMoveDown: false };
+    const mySrc = el ? srcOf(el) : null;
+    if (!p || !mySrc) return { canMoveUp: false, canMoveDown: false };
     const kids = Array.from(p.children).filter((c) => !c.hasAttribute("data-raffia-ui"));
     const idx = kids.indexOf(el);
-    return { canMoveUp: idx > 0, canMoveDown: idx >= 0 && idx < kids.length - 1 };
+    const prevSrc = idx > 0 ? srcOf(kids[idx - 1]) : null;
+    const nextSrc = idx >= 0 && idx < kids.length - 1 ? srcOf(kids[idx + 1]) : null;
+    return {
+      canMoveUp: Boolean(prevSrc && prevSrc !== mySrc),
+      canMoveDown: Boolean(nextSrc && nextSrc !== mySrc),
+    };
   };
   const labelOf = (el) => {
     const tag = el.tagName.toLowerCase();
@@ -100,14 +106,22 @@ export const DEV_CLIENT_JS = String.raw`(() => {
         if (child.hasAttribute("data-raffia-ui") || /^(SCRIPT|STYLE|NOSCRIPT|LINK|META)$/.test(child.tagName)) continue;
         const src = srcOf(child);
         if (src) {
+          const prev = out[out.length - 1];
+          if (prev && prev.src === src) {
+            prev._rep = (prev._rep || 1) + 1;
+            prev.label = prev._baseLabel + " (×" + prev._rep + ")";
+            continue;
+          }
           count++;
           const cs = getComputedStyle(child);
           const mv = siblingMoves(child);
           const kids = walk(child, depth + 1);
+          const base = labelOf(child);
           out.push({
             src,
             tag: child.tagName.toLowerCase(),
-            label: labelOf(child),
+            label: base,
+            _baseLabel: base,
             hidden: cs.display === "none",
             canMoveUp: mv.canMoveUp,
             canMoveDown: mv.canMoveDown,
@@ -117,7 +131,7 @@ export const DEV_CLIENT_JS = String.raw`(() => {
           out.push(...walk(child, depth));
         }
       }
-      return out;
+      return out.map(({ _baseLabel, _rep, ...rest }) => rest);
     };
     return walk(document.body, 0);
   };
@@ -163,11 +177,13 @@ export const DEV_CLIENT_JS = String.raw`(() => {
       }
     } else if (d.type === "refresh") {
       sendLayers();
-      if (chosen) {
-        // After a hot update: the same element again (by its marker), with its new look
-        const src = chosen.getAttribute && chosen.getAttribute("data-raffia-src");
-        const again = src ? document.querySelector('[data-raffia-src="' + CSS.escape(src) + '"]') : chosen.isConnected ? chosen : null;
-        if (again) { chosen = again; place(chosen, sel); send(Object.assign({ type: "picked", refresh: true }, info({ el: again, src: src || fiberSource(again) || "" }))); }
+      const targetSrc = d.selectSrc || (chosen && chosen.getAttribute && chosen.getAttribute("data-raffia-src"));
+      const again = targetSrc ? document.querySelector('[data-raffia-src="' + CSS.escape(targetSrc) + '"]') : (chosen && chosen.isConnected ? chosen : null);
+      if (again) {
+        chosen = again;
+        mount();
+        place(chosen, sel);
+        send(Object.assign({ type: "picked", refresh: true }, info({ el: again, src: targetSrc || fiberSource(again) || "" })));
       }
     }
   });

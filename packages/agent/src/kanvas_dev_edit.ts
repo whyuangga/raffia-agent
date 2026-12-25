@@ -80,10 +80,11 @@ function skipJsExpr(src: string, start: number): number {
   return src.length;
 }
 
-/** End of the opening tag (index of its ">"), skipping strings and {…} expressions; self-closing → "/>" index */
+/** End of the opening tag (index of its ">"), skipping strings, {…} expressions, and TS <…> generics; self-closing → "/>" index */
 export function openingEnd(src: string, start: number): { end: number; selfClosing: boolean } {
   if (src[start] === "<" && src[start + 1] === ">") return { end: start + 1, selfClosing: false };
   let depth = 0;
+  let angleDepth = 0;
   for (let i = start + 1; i < src.length; i++) {
     const c = src[i]!;
     if (c === '"' || c === "'" || c === "`") {
@@ -92,7 +93,14 @@ export function openingEnd(src: string, start: number): { end: number; selfClosi
     }
     if (c === "{") depth++;
     else if (c === "}") depth--;
-    else if (depth === 0 && c === ">") return { end: i, selfClosing: src[i - 1] === "/" };
+    else if (depth === 0 && c === "<") angleDepth++;
+    else if (depth === 0 && c === ">") {
+      if (angleDepth > 0) {
+        angleDepth--;
+        continue;
+      }
+      return { end: i, selfClosing: src[i - 1] === "/" };
+    }
   }
   throw new DevEditError("notfound");
 }
@@ -108,7 +116,7 @@ export function inspectDevElement(src: string, req: { line: number; col: number;
     let stop = end + 1;
     while (stop < src.length && src[stop] !== "<" && src[stop] !== "{") stop++;
     const inner = src.slice(end + 1, stop);
-    if (src[stop] === "{" || !inner.trim()) return { staticText: false };
+    if (src[stop] !== "<" || src[stop + 1] !== "/" || !inner.trim()) return { staticText: false };
     if (req.old && norm(inner) !== norm(req.old)) return { staticText: false };
     return { staticText: true };
   } catch {
@@ -122,8 +130,8 @@ function editText(src: string, start: number, value: string, old: string): strin
   let stop = end + 1;
   while (stop < src.length && src[stop] !== "<" && src[stop] !== "{") stop++;
   const inner = src.slice(end + 1, stop);
-  // Only static text that is all the page shows for this element
-  if (src[stop] === "{" || !inner.trim() || norm(inner) !== norm(old)) throw new DevEditError("dynamic");
+  // Only static text right before </tag> that is all the page shows for this element
+  if (src[stop] !== "<" || src[stop + 1] !== "/" || !inner.trim() || norm(inner) !== norm(old)) throw new DevEditError("dynamic");
   const clean = value.replace(/\s+/g, " ").trim();
   if (!clean || clean.length > 2000) throw new DevEditError("value");
   const safe = clean.replace(/[{}<>]/g, (c) => `{"${c}"}`);
@@ -297,7 +305,7 @@ function findParentChildren(masked: string, targetStart: number): JsxNode[] | nu
   return null;
 }
 
-function moveJsxElement(src: string, start: number, dir: "up" | "down"): string {
+function moveJsxElement(src: string, start: number, dir: "up" | "down"): { code: string; newPos: { line: number; col: number } } {
   const masked = src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
   const siblings = findParentChildren(masked, start);
   if (!siblings) throw new DevEditError("dynamic");
@@ -309,12 +317,18 @@ function moveJsxElement(src: string, start: number, dir: "up" | "down"): string 
   const second = siblings[Math.max(idx, otherIdx)]!;
   const between = masked.slice(first.end, second.start);
   if (!/^\s*$/.test(between)) throw new DevEditError("dynamic");
-  return src.slice(0, first.start) + src.slice(second.start, second.end) + src.slice(first.end, second.start) + src.slice(first.start, first.end) + src.slice(second.end);
+  const code = src.slice(0, first.start) + src.slice(second.start, second.end) + src.slice(first.end, second.start) + src.slice(first.start, first.end) + src.slice(second.end);
+  const movedOffset = dir === "up" ? first.start : first.start + (second.end - second.start) + (second.start - first.end);
+  const head = code.slice(0, movedOffset).split("\n");
+  return { code, newPos: { line: head.length, col: head[head.length - 1]!.length + 1 } };
 }
 
-export function applyDevEdit(src: string, req: { line: number; col: number; tag: string; op: DevEditOp; value: string; old?: string; tailwind: boolean }): string {
+export function applyDevEditDetailed(
+  src: string,
+  req: { line: number; col: number; tag: string; op: DevEditOp; value: string; old?: string; tailwind: boolean }
+): { code: string; newPos?: { line: number; col: number } } {
   const start = findTag(src, req.line, req.col, req.tag);
-  if (req.op === "text") return editText(src, start, req.value, req.old ?? "");
+  if (req.op === "text") return { code: editText(src, start, req.value, req.old ?? "") };
   if (req.op === "move") {
     if (req.value !== "up" && req.value !== "down") throw new DevEditError("value");
     return moveJsxElement(src, start, req.value);
@@ -322,7 +336,7 @@ export function applyDevEdit(src: string, req: { line: number; col: number; tag:
   let value = req.value.trim();
   if (req.op === "display") {
     if (value !== "none" && value !== "") throw new DevEditError("value");
-    return editLook(src, start, "display", value, req.tailwind);
+    return { code: editLook(src, start, "display", value, req.tailwind) };
   }
   if (req.op === "fontSize") {
     const px = Number(value.replace(/px$/, ""));
@@ -334,5 +348,9 @@ export function applyDevEdit(src: string, req: { line: number; col: number; tag:
     value = `${Math.round(px)}px`;
   } else if (!HEX.test(value)) throw new DevEditError("value");
   else value = value.toLowerCase();
-  return editLook(src, start, req.op, value, req.tailwind);
+  return { code: editLook(src, start, req.op, value, req.tailwind) };
+}
+
+export function applyDevEdit(src: string, req: { line: number; col: number; tag: string; op: DevEditOp; value: string; old?: string; tailwind: boolean }): string {
+  return applyDevEditDetailed(src, req).code;
 }

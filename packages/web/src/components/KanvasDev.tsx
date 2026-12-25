@@ -105,7 +105,7 @@ export default function KanvasDev(p: Props) {
   const [device, setDevice] = useState<Device>("pc");
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Picked | null>(null);
-  const [staticText, setStaticText] = useState<boolean>(true);
+  const [staticText, setStaticText] = useState<boolean | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers, setLayers] = useState<KanvasDevLayerNode[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -198,9 +198,10 @@ export default function KanvasDev(p: Props) {
   // Check right away whether a picked element's text is plain static JSX or dynamic {…}
   useEffect(() => {
     if (!project || !picked || !picked.text) {
-      setStaticText(false);
+      setStaticText(null);
       return;
     }
+    setStaticText(null);
     let alive = true;
     devInspect({ dir: project.dir, src: picked.src, tag: picked.tag, text: picked.text })
       .then((r) => alive && setStaticText(r.staticText))
@@ -269,10 +270,14 @@ export default function KanvasDev(p: Props) {
       });
       setUndoLeft(r.undo);
       if (r.changed) {
+        if (r.newSrc) {
+          setPicked((prev) => (prev && prev.src === target.src ? { ...prev, src: r.newSrc! } : prev));
+        }
         p.onToast(t("Tersimpan di {file}", { file: r.file }));
         // The dev server reloads the part; then the same element and layers are read again
-        setTimeout(() => post({ type: "refresh" }), 700);
-        setTimeout(() => post({ type: "refresh" }), 1800);
+        const refreshMsg = r.newSrc ? { type: "refresh", selectSrc: r.newSrc } : { type: "refresh" };
+        setTimeout(() => post(refreshMsg), 700);
+        setTimeout(() => post(refreshMsg), 1800);
       }
     } catch (e) {
       p.onToast((e as Error).message);
@@ -513,8 +518,8 @@ function DevLayersPanel(p: {
   onToggleHide: (node: KanvasDevLayerNode) => void;
   onClose: () => void;
 }) {
-  const renderNode = (node: KanvasDevLayerNode, depth: number) => (
-    <div key={node.src}>
+  const renderNode = (node: KanvasDevLayerNode, depth: number, idx: number) => (
+    <div key={`${depth}-${idx}-${node.src}`}>
       <div className={`kv-layer-row ${p.pickedSrc === node.src ? "on" : ""} ${node.hidden ? "dim" : ""}`} style={{ paddingLeft: 4 + depth * 12 }}>
         <button type="button" className="kv-layer-pick" onClick={() => p.onPick(node.src)} title={`<${node.tag}> ${node.label}`}>
           <span className="kv-layer-tag">{node.tag}</span>
@@ -553,7 +558,7 @@ function DevLayersPanel(p: {
           </button>
         </span>
       </div>
-      {node.children?.map((c) => renderNode(c, depth + 1))}
+      {node.children?.map((c, i) => renderNode(c, depth + 1, i))}
     </div>
   );
   return (
@@ -565,7 +570,7 @@ function DevLayersPanel(p: {
         </button>
       </div>
       <div className="kv-layers-list">
-        {p.nodes.length === 0 ? <div className="menu-foot">{t("Belum ada elemen terlacak di halaman ini.")}</div> : p.nodes.map((n) => renderNode(n, 0))}
+        {p.nodes.length === 0 ? <div className="menu-foot">{t("Belum ada elemen terlacak di halaman ini.")}</div> : p.nodes.map((n, i) => renderNode(n, 0, i))}
       </div>
     </aside>
   );
@@ -573,7 +578,7 @@ function DevLayersPanel(p: {
 
 function DevEditPanel(p: {
   picked: Picked;
-  staticText: boolean;
+  staticText: boolean | null;
   file: string;
   busy: boolean;
   readOnly: boolean;
@@ -612,7 +617,7 @@ function DevEditPanel(p: {
         </button>
       </div>
       {p.readOnly && <p className="kv-dev-muted">{t("Mode Baca saja: ganti mode akses ke Workspace untuk mengubah file.")}</p>}
-      {p.picked.text ? (
+      {p.picked.text && p.staticText !== null ? (
         p.staticText ? (
           <label>
             {t("Teks")}

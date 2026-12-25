@@ -632,10 +632,10 @@ export async function devInspect(params: { dir: string; src: string; tag: string
   return (await res.json()) as { staticText: boolean };
 }
 
-export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number }> {
+export async function devEdit(e: DevEdit): Promise<{ changed: boolean; file: string; undo: number; newSrc?: string }> {
   const res = await apiFetch("/api/kanvas/dev/edit", jsonBody("POST", e));
   if (!res.ok) throw await failOf(res);
-  return (await res.json()) as { changed: boolean; file: string; undo: number };
+  return (await res.json()) as { changed: boolean; file: string; undo: number; newSrc?: string };
 }
 
 export async function devUndo(dir: string): Promise<{ undone: boolean; undo: number }> {

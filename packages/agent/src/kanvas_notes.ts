@@ -5,6 +5,7 @@
  * desain/<project>/moodboard/ so the AI can use them. The AI sees a moodboard through the moodboard_view tool
  * (Desain mode): notes, colours and the pictures themselves for models that see images.
  */
+import { lookup as dnsLookup } from "node:dns/promises";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -454,7 +455,10 @@ export function extractReferenceFromHtml(html: string, cssText = "", baseUrl?: s
   return { title, ogImage, colors, fonts: fontSet };
 }
 
-function checkPublicUrl(rawUrl: string): URL {
+type LookupFn = (hostname: string) => Promise<Array<{ address: string }>>;
+const defaultLookup: LookupFn = (hostname) => dnsLookup(hostname, { all: true, verbatim: true });
+
+async function checkPublicUrl(rawUrl: string, lookupImpl?: LookupFn | null): Promise<URL> {
   const trimmed = rawUrl.trim();
   const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   let parsed: URL;
@@ -466,11 +470,52 @@ function checkPublicUrl(rawUrl: string): URL {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new NotesError("url");
   const blocked = getSettings().web.blockedDomains;
   if (isPrivateHost(parsed.hostname) || hostBlocked(parsed.href, blocked)) throw new NotesError("blocked");
+  if (lookupImpl) {
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, "");
+    const addrs = await lookupImpl(bareHost).catch(() => null);
+    if (!addrs || addrs.length === 0) throw new NotesError("fetch");
+    if (addrs.some((a) => isPrivateHost(a.address))) throw new NotesError("blocked");
+  }
   return parsed;
 }
 
-async function safePublicFetch(targetUrl: string, fetchImpl: typeof fetch, maxBytes: number): Promise<{ url: string; contentType: string; buf: Buffer }> {
-  let current = checkPublicUrl(targetUrl).href;
+async function readBodyCapped(res: Response, maxBytes: number, ac: AbortController): Promise<Buffer> {
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    return Buffer.from(ab.byteLength > maxBytes ? ab.slice(0, maxBytes) : ab);
+  }
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const room = maxBytes - total;
+      if (value.byteLength >= room) {
+        if (room > 0) chunks.push(Buffer.from(value.buffer, value.byteOffset, room));
+        total = maxBytes;
+        ac.abort();
+        break;
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      total += value.byteLength;
+    }
+  } catch {
+    if (total === 0) throw new NotesError("fetch");
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function safePublicFetch(
+  targetUrl: string,
+  fetchImpl: typeof fetch,
+  maxBytes: number,
+  lookupImpl?: LookupFn | null
+): Promise<{ url: string; contentType: string; buf: Buffer }> {
+  let current = (await checkPublicUrl(targetUrl, lookupImpl)).href;
   for (let hop = 0; hop < 4; hop++) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 12_000);
@@ -481,12 +526,11 @@ async function safePublicFetch(targetUrl: string, fetchImpl: typeof fetch, maxBy
         headers: { "User-Agent": "Mozilla/5.0 (compatible; RaffiaKanvas/1.0)", Accept: "text/html,text/css,image/*,*/*;q=0.8" },
       });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        current = checkPublicUrl(new URL(res.headers.get("location")!, current).href).href;
+        current = (await checkPublicUrl(new URL(res.headers.get("location")!, current).href, lookupImpl)).href;
         continue;
       }
       if (!res.ok) throw new NotesError("fetch");
-      const ab = await res.arrayBuffer();
-      const buf = Buffer.from(ab.byteLength > maxBytes ? ab.slice(0, maxBytes) : ab);
+      const buf = await readBodyCapped(res, maxBytes, ac);
       return { url: current, contentType: res.headers.get("content-type") ?? "", buf };
     } finally {
       clearTimeout(timer);
@@ -495,10 +539,25 @@ async function safePublicFetch(targetUrl: string, fetchImpl: typeof fetch, maxBy
   throw new NotesError("fetch");
 }
 
-async function captureWithBrowser(url: string): Promise<{ shot: Buffer; title: string; colors: string[]; fonts: string[] } | null> {
+async function captureWithBrowser(
+  url: string,
+  lookupImpl: LookupFn | null
+): Promise<{ shot: Buffer; title: string; colors: string[]; fonts: string[] } | null> {
   const exe = findBrowser("auto", process.env.RAFFIA_KANVAS_BROWSER || undefined);
   if (!exe) return null;
   const blocked = getSettings().web.blockedDomains;
+  const hostCache = new Map<string, boolean>();
+  const hostAllowed = async (hostname: string): Promise<boolean> => {
+    if (isPrivateHost(hostname)) return false;
+    if (!lookupImpl) return true;
+    const key = hostname.toLowerCase();
+    const cached = hostCache.get(key);
+    if (cached !== undefined) return cached;
+    const addrs = await lookupImpl(hostname.replace(/^\[|\]$/g, "")).catch(() => null);
+    const ok = !!addrs && addrs.length > 0 && !addrs.some((a) => isPrivateHost(a.address));
+    hostCache.set(key, ok);
+    return ok;
+  };
   let browser: import("playwright-core").Browser | null = null;
   try {
     const { chromium } = await import("playwright-core");
@@ -512,10 +571,10 @@ async function captureWithBrowser(url: string): Promise<{ shot: Buffer; title: s
     });
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
-    await page.route("**/*", (route) => {
+    await page.route("**/*", async (route) => {
       try {
         const u = new URL(route.request().url());
-        if ((u.protocol !== "http:" && u.protocol !== "https:") || isPrivateHost(u.hostname) || hostBlocked(u.href, blocked)) {
+        if ((u.protocol !== "http:" && u.protocol !== "https:") || hostBlocked(u.href, blocked) || !(await hostAllowed(u.hostname))) {
           return route.abort();
         }
         return route.continue();
@@ -542,12 +601,13 @@ async function captureWithBrowser(url: string): Promise<{ shot: Buffer; title: s
       }
       return { title: g.document.title || "", rawColors, rawFonts };
     });
+    const cleanTitle = (meta.title || "").replace(/\s+/g, " ").trim().slice(0, 100);
     const extracted = extractReferenceFromHtml(
-      `<title>${meta.title}</title>`,
+      "",
       `${meta.rawColors.join(" ")}\n${meta.rawFonts.map((f) => `font-family: ${f};`).join("\n")}`
     );
     await ctx.close();
-    return { shot, title: extracted.title, colors: extracted.colors, fonts: extracted.fonts };
+    return { shot, title: cleanTitle, colors: extracted.colors, fonts: extracted.fonts };
   } catch {
     return null;
   } finally {
@@ -558,9 +618,10 @@ async function captureWithBrowser(url: string): Promise<{ shot: Buffer; title: s
 export async function captureWebsiteReference(
   root: string,
   opts: { project: string; moodboardId: string; url: string; lang?: UiLang },
-  deps?: { fetchImpl?: typeof fetch; skipBrowser?: boolean }
+  deps?: { fetchImpl?: typeof fetch; lookupImpl?: LookupFn | null; skipBrowser?: boolean }
 ): Promise<{ notes: KanvasNotes; host: string; title: string; colors: string[]; fonts: string[]; image: string | null }> {
-  const parsed = checkPublicUrl(opts.url);
+  const lookupImpl = deps?.lookupImpl !== undefined ? deps.lookupImpl : deps?.fetchImpl ? null : defaultLookup;
+  const parsed = await checkPublicUrl(opts.url, lookupImpl);
   const notes = await readNotes(root, opts.project);
   const mb = notes.moodboards.find((m) => m.id === opts.moodboardId) ?? notes.moodboards[0];
   if (!mb) throw new NotesError("moodboard");
@@ -571,14 +632,14 @@ export async function captureWebsiteReference(
   let fonts: string[] = [];
   let imageRel: string | null = null;
 
-  const browserRes = deps?.skipBrowser ? null : await captureWithBrowser(parsed.href);
+  const browserRes = deps?.skipBrowser ? null : await captureWithBrowser(parsed.href, lookupImpl);
   if (browserRes) {
     title = browserRes.title;
     colors = browserRes.colors;
     fonts = browserRes.fonts;
     imageRel = await saveMoodImage(root, opts.project, browserRes.shot, `${parsed.hostname}.png`).catch(() => null);
   } else {
-    const pageRes = await safePublicFetch(parsed.href, fetchImpl, 512 * 1024);
+    const pageRes = await safePublicFetch(parsed.href, fetchImpl, 512 * 1024, lookupImpl);
     const html = pageRes.buf.toString("utf8");
     const cssUrls: string[] = [];
     for (const m of html.matchAll(/<link\b[^>]*rel\s*=\s*["']?stylesheet\b[^>]*>/gi)) {
@@ -594,7 +655,7 @@ export async function captureWebsiteReference(
     }
     let cssText = "";
     for (const cu of cssUrls) {
-      const cssRes = await safePublicFetch(cu, fetchImpl, 256 * 1024).catch(() => null);
+      const cssRes = await safePublicFetch(cu, fetchImpl, 256 * 1024, lookupImpl).catch(() => null);
       if (cssRes) cssText += "\n" + cssRes.buf.toString("utf8");
     }
     const ext = extractReferenceFromHtml(html, cssText, pageRes.url);
@@ -602,7 +663,7 @@ export async function captureWebsiteReference(
     colors = ext.colors;
     fonts = ext.fonts;
     if (ext.ogImage) {
-      const imgRes = await safePublicFetch(ext.ogImage, fetchImpl, 4 * 1024 * 1024).catch(() => null);
+      const imgRes = await safePublicFetch(ext.ogImage, fetchImpl, 4 * 1024 * 1024, lookupImpl).catch(() => null);
       if (imgRes && imageExt(imgRes.buf)) {
         imageRel = await saveMoodImage(root, opts.project, imgRes.buf, `${parsed.hostname}-ref`).catch(() => null);
       }

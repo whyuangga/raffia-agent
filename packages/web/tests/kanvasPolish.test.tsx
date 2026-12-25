@@ -25,6 +25,12 @@ describe("Kanvas polish UI", () => {
     expect(inspectBlock).toContain("box-sizing: border-box");
     expect(inspectBlock).not.toContain("justify-content: center");
 
+    const nameBlock = /^\.kv-inspect-name\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+    expect(nameBlock).toContain("min-width: 72px");
+
+    const placeBlock = /\.kv-inspect\.hint\.kv-place-hint\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(placeBlock).toContain("display: flex");
+
     const moodBlock = /\.kv-mood-bar\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(moodBlock).toContain("box-sizing: border-box");
   });

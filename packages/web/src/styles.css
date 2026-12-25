@@ -9175,10 +9175,22 @@ button.update-link .spinner {
   text-align: center;
 }
 
+.kv-inspect.hint > span {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.kv-inspect.hint.kv-place-hint {
+  display: flex;
+  text-align: left;
+}
+
 .kv-inspect-name {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  min-width: 72px;
   max-width: 150px;
   line-height: 1.2;
 }

@@ -1517,7 +1517,7 @@ export default function Kanvas(p: Props) {
                 />
               )}
             </div>
-            {(edit || tweaksOpen) && (
+            {(edit || tweaksOpen || layersOpen) && (
               <button
                 type="button"
                 className="ghost-icon kv-desk-only"

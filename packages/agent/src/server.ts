@@ -117,7 +117,7 @@ import { DEVICE_SIZE, isDevice, NoBrowserError, shootBoard } from "./kanvas_shot
 import { isRecordFormat, isRecordSize, RecordError, RecordJobs } from "./kanvas_record.js";
 import { addMoodboard, applyProjectStyle, captureWebsiteReference, NotesError, readNotes, readProjectStyle, saveMoodImage, writeNotes } from "./kanvas_notes.js";
 import { DevError, DevServers, devDir, findDevProjects, inspectDevProject } from "./kanvas_dev.js";
-import { DevEditError, applyDevEdit, inspectDevElement, type DevEditOp } from "./kanvas_dev_edit.js";
+import { DevEditError, applyDevEditDetailed, inspectDevElement, type DevEditOp } from "./kanvas_dev_edit.js";
 import { codeText, ExportError, exportBoard, exportName, isDeviceFrame, isExportFormat, sectionCode, type ExportOptions } from "./kanvas_export.js";
 import { makeZip, uniqueNames, type ZipEntry } from "./zip.js";
 import { crossSiteReason } from "./origin_guard.js";
@@ -2105,7 +2105,7 @@ export function createServer(deps: ServerDeps = {}) {
       const realProj = await fs.promises.realpath(projAbs);
       if (!real || !real.startsWith(realProj + path.sep) || /[\\/]node_modules[\\/]/.test(real) || !/\.(jsx|tsx|js|ts)$/.test(real)) throw new DevEditError("notfound");
       const before = await fs.promises.readFile(real, "utf8");
-      const after = applyDevEdit(before, {
+      const detail = applyDevEditDetailed(before, {
         line: Number(m[2]),
         col: Number(m[3]),
         tag: String(b.tag ?? ""),
@@ -2114,13 +2114,20 @@ export function createServer(deps: ServerDeps = {}) {
         old: typeof b.old === "string" ? b.old : "",
         tailwind: p.tailwind,
       });
+      const after = detail.code;
       if (after !== before) {
         await fs.promises.writeFile(real, after, "utf8");
         const stack = devUndo.get(p.dir) ?? [];
         stack.push({ file: real, before, after });
         devUndo.set(p.dir, stack.slice(-20));
       }
-      res.json({ changed: after !== before, file: path.relative(config.workspaceDir, real).split(path.sep).join("/"), undo: devUndo.get(p.dir)?.length ?? 0 });
+      const newSrc = detail.newPos ? `${m[1]!}:${detail.newPos.line}:${detail.newPos.col}` : undefined;
+      res.json({
+        changed: after !== before,
+        file: path.relative(config.workspaceDir, real).split(path.sep).join("/"),
+        undo: devUndo.get(p.dir)?.length ?? 0,
+        ...(newSrc ? { newSrc } : {}),
+      });
     } catch (e) {
       devFail(res, lang, e);
     }

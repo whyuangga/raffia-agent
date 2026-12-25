@@ -181,6 +181,15 @@ export async function writeNextShim(abs: string): Promise<string> {
   const dir = path.join(abs, ".raffia");
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, ".gitignore"), "*\n", "utf8");
+  const gitExclude = path.join(abs, ".git", "info", "exclude");
+  try {
+    const cur = await readFile(gitExclude, "utf8");
+    if (!cur.split(/\r?\n/).some((l) => l.trim() === ".raffia" || l.trim() === ".raffia/")) {
+      await writeFile(gitExclude, `${cur.replace(/\s*$/, "")}\n.raffia/\n`, "utf8");
+    }
+  } catch {
+    // No local .git/info/exclude here (e.g. monorepo subfolder or non-git project); .raffia/.gitignore handles it.
+  }
   const loader = `// Made by Raffia for the Kanvas preview only. Safe to delete.
 const path = require("node:path");
 ${addMarkers.toString()}
@@ -201,38 +210,58 @@ module.exports = function raffiaJsxLoader(source) {
 const Module = require("node:module");
 const path = require("node:path");
 const loaderPath = path.join(__dirname, "raffia-jsx-loader.cjs");
+const patchedConfigs = new WeakSet();
+const hookedModules = new WeakSet();
 
 function patchNextConfig(cfg) {
-  if (!cfg || typeof cfg !== "object" || cfg.__raffiaPatched) return cfg;
-  Object.defineProperty(cfg, "__raffiaPatched", { value: true, enumerable: false });
-  const prevWebpack = cfg.webpack;
-  cfg.webpack = function raffiaWebpack(config, ctx) {
-    const out = typeof prevWebpack === "function" ? (prevWebpack(config, ctx) || config) : config;
-    try {
-      out.module = out.module || {};
-      out.module.rules = [
-        {
-          test: /\\.(jsx|tsx)$/,
-          enforce: "pre",
-          exclude: /[\\\\/](node_modules|\\.next)[\\\\/]/,
-          use: [{ loader: loaderPath }],
-        },
-        ...(out.module.rules || []),
-      ];
-    } catch {}
-    return out;
-  };
   try {
-    const rule = { loaders: [loaderPath] };
-    if (cfg.turbopack && typeof cfg.turbopack === "object") {
-      cfg.turbopack.rules = { "*.tsx": rule, "*.jsx": rule, ...(cfg.turbopack.rules || {}) };
-    } else if (cfg.experimental && cfg.experimental.turbo && typeof cfg.experimental.turbo === "object") {
-      cfg.experimental.turbo.rules = { "*.tsx": rule, "*.jsx": rule, ...(cfg.experimental.turbo.rules || {}) };
-    } else {
-      cfg.turbopack = { ...(cfg.turbopack || {}), rules: { "*.tsx": rule, "*.jsx": rule } };
+    if (!cfg || typeof cfg !== "object" || patchedConfigs.has(cfg)) return cfg;
+    const outCfg = Object.isExtensible(cfg) ? cfg : Object.assign({}, cfg);
+    patchedConfigs.add(cfg);
+    patchedConfigs.add(outCfg);
+    const prevWebpack = outCfg.webpack;
+    outCfg.webpack = function raffiaWebpack(config, ctx) {
+      const out = typeof prevWebpack === "function" ? (prevWebpack(config, ctx) || config) : config;
+      try {
+        out.module = out.module || {};
+        out.module.rules = [
+          {
+            test: /\\.(jsx|tsx)$/,
+            enforce: "pre",
+            exclude: /[\\\\/](node_modules|\\.next)[\\\\/]/,
+            use: [{ loader: loaderPath }],
+          },
+          ...(out.module.rules || []),
+        ];
+      } catch {}
+      return out;
+    };
+    const isTurbopack = Boolean(
+      outCfg.turbopack ||
+      (outCfg.experimental && outCfg.experimental.turbo) ||
+      process.env.TURBOPACK ||
+      (Array.isArray(process.argv) && process.argv.some((a) => a === "--turbo" || a === "--turbopack"))
+    );
+    if (isTurbopack) {
+      const rule = { loaders: [loaderPath] };
+      if (outCfg.turbopack && typeof outCfg.turbopack === "object") {
+        outCfg.turbopack = Object.assign({}, outCfg.turbopack, {
+          rules: Object.assign({ "*.tsx": rule, "*.jsx": rule }, outCfg.turbopack.rules || {}),
+        });
+      } else if (outCfg.experimental && outCfg.experimental.turbo && typeof outCfg.experimental.turbo === "object") {
+        outCfg.experimental = Object.assign({}, outCfg.experimental, {
+          turbo: Object.assign({}, outCfg.experimental.turbo, {
+            rules: Object.assign({ "*.tsx": rule, "*.jsx": rule }, outCfg.experimental.turbo.rules || {}),
+          }),
+        });
+      } else {
+        outCfg.turbopack = { rules: { "*.tsx": rule, "*.jsx": rule } };
+      }
     }
-  } catch {}
-  return cfg;
+    return outCfg;
+  } catch {
+    return cfg;
+  }
 }
 
 function patchJsxRuntime(mod) {
@@ -263,12 +292,22 @@ Module._load = function raffiaLoad(request, parent, isMain) {
   const loaded = origLoad.apply(this, arguments);
   try {
     const req = String(request || "");
-    if ((req.endsWith("server/config") || req.endsWith("server/config.js") || req === "next/dist/server/config") && loaded && !loaded.__raffiaConfigHooked) {
-      const wrapFn = (fn) => async function (...args) { return patchNextConfig(await fn.apply(this, args)); };
-      if (typeof loaded === "function") return wrapFn(loaded);
-      if (typeof loaded.default === "function") loaded.default = wrapFn(loaded.default);
-      if (typeof loaded.loadConfig === "function") loaded.loadConfig = wrapFn(loaded.loadConfig);
-      Object.defineProperty(loaded, "__raffiaConfigHooked", { value: true, enumerable: false });
+    if ((req.endsWith("server/config") || req.endsWith("server/config.js") || req === "next/dist/server/config") && loaded && (typeof loaded === "object" || typeof loaded === "function") && !hookedModules.has(loaded)) {
+      const wrapFn = (fn) => async function (...args) {
+        const res = await fn.apply(this, args);
+        return patchNextConfig(res);
+      };
+      if (typeof loaded === "function") {
+        const wrapped = wrapFn(loaded);
+        hookedModules.add(loaded);
+        hookedModules.add(wrapped);
+        return wrapped;
+      }
+      if (Object.isExtensible(loaded)) {
+        if (typeof loaded.default === "function") loaded.default = wrapFn(loaded.default);
+        if (typeof loaded.loadConfig === "function") loaded.loadConfig = wrapFn(loaded.loadConfig);
+      }
+      hookedModules.add(loaded);
     } else if (req === "react/jsx-dev-runtime" || req.endsWith("/jsx-dev-runtime") || req.endsWith("/jsx-dev-runtime.js")) {
       return patchJsxRuntime(loaded);
     }

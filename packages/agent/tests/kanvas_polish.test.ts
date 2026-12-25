@@ -161,6 +161,19 @@ describe("Website URL reference in Moodboard", () => {
       )
     ).rejects.toMatchObject({ code: "blocked" } satisfies Partial<NotesError>);
 
+    // DNS rebinding / wildcard DNS resolving to loopback or IPv4-mapped IPv6 loopback is blocked before fetch
+    await expect(
+      captureWebsiteReference(
+        ws,
+        { project: created.slug, moodboardId: created.id, url: "https://rebind.example.com" },
+        {
+          fetchImpl: async () => new Response("<html><title>leak</title></html>", { status: 200 }),
+          lookupImpl: async () => [{ address: "::ffff:127.0.0.1" }],
+          skipBrowser: true,
+        }
+      )
+    ).rejects.toMatchObject({ code: "blocked" } satisfies Partial<NotesError>);
+
     expect(extractReferenceFromHtml("<title>X</title>", "h1 { color: #ff5500; font-family: 'Fraunces', serif; }")).toMatchObject({
       title: "X",
       colors: ["#ff5500"],
